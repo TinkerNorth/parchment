@@ -335,7 +335,7 @@ public final class BoundViewCacheIntegrationTest {
         // Evicting row10 at capacity == 1 must record position 10 in Ghost G.
         recycler.recycleDetached(row20);
 
-        final BoundViewCache<?> boundCache = ReflectionHelpers.getField(recycler, "mBoundCache");
+        final BoundViewCache<?> boundCache = recycler.boundCacheForTest();
         assertThat(boundCache.containsGhost(10)).isTrue();
 
         // Fresh bind on returning position 10 hits Ghost G and promotes directly into Main (M).
@@ -363,7 +363,7 @@ public final class BoundViewCacheIntegrationTest {
 
         final AbstractAdapterView<?, ?> host = list;
         final AdapterViewManager recycler = host.sceneLayout().getAdapterViewManager();
-        final BoundViewCache<?> boundCache = ReflectionHelpers.getField(recycler, "mBoundCache");
+        final BoundViewCache<?> boundCache = recycler.boundCacheForTest();
 
         // Removal of the pending reveal target clears the landing zone cleanly.
         list.scrollToPositionWithOffset(40, 0);
@@ -398,7 +398,7 @@ public final class BoundViewCacheIntegrationTest {
         final AbstractAdapterView<?, ?> listHost = list;
         final LayoutManager<?> listLayout = listHost.sceneLayout();
         final AdapterViewManager listRecycler = listLayout.getAdapterViewManager();
-        final BoundViewCache<?> listCache = ReflectionHelpers.getField(listRecycler, "mBoundCache");
+        final BoundViewCache<?> listCache = listRecycler.boundCacheForTest();
 
         // Advance to pos 5 so both forward and backward neighbors exist.
         for (int step = 0; step < 5; step++) {
@@ -451,8 +451,7 @@ public final class BoundViewCacheIntegrationTest {
         final AbstractAdapterView<?, ?> rtlListHost = rtlList;
         final LayoutManager<?> rtlListLayout = rtlListHost.sceneLayout();
         final AdapterViewManager rtlListRecycler = rtlListLayout.getAdapterViewManager();
-        final BoundViewCache<?> rtlListCache =
-                ReflectionHelpers.getField(rtlListRecycler, "mBoundCache");
+        final BoundViewCache<?> rtlListCache = rtlListRecycler.boundCacheForTest();
 
         // Under horizontal logical RTL, physical +32 advances toward higher positions while
         // keeping every drawn cell strictly intersecting the viewport (no boundary-touching cell).
@@ -491,8 +490,7 @@ public final class BoundViewCacheIntegrationTest {
         final AbstractAdapterView<?, ?> carouselHost = carousel;
         final LayoutManager<?> carouselLayout = carouselHost.sceneLayout();
         final AdapterViewManager carouselRecycler = carouselLayout.getAdapterViewManager();
-        final BoundViewCache<?> carouselCache =
-                ReflectionHelpers.getField(carouselRecycler, "mBoundCache");
+        final BoundViewCache<?> carouselCache = carouselRecycler.boundCacheForTest();
 
         // Capture each card view as it enters so we can assert exact view identity on reversal.
         final List<View> observedCards = new ArrayList<>();
@@ -720,7 +718,7 @@ public final class BoundViewCacheIntegrationTest {
         assertThat(asyncAdapter.getCount()).isEqualTo(30);
         assertThat(asyncRecycler.getAdapterCount()).isEqualTo(30);
         assertThat(triggerRow.mEvents).contains("unbind");
-        final List<?> asyncBoundAfterGrow = ReflectionHelpers.getField(asyncRecycler, "mBound");
+        final List<?> asyncBoundAfterGrow = asyncRecycler.boundEntriesForTest();
         assertThat(asyncBoundAfterGrow.size()).isLessThanOrEqualTo(2);
         assertThat(boundPositions(asyncRecycler)).contains(27);
 
@@ -738,7 +736,7 @@ public final class BoundViewCacheIntegrationTest {
         trimRecycler.recycleDetached(r2);
         r0.mOnUnbind = () -> trimRecycler.setItemViewCacheSize(1);
         trimRecycler.recycleDetached(r3);
-        final List<?> boundAfterShrink = ReflectionHelpers.getField(trimRecycler, "mBound");
+        final List<?> boundAfterShrink = trimRecycler.boundEntriesForTest();
         assertThat(boundAfterShrink).hasSize(1);
 
         // Re-entrant setAdapter inside invalidateBoundViews must not have its new Ghost wiped.
@@ -747,7 +745,7 @@ public final class BoundViewCacheIntegrationTest {
         invRecycler.setItemViewCacheSize(2);
         final LifecycleRow invRow = (LifecycleRow) invRecycler.getView(parent, 7, 0, 0);
         invRecycler.recycleDetached(invRow);
-        final BoundViewCache<?> invCache = ReflectionHelpers.getField(invRecycler, "mBoundCache");
+        final BoundViewCache<?> invCache = invRecycler.boundCacheForTest();
         invRow.mOnUnbind =
                 () -> {
                     invRecycler.setAdapter(new LifecycleRowsAdapter(50, false));
@@ -903,7 +901,7 @@ public final class BoundViewCacheIntegrationTest {
 
         recycler.invalidateBoundViews();
 
-        final BoundViewCache<?> boundCache = ReflectionHelpers.getField(recycler, "mBoundCache");
+        final BoundViewCache<?> boundCache = recycler.boundCacheForTest();
         assertThat(boundPositions(recycler)).isEmpty();
         assertThat(boundCache.ghostSize()).isZero();
     }
@@ -969,7 +967,7 @@ public final class BoundViewCacheIntegrationTest {
         final AbstractAdapterView<?, ?> host = list;
         final LayoutManager<?> layout = host.sceneLayout();
         final AdapterViewManager recycler = layout.getAdapterViewManager();
-        final BoundViewCache<?> boundCache = ReflectionHelpers.getField(recycler, "mBoundCache");
+        final BoundViewCache<?> boundCache = recycler.boundCacheForTest();
 
         // 1. Re-entrant scrollToPositionWithOffset inside applyPendingJump preserves the new
         // landing zone rather than wiping it in applyPendingJump's finally block.
@@ -1026,7 +1024,7 @@ public final class BoundViewCacheIntegrationTest {
         assertThat(layout.adjacentPosition(-ITEM_EXTENT)).isEqualTo(12);
         layout.prefetchAdjacent(-ITEM_EXTENT, Long.MAX_VALUE);
         assertThat(boundPositions(recycler)).contains(12);
-        final List<?> boundEntries = ReflectionHelpers.getField(recycler, "mBound");
+        final List<?> boundEntries = recycler.boundEntriesForTest();
         View prefetched12 = null;
         for (final Object entry : boundEntries) {
             final int pos = ReflectionHelpers.getField(entry, "mPosition");
@@ -1132,7 +1130,7 @@ public final class BoundViewCacheIntegrationTest {
     }
 
     private static List<Integer> boundPositions(final AdapterViewManager recycler) {
-        final List<?> bound = ReflectionHelpers.getField(recycler, "mBound");
+        final List<?> bound = recycler.boundEntriesForTest();
         final List<Integer> positions = new ArrayList<>(bound.size());
         for (final Object entry : bound) {
             positions.add(ReflectionHelpers.getField(entry, "mPosition"));

@@ -7,11 +7,16 @@ import android.view.MotionEvent;
 import android.view.View;
 
 final class NestedDrag {
+    static final int FLING_CONSUMED_BY_PARENT = 0;
+    static final int FLING_LOCAL = 1;
+    static final int FLING_SHARED = 2;
+
     private final AbstractAdapterView<?, ?> mView;
     private final boolean mVertical;
     private final int[] mConsumed = new int[2];
     private final int[] mOffset = new int[2];
     private NestedFlingConnection mFlingConnection;
+    private NestedTouchConnection mTouchConnection;
     private Fling mFling;
     private MotionEvent mObservedEvent;
     private Touch mTouch = new Touch(0);
@@ -45,16 +50,22 @@ final class NestedDrag {
         return mView.hasNestedScrollingParent();
     }
 
+    boolean hasFlingConnection() {
+        return mFlingConnection != null
+                && mView.isNestedScrollingEnabled()
+                && mView.isAttachedToWindow();
+    }
+
     boolean wasParentConsumedThisGesture() {
         return mParentConsumedThisGesture;
     }
 
     boolean coalesceDragIfEligible() {
-        return mView.coalesceTouchDragFrame();
+        return mView.mTouchCoordinator.coalesceTouchDragFrame();
     }
 
     void flushPendingCoalescedDrag() {
-        mView.flushPendingCoalescedDrag();
+        mView.mTouchCoordinator.flushPendingCoalescedDrag();
     }
 
     boolean observe(final AdapterViewInitializer<?> initializer, final MotionEvent event) {
@@ -105,7 +116,7 @@ final class NestedDrag {
                 vertical ? 0 : distance, vertical ? distance : 0, mConsumed, mOffset);
         if (mConsumed[0] != 0 || mConsumed[1] != 0 || mOffset[0] != 0 || mOffset[1] != 0) {
             mParentConsumedThisGesture = true;
-            mView.clearDragPredictionOnNestedConsumption();
+            mView.mTouchCoordinator.clearDragPredictionOnNestedConsumption();
         }
         accumulateOffset(touch);
         return distance - mConsumed[vertical ? 1 : 0];
@@ -114,7 +125,7 @@ final class NestedDrag {
     void applyDrag(final int distance, final boolean nested) {
         final boolean vertical = isVertical();
         final Touch touch = mTouch;
-        final int applied = mView.layoutTouchDrag();
+        final int applied = mView.mFramePipeline.layoutTouchDrag();
         if (touch.mEnded) return;
         final int consumed = clampConsumption(distance, applied);
         final int remainder = distance - consumed;
@@ -122,8 +133,30 @@ final class NestedDrag {
             mView.edges().pull(remainder, mObservedEvent);
             return;
         }
+        final NestedTouchConnection touchConn = activeTouchConnection();
         mOffset[0] = 0;
         mOffset[1] = 0;
+        if (touchConn != null) {
+            mConsumed[0] = 0;
+            mConsumed[1] = 0;
+            final boolean dispatched =
+                    touchConn.dispatchNestedTouchScroll(
+                            vertical ? 0 : consumed,
+                            vertical ? consumed : 0,
+                            vertical ? 0 : remainder,
+                            vertical ? remainder : 0,
+                            mOffset,
+                            mConsumed);
+            final int parentTaken = mConsumed[vertical ? 1 : 0];
+            final int residual = remainder - clampConsumption(remainder, parentTaken);
+            if (dispatched && (parentTaken != 0 || mOffset[0] != 0 || mOffset[1] != 0)) {
+                mParentConsumedThisGesture = true;
+                mView.mTouchCoordinator.clearDragPredictionOnNestedConsumption();
+            }
+            if (residual != 0 && !touch.mEnded) mView.edges().pull(residual, mObservedEvent);
+            accumulateOffset(touch);
+            return;
+        }
         final boolean dispatched =
                 mView.dispatchNestedScroll(
                         vertical ? 0 : consumed,
@@ -133,10 +166,18 @@ final class NestedDrag {
                         mOffset);
         if (dispatched && (remainder != 0 || mOffset[0] != 0 || mOffset[1] != 0)) {
             mParentConsumedThisGesture = true;
-            mView.clearDragPredictionOnNestedConsumption();
+            mView.mTouchCoordinator.clearDragPredictionOnNestedConsumption();
         }
         if (!dispatched && !touch.mEnded) mView.edges().pull(remainder, mObservedEvent);
         accumulateOffset(touch);
+    }
+
+    private NestedTouchConnection activeTouchConnection() {
+        if (mTouchConnection != null) return mTouchConnection;
+        if (mFlingConnection instanceof NestedTouchConnection) {
+            return (NestedTouchConnection) mFlingConnection;
+        }
+        return null;
     }
 
     private void accumulateOffset(final Touch touch) {
@@ -150,26 +191,71 @@ final class NestedDrag {
         mFlingConnection = connection;
     }
 
-    boolean startFling() {
-        stopFling();
-        if (mFlingConnection == null
-                || !mView.isNestedScrollingEnabled()
-                || !mView.isAttachedToWindow()) return false;
-        final int axis = isVertical() ? View.SCROLL_AXIS_VERTICAL : View.SCROLL_AXIS_HORIZONTAL;
-        mFling = new Fling(mFlingConnection);
-        return mFling.start(axis);
+    void setTouchConnection(final NestedTouchConnection connection) {
+        mTouchConnection = connection;
     }
 
+    boolean startFling() {
+        return startFlingInternal(false, 0f, 0f, 0);
+    }
+
+    private boolean startFlingInternal(
+            final boolean deferPostFling, final float postX, final float postY, final int axis) {
+        stopFling();
+        if (!hasFlingConnection()) return false;
+        final int flingAxis =
+                axis != 0
+                        ? axis
+                        : (isVertical() ? View.SCROLL_AXIS_VERTICAL : View.SCROLL_AXIS_HORIZONTAL);
+        final Fling fling = new Fling(mFlingConnection);
+        if (deferPostFling) fling.setDeferredPostFling(postX, postY, flingAxis);
+        mFling = fling;
+        if (!fling.start(flingAxis)) {
+            if (mFling == fling) mFling = null;
+            return false;
+        }
+        return true;
+    }
+
+    /** Stops an active nested fling due to interruption (does not emit deferred post-fling). */
     void stopFling() {
         final Fling fling = mFling;
         mFling = null;
         if (fling != null) fling.stop();
     }
 
+    /**
+     * Completes an active nested fling naturally, closing {@code TYPE_NON_TOUCH} and emitting any
+     * deferred {@code dispatchNestedFling(..., true)} so parents such as Material 3 {@code
+     * TopAppBarScrollBehavior} settle cleanly after the fling finishes.
+     */
+    void completeFling() {
+        final Fling fling = mFling;
+        mFling = null;
+        if (fling == null) return;
+        final boolean shouldDispatch = fling.mDeferPostFling && fling.mAccepted && !fling.mStopped;
+        final float postX = fling.mPostFlingX;
+        final float postY = fling.mPostFlingY;
+        final int axis = fling.mAxis;
+        fling.stop();
+        if (!shouldDispatch || !mView.isNestedScrollingEnabled() || !mView.isAttachedToWindow()) {
+            return;
+        }
+        final boolean hadParent = mView.hasNestedScrollingParent();
+        final boolean reopened = !hadParent && axis != 0 && mView.startNestedScroll(axis);
+        try {
+            if (hadParent || reopened) {
+                mView.dispatchNestedFling(postX, postY, true);
+            }
+        } finally {
+            if (reopened) mView.stopNestedScroll();
+        }
+    }
+
     void beforeFlingLayout(final Animation animation, final AdapterAnimator.State state) {
         if (mFling == null || !mFling.mAccepted) return;
         if (state == AdapterAnimator.State.flinging) mFling.beforeLayout(animation);
-        else stopFling();
+        else completeFling();
     }
 
     boolean deferFlingStop() {
@@ -179,11 +265,49 @@ final class NestedDrag {
     }
 
     boolean afterFlingLayout(final int offered, final int applied, final int velocity) {
-        if (mFling != null && mFling.mFrame)
+        if (mFling != null && mFling.mFrame) {
             return mFling.afterLayout(applied, mView.edges(), velocity);
-        if (velocity > 0)
+        }
+        if (velocity > 0) {
             mView.edges().absorb(offered - clampConsumption(offered, -applied), velocity);
+        }
         return false;
+    }
+
+    int prepareFling(final float velocityX, final float velocityY) {
+        final boolean vertical = isVertical();
+        final float x = vertical ? 0f : -velocityX;
+        final float y = vertical ? -velocityY : 0f;
+        final int axis = vertical ? View.SCROLL_AXIS_VERTICAL : View.SCROLL_AXIS_HORIZONTAL;
+        final boolean hasParent = mView.hasNestedScrollingParent();
+        if (hasParent && mView.dispatchNestedPreFling(x, y)) return FLING_CONSUMED_BY_PARENT;
+        if (hasFlingConnection() && startFlingInternal(hasParent, x, y, axis)) return FLING_SHARED;
+        final float velocity = vertical ? y : x;
+        final int direction = Float.compare(velocity, 0f);
+        final boolean childCanFling = mView.canScrollInDirection(direction);
+        if (hasParent) {
+            mView.dispatchNestedFling(x, y, childCanFling);
+            if (!childCanFling) return FLING_CONSUMED_BY_PARENT;
+        }
+        return FLING_LOCAL;
+    }
+
+    boolean offerFling(final float velocityX, final float velocityY) {
+        final boolean vertical = isVertical();
+        final float x = vertical ? 0 : -velocityX;
+        final float y = vertical ? -velocityY : 0;
+        if (mView.dispatchNestedPreFling(x, y)) return true;
+        final float velocity = vertical ? y : x;
+        final int direction = Float.compare(velocity, 0);
+        final boolean childCanFling = mView.canScrollInDirection(direction);
+        mView.dispatchNestedFling(x, y, childCanFling);
+        return !childCanFling;
+    }
+
+    static int clampConsumption(final int offered, final int taken) {
+        return offered > 0
+                ? Math.max(0, Math.min(offered, taken))
+                : Math.min(0, Math.max(offered, taken));
     }
 
     /** A stream can end while an Android parent or scroll listener is handling its event. */
@@ -208,6 +332,10 @@ final class NestedDrag {
         boolean mStopped;
         boolean mFrame;
         boolean mChildStopped;
+        boolean mDeferPostFling;
+        float mPostFlingX;
+        float mPostFlingY;
+        int mAxis;
         int mOffered;
         int mRemaining;
 
@@ -215,7 +343,15 @@ final class NestedDrag {
             mParent = parent;
         }
 
+        void setDeferredPostFling(final float x, final float y, final int axis) {
+            mDeferPostFling = true;
+            mPostFlingX = x;
+            mPostFlingY = y;
+            mAxis = axis;
+        }
+
         boolean start(final int axis) {
+            mAxis = axis;
             mAccepted = mParent.start(axis);
             if (mStopped && mAccepted) mParent.stop();
             return mAccepted && !mStopped;
@@ -224,6 +360,7 @@ final class NestedDrag {
         void stop() {
             mStopped = true;
             mFrame = false;
+            mDeferPostFling = false;
             if (mAccepted) mParent.stop();
         }
 
@@ -253,23 +390,5 @@ final class NestedDrag {
             }
             return mChildStopped && mOffered == consumed;
         }
-    }
-
-    static int clampConsumption(final int offered, final int taken) {
-        return offered > 0
-                ? Math.max(0, Math.min(offered, taken))
-                : Math.min(0, Math.max(offered, taken));
-    }
-
-    boolean offerFling(final float velocityX, final float velocityY) {
-        final boolean vertical = isVertical();
-        final float x = vertical ? 0 : -velocityX;
-        final float y = vertical ? -velocityY : 0;
-        if (mView.dispatchNestedPreFling(x, y)) return true;
-        final float velocity = vertical ? y : x;
-        final int direction = Float.compare(velocity, 0);
-        final boolean childCanFling = mView.canScrollInDirection(direction);
-        mView.dispatchNestedFling(x, y, childCanFling);
-        return !childCanFling;
     }
 }

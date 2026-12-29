@@ -5,7 +5,6 @@ package mobi.parchment.widget.adapterview;
 
 import android.view.View;
 import android.view.ViewGroup;
-import mobi.parchment.widget.adapterview.gridpatternview.GridPatternLayoutManager;
 
 /** Translates animator queries and gesture distances into layout-manager axis coordinates. */
 public class LayoutManagerBridge {
@@ -72,9 +71,47 @@ public class LayoutManagerBridge {
 
     boolean hasPatternFlingTarget() {
         return mLayoutManager != null
-                && mLayoutManager.getClass() == GridPatternLayoutManager.class
+                && mLayoutManager.usesDecelerateFlingSettle()
                 && mLayoutManager.usesViewportTiles()
                 && mLayoutManager.hasFlingSnapPosition();
+    }
+
+    void onFlingStarted(final float launchVelocityPxPerSec) {
+        if (mLayoutManager != null) mLayoutManager.notifyHostFlingStarted(launchVelocityPxPerSec);
+    }
+
+    Object adapterToken() {
+        return mLayoutManager == null ? null : mLayoutManager.hostAdapter();
+    }
+
+    int adapterCount() {
+        return mLayoutManager == null ? 0 : mLayoutManager.getAdapterCount();
+    }
+
+    int bindingGeneration() {
+        return mLayoutManager == null ? 0 : mLayoutManager.bindingGeneration();
+    }
+
+    int findStableId(final long id, final int previous) {
+        if (mLayoutManager == null) return LayoutManager.INVALID_POSITION;
+        return mLayoutManager.getAdapterViewManager().findStableIdPrimitive(id, previous);
+    }
+
+    void beginStableSeek(final SnapAlignment alignment) {
+        if (mLayoutManager == null) return;
+        mLayoutManager.cancelReveal();
+        mLayoutManager.clearPendingJump();
+        mLayoutManager.setSeekLine(alignment);
+    }
+
+    void clearStableSeekLine() {
+        if (mLayoutManager != null) mLayoutManager.setSeekLine(null);
+    }
+
+    void finishStableSeek(final int position) {
+        if (mLayoutManager == null) return;
+        mLayoutManager.setSeekLine(null);
+        mLayoutManager.selectStableSeekTarget(position);
     }
 
     /**

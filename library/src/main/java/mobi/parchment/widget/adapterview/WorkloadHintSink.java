@@ -58,4 +58,12 @@ public interface WorkloadHintSink {
         }
         notifyWorkloadIncrease(false, true, Reason.PROGRAMMATIC_JUMP);
     }
+
+    /**
+     * Convenience overload notifying the sink of an upcoming GPU-heavy rendering burst with an
+     * unspecified duration.
+     */
+    default void notifyGpuWorkloadIncrease() {
+        notifyGpuWorkloadIncrease(true, 0L);
+    }
 }

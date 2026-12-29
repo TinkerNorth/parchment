@@ -394,7 +394,7 @@ public final class JumpCacheLayoutManagerTest {
         }
         assertThat(types).containsExactlyInAnyOrder(0, 1, 1);
         final AdapterViewManager recycler = mGrid.getLayoutManager().getAdapterViewManager();
-        final List<?> retained = ReflectionHelpers.getField(recycler, "mBound");
+        final List<?> retained = recycler.boundEntriesForTest();
         assertThat(retained).hasSize(1);
         final int retainedType = ReflectionHelpers.getField(retained.get(0), "mType");
         assertThat(retainedType).isZero();
@@ -403,8 +403,8 @@ public final class JumpCacheLayoutManagerTest {
 
     private void assertRetainedBudget(final int budget) {
         final AdapterViewManager recycler = mGrid.getLayoutManager().getAdapterViewManager();
-        final List<?> bound = ReflectionHelpers.getField(recycler, "mBound");
-        final List<?> pools = ReflectionHelpers.getField(recycler, "mScrap");
+        final List<?> bound = recycler.boundEntriesForTest();
+        final List<?> pools = recycler.scrapPoolsForTest();
         int detached = bound.size();
         for (final Object pool : pools) {
             final Collection<?> scrap = ReflectionHelpers.getField(pool, "mViews");

@@ -5,7 +5,7 @@ package mobi.parchment.widget.adapterview;
 
 // Android walks the live observer list backwards. Removing two observers in a callback can
 // leave it reading past the end, so the layout and its attached view share one registration.
-final class LayoutObserver extends ItemUpdateObserver {
+final class LayoutObserver extends ItemUpdateObserver implements SharedDataSetObserverHost {
     private final LayoutManager<?> mLayout;
     private final AdapterViewManager mManager;
     private ItemUpdateObserver mHost;
@@ -22,6 +22,16 @@ final class LayoutObserver extends ItemUpdateObserver {
         updateRegistration();
     }
 
+    @Override
+    public boolean ownsSharedObserver(final AdapterViewManager manager) {
+        return mManager == manager;
+    }
+
+    @Override
+    public void setSharedObserverListening(final boolean listening) {
+        setListening(listening);
+    }
+
     void setHost(final ItemUpdateObserver host) {
         mHost = host;
         mAttachment++;
@@ -29,8 +39,7 @@ final class LayoutObserver extends ItemUpdateObserver {
     }
 
     private void updateRegistration() {
-        AdapterViewManager.ObserverAccess.setRegistered(
-                mManager, this, mListening || mHost != null);
+        mManager.setRawDataSetObserverRegistered(this, mListening || mHost != null);
     }
 
     @Override

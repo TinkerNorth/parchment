@@ -410,8 +410,8 @@ public final class ParallaxPipelinePerformanceTest {
         host(plane).placeScene(0, 0, false, true, 100);
         assertPositions(plane, 0, 1, 2);
         final LayoutManager<?> layout = plane.sceneLayout();
-        final List<?> scratchAfterFirst = ReflectionHelpers.getField(layout, "mPassiveScratch");
-        final List<?> outgoingAfterFirst = ReflectionHelpers.getField(layout, "mPassiveOutgoing");
+        final List<?> scratchAfterFirst = layout.passiveScratchForTest();
+        final List<?> outgoingAfterFirst = layout.passiveOutgoingForTest();
         assertThat(scratchAfterFirst).isNotNull();
         assertThat(outgoingAfterFirst).isNotNull().isEmpty();
         assertAllNull(scratchAfterFirst);
@@ -428,8 +428,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertPositions(plane, 2, 3, 4);
 
         // Scratch containers are reused across frames with zero retained references.
-        final List<?> scratchAfterLoop = ReflectionHelpers.getField(layout, "mPassiveScratch");
-        final List<?> outgoingAfterLoop = ReflectionHelpers.getField(layout, "mPassiveOutgoing");
+        final List<?> scratchAfterLoop = layout.passiveScratchForTest();
+        final List<?> outgoingAfterLoop = layout.passiveOutgoingForTest();
         assertThat(scratchAfterLoop).isSameAs(scratchAfterFirst);
         assertThat(outgoingAfterLoop).isSameAs(outgoingAfterFirst);
         assertThat(outgoingAfterFirst).isEmpty();
@@ -459,8 +459,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(listenerCalls[0]).isPositive();
         assertThat(plane.getChildCount()).isZero();
         assertThat(detachedViews(plane)).isEmpty();
-        assertThat((List<?>) ReflectionHelpers.getField(layout, "mPassiveOutgoing")).isEmpty();
-        assertAllNull(ReflectionHelpers.getField(layout, "mPassiveScratch"));
+        assertThat(layout.passiveOutgoingForTest()).isEmpty();
+        assertAllNull(layout.passiveScratchForTest());
 
         // Re-entrant adapter replacement inside getView mid-placeScene drops the stale frame
         // with zero leaked views or detached entries.
@@ -473,8 +473,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(plane.getAdapter()).isSameAs(replacement);
         assertThat(plane.getChildCount()).isZero();
         assertThat(detachedViews(plane)).isEmpty();
-        assertThat((List<?>) ReflectionHelpers.getField(layout, "mPassiveOutgoing")).isEmpty();
-        assertAllNull(ReflectionHelpers.getField(layout, "mPassiveScratch"));
+        assertThat(layout.passiveOutgoingForTest()).isEmpty();
+        assertAllNull(layout.passiveScratchForTest());
 
         // Exception thrown mid-placeScene after temporarily detaching an outgoing view still
         // finalizes all detached views and clears scratch state in finally.
@@ -488,8 +488,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(detachedViews(plane)).isEmpty();
         assertThat(exitingBeforeThrow.isAttachedToWindow()).isFalse();
         assertThat(exitingBeforeThrow.getParent()).isNull();
-        assertThat((List<?>) ReflectionHelpers.getField(layout, "mPassiveOutgoing")).isEmpty();
-        assertAllNull(ReflectionHelpers.getField(layout, "mPassiveScratch"));
+        assertThat(layout.passiveOutgoingForTest()).isEmpty();
+        assertAllNull(layout.passiveScratchForTest());
         mRoot.removeView(plane);
     }
 
@@ -598,8 +598,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(plane.getChildCount()).isZero();
         assertThat(detachedViews(plane)).isEmpty();
         assertThat(attachedEntries(plane)).isEmpty();
-        assertThat((List<?>) ReflectionHelpers.getField(layout, "mPassiveOutgoing")).isEmpty();
-        assertAllNull(ReflectionHelpers.getField(layout, "mPassiveScratch"));
+        assertThat(layout.passiveOutgoingForTest()).isEmpty();
+        assertAllNull(layout.passiveScratchForTest());
         host(plane).placeScene(4, -45, false, true, 100);
         assertPositions(plane, 4, 0, 1, 2);
         assertThat(plane.getChildAt(0).getTop()).isEqualTo(-45);
@@ -616,8 +616,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(plane.getChildCount()).isZero();
         assertThat(detachedViews(plane)).isEmpty();
         assertThat(attachedEntries(plane)).isEmpty();
-        assertThat((List<?>) ReflectionHelpers.getField(layout, "mPassiveOutgoing")).isEmpty();
-        assertAllNull(ReflectionHelpers.getField(layout, "mPassiveScratch"));
+        assertThat(layout.passiveOutgoingForTest()).isEmpty();
+        assertAllNull(layout.passiveScratchForTest());
         host(plane).placeScene(1, -45, false, true, 100);
         assertPositions(plane, 1, 2, 3, 4);
         assertThat(plane.getChildAt(0).getTop()).isEqualTo(-45);
@@ -632,8 +632,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(plane.getChildCount()).isZero();
         assertThat(detachedViews(plane)).isEmpty();
         assertThat(attachedEntries(plane)).isEmpty();
-        assertThat((List<?>) ReflectionHelpers.getField(layout, "mPassiveOutgoing")).isEmpty();
-        assertAllNull(ReflectionHelpers.getField(layout, "mPassiveScratch"));
+        assertThat(layout.passiveOutgoingForTest()).isEmpty();
+        assertAllNull(layout.passiveScratchForTest());
         host(plane).placeScene(0, -45, false, true, 100);
         assertPositions(plane, 0, 1, 2, 3);
         assertThat(plane.getChildAt(0).getTop()).isEqualTo(-45);
@@ -754,8 +754,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(detachedViews(background)).isEmpty();
         assertThat(attachedEntries(background)).isEmpty();
         assertThat(boundCache(background)).isEmpty();
-        final List<?> scratch = ReflectionHelpers.getField(layout, "mPassiveScratch");
-        final List<?> outgoing = ReflectionHelpers.getField(layout, "mPassiveOutgoing");
+        final List<?> scratch = layout.passiveScratchForTest();
+        final List<?> outgoing = layout.passiveOutgoingForTest();
         assertThat(scratch).isNull();
         assertThat(outgoing).isNull();
         for (final LifecycleCard card : cards) {
@@ -1188,20 +1188,21 @@ public final class ParallaxPipelinePerformanceTest {
     }
 
     private static List<?> detachedViews(final AbstractAdapterView<?, ?> view) {
-        return ReflectionHelpers.getField(view, "mDetachedViews");
+        return view.detachedViewsForTest();
     }
 
     private static Map<?, ?> attachedEntries(final AbstractAdapterView<?, ?> view) {
-        return ReflectionHelpers.getField(view.sceneLayout().getAdapterViewManager(), "mAttached");
+        final Object cache =
+                ReflectionHelpers.getField(view.sceneLayout().getAdapterViewManager(), "mCache");
+        return ReflectionHelpers.getField(cache, "mAttached");
     }
 
     private static List<?> boundCache(final AbstractAdapterView<?, ?> view) {
-        return ReflectionHelpers.getField(view.sceneLayout().getAdapterViewManager(), "mBound");
+        return view.sceneLayout().getAdapterViewManager().boundEntriesForTest();
     }
 
     private static List<?> viewportEntries(final AbstractAdapterView<?, ?> view) {
-        return ReflectionHelpers.getField(
-                view.sceneLayout().getAdapterViewManager(), "mViewportEntries");
+        return view.sceneLayout().getAdapterViewManager().viewportEntriesForTest();
     }
 
     private static int poolSize(final SharedRowPool pool) {
@@ -1210,8 +1211,7 @@ public final class ParallaxPipelinePerformanceTest {
     }
 
     private static int scrapSize(final AbstractAdapterView<?, ?> view, final int viewType) {
-        final List<?> pools =
-                ReflectionHelpers.getField(view.sceneLayout().getAdapterViewManager(), "mScrap");
+        final List<?> pools = view.sceneLayout().getAdapterViewManager().scrapPoolsForTest();
         final ArrayDeque<?> views = ReflectionHelpers.getField(pools.get(viewType), "mViews");
         return views.size();
     }

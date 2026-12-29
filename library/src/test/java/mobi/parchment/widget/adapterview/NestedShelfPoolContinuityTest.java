@@ -1480,9 +1480,9 @@ public final class NestedShelfPoolContinuityTest {
         final ObserverTrackingCardAdapter adapterZero = adapters.get(0);
         final ObserverTrackingCardAdapter adapterOne = adapters.get(1);
         assertThat(adapterZero.mActiveObservers)
-                .containsExactly(LayoutManager.ObserverAccess.get(host(shelfZero).sceneLayout()));
+                .containsExactly(host(shelfZero).sceneLayout().sharedObserver());
         assertThat(adapterOne.mActiveObservers)
-                .containsExactly(LayoutManager.ObserverAccess.get(host(shelfOne).sceneLayout()));
+                .containsExactly(host(shelfOne).sceneLayout().sharedObserver());
 
         // Scroll both shelfZero and shelfOne offscreen into outer mBound.
         host(outer).scrollForInput(-(CARD_HEIGHT * 2 + 16));
@@ -1494,10 +1494,10 @@ public final class NestedShelfPoolContinuityTest {
         // CachedBoundDataSetObserver remains until invalidation.
         assertThat(adapterZero.mActiveObservers)
                 .hasSize(1)
-                .doesNotContain(LayoutManager.ObserverAccess.get(host(shelfZero).sceneLayout()));
+                .doesNotContain(host(shelfZero).sceneLayout().sharedObserver());
         assertThat(adapterOne.mActiveObservers)
                 .hasSize(1)
-                .doesNotContain(LayoutManager.ObserverAccess.get(host(shelfOne).sceneLayout()));
+                .doesNotContain(host(shelfOne).sceneLayout().sharedObserver());
 
         // 1) notifyDataSetChanged while preserved must not trigger layout requests while detached,
         // must unregister the cached observer, and must rebuild cleanly with fresh data on
@@ -1520,7 +1520,7 @@ public final class NestedShelfPoolContinuityTest {
         assertThat(shelfZero.getChildCount()).isGreaterThan(0);
         assertThat(shelfZero.getChildAt(0).getTag()).isEqualTo(90_000L);
         assertThat(adapterZero.mActiveObservers)
-                .containsExactly(LayoutManager.ObserverAccess.get(host(shelfZero).sceneLayout()));
+                .containsExactly(host(shelfZero).sceneLayout().sharedObserver());
     }
 
     @Test

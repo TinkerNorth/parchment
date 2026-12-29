@@ -461,7 +461,7 @@ public final class RowLifecycleTest {
         final ListView<Rows> host = new ListView<>(activity);
         activity.setContentView(host, new FrameLayout.LayoutParams(200, 200));
         final AbstractAdapterView<?, ?> hostView = host;
-        recycler.setDetachedHost(hostView);
+        recycler.setLifecycleHook(hostView.hostPort());
 
         final Row row = (Row) recycler.getView(host, 0, 0, 0);
         hostView.addViewInAdapterView(row, 0, new ViewGroup.LayoutParams(200, 50));
