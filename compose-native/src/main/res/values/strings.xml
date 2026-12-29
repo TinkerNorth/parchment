@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: Apache-2.0
+  Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+-->
+<resources>
+    <string name="parchment_compose_page_indicator_description">Page %1$d of %2$d</string>
+    <string name="parchment_compose_move_earlier">Move earlier</string>
+    <string name="parchment_compose_move_later">Move later</string>
+    <string name="parchment_compose_swipe_start">Swipe start</string>
+    <string name="parchment_compose_swipe_end">Swipe end</string>
+    <string name="parchment_compose_card_deck_dismiss_left">Dismiss left</string>
+    <string name="parchment_compose_card_deck_dismiss_right">Dismiss right</string>
+    <string name="parchment_compose_card_deck_dismiss_up">Dismiss up</string>
+    <string name="parchment_compose_card_deck_dismiss_down">Dismiss down</string>
+    <string name="parchment_compose_card_deck_undo">Undo</string>
+    <string name="parchment_compose_card_deck_bring_to_front">Bring to front</string>
+    <string name="parchment_compose_accordion_expanded">Expanded</string>
+    <string name="parchment_compose_accordion_collapsed">Collapsed</string>
+    <string name="parchment_compose_zoom_in">Zoom in</string>
+    <string name="parchment_compose_zoom_out">Zoom out</string>
+    <plurals name="parchment_compose_selected_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+</resources>

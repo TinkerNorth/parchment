@@ -3,6 +3,7 @@
 
 package mobi.parchment.engine;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -45,6 +46,18 @@ final class ParallaxMappingKernel {
         }
 
         @Override
+        public boolean equals(final Object other) {
+            return this == other
+                    || (other instanceof PositionalMapping
+                            && Arrays.equals(mPositions, ((PositionalMapping) other).mPositions));
+        }
+
+        @Override
+        public int hashCode() {
+            return Arrays.hashCode(mPositions);
+        }
+
+        @Override
         public boolean usesKeys() {
             return false;
         }
@@ -67,10 +80,24 @@ final class ParallaxMappingKernel {
     }
 
     private static final class KeyedMapping implements ParallaxProjectionEngine.SceneMapping {
+        private static final int HASH_MULTIPLIER = 31;
+
         private final Map<Long, Long> mKeys;
 
         KeyedMapping(final Map<Long, Long> keys) {
             mKeys = keys;
+        }
+
+        @Override
+        public boolean equals(final Object other) {
+            return this == other
+                    || (other instanceof KeyedMapping
+                            && mKeys.equals(((KeyedMapping) other).mKeys));
+        }
+
+        @Override
+        public int hashCode() {
+            return HASH_MULTIPLIER * mKeys.hashCode();
         }
 
         @Override

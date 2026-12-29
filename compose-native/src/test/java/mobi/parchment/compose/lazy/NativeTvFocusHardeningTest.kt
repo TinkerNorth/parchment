@@ -63,8 +63,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
+import mobi.parchment.compose.lazy.internal.focus.KeyboardNav
+import mobi.parchment.compose.lazy.internal.focus.StickyInsetBringIntoViewSpec
+import mobi.parchment.compose.lazy.internal.layout.PatternLayoutController
 import mobi.parchment.widget.adapterview.ItemAspectRatios
-import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.ParallaxOptions
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import org.junit.Assert.assertEquals
@@ -326,17 +329,32 @@ public class NativeTvFocusHardeningTest {
 
     @Test
     public fun tvRemoteKeyClassificationThrottlingAndSoundEffectsWork() {
-        assertEquals(NAV_ACTION_PAGE_FORWARD, classifyParchmentNavigationKey(Key.ChannelDown, KeyEventType.KeyDown))
-        assertEquals(NAV_ACTION_PAGE_BACKWARD, classifyParchmentNavigationKey(Key.ChannelUp, KeyEventType.KeyDown))
-        assertEquals(NAV_ACTION_PAGE_FORWARD, classifyParchmentNavigationKey(Key.ButtonR1, KeyEventType.KeyDown))
-        assertEquals(NAV_ACTION_PAGE_BACKWARD, classifyParchmentNavigationKey(Key.ButtonL1, KeyEventType.KeyDown))
-        assertEquals(NAV_ACTION_NONE, classifyParchmentNavigationKey(Key.ChannelDown, KeyEventType.KeyUp))
+        assertEquals(
+            KeyboardNav.NAV_ACTION_PAGE_FORWARD,
+            KeyboardNav.classifyNavigationKey(Key.ChannelDown, KeyEventType.KeyDown),
+        )
+        assertEquals(
+            KeyboardNav.NAV_ACTION_PAGE_BACKWARD,
+            KeyboardNav.classifyNavigationKey(Key.ChannelUp, KeyEventType.KeyDown),
+        )
+        assertEquals(
+            KeyboardNav.NAV_ACTION_PAGE_FORWARD,
+            KeyboardNav.classifyNavigationKey(Key.ButtonR1, KeyEventType.KeyDown),
+        )
+        assertEquals(
+            KeyboardNav.NAV_ACTION_PAGE_BACKWARD,
+            KeyboardNav.classifyNavigationKey(Key.ButtonL1, KeyEventType.KeyDown),
+        )
+        assertEquals(
+            KeyboardNav.NAV_ACTION_NONE,
+            KeyboardNav.classifyNavigationKey(Key.ChannelDown, KeyEventType.KeyUp),
+        )
 
-        assertFalse(shouldThrottleNavigationRepeat(NAV_ACTION_PAGE_FORWARD, 0, 100L, 90L))
-        assertTrue(shouldThrottleNavigationRepeat(NAV_ACTION_PAGE_FORWARD, 1, 150L, 100L))
-        assertFalse(shouldThrottleNavigationRepeat(NAV_ACTION_PAGE_FORWARD, 1, 250L, 100L))
-        assertTrue(shouldThrottleNavigationRepeat(NAV_ACTION_HOME, 1, 9_999L, 100L))
-        assertTrue(shouldThrottleNavigationRepeat(NAV_ACTION_END, 1, 9_999L, 100L))
+        assertFalse(KeyboardNav.shouldThrottleRepeat(KeyboardNav.NAV_ACTION_PAGE_FORWARD, 0, 100L, 90L))
+        assertTrue(KeyboardNav.shouldThrottleRepeat(KeyboardNav.NAV_ACTION_PAGE_FORWARD, 1, 150L, 100L))
+        assertFalse(KeyboardNav.shouldThrottleRepeat(KeyboardNav.NAV_ACTION_PAGE_FORWARD, 1, 250L, 100L))
+        assertTrue(KeyboardNav.shouldThrottleRepeat(KeyboardNav.NAV_ACTION_HOME, 1, 9_999L, 100L))
+        assertTrue(KeyboardNav.shouldThrottleRepeat(KeyboardNav.NAV_ACTION_END, 1, 9_999L, 100L))
     }
 
     @Test
@@ -364,7 +382,7 @@ public class NativeTvFocusHardeningTest {
             val sem = checkNotNull(state.targetResolver as? ParchmentSemantics)
             assertEquals(
                 SoundEffectConstants.NAVIGATION_DOWN,
-                resolveNavigationSoundEffect(sem, NAV_ACTION_PAGE_FORWARD, LayoutDirection.Ltr),
+                KeyboardNav.resolveSoundEffect(sem, KeyboardNav.NAV_ACTION_PAGE_FORWARD, LayoutDirection.Ltr),
             )
             assertTrue(req0.requestFocus())
             host.stepFrames(2)
@@ -790,7 +808,7 @@ private fun verifyCircularCarouselWrap() {
         fm = LocalFocusManager.current
         val cardW = with(LocalDensity.current) { 300.toDp() }
         LazyParchmentCarousel(
-            preset = MaskedCarouselView.Preset.CENTERED_HERO,
+            preset = ParchmentCarouselPreset.CENTERED_HERO,
             preferredCardWidth = cardW,
             state = state,
             options = ParchmentCarouselOptions(circular = true),

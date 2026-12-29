@@ -124,23 +124,6 @@ public fun Modifier.parchmentSlotDecoration(
         this.then(SlotDecorationElement(state, itemIndex, itemKey, decoration))
     }
 
-internal fun computeSlotDecorationState(
-    state: ParchmentState,
-    itemIndex: Int,
-    itemKey: Long,
-    isFocused: Boolean,
-    isRtl: Boolean,
-): ParchmentSlotDecorationState {
-    val pose = ParchmentMotionPose.compute(state.layoutInfo, itemIndex, reducedMotion = false, isRtl = isRtl)
-    return ParchmentSlotDecorationState(
-        index = itemIndex,
-        key = itemKey,
-        progress = pose?.normalizedProgress ?: 0f,
-        isFocused = isFocused,
-        visibleFraction = pose?.visibleFraction ?: 0f,
-    )
-}
-
 private class SlotDecorationElement(
     private val state: ParchmentState,
     private val itemIndex: Int,

@@ -3,7 +3,6 @@
 
 package mobi.parchment.showcase
 
-import android.view.ViewGroup
 import android.widget.Adapter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,9 +73,11 @@ import mobi.parchment.compose.lazy.LazyParchmentPager
 import mobi.parchment.compose.lazy.LazyParchmentPattern
 import mobi.parchment.compose.lazy.LazyParchmentShelf
 import mobi.parchment.compose.lazy.ParchmentCarouselOptions
+import mobi.parchment.compose.lazy.ParchmentCarouselPreset
 import mobi.parchment.compose.lazy.ParchmentGridCells
 import mobi.parchment.compose.lazy.ParchmentIndicatorColors
 import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
+import mobi.parchment.compose.lazy.ParchmentItemExtentProvider
 import mobi.parchment.compose.lazy.ParchmentPageIndicator
 import mobi.parchment.compose.lazy.ParchmentPattern
 import mobi.parchment.compose.lazy.ParchmentPrefetchConfig
@@ -100,7 +101,6 @@ import mobi.parchment.widget.adapterview.ItemAspectRatios
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 
 private const val STUDIO_SPACING_NONE_DP: Int = 0
 private const val STUDIO_SPACING_SM_DP: Int = 8
@@ -148,18 +148,16 @@ private data class StudioControlCallbacks(
 @Immutable
 private class StudioExtentProvider(
     private val extentPx: Int,
-) : ItemExtentProvider {
+) : ParchmentItemExtentProvider {
     override fun getItemExtent(
         position: Int,
-        viewport: ViewGroup?,
         vertical: Boolean,
     ): Int = extentPx
 
     override fun getItemExtentPrefix(
-        exclusiveEnd: Int,
-        viewport: ViewGroup?,
+        count: Int,
         vertical: Boolean,
-    ): Long = exclusiveEnd.toLong() * extentPx.toLong()
+    ): Long = count.toLong() * extentPx.toLong()
 }
 
 @Stable
@@ -1004,7 +1002,7 @@ private object StudioNativeParts {
                 }
             LazyParchmentCarousel(
                 modifier = carouselMod,
-                preset = MaskedCarouselView.Preset.CENTERED_HERO,
+                preset = ParchmentCarouselPreset.CENTERED_HERO,
                 preferredCardWidth = STUDIO_CAROUSEL_CARD_DP.dp,
                 state = state,
                 spacing = config.spacingDp.dp,

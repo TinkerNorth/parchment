@@ -76,13 +76,14 @@ public final class RecyclerUpcomingMedia {
             if (!pattern.mediaPositions(mHost, direction, this)) return false;
             for (int i = 0; i < mCount; i++) {
                 final int position = mPositions[i];
-                final PatternGeometry.Tile tile = pattern.mediaTile(position);
+                final int width = pattern.mediaTileWidth(position);
+                final int height = pattern.mediaTileHeight(position);
                 final long id = adapter.getItemId(position);
                 if (mHost.getAdapter() != adapter
                         || mHost.getLayoutManager() != manager
                         || mHost.hasPendingAdapterUpdates()
                         || version != pattern.itemVersion()) return false;
-                MediaForecastBridge.offer(sink, position, id, tile.mWidth, tile.mHeight);
+                MediaForecastBridge.offer(sink, position, id, width, height);
             }
             return true;
         }

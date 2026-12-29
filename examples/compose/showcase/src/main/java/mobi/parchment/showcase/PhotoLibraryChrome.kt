@@ -61,6 +61,7 @@ import mobi.parchment.compose.ParchmentCarousel
 import mobi.parchment.compose.ParchmentCarouselController
 import mobi.parchment.compose.ParchmentItemCallbacks
 import mobi.parchment.compose.lazy.ParchmentBackReturnState
+import mobi.parchment.compose.lazy.ParchmentCarouselPreset
 import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
 import mobi.parchment.compose.lazy.ParchmentMorphMode
 import mobi.parchment.compose.lazy.maskClipFade
@@ -105,13 +106,14 @@ internal enum class PhotoToolbarAction {
 
 internal enum class PhotoCarouselPreset(
     val preset: MaskedCarouselView.Preset,
+    val nativePreset: ParchmentCarouselPreset,
     val label: String,
 ) {
-    CENTERED_HERO(MaskedCarouselView.Preset.CENTERED_HERO, "Centered Hero"),
-    HERO(MaskedCarouselView.Preset.HERO, "Hero"),
-    MULTI_BROWSE(MaskedCarouselView.Preset.MULTI_BROWSE, "Multi-Browse"),
-    UNCONTAINED(MaskedCarouselView.Preset.UNCONTAINED, "Uncontained"),
-    FULL_SCREEN(MaskedCarouselView.Preset.FULL_SCREEN, "Full Screen"),
+    CENTERED_HERO(MaskedCarouselView.Preset.CENTERED_HERO, ParchmentCarouselPreset.CENTERED_HERO, "Centered Hero"),
+    HERO(MaskedCarouselView.Preset.HERO, ParchmentCarouselPreset.HERO, "Hero"),
+    MULTI_BROWSE(MaskedCarouselView.Preset.MULTI_BROWSE, ParchmentCarouselPreset.MULTI_BROWSE, "Multi-Browse"),
+    UNCONTAINED(MaskedCarouselView.Preset.UNCONTAINED, ParchmentCarouselPreset.UNCONTAINED, "Uncontained"),
+    FULL_SCREEN(MaskedCarouselView.Preset.FULL_SCREEN, ParchmentCarouselPreset.FULL_SCREEN, "Full Screen"),
     ;
 
     val code: String

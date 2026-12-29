@@ -32,6 +32,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 import kotlin.math.abs
 
 private const val HASH_MULTIPLIER = 31
@@ -73,34 +74,6 @@ public class ParchmentPlaybackFocusConfig(
     public val hysteresisFraction: Float = DEFAULT_PLAYBACK_HYSTERESIS_FRACTION,
     public val preferFocusedItem: Boolean = true,
 ) {
-    /**
-     * Binary-compatibility constructor for callers compiled before [preferFocusedItem] was added.
-     *
-     * @param minVisibleFraction minimum visible fraction in `(0f, 1f]`
-     * @param targetFocusFraction normalized focal line along the main viewport axis in `[0f, 1f]`
-     * @param maxScrollVelocityPxPerSec maximum scroll speed in pixels per second
-     * @param dwellMillis nonnegative stabilization delay in milliseconds
-     * @param hysteresisFraction normalized distance advantage in `[0f, 1f]`
-     */
-    @Deprecated(
-        message = "Binary compatibility constructor for callers compiled before preferFocusedItem was added.",
-        level = DeprecationLevel.HIDDEN,
-    )
-    public constructor(
-        minVisibleFraction: Float = DEFAULT_PLAYBACK_MIN_VISIBLE_FRACTION,
-        targetFocusFraction: Float = DEFAULT_PLAYBACK_TARGET_FOCUS_FRACTION,
-        maxScrollVelocityPxPerSec: Float = DEFAULT_PLAYBACK_MAX_VELOCITY_PX_PER_SEC,
-        dwellMillis: Long = DEFAULT_PLAYBACK_DWELL_MILLIS,
-        hysteresisFraction: Float = DEFAULT_PLAYBACK_HYSTERESIS_FRACTION,
-    ) : this(
-        minVisibleFraction = minVisibleFraction,
-        targetFocusFraction = targetFocusFraction,
-        maxScrollVelocityPxPerSec = maxScrollVelocityPxPerSec,
-        dwellMillis = dwellMillis,
-        hysteresisFraction = hysteresisFraction,
-        preferFocusedItem = true,
-    )
-
     init {
         require(minVisibleFraction.isFinite() && minVisibleFraction > 0f && minVisibleFraction <= 1f) {
             "minVisibleFraction must be finite and within (0f, 1f]."
@@ -550,17 +523,10 @@ internal class VelocitySampleTracker {
     }
 }
 
-private fun resolvePlaybackSnapshot(state: ParchmentState): ParchmentSnapshot? =
-    when (val resolver = state.targetResolver) {
-        is ListLayoutController -> resolver.currentProvider
-        is GridLayoutController -> resolver.currentProvider
-        is SpatialGridController -> resolver.currentProvider
-        is PagerLayoutController -> resolver.currentProvider
-        is PatternLayoutController -> resolver.currentProvider
-        is CarouselLayoutController -> resolver.currentProvider
-        is ParchmentSnapshot -> resolver
-        else -> null
-    }
+private fun resolvePlaybackSnapshot(state: ParchmentState): ParchmentSnapshot? {
+    val resolver = state.targetResolver
+    return resolver?.activeSnapshot ?: (resolver as? ParchmentSnapshot)
+}
 
 private suspend fun runPlaybackFocusCollection(
     state: ParchmentState,
@@ -745,7 +711,8 @@ private fun scanPlayableCandidates(
 ): PlaybackScanResult {
     val vertical = info.orientation == Orientation.Vertical
     val viewportMain = if (vertical) info.viewportSize.height else info.viewportSize.width
-    val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
+    val mirrored =
+        CircularVirtualSpace.isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
     val effectiveFraction = if (mirrored) 1f - config.targetFocusFraction else config.targetFocusFraction
     val focusPoint = viewportMain.toFloat() * effectiveFraction
     var bestEligible: PlaybackCandidate? = null

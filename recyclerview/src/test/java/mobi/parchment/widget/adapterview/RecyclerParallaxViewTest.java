@@ -436,6 +436,73 @@ public final class RecyclerParallaxViewTest {
         assertThat(freeStart).isNotEqualTo(7);
     }
 
+    @Test
+    public void hardwarePreDrawDeduplicatesRedundantOnPreDrawAndResetsWhenDisabled() {
+        mount(true, false);
+        assertThat(start(background(0))).isEqualTo(7);
+
+        // Scroll foreground without dispatching VTO pre-draw yet; background has not moved.
+        mRecycler.scrollBy(0, 54);
+        assertThat(start(background(0))).isEqualTo(7);
+
+        // Hardware pre-draw syncs foreground pose once immediately.
+        mStage.syncForegroundBeforePreDraw();
+        assertThat(start(background(1))).isEqualTo(51);
+
+        // Scroll again before the same frame's VTO onPreDraw fires: the deduplicated onPreDraw
+        // consumes the hardware-synced latch without double-syncing, and the next frame's
+        // onPreDraw syncs normally.
+        mRecycler.scrollBy(0, 108);
+        drawFrame();
+        assertThat(start(background(1))).isEqualTo(51);
+        drawFrame();
+        assertThat(start(background(2))).isEqualTo(51);
+
+        // Disabling hardware background plane immediately clears the latch so the next onPreDraw
+        // syncs without missing a frame.
+        mStage.syncForegroundBeforePreDraw();
+        mStage.setHardwareBackgroundPlaneEnabled(false);
+        mRecycler.scrollBy(0, -162);
+        drawFrame();
+        assertThat(start(background(0))).isEqualTo(7);
+    }
+
+    @Test
+    public void reparentingAndDetachingRemovesPreDrawObserverCleanlyWithoutLeaking() {
+        mount(true, false);
+        assertThat(start(background(0))).isEqualTo(7);
+
+        // Repeated detach/reattach cycles must remove pre-draw observers cleanly from live
+        // ViewTreeObserver instances and leave zero ghost listeners after final detach.
+        for (int cycle = 0; cycle < 4; cycle++) {
+            mRoot.removeView(mStage);
+            final int bindsBefore = mScenes.mBinds;
+            mRoot.getViewTreeObserver().dispatchOnPreDraw();
+            assertThat(mScenes.mBinds).isEqualTo(bindsBefore);
+            mRoot.addView(mStage, new FrameLayout.LayoutParams(120, 240));
+            layout();
+            assertThat(start(background(0))).isEqualTo(7);
+        }
+
+        // Move stage into a fresh Activity window (different ViewTreeObserver) and verify both the
+        // old window's observer and the new window's observer after detach perform zero work.
+        mRoot.removeView(mStage);
+        final Activity secondActivity = Robolectric.buildActivity(Activity.class).setup().get();
+        final FrameLayout secondRoot = new FrameLayout(secondActivity);
+        secondActivity.setContentView(secondRoot);
+        secondRoot.addView(mStage, new FrameLayout.LayoutParams(120, 240));
+        layout();
+        mLayout.scrollToPosition(5);
+        layout();
+        assertThat(start(background(5))).isEqualTo(7);
+
+        secondRoot.removeView(mStage);
+        final int bindsAfterDetach = mScenes.mBinds;
+        mRoot.getViewTreeObserver().dispatchOnPreDraw();
+        secondRoot.getViewTreeObserver().dispatchOnPreDraw();
+        assertThat(mScenes.mBinds).isEqualTo(bindsAfterDetach);
+    }
+
     private static final class RemovePlanes implements Runnable {
         final RecyclerParallaxView mStage;
 

@@ -12,6 +12,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
+import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
+import mobi.parchment.compose.lazy.internal.core.ParchmentPrefetcher
+import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
+import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
+import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -204,24 +209,51 @@ public class ParchmentCoreStateTest {
         val density = Density(density = 2f)
         val padding = PaddingValues(start = 10.dp, top = 20.dp, end = 30.dp, bottom = 40.dp)
 
-        val verticalLtr = density.resolveContentPadding(padding, Orientation.Vertical, LayoutDirection.Ltr, false)
+        val verticalLtr =
+            LayoutPlacementCore.resolveContentPadding(
+                density,
+                padding,
+                Orientation.Vertical,
+                LayoutDirection.Ltr,
+                false,
+            )
         assertEquals(40, verticalLtr.beforePx)
         assertEquals(80, verticalLtr.afterPx)
         assertEquals(20, verticalLtr.crossStartPx)
         assertEquals(60, verticalLtr.crossEndPx)
 
-        val verticalReversed = density.resolveContentPadding(padding, Orientation.Vertical, LayoutDirection.Ltr, true)
+        val verticalReversed =
+            LayoutPlacementCore.resolveContentPadding(
+                density,
+                padding,
+                Orientation.Vertical,
+                LayoutDirection.Ltr,
+                true,
+            )
         assertEquals(80, verticalReversed.beforePx)
         assertEquals(40, verticalReversed.afterPx)
 
-        val horizontalRtl = density.resolveContentPadding(padding, Orientation.Horizontal, LayoutDirection.Rtl, false)
+        val horizontalRtl =
+            LayoutPlacementCore.resolveContentPadding(
+                density,
+                padding,
+                Orientation.Horizontal,
+                LayoutDirection.Rtl,
+                false,
+            )
         assertEquals(20, horizontalRtl.beforePx)
         assertEquals(60, horizontalRtl.afterPx)
         assertEquals(40, horizontalRtl.crossStartPx)
         assertEquals(80, horizontalRtl.crossEndPx)
 
         val horizontalRtlReversed =
-            density.resolveContentPadding(padding, Orientation.Horizontal, LayoutDirection.Rtl, true)
+            LayoutPlacementCore.resolveContentPadding(
+                density,
+                padding,
+                Orientation.Horizontal,
+                LayoutDirection.Rtl,
+                true,
+            )
         assertEquals(60, horizontalRtlReversed.beforePx)
         assertEquals(20, horizontalRtlReversed.afterPx)
     }

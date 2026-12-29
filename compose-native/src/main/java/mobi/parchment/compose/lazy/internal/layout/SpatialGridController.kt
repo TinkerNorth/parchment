@@ -1,0 +1,325 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose.lazy.internal.layout
+
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
+import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.GraphicsContext
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.CoroutineScope
+import mobi.parchment.compose.lazy.ParchmentAxisConfig
+import mobi.parchment.compose.lazy.ParchmentLayoutInfo
+import mobi.parchment.compose.lazy.ParchmentSnapshot
+import mobi.parchment.compose.lazy.ParchmentState
+import mobi.parchment.compose.lazy.PatternItemProvider
+import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
+import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
+import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
+import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
+import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
+import mobi.parchment.compose.lazy.internal.focus.FocusNav
+import mobi.parchment.engine.SpatialIndexEngine
+
+internal class SpatialGridController(
+    state: ParchmentState,
+    private val providerState: State<PatternItemProvider>,
+    scope: CoroutineScope,
+    graphicsContext: GraphicsContext?,
+) : BaseParchmentLayoutController(state, scope, graphicsContext) {
+    private var config: SpatialGridConfig? = null
+    private var flags: SpatialGridFlags = SpatialGridFlags(PaddingValues(), false, false, false, false)
+    private var engine: SpatialIndexEngine? by mutableStateOf(null)
+    private var surfaceCache: SpatialSurfaceCache? = null
+    private var pendingSilentShift: Long = 0L
+    private var lastPaddingTotalPx: Int = 0
+    private var lastMeasureCommandGeneration: Int = 0
+    private var extraFocusStart: Int = -1
+    private var extraFocusEndExclusive: Int = -1
+
+    internal val currentSpatialEngine: SpatialIndexEngine?
+        get() = engine
+
+    val currentProvider: PatternItemProvider
+        get() = providerState.value
+
+    override val activeItemProvider: LazyLayoutItemProvider
+        get() = currentProvider
+
+    override val activeSnapshot: ParchmentSnapshot
+        get() = currentProvider
+
+    override val orientation: Orientation
+        get() = Orientation.Vertical
+
+    override val reverseLayout: Boolean
+        get() = flags.reverseLayout
+
+    override val lineCount: Int
+        get() = engine?.knownRowCount() ?: 0
+
+    override val breadthUnits: Int
+        get() = engine?.columnCount() ?: 1
+
+    fun sync(
+        nextConfig: SpatialGridConfig,
+        nextFlags: SpatialGridFlags,
+    ) {
+        val prevConfig = config
+        val prevFlags = flags
+        config = nextConfig
+        flags = nextFlags
+        val changed =
+            prevConfig != null &&
+                (!prevConfig.matchesLayout(nextConfig) || !prevFlags.matchesLayout(nextFlags))
+        if (changed) {
+            layoutConfigVersion++
+        }
+    }
+
+    override fun scrollOffsetForItem(
+        index: Int,
+        edgeFromPadding: Int,
+    ): Long? {
+        val current = engine
+        val count = currentProvider.itemCount
+        return when {
+            current == null -> null
+            count <= 0 -> 0L
+            else -> {
+                val bounded = index.coerceIn(0, count - 1)
+                val top = current.topOf(bounded, count)
+                val target = (top + edgeFromPadding.toLong()).coerceAtLeast(0L)
+                current.ensureThrough(target + measuredViewportExtent.toLong(), count)
+                val contentSpan = current.totalExtent() + lastPaddingTotalPx.toLong()
+                val rawMax = (contentSpan - measuredViewportExtent.toLong()).coerceAtLeast(0L)
+                val bound =
+                    if (current.packedCount() < count) {
+                        maxOf(state.scrollEngine.maximum, rawMax, target + measuredViewportExtent.toLong())
+                    } else {
+                        rawMax
+                    }
+                state.scrollEngine.updateBounds(bound)
+                target.coerceIn(0L, state.scrollEngine.maximum)
+            }
+        }
+    }
+
+    override fun canScrollToIndex(position: Int): Boolean = super.canScrollToIndex(position) && engine != null
+
+    override fun <T> searchBeyondBounds(
+        forward: Boolean,
+        focusedBounds: () -> Rect?,
+        maxSteps: Int,
+        block: (hasMoreContent: Boolean) -> T?,
+    ): T? {
+        val visible = state.layoutInfo.visibleItemsInfo
+        val count = currentProvider.itemCount
+        if (visible.isEmpty() || count <= 0) return null
+        val bandSize = (engine?.columnCount() ?: 1).coerceAtLeast(1)
+        val baseIndex = if (forward) visible.last().index else visible.first().index
+        return FocusNav.runBeyondBoundsFocusSearch(
+            host = state.scrollEngine.host,
+            maxSteps = maxSteps,
+            hasTarget = { step ->
+                if (forward) {
+                    baseIndex + 1 + (step - 1) * bandSize < count
+                } else {
+                    baseIndex - (step - 1) * bandSize > 0
+                }
+            },
+            onStep = { step ->
+                if (step == 0) {
+                    extraFocusStart = -1
+                    extraFocusEndExclusive = -1
+                } else if (forward) {
+                    val start = baseIndex + 1 + (step - 1) * bandSize
+                    extraFocusStart = start
+                    extraFocusEndExclusive = (start + bandSize).coerceAtMost(count)
+                } else {
+                    val end = baseIndex - (step - 1) * bandSize
+                    extraFocusStart = (end - bandSize).coerceAtLeast(0)
+                    extraFocusEndExclusive = end
+                }
+            },
+            block = block,
+        )
+    }
+
+    override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
+        check(layoutConfigVersion >= 0)
+        val currentConfig = checkNotNull(config)
+        val provider = currentProvider
+        val viewportSize = LayoutPlacementCore.resolveViewportSize(this, constraints, flags.isInspection)
+        val padding =
+            LayoutPlacementCore.resolveContentPadding(
+                this,
+                flags.contentPadding,
+                Orientation.Vertical,
+                layoutDirection,
+                flags.reverseLayout,
+            )
+        lastPaddingTotalPx = padding.beforePx + padding.afterPx
+        val breadth = (viewportSize.width - padding.crossTotalPx).coerceAtLeast(0)
+        measuredViewportExtent = if (breadth > 0) viewportSize.height else 0
+
+        if (measuredViewportExtent <= 0 || provider.itemCount == 0) {
+            val emptyInfo =
+                ParchmentLayoutInfo(
+                    emptyList(),
+                    0L,
+                    0L,
+                    0,
+                    viewportSize,
+                    ParchmentAxisConfig(Orientation.Vertical, flags.reverseLayout, padding.beforePx, padding.afterPx),
+                )
+            resetEmptyMeasure(provider, flags.animationsDisabled, emptyInfo)
+            return layout(viewportSize.width, viewportSize.height) {}
+        }
+
+        val frame = SpatialMeasureFrame(provider, viewportSize, padding, flags)
+        val indexEngine = ensureSpatialEngine(currentConfig, frame, breadth)
+        val queryOffset =
+            if (flags.clipToPadding) {
+                state.scrollEngine.offset
+            } else {
+                state.scrollEngine.offset - padding.beforePx.toLong()
+            }
+        val queryExtent =
+            if (flags.clipToPadding) {
+                (viewportSize.height - padding.beforePx - padding.afterPx).coerceAtLeast(0)
+            } else {
+                viewportSize.height
+            }
+        val visibleCount =
+            if (queryExtent > 0 && breadth > 0) {
+                indexEngine.queryVisible(queryOffset, queryOffset + queryExtent.toLong(), provider.itemCount)
+            } else {
+                0
+            }
+        return placeSpatialTiles(frame, indexEngine, visibleCount, queryOffset)
+    }
+
+    private fun ensureSpatialEngine(
+        currentConfig: SpatialGridConfig,
+        frame: SpatialMeasureFrame,
+        breadth: Int,
+    ): SpatialIndexEngine {
+        val cached = surfaceCache
+        val provider = frame.provider
+        val reusable = canReuseSpatialSurface(cached, currentConfig, provider, breadth)
+        val resolveResult: ExtentResolveResult
+        val built =
+            if (reusable) {
+                resolveResult = ExtentResolveResult(ExtentReuseMode.UNCHANGED)
+                checkNotNull(cached).engine
+            } else if (cached != null && isSameSpatialGeometry(cached, currentConfig, breadth)) {
+                resolveResult = updateCachedSpatialEngine(cached, provider)
+                val nextBoundary = PrependAnchorCore.capture(provider)
+                surfaceCache =
+                    SpatialSurfaceCache(
+                        engine = cached.engine,
+                        config = currentConfig,
+                        itemCount = provider.itemCount,
+                        snapshot = provider.snapshot,
+                        boundary = nextBoundary,
+                    )
+                cached.engine
+            } else {
+                resolveResult = ExtentResolveResult(ExtentReuseMode.REBUILT)
+                val created = buildSpatialEngine(currentConfig, breadth)
+                engine = created
+                surfaceCache =
+                    SpatialSurfaceCache(
+                        engine = created,
+                        config = currentConfig,
+                        itemCount = provider.itemCount,
+                        snapshot = provider.snapshot,
+                        boundary = PrependAnchorCore.capture(provider),
+                    )
+                created
+            }
+        pendingSilentShift = restoreSpatialOffset(state, frame, built, resolveResult)
+        return built
+    }
+
+    private fun updateCachedSpatialEngine(
+        cached: SpatialSurfaceCache,
+        provider: PatternItemProvider,
+    ): ExtentResolveResult {
+        val footerCount = PrependAnchorCore.detectAppendFooterCount(provider, cached.boundary, state.anchor)
+        if (footerCount >= 0) {
+            cached.engine.invalidateFrom((cached.itemCount - footerCount).coerceAtLeast(0))
+            return ExtentResolveResult(ExtentReuseMode.APPENDED)
+        }
+        val packed = PrependAnchorCore.detectPrependPacked(provider, cached.boundary, state.anchor)
+        cached.engine.invalidateFrom(0)
+        return if (packed >= 0L) {
+            ExtentResolveResult(
+                mode = ExtentReuseMode.PREPENDED,
+                prependedCount = PrependAnchorCore.unpackDelta(packed),
+                oldFirstId = PrependAnchorCore.unpackAnchorFirstId(packed, cached.boundary),
+                hasOldFirstId = true,
+                insertIndex = PrependAnchorCore.unpackInsertIndex(packed),
+            )
+        } else {
+            ExtentResolveResult(ExtentReuseMode.REBUILT)
+        }
+    }
+
+    private fun LazyLayoutMeasureScope.placeSpatialTiles(
+        frame: SpatialMeasureFrame,
+        indexEngine: SpatialIndexEngine,
+        visibleCount: Int,
+        queryOffset: Long,
+    ): MeasureResult {
+        val offset = state.scrollEngine.offset
+        val focusRange = if (extraFocusStart >= 0) extraFocusStart until extraFocusEndExclusive else IntRange.EMPTY
+        val pinned = FocusNav.collectPinnedIndices(state, this@SpatialGridController)
+        with(frame) {
+            measureVisibleSpatialTiles(indexEngine, visibleCount, queryOffset)
+            placeExtrasAndPinned(focusRange, pinned, indexEngine, queryOffset)
+        }
+        val firstPos = frame.firstPos
+        val firstTop = frame.firstTop
+        val lastPos = frame.lastPos
+
+        val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
+        val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
+        lastMeasureCommandGeneration = jumpGeneration
+        val isInitialBind = lastScrollOffset == null || programmaticJump
+        val scrollDelta = (lastScrollOffset?.let { offset - it } ?: 0L) - pendingSilentShift
+        pendingSilentShift = 0L
+        lastScrollOffset = offset
+        val clampedDelta = scrollDelta.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+        val shift = IntOffset(0, if (flags.reverseLayout) clampedDelta else -clampedDelta)
+        prepareAnimatorFrame(frame.provider, offset, shift, flags.animationsDisabled, frame.inputs)
+        recordSpatialState(state, frame, firstPos, firstTop, frame.infos)
+
+        if (!flags.isInspection && firstPos >= 0) {
+            val window =
+                PrefetchWindow(
+                    scrollDelta = state.scrollEngine.lastConsumedPixels,
+                    firstVisible = firstPos,
+                    lastVisible = lastPos,
+                    itemCount = frame.provider.itemCount,
+                    initialBind = isInitialBind,
+                )
+            prefetcher.update(window, state.prefetchConfig) { pos ->
+                indexEngine.tileConstraints(pos, frame.provider.itemCount)
+            }
+        }
+        return layout(frame.viewportSize.width, frame.viewportSize.height) {
+            LayoutPlacementCore.placeAnimatedItems(this, frame.placed, animator)
+        }
+    }
+}

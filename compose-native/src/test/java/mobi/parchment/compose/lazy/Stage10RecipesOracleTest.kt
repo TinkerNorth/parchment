@@ -23,10 +23,14 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import mobi.parchment.compose.lazy.internal.core.ListExtentSurface
+import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
+import mobi.parchment.compose.lazy.internal.motion.MultiLayerParallaxCache
+import mobi.parchment.compose.lazy.internal.motion.ParallaxSceneEntry
+import mobi.parchment.compose.lazy.internal.motion.ParallaxSurface
+import mobi.parchment.compose.lazy.internal.motion.PreparedParallaxLayer
+import mobi.parchment.compose.lazy.internal.motion.resolveLayerProjectionOffset
 import mobi.parchment.widget.adapterview.ParallaxOptions
-import mobi.parchment.widget.adapterview.ParallaxSceneEntry
-import mobi.parchment.widget.adapterview.ParallaxSurface
-import mobi.parchment.widget.adapterview.listview.ListExtentSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -221,11 +225,29 @@ public class Stage10RecipesOracleTest {
         val cache = MultiLayerParallaxCache()
         val fgStrip = cache.foregroundCache.resolve(viewportHeight = 400, gapPx = 0, entries = fgEntries)
         val skySurface =
-            cache.resolveLayerSurface(0, fgStrip, ParallaxPlaneConfig(400, 0, skyEntries), ParallaxOptions.DEFAULT)
+            cache.resolveLayerSurface(
+                0,
+                fgStrip,
+                400,
+                PreparedParallaxLayer(0, 0.0f, skyEntries, 0) {},
+                ParallaxOptions.DEFAULT,
+            )
         val ridgeSurface =
-            cache.resolveLayerSurface(1, fgStrip, ParallaxPlaneConfig(400, 0, ridgeEntries), ParallaxOptions.DEFAULT)
+            cache.resolveLayerSurface(
+                1,
+                fgStrip,
+                400,
+                PreparedParallaxLayer(1, 0.35f, ridgeEntries, 0) {},
+                ParallaxOptions.DEFAULT,
+            )
         val shoreSurface =
-            cache.resolveLayerSurface(2, fgStrip, ParallaxPlaneConfig(400, 0, shoreEntries), ParallaxOptions.DEFAULT)
+            cache.resolveLayerSurface(
+                2,
+                fgStrip,
+                400,
+                PreparedParallaxLayer(2, 0.70f, shoreEntries, 0) {},
+                ParallaxOptions.DEFAULT,
+            )
         assertEquals(3, cache.cachedLayerCount)
 
         verifyChromeScrollPhases(fgStrip.maximumScroll)
@@ -302,16 +324,22 @@ public class Stage10RecipesOracleTest {
         assertEquals(0L, skyOffset)
         assertEquals(280L, ridgeOffset)
         assertEquals(560L, shoreOffset)
-        assertFalse(requireNotNull(skySurface.resolve(skyOffset, reducedMotion = false)).isolated)
-        assertFalse(requireNotNull(ridgeSurface.resolve(ridgeOffset, reducedMotion = false)).isolated)
-        assertFalse(requireNotNull(shoreSurface.resolve(shoreOffset, reducedMotion = false)).isolated)
+        assertTrue(skySurface.resolve(skyOffset, reducedMotion = false))
+        assertFalse(skySurface.poseIsolated)
+        assertTrue(ridgeSurface.resolve(ridgeOffset, reducedMotion = false))
+        assertFalse(ridgeSurface.poseIsolated)
+        assertTrue(shoreSurface.resolve(shoreOffset, reducedMotion = false))
+        assertFalse(shoreSurface.poseIsolated)
 
         for (layer in layers.layers) {
             assertEquals(800L, resolveLayerProjectionOffset(800L, maxScroll, layer.depthFactor, reducedMotion = true))
         }
-        assertTrue(requireNotNull(skySurface.resolve(800L, reducedMotion = true)).isolated)
-        assertTrue(requireNotNull(ridgeSurface.resolve(800L, reducedMotion = true)).isolated)
-        assertTrue(requireNotNull(shoreSurface.resolve(800L, reducedMotion = true)).isolated)
+        assertTrue(skySurface.resolve(800L, reducedMotion = true))
+        assertTrue(skySurface.poseIsolated)
+        assertTrue(ridgeSurface.resolve(800L, reducedMotion = true))
+        assertTrue(ridgeSurface.poseIsolated)
+        assertTrue(shoreSurface.resolve(800L, reducedMotion = true))
+        assertTrue(shoreSurface.poseIsolated)
     }
 
     private fun verifyBackReturnLifecycle() {

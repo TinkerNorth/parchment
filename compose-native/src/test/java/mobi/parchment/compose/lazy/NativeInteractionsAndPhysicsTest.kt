@@ -11,8 +11,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import mobi.parchment.widget.adapterview.ScrollPhysicsSurface
-import mobi.parchment.widget.adapterview.SectionScrubber
+import mobi.parchment.engine.ScrollPhysicsEngine
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.WorkloadHintSink
 import org.junit.Assert.assertEquals
@@ -66,9 +65,9 @@ public class NativeInteractionsAndPhysicsTest {
     public fun sectionScrubberListValidatesOrderMapsPositionsAndMapsRailY() {
         val sections =
             ParchmentSectionList.of(
-                SectionScrubber.Section(1L, "A", 0),
-                SectionScrubber.Section(2L, "B", 10),
-                SectionScrubber.Section(3L, "C", 25),
+                ParchmentSection(1L, "A", 0),
+                ParchmentSection(2L, "B", 10),
+                ParchmentSection(3L, "C", 25),
             )
         assertEquals(0, sections.indexForPosition(0))
         assertEquals(0, sections.indexForPosition(9))
@@ -80,8 +79,8 @@ public class NativeInteractionsAndPhysicsTest {
 
         try {
             ParchmentSectionList.of(
-                SectionScrubber.Section(1L, "A", 10),
-                SectionScrubber.Section(2L, "B", 5),
+                ParchmentSection(1L, "A", 10),
+                ParchmentSection(2L, "B", 5),
             )
             fail("Expected decreasing section starts to fail")
         } catch (_: IllegalArgumentException) {
@@ -138,14 +137,14 @@ public class NativeInteractionsAndPhysicsTest {
 
     @Test
     public fun snapFlingPhysicsSettlesWithoutOvershootAndHonorsReducedMotion() {
-        val physics = ScrollPhysicsSurface()
-        val omega = physics.chooseSnapOmega(distancePx = 200.0, initialVelocityPxPerSec = 500.0, densityDpi = 320f)
+        val physics = ScrollPhysicsEngine()
+        val omega = ScrollPhysicsEngine.chooseSnapOmega(200.0, 500.0, 320f)
         physics.startCriticalSpring(
-            startOffset = 0.0,
-            targetOffset = 200.0,
-            initialVelocityPxPerSec = 500.0,
-            angularFrequencyRadPerSec = omega,
-            startNanos = 0L,
+            0.0,
+            200.0,
+            500.0,
+            omega,
+            0L,
         )
         var timeNanos = 0L
         while (!physics.isFinished()) {

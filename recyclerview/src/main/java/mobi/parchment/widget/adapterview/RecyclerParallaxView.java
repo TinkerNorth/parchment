@@ -26,6 +26,7 @@ public final class RecyclerParallaxView extends ParallaxStage {
     private long mRevision;
     private Installation mInstallation = new Installation();
     private boolean mDetached;
+    private boolean mSyncedByHardwarePreDraw;
 
     /**
      * Creates a parallax stage for a RecyclerView foreground and Parchment background.
@@ -138,6 +139,7 @@ public final class RecyclerParallaxView extends ParallaxStage {
     @Override
     public void setHardwareBackgroundPlaneEnabled(final boolean enabled) {
         checkThread();
+        if (!enabled) mSyncedByHardwarePreDraw = false;
         super.setHardwareBackgroundPlaneEnabled(enabled);
     }
 
@@ -169,6 +171,7 @@ public final class RecyclerParallaxView extends ParallaxStage {
 
     @Override
     void syncForegroundBeforePreDraw() {
+        mSyncedByHardwarePreDraw = true;
         mEvents.syncForeground();
     }
 
@@ -241,24 +244,54 @@ public final class RecyclerParallaxView extends ParallaxStage {
     }
 
     @Override
+    protected void onLayout(
+            final boolean changed,
+            final int left,
+            final int top,
+            final int right,
+            final int bottom) {
+        if (mRecycler != null && !mDetached && isAttachedToWindow()) {
+            startObserving();
+        }
+        super.onLayout(changed, left, top, right, bottom);
+    }
+
+    @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         mDetached = false;
+        mSyncedByHardwarePreDraw = false;
         if (mRecycler != null) startObserving();
     }
 
     private void startObserving() {
         observe(mRecycler.getAdapter());
-        if (mTree != null) return;
-        mTree = getViewTreeObserver();
-        mTree.addOnPreDrawListener(mEvents);
+        final ViewTreeObserver current = getViewTreeObserver();
+        if (mTree != null && mTree == current && mTree.isAlive()) return;
+        removePreDrawListener();
+        if (current != null && current.isAlive()) {
+            mTree = current;
+            current.addOnPreDrawListener(mEvents);
+        }
     }
 
     private void stopObserving() {
-        if (mTree != null && mTree.isAlive()) mTree.removeOnPreDrawListener(mEvents);
-        mTree = null;
+        removePreDrawListener();
         observe(null);
         mEvents.mLastFront = null;
+        mSyncedByHardwarePreDraw = false;
+    }
+
+    private void removePreDrawListener() {
+        final ViewTreeObserver stored = mTree;
+        mTree = null;
+        if (stored != null && stored.isAlive()) {
+            stored.removeOnPreDrawListener(mEvents);
+        }
+        final ViewTreeObserver current = getViewTreeObserver();
+        if (current != null && current != stored && current.isAlive()) {
+            current.removeOnPreDrawListener(mEvents);
+        }
     }
 
     @Override
@@ -419,6 +452,10 @@ public final class RecyclerParallaxView extends ParallaxStage {
 
         @Override
         public boolean onPreDraw() {
+            if (mSyncedByHardwarePreDraw) {
+                mSyncedByHardwarePreDraw = false;
+                return true;
+            }
             syncForeground();
             return true;
         }

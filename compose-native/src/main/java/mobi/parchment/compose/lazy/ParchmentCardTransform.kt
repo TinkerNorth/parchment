@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import mobi.parchment.compose.lazy.internal.core.StateFrameCache
+import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawElement
 import kotlin.math.abs
 
 private const val HASH_MULTIPLIER = 31
@@ -188,7 +190,7 @@ internal class CardTransformNode(
         val densityVal = if (isAttached) requireDensity().density else lastDensity
         val rtlVal = (if (isAttached) requireLayoutDirection() else lastLayoutDirection) == LayoutDirection.Rtl
         val signedDensity = encodeSignedDensity(densityVal, rtlVal)
-        val cache = state.scrollEngine.spatialEvalCache
+        val cache = resolveMotionFrameCache(state)
         val scope = cache.evaluateCached(info, item, currentPolicy, velocity, signedDensity)
         if (!scope.visible) {
             focusProperties.canFocus = false
@@ -225,7 +227,7 @@ internal class CardTransformNode(
                 } else {
                     val signedDensity = encodeSignedDensity(densityVal, rtlVal)
                     val scope =
-                        state.scrollEngine.spatialEvalCache.evaluateCached(info, item, current, velocity, signedDensity)
+                        resolveMotionFrameCache(state).evaluateCached(info, item, current, velocity, signedDensity)
                     resolved = scope.zIndex
                     isVisible = scope.visible
                 }
@@ -272,7 +274,7 @@ internal class CardTransformNode(
         } else {
             val signedDensity = encodeSignedDensity(density, rtlVal)
             val scope =
-                state.scrollEngine.spatialEvalCache.evaluateCached(info, item, currentPolicy, velocity, signedDensity)
+                resolveMotionFrameCache(state).evaluateCached(info, item, currentPolicy, velocity, signedDensity)
             CardTransformHelpers.applyScopeToLayer(this, scope, clipShape)
         }
     }
@@ -287,7 +289,7 @@ internal class CardTransformNode(
             if (item != null) {
                 val signedDensity = encodeSignedDensity(densityVal, rtlVal)
                 val scope =
-                    state.scrollEngine.spatialEvalCache.evaluateCached(
+                    resolveMotionFrameCache(state).evaluateCached(
                         info = info,
                         item = item,
                         policy = policy,
@@ -386,7 +388,15 @@ internal fun encodeSignedDensity(
     return if (isRtl) -safe else safe
 }
 
-internal class SpatialMotionFrameCache {
+internal fun resolveMotionFrameCache(state: ParchmentState): SpatialMotionFrameCache {
+    val existing = state.scrollEngine.motionFrameCache
+    if (existing is SpatialMotionFrameCache) return existing
+    val created = SpatialMotionFrameCache()
+    state.scrollEngine.motionFrameCache = created
+    return created
+}
+
+internal class SpatialMotionFrameCache : StateFrameCache {
     private var cachedInfo: ParchmentLayoutInfo? = null
     private var cachedVelocity: Float = Float.NaN
     private var count: Int = 0
@@ -429,7 +439,7 @@ internal class SpatialMotionFrameCache {
         return scope
     }
 
-    fun clear() {
+    override fun clear() {
         cachedInfo = null
         cachedVelocity = Float.NaN
         count = 0
