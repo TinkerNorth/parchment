@@ -53,6 +53,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Large lists now shift cached size adjustments after an insertion in logarithmic time. A shift that keeps all positions in range reuses the existing index without allocating.
+
 - Compose now updates readers when you change a host controller setting or replace the haptic controller on a native item gesture state. Previously, a reader could show the old value until another change triggered recomposition.
 - Native Compose playback and viewability trackers now evaluate the same layout they record, so a timer or focus change between two equal layouts cannot hide the return to the first layout. Scrolling also allocates less memory when tracking visible items.
 - Working-range observers now receive exits only for positions they entered, including when another callback changes the range. A listener added during layout waits for the settled range, and an exception during immediate subscription releases the listener.
