@@ -194,17 +194,17 @@ private fun LazyLayoutMeasureScope.pinParentHeader(
 }
 
 private class ResolvedStickyHeader(
-    val existingIndex: Int,
-    val primary: Placeable,
-    val extras: List<Placeable>?,
-    val width: Int,
-    val height: Int,
+    @JvmField val existingIndex: Int,
+    @JvmField val primary: Placeable,
+    @JvmField val extras: List<Placeable>?,
+    @JvmField val width: Int,
+    @JvmField val height: Int,
 )
 
 private class StickyHeaderBounds(
-    val headerPos: Int,
-    val nextBoundaryPos: Int,
-    val pinEdgePx: Int,
+    @JvmField val headerPos: Int,
+    @JvmField val nextBoundaryPos: Int,
+    @JvmField val pinEdgePx: Int,
 ) {
     fun LazyLayoutMeasureScope.resolve(pass: ListMeasurePass): ResolvedStickyHeader? {
         val existingIndex = pass.rows.indexOfFirst { it.position == headerPos }
