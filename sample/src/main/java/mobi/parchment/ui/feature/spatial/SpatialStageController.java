@@ -343,6 +343,8 @@ public final class SpatialStageController implements AutoCloseable {
     }
 
     private void applyMode(final SpatialMode mode, final boolean initial) {
+        // Removing the focused host can move focus to the first mode chip.
+        final boolean focusContent = mTvMode && (initial || !isFocusInChrome());
         mMode = mode;
         detachActiveHost();
         mControls.updateModeChips(mMode);
@@ -416,7 +418,10 @@ public final class SpatialStageController implements AutoCloseable {
         if (!initial) {
             host.refreshItemMotion();
         }
-        if (mTvMode && (initial || !isFocusInChrome())) {
+        if (focusContent) {
+            if (!initial) {
+                host.requestFocus();
+            }
             TvFocusHelper.requestInitialContentFocus(host);
         }
 
@@ -496,9 +501,14 @@ public final class SpatialStageController implements AutoCloseable {
                             : mSizing.dpPx(DECK_DEFAULT_HORIZONTAL_PAD_DP);
             ((SpatialHostViews.DeckHostView) mActiveHost).applyHorizontalPadding(horizontalPad);
         }
+        final boolean retainDeckFocus =
+                mTvMode && mMode == SpatialMode.CARD_DECK && !isFocusInChrome();
         mActiveAdapter.setCardDimensions(cardWidth, cardHeight);
         if (mMode == SpatialMode.CARD_DECK) {
             centerDeckTopCard();
+            if (retainDeckFocus) {
+                focusDeckTopCardAfterRelayout();
+            }
         }
         mActiveHost.refreshItemMotion();
     }
@@ -695,6 +705,8 @@ public final class SpatialStageController implements AutoCloseable {
         }
         if (count > 0) {
             host.getChildAt(0).requestFocus();
+        } else {
+            host.requestFocus();
         }
     }
 
@@ -879,7 +891,9 @@ public final class SpatialStageController implements AutoCloseable {
 
         @Override
         public void run() {
-            mOwner.requestTopDeckCardFocus(mHost);
+            if (!mOwner.isFocusInChrome()) {
+                mOwner.requestTopDeckCardFocus(mHost);
+            }
         }
     }
 }

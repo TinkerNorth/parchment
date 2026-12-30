@@ -191,11 +191,17 @@ public final class TvFocusHelper {
         private static final int MAX_RETRIES = 4;
 
         private final ViewGroup mHost;
+        private final boolean mHadFocus;
         private int mAttempts;
         private boolean mFinished;
 
         private InitialContentFocus(final ViewGroup host) {
             mHost = host;
+            mHadFocus = host.isAttachedToWindow() && host.hasFocus();
+        }
+
+        private boolean focusResolved() {
+            return (mHadFocus && !mHost.hasFocus()) || tryFocusPrimaryContent(mHost);
         }
 
         @Override
@@ -209,7 +215,7 @@ public final class TvFocusHelper {
                 final int oldTop,
                 final int oldRight,
                 final int oldBottom) {
-            if (!mFinished && tryFocusPrimaryContent(mHost)) {
+            if (!mFinished && focusResolved()) {
                 finish();
             }
         }
@@ -219,7 +225,7 @@ public final class TvFocusHelper {
             if (mFinished) {
                 return;
             }
-            if (tryFocusPrimaryContent(mHost) || ++mAttempts >= MAX_RETRIES) {
+            if (focusResolved() || ++mAttempts >= MAX_RETRIES) {
                 finish();
                 return;
             }

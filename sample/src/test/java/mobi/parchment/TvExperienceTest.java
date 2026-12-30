@@ -24,6 +24,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.inputmethod.EditorInfo;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -288,12 +289,161 @@ public final class TvExperienceTest {
     }
 
     @Test
+    public void channelSwitchFromPinnedPlateKeepsDeckActionsOnTopCard() {
+        try (final ActivityController<SpatialGalleryActivity> controller =
+                openSpatialGallery(SampleDestination.SPATIAL)) {
+            final SpatialGalleryActivity activity = controller.get();
+            dispatchKey(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(activity.activeHost().getPositionForView(activity.getCurrentFocus()))
+                    .isEqualTo(1);
+            dispatchKey(activity, KeyEvent.KEYCODE_DPAD_CENTER);
+            assertThat(activity.pinnedCount()).isEqualTo(1);
+
+            dispatchKey(activity, KeyEvent.KEYCODE_CHANNEL_DOWN);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(activity.currentMode()).isEqualTo(SpatialMode.CARD_DECK);
+            final SpatialHostViews.BaseSpatialHostView deck = activity.activeHost();
+            assertThat(deck.hasFocus()).isTrue();
+            assertThat(deck.getPositionForView(activity.getCurrentFocus())).isZero();
+            final int initialCount = activity.deckRemainingCount();
+            dispatchKey(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+            advanceDeck(activity.deckController());
+            assertThat(activity.deckRemainingCount()).isEqualTo(initialCount - 1);
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_B);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(activity.deckRemainingCount()).isEqualTo(initialCount);
+            assertThat(deck.getPositionForView(activity.getCurrentFocus())).isZero();
+            dispatchKey(activity, KeyEvent.KEYCODE_CHANNEL_UP);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(activity.currentMode()).isEqualTo(SpatialMode.COVER_FLOW_3D);
+            assertThat(activity.activeHost().getPositionForView(activity.getCurrentFocus()))
+                    .isZero();
+        }
+    }
+
+    @Test
+    public void shoulderSwitchFromModeStripKeepsFocusOnTheChosenChip() {
+        final SampleDestination deck = SampleDestination.spatial(SpatialMode.CARD_DECK);
+        try (final ActivityController<SpatialGalleryActivity> controller =
+                openSpatialGallery(deck)) {
+            final SpatialGalleryActivity activity = controller.get();
+            assertThat(activity.currentMode()).isEqualTo(SpatialMode.CARD_DECK);
+            assertThat(activity.activeHost().hasFocus())
+                    .as("Current focus %s", activity.getCurrentFocus())
+                    .isTrue();
+            assertThat(activity.activeHost().getPositionForView(activity.getCurrentFocus()))
+                    .isZero();
+            dispatchKey(activity, KeyEvent.KEYCODE_DPAD_UP);
+            final View chip = activity.findViewById(R.id.spatial_mode_deck);
+            assertThat(activity.getCurrentFocus()).isSameAs(chip);
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_L1);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(activity.currentMode()).isEqualTo(SpatialMode.HELIX_DEPTH);
+            assertThat(activity.getCurrentFocus()).isSameAs(chip);
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void spatialGalleryDownShelvesTheTopCardAndAdvertisesItsAction() {
+        try (final ActivityController<SpatialGalleryActivity> controller =
+                openSpatialGallery(SampleDestination.SPATIAL)) {
+            final SpatialGalleryActivity activity = controller.get();
+            assertThat(activity.activeHost().requestFocusFromTouch()).isTrue();
+            dispatchKey(activity, KeyEvent.KEYCODE_CHANNEL_DOWN);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(activity.activeHost().hasFocus()).isTrue();
+            final int initialCount = activity.deckRemainingCount();
+            dispatchKey(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+            advanceDeck(activity.deckController());
+            assertThat(activity.deckRemainingCount()).isEqualTo(initialCount - 1);
+            assertThat(activity.undoCount()).isEqualTo(1);
+            final TextView status = activity.findViewById(R.id.spatial_status);
+            assertThat(status.getText().toString()).contains("Shelved");
+            final TextView hint = activity.findViewById(R.id.tv_hint_text);
+            assertThat(hint.getText().toString()).contains("Shelve");
+            assertThat(hint.getLayout().getEllipsisCount(0)).isZero();
+        }
+    }
+
+    @Test
+    public void spatialGalleryFocusBeforeWindowAttachmentDoesNotCancelFirstCardFocus() {
+        final Context app = ApplicationProvider.getApplicationContext();
+        final FrameLayout root = new FrameLayout(app);
+        final FrameLayout host = new FrameLayout(app);
+        final View strip = new View(app);
+        root.addView(strip);
+        root.addView(host);
+        host.setFocusableInTouchMode(true);
+        strip.setFocusableInTouchMode(true);
+        assertThat(host.requestFocus()).isTrue();
+        TvFocusHelper.requestInitialContentFocus(host);
+        assertThat(strip.requestFocus()).isTrue();
+        final View card = new View(app);
+        card.setFocusableInTouchMode(true);
+        host.addView(card);
+        final int size = View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY);
+        root.measure(size, size);
+        root.layout(0, 0, 480, 480);
+        assertThat(root.findFocus()).isSameAs(card);
+    }
+
+    @Test
+    public void spatialGalleryConsecutiveChannelSwitchesBeforeLayoutKeepStageFocus() {
+        try (final ActivityController<SpatialGalleryActivity> controller =
+                openSpatialGallery(SampleDestination.SPATIAL)) {
+            final SpatialGalleryActivity activity = controller.get();
+            dispatchKey(activity, KeyEvent.KEYCODE_CHANNEL_DOWN);
+            dispatchKey(activity, KeyEvent.KEYCODE_CHANNEL_UP);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(activity.currentMode()).isEqualTo(SpatialMode.COVER_FLOW_3D);
+            assertThat(activity.activeHost().hasFocus()).isTrue();
+        }
+    }
+
+    @Test
+    public void spatialGalleryUpBeforeFirstDeckLayoutKeepsFocusOnTheModeStrip() {
+        try (final ActivityController<SpatialGalleryActivity> controller =
+                openSpatialGallery(SampleDestination.SPATIAL)) {
+            final SpatialGalleryActivity activity = controller.get();
+            dispatchKey(activity, KeyEvent.KEYCODE_CHANNEL_DOWN);
+            dispatchKey(activity, KeyEvent.KEYCODE_DPAD_UP);
+            final View chip = activity.findViewById(R.id.spatial_mode_deck);
+            assertThat(activity.getCurrentFocus()).isSameAs(chip);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(activity.getCurrentFocus()).isSameAs(chip);
+        }
+    }
+
+    @Test
+    public void spatialGalleryUpAfterUndoKeepsFocusOnTheModeStrip() {
+        try (final ActivityController<SpatialGalleryActivity> controller =
+                openSpatialGallery(SampleDestination.SPATIAL)) {
+            final SpatialGalleryActivity activity = controller.get();
+            dispatchKey(activity, KeyEvent.KEYCODE_CHANNEL_DOWN);
+            shadowOf(Looper.getMainLooper()).idle();
+            dispatchKey(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+            advanceDeck(activity.deckController());
+            assertThat(activity.undoCount()).isEqualTo(1);
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_B);
+            assertThat(activity.undoCount()).isZero();
+            dispatchKey(activity, KeyEvent.KEYCODE_DPAD_UP);
+            final View chip = activity.findViewById(R.id.spatial_mode_deck);
+            assertThat(activity.getCurrentFocus()).isSameAs(chip);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(activity.getCurrentFocus()).isSameAs(chip);
+        }
+    }
+
+    @Test
     public void spatialGalleryClampsWideDeckWidthCyclesModesWithShouldersAndSupportsDeckGamepad() {
         final ActivityController<SpatialGalleryActivity> controller =
                 Robolectric.buildActivity(SpatialGalleryActivity.class).setup();
         try {
             shadowOf(Looper.getMainLooper()).idle();
             final SpatialGalleryActivity activity = controller.get();
+            trackWindowFocus(activity);
             assertThat(activity.currentMode()).isEqualTo(SpatialMode.COVER_FLOW_3D);
 
             // S5a & S5c: Cold launch focuses Card 0 inside spatial_stage and applies 48dp/27dp
@@ -317,6 +467,7 @@ public final class TvExperienceTest {
             dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_R1);
             shadowOf(Looper.getMainLooper()).idle();
             assertThat(activity.currentMode()).isEqualTo(SpatialMode.CYLINDRICAL_WHEEL);
+            assertThat(activity.activeHost().hasFocus()).isTrue();
 
             dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_L1);
             shadowOf(Looper.getMainLooper()).idle();
@@ -904,6 +1055,37 @@ public final class TvExperienceTest {
             }
         }
         throw new AssertionError("Missing <uses-feature> declaration for " + featureName);
+    }
+
+    private static ActivityController<SpatialGalleryActivity> openSpatialGallery(
+            final SampleDestination destination) {
+        final Context app = ApplicationProvider.getApplicationContext();
+        final Intent intent = SampleNavigator.intent(app, destination);
+        final ActivityController<SpatialGalleryActivity> controller =
+                Robolectric.buildActivity(SpatialGalleryActivity.class, intent).setup();
+        shadowOf(Looper.getMainLooper()).idle();
+        trackWindowFocus(controller.get());
+        return controller;
+    }
+
+    // Robolectric keeps Activity.getCurrentFocus() separate from the window's focus.
+    private static void trackWindowFocus(final Activity activity) {
+        final View decor = activity.getWindow().getDecorView();
+        shadowOf(activity).setCurrentFocus(decor.findFocus());
+        decor.getViewTreeObserver().addOnGlobalFocusChangeListener(new WindowFocus(activity));
+    }
+
+    private static final class WindowFocus implements ViewTreeObserver.OnGlobalFocusChangeListener {
+        private final Activity mActivity;
+
+        WindowFocus(final Activity activity) {
+            mActivity = activity;
+        }
+
+        @Override
+        public void onGlobalFocusChanged(final View oldFocus, final View newFocus) {
+            shadowOf(mActivity).setCurrentFocus(newFocus);
+        }
     }
 
     private static final class EditorKeyRecorder implements View.OnKeyListener {
