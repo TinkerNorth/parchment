@@ -47,6 +47,7 @@ import mobi.parchment.widget.adapterview.listview.ListView;
 
 public final class CoastalCinemaActivity extends BaseSampleActivity {
     private static final String STATE_FEED = "feedState";
+    private static final String STATE_MANUAL_PAUSE = "manuallyPaused";
     private static final String STATE_OFFLINE = "offlineCache";
     private static final String STATE_PAGES = "loadedPages";
     private static final String STATE_IMPRESSIONS = "impressions";
@@ -201,6 +202,7 @@ public final class CoastalCinemaActivity extends BaseSampleActivity {
         super.onSaveInstanceState(outState);
         outState.putString(STATE_FEED, mFeedState.name());
         outState.putBoolean(STATE_OFFLINE, mOfflineCache);
+        outState.putBoolean(STATE_MANUAL_PAUSE, mManuallyPaused);
         outState.putInt(STATE_PAGES, mLoadedPages);
         outState.putInt(STATE_PREFETCH_COUNT, mPrefetchCount);
         outState.putBundle(STATE_SEEK, SampleBundleCodecs.saveSeek(mSeekCoalescer));
@@ -347,6 +349,7 @@ public final class CoastalCinemaActivity extends BaseSampleActivity {
                 CinemaFeedState.valueOf(
                         savedState.getString(STATE_FEED, CinemaFeedState.READY.name()));
         mOfflineCache = savedState.getBoolean(STATE_OFFLINE, false);
+        mManuallyPaused = savedState.getBoolean(STATE_MANUAL_PAUSE, false);
         mLoadedPages = Math.max(1, savedState.getInt(STATE_PAGES, 1));
         mPrefetchCount = Math.max(0, savedState.getInt(STATE_PREFETCH_COUNT, 0));
         SampleBundleCodecs.restoreSeek(mSeekCoalescer, savedState.getBundle(STATE_SEEK));
@@ -439,7 +442,6 @@ public final class CoastalCinemaActivity extends BaseSampleActivity {
         mActivePosition = AdapterView.INVALID_POSITION;
         mNextCandidatePosition = AdapterView.INVALID_POSITION;
         mScrollingTooFast = false;
-        mAdapter.updatePlaybackFocus(mList, mActivePosition, mNextCandidatePosition, false);
         renderAll();
     }
 
@@ -496,8 +498,6 @@ public final class CoastalCinemaActivity extends BaseSampleActivity {
         mActivePosition = activePosition;
         mNextCandidatePosition = nextCandidatePosition;
         mScrollingTooFast = scrollingTooFast;
-        mAdapter.updatePlaybackFocus(
-                mList, activePosition, nextCandidatePosition, scrollingTooFast);
         renderPosterAndStatus();
     }
 
@@ -519,6 +519,7 @@ public final class CoastalCinemaActivity extends BaseSampleActivity {
 
     private void renderPosterAndStatus() {
         final CinemaPlaybackSnapshot state = snapshot();
+        mAdapter.updatePlaybackFocus(mList, state);
         mUi.renderPoster(state, mAdapter);
         mUi.renderStatus(state);
     }

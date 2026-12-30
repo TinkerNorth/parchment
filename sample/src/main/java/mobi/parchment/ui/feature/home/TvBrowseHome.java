@@ -35,6 +35,7 @@ public final class TvBrowseHome {
     private final TvBrowseHeroBinder mHero;
     private final List<RailSpec> mRails = TvBrowseCatalog.buildRails();
     private final ListView<TvBrowseRailsAdapter> mOuterShelves;
+    private boolean mDestroyed;
 
     public TvBrowseHome(
             @NonNull final BaseSampleActivity activity, @Nullable final Bundle savedState) {
@@ -61,6 +62,15 @@ public final class TvBrowseHome {
     }
 
     public void onDestroy() {
+        mDestroyed = true;
+        mActivity.findViewById(R.id.tv_home_search).setOnClickListener(null);
+        for (int index = 0; index < mOuterShelves.getChildCount(); index++) {
+            final View row = mOuterShelves.getChildAt(index);
+            final ListView<?> rail = row.findViewById(R.id.tv_rail_list);
+            rail.setOnItemClickListener(null);
+            rail.setAdapter(null);
+        }
+        mOuterShelves.setAdapter(null);
         mHero.close();
     }
 
@@ -84,19 +94,24 @@ public final class TvBrowseHome {
         return mAudio;
     }
 
-    private void openSearch() {
+    private void open(final SampleDestination destination) {
+        if (mDestroyed) {
+            return;
+        }
         mAudio.playSelectChime();
-        SampleNavigator.open(mActivity, SampleDestination.CATALOG);
+        SampleNavigator.open(mActivity, destination);
     }
 
     void onCardFocused(@NonNull final RailSpec rail, @NonNull final BrowseItem item) {
+        if (mDestroyed) {
+            return;
+        }
         mHero.show(rail, item, true);
         mAudio.playFocusTick();
     }
 
     void onCardActivated(@NonNull final BrowseItem item) {
-        mAudio.playSelectChime();
-        SampleNavigator.open(mActivity, item.mDestination);
+        open(item.mDestination);
     }
 
     private static final class SearchClickListener implements View.OnClickListener {
@@ -108,7 +123,7 @@ public final class TvBrowseHome {
 
         @Override
         public void onClick(final View view) {
-            mHome.openSearch();
+            mHome.open(SampleDestination.CATALOG);
         }
     }
 }

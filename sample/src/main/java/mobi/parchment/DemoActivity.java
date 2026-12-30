@@ -214,6 +214,10 @@ public final class DemoActivity extends BaseSampleActivity {
     protected boolean onSampleKeyDown(final int keyCode, final KeyEvent event) {
         final boolean repeating = event.getRepeatCount() > 0;
         if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_START) {
+            final View focused = getWindow().getDecorView().findFocus();
+            if (focused != null && focused.onCheckIsTextEditor()) {
+                return false;
+            }
             if (!repeating) {
                 mOptions.show();
             }

@@ -19,6 +19,7 @@ import com.bumptech.glide.request.target.Target;
 import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.data.CinemaClip;
+import mobi.parchment.domain.cinema.CinemaPlaybackSnapshot;
 import mobi.parchment.host.SampleColors;
 import mobi.parchment.sample.R;
 import mobi.parchment.ui.widget.CoastImage;
@@ -38,7 +39,7 @@ public final class CinemaAdapter extends BaseAdapter implements TypedViewFactory
     private final int mColorMuted;
     private int mActivePosition = AdapterView.INVALID_POSITION;
     private int mNextCandidatePosition = AdapterView.INVALID_POSITION;
-    private boolean mScrollingTooFast;
+    private CinemaPlaybackSnapshot.Badge mActiveBadge = CinemaPlaybackSnapshot.Badge.PAUSED;
 
     public CinemaAdapter(
             @NonNull final Resources resources, @Nullable final TypedViewFactory viewFactory) {
@@ -69,21 +70,23 @@ public final class CinemaAdapter extends BaseAdapter implements TypedViewFactory
         mClips.clear();
         mActivePosition = AdapterView.INVALID_POSITION;
         mNextCandidatePosition = AdapterView.INVALID_POSITION;
-        mScrollingTooFast = false;
+        mActiveBadge = CinemaPlaybackSnapshot.Badge.PAUSED;
         notifyDataSetChanged();
     }
 
     public void updatePlaybackFocus(
-            @Nullable final AbstractAdapterView<?, ?> host,
-            final int activePosition,
-            final int nextCandidatePosition,
-            final boolean scrollingTooFast) {
-        mActivePosition = activePosition;
-        mNextCandidatePosition = nextCandidatePosition;
-        mScrollingTooFast = scrollingTooFast;
-        if (host == null) {
+            @NonNull final AbstractAdapterView<?, ?> host,
+            @NonNull final CinemaPlaybackSnapshot state) {
+        final boolean active = state.mActivePosition != AdapterView.INVALID_POSITION;
+        final CinemaPlaybackSnapshot.Badge badge = state.badge(active, active);
+        if (mActivePosition == state.mActivePosition
+                && mNextCandidatePosition == state.mNextCandidatePosition
+                && mActiveBadge == badge) {
             return;
         }
+        mActivePosition = state.mActivePosition;
+        mNextCandidatePosition = state.mNextCandidatePosition;
+        mActiveBadge = badge;
         final int childCount = host.getChildCount();
         for (int index = 0; index < childCount; index++) {
             final View row = host.getChildAt(index);
@@ -177,10 +180,7 @@ public final class CinemaAdapter extends BaseAdapter implements TypedViewFactory
             badgeRes = R.string.cinema_badge_still;
             badgeColor = mColorMuted;
         } else if (position == mActivePosition) {
-            badgeRes =
-                    mScrollingTooFast
-                            ? R.string.cinema_badge_fast_scroll
-                            : R.string.cinema_badge_playing;
+            badgeRes = CinemaUiMapper.badgeResource(mActiveBadge);
             badgeColor = mColorGold;
         } else if (position == mNextCandidatePosition) {
             badgeRes = R.string.cinema_badge_next;

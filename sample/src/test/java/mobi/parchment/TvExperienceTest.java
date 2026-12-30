@@ -18,14 +18,19 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
+import android.graphics.Insets;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.media.AudioAttributes;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
+import android.widget.AdapterView;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -166,6 +171,101 @@ public final class TvExperienceTest {
     }
 
     @Test
+    public void systemInsetsCanComeAndGoWithoutErasingTvContentOverscan() {
+        try (final ActivityController<MotionActivity> controller =
+                Robolectric.buildActivity(MotionActivity.class).setup()) {
+            final MotionActivity activity = controller.get();
+            final View scaffold = activity.findViewById(R.id.sample_scaffold);
+            final FrameLayout content = activity.findViewById(R.id.sample_content);
+            final View screen = content.getChildAt(0);
+            final int top = 2 * TvMode.overscanVerticalPx(activity);
+            final WindowInsets systemBars =
+                    new WindowInsets.Builder()
+                            .setInsets(WindowInsets.Type.systemBars(), Insets.of(0, top, 0, 0))
+                            .build();
+            scaffold.dispatchApplyWindowInsets(systemBars);
+            assertThat(scaffold.getPaddingTop()).isEqualTo(top);
+            assertContentOverscan(screen);
+            scaffold.dispatchApplyWindowInsets(new WindowInsets.Builder().build());
+            assertThat(scaffold.getPaddingTop()).isZero();
+            assertContentOverscan(screen);
+        }
+    }
+
+    private static void assertContentOverscan(final View screen) {
+        final Context context = screen.getContext();
+        final int horizontal = TvMode.overscanHorizontalPx(context);
+        final int vertical = TvMode.overscanVerticalPx(context);
+        assertThat(horizontal).isPositive();
+        assertThat(vertical).isPositive();
+        assertThat(screen.getPaddingLeft()).isGreaterThanOrEqualTo(horizontal);
+        assertThat(screen.getPaddingRight()).isGreaterThanOrEqualTo(horizontal);
+        assertThat(screen.getPaddingTop()).isGreaterThanOrEqualTo(vertical);
+    }
+
+    @Test
+    public void retiredBrowseCardCannotReplaceTheHeroAfterDestruction() {
+        final ActivityController<MenuActivity> controller =
+                Robolectric.buildActivity(MenuActivity.class).setup();
+        shadowOf(Looper.getMainLooper()).idle();
+        final MenuActivity activity = controller.get();
+        final ListView<?> outer = activity.tvHomeForTest().outerShelvesForTest();
+        final ListView<?> rail = outer.getChildAt(0).findViewById(R.id.tv_rail_list);
+        final View second = rail.getChildAt(1);
+        final View.OnFocusChangeListener focus = second.getOnFocusChangeListener();
+        final TextView title = activity.findViewById(R.id.tv_hero_title);
+        final String before = title.getText().toString();
+        assertThat(before).isEqualTo(activity.getString(R.string.spatial_gallery_title));
+        assertThat(focus).isNotNull();
+
+        controller.pause().stop().destroy();
+        focus.onFocusChange(second, true);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(title.getText().toString()).isEqualTo(before);
+        assertThat(second.getTag(R.id.tv_focus_animator_tag)).isNull();
+        assertThat(second.getScaleX()).isEqualTo(1f);
+    }
+
+    @Test
+    public void retiredBrowseCardCannotLaunchADestinationAfterDestruction() {
+        final ActivityController<MenuActivity> controller =
+                Robolectric.buildActivity(MenuActivity.class).setup();
+        shadowOf(Looper.getMainLooper()).idle();
+        final MenuActivity activity = controller.get();
+        final ListView<?> outer = activity.tvHomeForTest().outerShelvesForTest();
+        final ListView<?> rail = outer.getChildAt(0).findViewById(R.id.tv_rail_list);
+        final View second = rail.getChildAt(1);
+        final long id = rail.getItemIdAtPosition(1);
+        final AdapterView.OnItemClickListener activate = rail.getOnItemClickListener();
+        assertThat(activate).isNotNull();
+
+        controller.pause().stop().destroy();
+        activate.onItemClick(rail, second, 1, id);
+        assertThat(shadowOf(activity).getNextStartedActivity()).isNull();
+    }
+
+    @Test
+    public void destroyedBrowseHomeReleasesSearchAndRailListeners() {
+        final ActivityController<MenuActivity> controller =
+                Robolectric.buildActivity(MenuActivity.class).setup();
+        shadowOf(Looper.getMainLooper()).idle();
+        final MenuActivity activity = controller.get();
+        final View search = activity.findViewById(R.id.tv_home_search);
+        final ListView<?> outer = activity.tvHomeForTest().outerShelvesForTest();
+        final ListView<?> rail = outer.getChildAt(0).findViewById(R.id.tv_rail_list);
+        final View card = rail.getChildAt(0);
+        assertThat(search.hasOnClickListeners()).isTrue();
+        assertThat(card.getOnFocusChangeListener()).isNotNull();
+        controller.pause().stop().destroy();
+        assertThat(search.performClick()).isFalse();
+        assertThat(shadowOf(activity).getNextStartedActivity()).isNull();
+        assertThat(rail.getOnItemClickListener()).isNull();
+        assertThat(rail.getAdapter()).isNull();
+        assertThat(outer.getAdapter()).isNull();
+        assertThat(card.getTag(R.id.tv_focus_animator_tag)).isNull();
+    }
+
+    @Test
     public void menuActivityLaunches10FootParchmentBrowseHomeWithSixRailsHeroPreviewAndCleanBack() {
         final ActivityController<MenuActivity> controller =
                 Robolectric.buildActivity(MenuActivity.class).setup();
@@ -273,6 +373,23 @@ public final class TvExperienceTest {
     }
 
     @Test
+    public void atlasNavigationRemainsInsideTheOverscanArea() {
+        final Application app = RuntimeEnvironment.getApplication();
+        final Intent intent =
+                SampleNavigator.intent(app, SampleDestination.atlas(AtlasWalk.PASSAGE));
+        try (final ActivityController<ParallaxGalleryActivity> controller =
+                Robolectric.buildActivity(ParallaxGalleryActivity.class, intent).setup()) {
+            final ParallaxGalleryActivity atlas = controller.get();
+            shadowOf(Looper.getMainLooper()).idle();
+            final View heading = atlas.findViewById(R.id.atlas_walk_title);
+            final int[] location = new int[2];
+            heading.getLocationInWindow(location);
+            assertThat(location[0]).isGreaterThanOrEqualTo(TvMode.overscanHorizontalPx(atlas));
+            assertThat(location[1]).isGreaterThanOrEqualTo(TvMode.overscanVerticalPx(atlas));
+        }
+    }
+
+    @Test
     public void allFiveFixedActivitiesSurviveNoActionBarThemeWithoutNullPointer() {
         final Application app = RuntimeEnvironment.getApplication();
         launchWithNoActionBar(
@@ -319,6 +436,104 @@ public final class TvExperienceTest {
             assertThat(activity.currentMode()).isEqualTo(SpatialMode.COVER_FLOW_3D);
             assertThat(activity.activeHost().getPositionForView(activity.getCurrentFocus()))
                     .isZero();
+        }
+    }
+
+    @Test
+    public void centerPinsTheRestoredSecondPlateWithoutDismissingItOrLeavingTheDeck() {
+        final SampleDestination deck = SampleDestination.spatial(SpatialMode.CARD_DECK);
+        try (final ActivityController<SpatialGalleryActivity> controller =
+                openSpatialGallery(deck)) {
+            final SpatialGalleryActivity activity = controller.get();
+            final int initial = activity.deckRemainingCount();
+            final long secondId = activity.activeAdapter().getItemId(1);
+            dismissFirstTwoPlates(activity);
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_B);
+            shadowOf(Looper.getMainLooper()).idle();
+            final View restored = assertFocusedPlate(activity, 2);
+            assertThat(activity.activeAdapter().getItemId(0)).isEqualTo(secondId);
+            assertThat(activity.deckRemainingCount()).isEqualTo(initial - 1);
+            assertThat(restored.<TextView>findViewById(R.id.spatial_card_pin).getText().toString())
+                    .isEqualTo(activity.getString(R.string.spatial_pin));
+
+            dispatchKey(activity, KeyEvent.KEYCODE_DPAD_CENTER);
+            shadowOf(Looper.getMainLooper()).idle();
+            final View pinned = assertFocusedPlate(activity, 2);
+            assertThat(activity.deckRemainingCount()).isEqualTo(initial - 1);
+            assertThat(activity.undoCount()).isEqualTo(1);
+            assertThat(activity.pinnedCount()).isEqualTo(1);
+            assertThat(pinned.<TextView>findViewById(R.id.spatial_card_pin).getText().toString())
+                    .isEqualTo(activity.getString(R.string.spatial_pinned));
+        }
+    }
+
+    @Test
+    public void recreatedDeckRestoresDismissedPlatesInReverseOrder() {
+        final SampleDestination deck = SampleDestination.spatial(SpatialMode.CARD_DECK);
+        try (final ActivityController<SpatialGalleryActivity> controller =
+                openSpatialGallery(deck)) {
+            final int initial = controller.get().deckRemainingCount();
+            dismissFirstTwoPlates(controller.get());
+            controller.recreate();
+            final SpatialGalleryActivity activity = controller.get();
+            shadowOf(Looper.getMainLooper()).idle();
+            trackWindowFocus(activity);
+            assertFocusedPlate(activity, 3);
+            assertThat(activity.undoCount()).isEqualTo(2);
+
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_B);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertFocusedPlate(activity, 2);
+            assertThat(activity.deckRemainingCount()).isEqualTo(initial - 1);
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_B);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertFocusedPlate(activity, 1);
+            assertThat(activity.deckRemainingCount()).isEqualTo(initial);
+            assertThat(activity.undoCount()).isZero();
+        }
+    }
+
+    private static void dismissFirstTwoPlates(final SpatialGalleryActivity activity) {
+        assertFocusedPlate(activity, 1);
+        dispatchKey(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+        advanceDeck(activity.deckController());
+        assertFocusedPlate(activity, 2);
+        dispatchKey(activity, KeyEvent.KEYCODE_DPAD_LEFT);
+        advanceDeck(activity.deckController());
+        assertFocusedPlate(activity, 3);
+        assertThat(activity.undoCount()).isEqualTo(2);
+    }
+
+    private static View assertFocusedPlate(final SpatialGalleryActivity activity, final int plate) {
+        assertThat(activity.currentMode()).isEqualTo(SpatialMode.CARD_DECK);
+        final View focused = activity.getCurrentFocus();
+        assertThat(focused).isNotNull();
+        assertThat(activity.activeHost().getPositionForView(focused)).isZero();
+        final TextView badge = focused.findViewById(R.id.spatial_card_badge);
+        assertThat(badge.getText().toString())
+                .isEqualTo(activity.getString(R.string.spatial_card_badge, plate));
+        return focused;
+    }
+
+    @Test
+    public void cyclingEveryModeWithTheRightShoulderKeepsFocusOnAPlate() {
+        try (final ActivityController<SpatialGalleryActivity> controller =
+                openSpatialGallery(SampleDestination.SPATIAL)) {
+            final SpatialGalleryActivity activity = controller.get();
+            final SpatialMode[] modes = SpatialMode.values();
+            for (int step = 1; step <= modes.length; step++) {
+                dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_R1);
+                shadowOf(Looper.getMainLooper()).idle();
+                assertThat(activity.currentMode()).isEqualTo(modes[step % modes.length]);
+                final View focused = activity.getCurrentFocus();
+                final int position = activity.activeHost().getPositionForView(focused);
+                assertThat(position)
+                        .as("Focused plate in %s", activity.currentMode())
+                        .isBetween(0, activity.activeAdapter().getCount() - 1);
+                if (activity.currentMode() == SpatialMode.CARD_DECK) {
+                    assertFocusedPlate(activity, 1);
+                }
+            }
         }
     }
 
@@ -413,6 +628,37 @@ public final class TvExperienceTest {
             assertThat(activity.getCurrentFocus()).isSameAs(chip);
             shadowOf(Looper.getMainLooper()).idle();
             assertThat(activity.getCurrentFocus()).isSameAs(chip);
+        }
+    }
+
+    @Test
+    public void lastDismissalMovesFocusToResetAndUndoReturnsItToTheRestoredPlate() {
+        final SampleDestination deck = SampleDestination.spatial(SpatialMode.CARD_DECK);
+        try (final ActivityController<SpatialGalleryActivity> controller =
+                openSpatialGallery(deck)) {
+            final SpatialGalleryActivity activity = controller.get();
+            final int count = activity.deckRemainingCount();
+            for (int plate = 1; plate <= count; plate++) {
+                assertFocusedPlate(activity, plate);
+                dispatchKey(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+                advanceDeck(activity.deckController());
+            }
+            assertThat(activity.deckRemainingCount()).isZero();
+            final View reset = activity.findViewById(R.id.spatial_deck_empty_reset);
+            assertThat(reset.isShown()).isTrue();
+            assertThat(reset.isFocused()).isTrue();
+            controller.recreate();
+            final SpatialGalleryActivity restored = controller.get();
+            shadowOf(Looper.getMainLooper()).idle();
+            trackWindowFocus(restored);
+            assertThat(restored.deckRemainingCount()).isZero();
+            assertThat(restored.findViewById(R.id.spatial_deck_empty_reset).isShown()).isTrue();
+            assertThat(restored.getCurrentFocus())
+                    .isSameAs(restored.findViewById(R.id.spatial_deck_empty_reset));
+            dispatchKey(restored, KeyEvent.KEYCODE_BUTTON_B);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(restored.deckRemainingCount()).isEqualTo(1);
+            assertFocusedPlate(restored, count);
         }
     }
 
@@ -545,12 +791,56 @@ public final class TvExperienceTest {
     }
 
     @Test
+    @Config(qualifiers = "w540dp-h960dp-port-television-xhdpi")
+    public void portraitCinemaInsetsTheWholePlayerWithoutAddingOverscanTwiceToStatus() {
+        try (final ActivityController<CoastalCinemaActivity> controller =
+                Robolectric.buildActivity(CoastalCinemaActivity.class).setup()) {
+            final CoastalCinemaActivity activity = controller.get();
+            assertContentOverscan(activity.findViewById(R.id.cinema_root));
+            final View status = activity.findViewById(R.id.cinema_status);
+            assertThat(status.getPaddingTop()).isLessThan(TvMode.overscanVerticalPx(activity));
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land-mdpi")
+    public void landscapePhoneRetainsFingerSizedCinemaControls() {
+        try (final ActivityController<CoastalCinemaActivity> controller =
+                Robolectric.buildActivity(CoastalCinemaActivity.class).setup()) {
+            final CoastalCinemaActivity cinema = controller.get();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(TvMode.isTelevision(cinema)).isFalse();
+            final int[] controls = {
+                R.id.cinema_seek_15,
+                R.id.cinema_seek_30,
+                R.id.cinema_flush_seek,
+                R.id.cinema_replace_src,
+                R.id.cinema_next_page,
+                R.id.cinema_simulate_error,
+                R.id.cinema_clear_playlist,
+                R.id.cinema_offline
+            };
+            final Rect visible = new Rect();
+            for (final int id : controls) {
+                final View control = cinema.findViewById(id);
+                final String name = cinema.getResources().getResourceEntryName(id);
+                assertThat(control.isShown()).as(name).isTrue();
+                assertThat(control.getGlobalVisibleRect(visible)).as(name).isTrue();
+                assertThat(Math.min(visible.width(), visible.height()))
+                        .as(name)
+                        .isGreaterThanOrEqualTo(TvMode.dpPx(cinema, 48));
+            }
+        }
+    }
+
+    @Test
     public void coastalCinemaUsesSideBySideLandscapeLayoutAndHandlesMediaAndGamepadKeys() {
         final ActivityController<CoastalCinemaActivity> controller =
                 Robolectric.buildActivity(CoastalCinemaActivity.class).setup();
         try {
             shadowOf(Looper.getMainLooper()).idle();
             final CoastalCinemaActivity activity = controller.get();
+            assertContentOverscan(activity.findViewById(R.id.cinema_root));
             final View header = activity.findViewById(R.id.cinema_player_header);
             final View list = activity.findViewById(R.id.parchment_view);
             // Side-by-side 16:9 split places playlist to the right of hero stage in window coords.
@@ -648,6 +938,118 @@ public final class TvExperienceTest {
         } finally {
             controller.pause().stop().destroy();
         }
+    }
+
+    @Test
+    public void archivingTheMovingPrintExitsMoveModeAndUndoKeepsItClosed() {
+        try (final ActivityController<ArchivePrintsActivity> controller =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup()) {
+            final ArchivePrintsActivity activity = controller.get();
+            shadowOf(Looper.getMainLooper()).idle();
+            final ListView<?> list = activity.findViewById(R.id.parchment_view);
+            final long first = list.getItemIdAtPosition(0);
+            final View toggle = list.getChildAt(0).findViewById(R.id.archive_toggle);
+            assertThat(toggle.requestFocusFromTouch()).isTrue();
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_Y);
+            assertThat(activity.isReorderingForTest()).isTrue();
+            assertThat(toggle.performClick()).isTrue();
+            shadowOf(Looper.getMainLooper()).idle();
+            final View confirm = list.getChildAt(0).findViewById(R.id.archive_confirm);
+            assertThat(confirm.isShown()).isTrue();
+            assertThat(confirm.performClick()).isTrue();
+            assertThat(list.getItemIdAtPosition(0)).isNotEqualTo(first);
+            assertThat(activity.isReorderingForTest()).isFalse();
+            final TextView move = activity.findViewById(R.id.archive_move_mode);
+            assertThat(move.getText().toString())
+                    .isEqualTo(activity.getString(R.string.archive_move_mode));
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_L1);
+            assertThat(list.getItemIdAtPosition(0)).isEqualTo(first);
+            assertThat(activity.isReorderingForTest()).isFalse();
+        }
+    }
+
+    @Test
+    public void movingAPrintPastTheVisibleRowsKeepsTheMovedPrintInFocus() {
+        try (final ActivityController<ArchivePrintsActivity> controller =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup()) {
+            final ArchivePrintsActivity activity = controller.get();
+            shadowOf(Looper.getMainLooper()).idle();
+            final ListView<?> list = activity.findViewById(R.id.parchment_view);
+            final int target = list.getChildCount();
+            assertThat(target).isBetween(1, list.getCount() - 1);
+            final long moved = list.getItemIdAtPosition(0);
+            final View toggle = list.getChildAt(0).findViewById(R.id.archive_toggle);
+            assertThat(toggle.requestFocusFromTouch()).isTrue();
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_Y);
+            assertThat(activity.isReorderingForTest()).isTrue();
+            for (int index = 0; index < target; index++) {
+                dispatchKey(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+                shadowOf(Looper.getMainLooper()).idle();
+            }
+            assertThat(list.getItemIdAtPosition(target)).isEqualTo(moved);
+            assertThat(list.getLastVisiblePosition()).isGreaterThanOrEqualTo(target);
+            assertThat(list.getPositionForView(list.findFocus())).isEqualTo(target);
+            assertThat(list.findFocus().getTag()).isEqualTo((int) moved);
+            for (int index = target; index > 0; index--) {
+                dispatchKey(activity, KeyEvent.KEYCODE_DPAD_UP);
+                shadowOf(Looper.getMainLooper()).idle();
+            }
+            assertThat(list.getItemIdAtPosition(0)).isEqualTo(moved);
+            assertThat(list.getPositionForView(list.findFocus())).isZero();
+            assertThat(list.findFocus().getTag()).isEqualTo((int) moved);
+        }
+    }
+
+    @Test
+    public void confirmingBeforeLayoutStillFocusesTheMovedPrint() {
+        try (final ActivityController<ArchivePrintsActivity> controller =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup()) {
+            final ListView<?> list = moveAndConfirmBeforeLayout(controller.get());
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(list.getPositionForView(list.findFocus())).isEqualTo(1);
+            assertThat(list.findFocus().getTag()).isEqualTo((int) list.getItemIdAtPosition(1));
+
+            // A subsequent choice supersedes the move once its focus has landed.
+            final View other = list.getChildAt(1).findViewById(R.id.archive_toggle);
+            final long selected = (Integer) other.getTag();
+            assertThat(selected).isNotEqualTo(list.getItemIdAtPosition(1));
+            assertThat(other.requestFocus()).isTrue();
+            dispatchKey(controller.get(), KeyEvent.KEYCODE_BUTTON_X);
+            for (int index = 0; index < list.getCount(); index++) {
+                assertThat(list.getItemIdAtPosition(index)).isNotEqualTo(selected);
+            }
+        }
+    }
+
+    @Test
+    public void archiveBeforeTheNextFrameUsesTheConfirmedPrintInsteadOfItsNeighbor() {
+        try (final ActivityController<ArchivePrintsActivity> controller =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup()) {
+            final ListView<?> list = moveAndConfirmBeforeLayout(controller.get());
+            final long moved = list.getItemIdAtPosition(1);
+            final long neighbor = list.getItemIdAtPosition(0);
+            final long following = list.getItemIdAtPosition(2);
+            dispatchKey(controller.get(), KeyEvent.KEYCODE_BUTTON_X);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(list.getItemIdAtPosition(0)).isEqualTo(neighbor);
+            assertThat(list.getItemIdAtPosition(1)).isEqualTo(following);
+            dispatchKey(controller.get(), KeyEvent.KEYCODE_BUTTON_L1);
+            assertThat(list.getItemIdAtPosition(1)).isEqualTo(moved);
+        }
+    }
+
+    private static ListView<?> moveAndConfirmBeforeLayout(final ArchivePrintsActivity activity) {
+        shadowOf(Looper.getMainLooper()).idle();
+        final ListView<?> list = activity.findViewById(R.id.parchment_view);
+        final long moved = list.getItemIdAtPosition(0);
+        final View toggle = list.getChildAt(0).findViewById(R.id.archive_toggle);
+        assertThat(toggle.requestFocusFromTouch()).isTrue();
+        dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_Y);
+        dispatchKey(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+        dispatchKey(activity, KeyEvent.KEYCODE_DPAD_CENTER);
+        assertThat(activity.isReorderingForTest()).isFalse();
+        assertThat(list.getItemIdAtPosition(1)).isEqualTo(moved);
+        return list;
     }
 
     @Test
@@ -757,6 +1159,21 @@ public final class TvExperienceTest {
     }
 
     @Test
+    public void tvGridSkipsTheNoninteractiveHeadingToFocusTheFirstPrint() {
+        final Application app = RuntimeEnvironment.getApplication();
+        final Intent intent =
+                SampleNavigator.intent(app, SampleDestination.demo(Preset.featuredPrints));
+        try (final ActivityController<DemoActivity> controller =
+                Robolectric.buildActivity(DemoActivity.class, intent).setup()) {
+            shadowOf(Looper.getMainLooper()).idle();
+            final GridView<?> gallery = controller.get().findViewById(R.id.parchment_view);
+            assertThat(gallery.getChildAt(0).isFocusable()).isFalse();
+            assertThat(gallery.hasFocus()).isTrue();
+            assertThat(gallery.getPositionForView(gallery.findFocus())).isEqualTo(1);
+        }
+    }
+
+    @Test
     public void demoCarouselShelvesAndParallaxExposeTvOptionsAndShoulderControls() {
         final Application app = RuntimeEnvironment.getApplication();
 
@@ -852,6 +1269,41 @@ public final class TvExperienceTest {
     }
 
     @Test
+    @Config(qualifiers = "w393dp-h851dp-port-mdpi")
+    public void phoneFieldNotesAcceptTypingAndMenuKeysWithoutTvAudio() {
+        assertFieldNoteAcceptsInput(false);
+    }
+
+    @Test
+    public void tvFieldNotesAcceptTypingAndMenuKeysWithoutTogglingSound() {
+        assertFieldNoteAcceptsInput(true);
+    }
+
+    private static void assertFieldNoteAcceptsInput(final boolean television) {
+        final Application app = RuntimeEnvironment.getApplication();
+        final Intent intent =
+                SampleNavigator.intent(app, SampleDestination.demo(Preset.editableFieldNotes));
+        try (final ActivityController<DemoActivity> controller =
+                Robolectric.buildActivity(DemoActivity.class, intent).setup()) {
+            shadowOf(Looper.getMainLooper()).idle();
+            final DemoActivity activity = controller.get();
+            final ListView<?> notes = activity.findViewById(R.id.parchment_view);
+            final EditText editor = notes.getChildAt(0).findViewById(R.id.field_note_text);
+            assertThat(editor.requestFocus()).isTrue();
+            dispatchKey(activity, KeyEvent.KEYCODE_M);
+            assertThat(editor.getText().toString()).isEqualTo("m");
+            if (television) {
+                assertThat(activity.tvAudio().isUserEnabled()).isTrue();
+            } else {
+                assertThat(activity.tvAudio()).isNull();
+            }
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_START);
+            dispatchKey(activity, KeyEvent.KEYCODE_MENU);
+            assertThat(ShadowDialog.getLatestDialog()).isNull();
+        }
+    }
+
+    @Test
     public void catalogShortcutOnlyConsumesUnmodifiedMOutsideTextEditors() {
         final ActivityController<CatalogActivity> controller =
                 Robolectric.buildActivity(CatalogActivity.class).setup();
@@ -900,6 +1352,99 @@ public final class TvExperienceTest {
                     .isEqualTo(activity.getString(R.string.tv_sound_on));
         } finally {
             controller.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void resumedBrowseScreenHonorsSoundChangedElsewhereAndMutesOnlyAppCues() {
+        try (final ActivityController<MenuActivity> home =
+                Robolectric.buildActivity(MenuActivity.class).setup()) {
+            final MenuActivity activity = home.get();
+            shadowOf(Looper.getMainLooper()).idle();
+            final ListView<?> shelves = activity.tvHomeForTest().outerShelvesForTest();
+            final ListView<?> rail = shelves.getChildAt(0).findViewById(R.id.tv_rail_list);
+            final TvAudioEngine audio = activity.tvAudio();
+            audio.markAllLoadedForTest();
+            final int initial = audio.getPlayCountForTest();
+            moveBrowseFocus(rail, 1);
+            assertThat(audio.getPlayCountForTest()).isEqualTo(initial + 1);
+
+            home.pause().stop();
+            try (final ActivityController<SpatialGalleryActivity> gallery =
+                    openSpatialGallery(SampleDestination.SPATIAL)) {
+                dispatchKey(gallery.get(), KeyEvent.KEYCODE_M);
+            }
+            home.restart().start().resume();
+            shadowOf(Looper.getMainLooper()).idle();
+            final TextView toggle = activity.findViewById(R.id.tv_sound_toggle);
+            assertThat(toggle.getText().toString())
+                    .isEqualTo(activity.getString(R.string.tv_sound_off));
+            assertThat(rail.isSoundEffectsEnabled()).isTrue();
+            final int muted = audio.getPlayCountForTest();
+            moveBrowseFocus(rail, 0);
+            assertThat(audio.getPlayCountForTest()).isEqualTo(muted);
+
+            dispatchKey(activity, KeyEvent.KEYCODE_M);
+            assertThat(rail.isSoundEffectsEnabled()).isFalse();
+            final int enabled = audio.getPlayCountForTest();
+            moveBrowseFocus(rail, 1);
+            assertThat(audio.getPlayCountForTest()).isEqualTo(enabled + 1);
+        }
+    }
+
+    private static void moveBrowseFocus(final ListView<?> rail, final int position) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
+        final View card = rail.getChildAt(position);
+        assertThat(card.isFocused()).isFalse();
+        assertThat(card.requestFocus()).isTrue();
+        assertThat(rail.getPositionForView(rail.findFocus())).isEqualTo(position);
+    }
+
+    @Test
+    public void retiredSoundButtonCannotChangeAnotherScreensPreference() {
+        try (final ActivityController<MenuActivity> home =
+                Robolectric.buildActivity(MenuActivity.class).setup()) {
+            final TvAudioEngine audio = home.get().tvAudio();
+            final TextView current = home.get().findViewById(R.id.tv_sound_toggle);
+            final View retired;
+            final View.OnClickListener listener;
+            try (final ActivityController<SpatialGalleryActivity> gallery =
+                    openSpatialGallery(SampleDestination.SPATIAL)) {
+                assertThat(gallery.get().tvAudio()).isSameAs(audio);
+                retired = gallery.get().findViewById(R.id.tv_sound_toggle);
+                listener = shadowOf(retired).getOnClickListener();
+                assertThat(retired.performClick()).isTrue();
+                assertThat(audio.isUserEnabled()).isFalse();
+            }
+            listener.onClick(retired);
+            assertThat(audio.isUserEnabled()).isFalse();
+            assertThat(retired.performClick()).isFalse();
+            assertThat(current.getText().toString())
+                    .isEqualTo(home.get().getString(R.string.tv_sound_off));
+            assertThat(current.performClick()).isTrue();
+            assertThat(audio.isUserEnabled()).isTrue();
+        }
+    }
+
+    @Test
+    public void aNewAudioEngineRestoresTheLastSoundChoiceAfterAllActivitiesClose() {
+        final TvAudioEngine audio;
+        try (final ActivityController<SpatialGalleryActivity> controller =
+                openSpatialGallery(SampleDestination.SPATIAL)) {
+            audio = controller.get().tvAudio();
+            dispatchKey(controller.get(), KeyEvent.KEYCODE_M);
+            assertThat(audio.isUserEnabled()).isFalse();
+        }
+        assertThat(audio.isReleased()).isTrue();
+
+        try (final ActivityController<MenuActivity> controller =
+                Robolectric.buildActivity(MenuActivity.class).setup()) {
+            final MenuActivity home = controller.get();
+            assertThat(home.tvAudio()).isNotSameAs(audio);
+            assertThat(home.tvAudio().isUserEnabled()).isFalse();
+            final TextView toggle = home.findViewById(R.id.tv_sound_toggle);
+            assertThat(toggle.getText().toString())
+                    .isEqualTo(home.getString(R.string.tv_sound_off));
         }
     }
 
@@ -1118,5 +1663,173 @@ public final class TvExperienceTest {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16));
         }
         shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    @Test
+    public void theNewlyFocusedPrintSupersedesTheConfirmedMoveBeforePreDraw() {
+        try (final ActivityController<ArchivePrintsActivity> controller =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup()) {
+            final ListView<?> list = moveAndConfirmBeforeLayout(controller.get());
+            focusThirdPrintBeforeDraw(list);
+            dispatchKey(controller.get(), KeyEvent.KEYCODE_BUTTON_X);
+            assertThat(list.getItemIdAtPosition(1)).isZero();
+            assertThat(list.getItemIdAtPosition(2)).isEqualTo(3L);
+        }
+    }
+
+    @Test
+    public void pendingFocusDoesNotStealTheNewlyFocusedPrintAtPreDraw() {
+        try (final ActivityController<ArchivePrintsActivity> controller =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup()) {
+            final ListView<?> list = moveAndConfirmBeforeLayout(controller.get());
+            focusThirdPrintBeforeDraw(list);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(list.findFocus()).isNotNull();
+            assertThat(list.findFocus().getTag()).isEqualTo(2);
+        }
+    }
+
+    private static void focusThirdPrintBeforeDraw(final ListView<?> list) {
+        list.measure(
+                View.MeasureSpec.makeMeasureSpec(list.getWidth(), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(list.getHeight(), View.MeasureSpec.EXACTLY));
+        list.layout(list.getLeft(), list.getTop(), list.getRight(), list.getBottom());
+        for (int index = 0; index < list.getChildCount(); index++) {
+            final View toggle = list.getChildAt(index).findViewById(R.id.archive_toggle);
+            if (Integer.valueOf(2).equals(toggle.getTag())) {
+                assertThat(toggle.requestFocusFromTouch()).isTrue();
+                assertThat(list.findFocus()).isSameAs(toggle);
+                return;
+            }
+        }
+        throw new AssertionError("Expected print 2 to be bound");
+    }
+
+    @Test
+    public void choosingSoundBeforePreDrawCancelsTheArchiveShortcutTarget() {
+        try (final ActivityController<ArchivePrintsActivity> controller =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup()) {
+            final ArchivePrintsActivity activity = controller.get();
+            final ListView<?> list = moveAndConfirmBeforeLayout(activity);
+            final int count = list.getCount();
+            final View sound = activity.findViewById(R.id.tv_sound_toggle);
+            assertThat(sound.requestFocusFromTouch()).isTrue();
+            assertThat(sound.isFocused()).isTrue();
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_X);
+            assertThat(list.getCount()).isEqualTo(count);
+            assertThat(list.getItemIdAtPosition(1)).isZero();
+            assertThat(activity.findViewById(R.id.archive_result).getVisibility())
+                    .isEqualTo(View.GONE);
+        }
+    }
+
+    @Test
+    public void pendingMoveCannotTakeFocusBackFromTheSoundControl() {
+        try (final ActivityController<ArchivePrintsActivity> controller =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup()) {
+            final ArchivePrintsActivity activity = controller.get();
+            moveAndConfirmBeforeLayout(activity);
+            final View sound = activity.findViewById(R.id.tv_sound_toggle);
+            assertThat(sound.requestFocusFromTouch()).isTrue();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(activity.getWindow().getDecorView().findFocus()).isSameAs(sound);
+        }
+    }
+
+    @Test
+    public void returningToMoveBeforeDrawDoesNotReviveTheArchiveShortcut() {
+        try (final ActivityController<ArchivePrintsActivity> controller =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup()) {
+            final ArchivePrintsActivity activity = controller.get();
+            final ListView<?> list = moveAndConfirmBeforeLayout(activity);
+            final int count = list.getCount();
+            chooseSoundThenMove(activity);
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_X);
+            assertThat(list.getCount()).isEqualTo(count);
+            assertThat(list.getItemIdAtPosition(1)).isZero();
+        }
+    }
+
+    @Test
+    public void returningToMoveBeforeDrawKeepsFocusOnMove() {
+        try (final ActivityController<ArchivePrintsActivity> controller =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup()) {
+            final ArchivePrintsActivity activity = controller.get();
+            moveAndConfirmBeforeLayout(activity);
+            chooseSoundThenMove(activity);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(activity.findViewById(R.id.archive_move_mode).isFocused()).isTrue();
+        }
+    }
+
+    private static void chooseSoundThenMove(final ArchivePrintsActivity activity) {
+        assertThat(activity.findViewById(R.id.tv_sound_toggle).requestFocusFromTouch()).isTrue();
+        assertThat(activity.findViewById(R.id.archive_move_mode).requestFocusFromTouch()).isTrue();
+    }
+
+    @Test
+    public void reattachingPrintsBeforeDrawDropsThePendingArchiveTarget() {
+        try (final ActivityController<ArchivePrintsActivity> controller =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup()) {
+            final ArchivePrintsActivity activity = controller.get();
+            final ListView<?> list = moveAndConfirmBeforeLayout(activity);
+            final int count = list.getCount();
+            final ViewGroup parent = (ViewGroup) list.getParent();
+            final int index = parent.indexOfChild(list);
+            parent.removeView(list);
+            parent.addView(list, index);
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_X);
+            assertThat(list.getCount()).isEqualTo(count);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(activity.findViewById(R.id.archive_move_mode).isFocused()).isTrue();
+        }
+    }
+
+    @Test
+    public void secondArchiveBeforeLayoutLeavesTheNeighborAndUndoTargetAlone() {
+        try (final ActivityController<ArchivePrintsActivity> controller =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup()) {
+            final ListView<?> list = moveAndConfirmBeforeLayout(controller.get());
+            final int original = list.getCount();
+            dispatchKey(controller.get(), KeyEvent.KEYCODE_BUTTON_X);
+            dispatchKey(controller.get(), KeyEvent.KEYCODE_BUTTON_X);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(list.getCount()).isEqualTo(original - 1);
+            assertThat(list.getItemIdAtPosition(0)).isEqualTo(1L);
+            dispatchKey(controller.get(), KeyEvent.KEYCODE_BUTTON_L1);
+            assertThat(list.getItemIdAtPosition(1)).isZero();
+        }
+    }
+
+    @Test
+    public void archiveShortcutLeavesPrintsAloneWhenTheHeaderHasFocus() {
+        try (final ActivityController<ArchivePrintsActivity> controller =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup()) {
+            shadowOf(Looper.getMainLooper()).idle();
+            final ListView<?> list = controller.get().findViewById(R.id.parchment_view);
+            final int original = list.getCount();
+            final View header = controller.get().findViewById(R.id.archive_move_mode);
+            assertThat(header.requestFocusFromTouch()).isTrue();
+            assertThat(header.isFocused()).isTrue();
+            dispatchKey(controller.get(), KeyEvent.KEYCODE_BUTTON_X);
+            assertThat(list.getCount()).isEqualTo(original);
+            assertThat(list.getItemIdAtPosition(0)).isZero();
+        }
+    }
+
+    @Test
+    public void confirmingWithoutMovingStillArchivesTheFocusedPrint() {
+        try (final ActivityController<ArchivePrintsActivity> controller =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup()) {
+            shadowOf(Looper.getMainLooper()).idle();
+            final ListView<?> list = controller.get().findViewById(R.id.parchment_view);
+            final View toggle = list.getChildAt(2).findViewById(R.id.archive_toggle);
+            assertThat(toggle.requestFocusFromTouch()).isTrue();
+            dispatchKey(controller.get(), KeyEvent.KEYCODE_BUTTON_Y);
+            dispatchKey(controller.get(), KeyEvent.KEYCODE_DPAD_CENTER);
+            dispatchKey(controller.get(), KeyEvent.KEYCODE_BUTTON_X);
+            assertThat(list.getItemIdAtPosition(0)).isZero();
+            assertThat(list.getItemIdAtPosition(2)).isEqualTo(3L);
+        }
     }
 }

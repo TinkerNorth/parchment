@@ -19,23 +19,29 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Matrix;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.SystemClock;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import androidx.core.view.OneShotPreDrawListener;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import mobi.parchment.ArchivePrintsActivity;
 import mobi.parchment.CoastalCinemaActivity;
 import mobi.parchment.DemoActivity;
 import mobi.parchment.DispatchesActivity;
@@ -46,6 +52,7 @@ import mobi.parchment.PrintSelectionActivity;
 import mobi.parchment.SpatialGalleryActivity;
 import mobi.parchment.data.SampleDestination;
 import mobi.parchment.host.SampleNavigator;
+import mobi.parchment.host.TvMode;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.ui.widget.CropParallaxPolicy;
 import mobi.parchment.ui.widget.DepthBackdropDrawable;
@@ -194,6 +201,206 @@ public final class SampleFlagshipInstrumentedTest {
             clickView(scenario, instrumentation, R.id.editorial_jump_750k);
             final int landed = waitForFirstVisiblePosition(scenario, instrumentation, JUMP_TARGET);
             assertEquals(JUMP_TARGET, landed);
+        }
+    }
+
+    @Test
+    public void rapidArchiveCannotRemoveTheNeighborBeforeTheNextFrame()
+            throws InterruptedException {
+        checkArchiveBurst();
+    }
+
+    @Test
+    public void choosingSoundAfterAMoveCancelsThePendingArchiveBeforeDraw()
+            throws InterruptedException {
+        checkArchiveBurst(R.id.tv_sound_toggle);
+    }
+
+    @Test
+    public void returningToMoveAfterChoosingSoundDoesNotReviveThePendingArchive()
+            throws InterruptedException {
+        checkArchiveBurst(R.id.tv_sound_toggle, R.id.archive_move_mode);
+    }
+
+    private static void checkArchiveBurst(final int... focusChanges) throws InterruptedException {
+        final Context context = ApplicationProvider.getApplicationContext();
+        final Intent intent = SampleNavigator.intent(context, SampleDestination.ARCHIVE);
+        intent.putExtra(TvMode.EXTRA_TV_MODE, true);
+        final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        try (final ActivityScenario<ArchivePrintsActivity> scenario =
+                ActivityScenario.launch(intent)) {
+            instrumentation.waitForIdleSync();
+            final ArchiveBurst burst = new ArchiveBurst(focusChanges);
+            scenario.onActivity(burst);
+            assertTrue("Archive did not redraw", burst.mDrawn.await(10, TimeUnit.SECONDS));
+            instrumentation.waitForIdleSync();
+            scenario.onActivity(burst);
+        }
+    }
+
+    private static final class ArchiveBurst
+            implements ActivityScenario.ActivityAction<ArchivePrintsActivity>, Runnable {
+        private final int[] mFocusChanges;
+        private final CountDownLatch mDrawn = new CountDownLatch(1);
+        private long[] mOriginal;
+
+        private ArchiveBurst(final int[] focusChanges) {
+            mFocusChanges = focusChanges;
+        }
+
+        @Override
+        public void run() {
+            mDrawn.countDown();
+        }
+
+        @Override
+        public void perform(final ArchivePrintsActivity activity) {
+            final AbstractAdapterView<?, ?> list = activity.findViewById(R.id.parchment_view);
+            if (mOriginal == null) {
+                assertTrue(list.getAdapter().hasStableIds());
+                mOriginal = new long[list.getCount()];
+                assertTrue(mOriginal.length > 2);
+                for (int index = 0; index < mOriginal.length; index++) {
+                    mOriginal[index] = list.getItemIdAtPosition(index);
+                }
+                final View toggle = list.getChildAt(0).findViewById(R.id.archive_toggle);
+                assertTrue(toggle.requestFocusFromTouch());
+                press(activity, KeyEvent.KEYCODE_BUTTON_Y);
+                press(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+                press(activity, KeyEvent.KEYCODE_DPAD_CENTER);
+                assertEquals(mOriginal[0], list.getItemIdAtPosition(1));
+                for (final int id : mFocusChanges) {
+                    assertTrue(activity.findViewById(id).requestFocusFromTouch());
+                }
+                press(activity, KeyEvent.KEYCODE_BUTTON_X);
+                if (mFocusChanges.length == 0) press(activity, KeyEvent.KEYCODE_BUTTON_X);
+                OneShotPreDrawListener.add(list, this);
+                list.invalidate();
+                return;
+            }
+            if (mFocusChanges.length > 0) {
+                final int last = mFocusChanges[mFocusChanges.length - 1];
+                assertTrue(activity.findViewById(last).isFocused());
+                assertEquals(View.GONE, activity.findViewById(R.id.archive_result).getVisibility());
+            } else {
+                // Undo could also restore the right order after archiving the wrong later print.
+                assertEquals(mOriginal.length - 1, list.getCount());
+                for (int index = 0; index < list.getCount(); index++) {
+                    assertEquals(mOriginal[index + 1], list.getItemIdAtPosition(index));
+                }
+                press(activity, KeyEvent.KEYCODE_BUTTON_L1);
+            }
+            assertEquals(mOriginal.length, list.getCount());
+            assertEquals(mOriginal[1], list.getItemIdAtPosition(0));
+            assertEquals(mOriginal[0], list.getItemIdAtPosition(1));
+            for (int index = 2; index < list.getCount(); index++) {
+                assertEquals(mOriginal[index], list.getItemIdAtPosition(index));
+            }
+        }
+
+        private static void press(final Activity activity, final int code) {
+            assertTrue(activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code)));
+            assertTrue(activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code)));
+        }
+    }
+
+    @Test
+    public void cinemaMediaKeysKeepPosterAndActiveRowInSyncAcrossRecreation() {
+        final Context context = ApplicationProvider.getApplicationContext();
+        final Intent intent = SampleNavigator.intent(context, SampleDestination.CINEMA);
+        intent.putExtra(TvMode.EXTRA_TV_MODE, true);
+        try (ActivityScenario<CoastalCinemaActivity> scenario = ActivityScenario.launch(intent)) {
+            awaitPlaybackBadges(scenario, R.string.cinema_badge_playing);
+            scenario.onActivity(new CinemaMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE));
+            awaitPlaybackBadges(scenario, R.string.cinema_badge_paused);
+            scenario.recreate();
+            awaitPlaybackBadges(scenario, R.string.cinema_badge_paused);
+            scenario.onActivity(new CinemaMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY));
+            awaitPlaybackBadges(scenario, R.string.cinema_badge_playing);
+        }
+    }
+
+    private static void awaitPlaybackBadges(
+            final ActivityScenario<CoastalCinemaActivity> scenario, final int badge) {
+        final String expected = ApplicationProvider.getApplicationContext().getString(badge);
+        final ReadCinemaBadges check = new ReadCinemaBadges(expected);
+        final long deadline = SystemClock.uptimeMillis() + POLL_TIMEOUT_MS;
+        while (SystemClock.uptimeMillis() < deadline) {
+            scenario.onActivity(check);
+            if (check.mMatched) {
+                return;
+            }
+            SystemClock.sleep(POLL_STEP_MS);
+        }
+        throw new AssertionError("Expected poster and matching playlist row to show " + expected);
+    }
+
+    private static final class CinemaMediaKey
+            implements ActivityScenario.ActivityAction<CoastalCinemaActivity> {
+        private final int mKey;
+
+        private CinemaMediaKey(final int key) {
+            mKey = key;
+        }
+
+        @Override
+        public void perform(final CoastalCinemaActivity activity) {
+            assertTrue(activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, mKey)));
+            assertTrue(activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, mKey)));
+        }
+    }
+
+    private static final class ReadCinemaBadges
+            implements ActivityScenario.ActivityAction<CoastalCinemaActivity> {
+        private final String mExpected;
+        private boolean mMatched;
+
+        private ReadCinemaBadges(final String expected) {
+            mExpected = expected;
+        }
+
+        @Override
+        public void perform(final CoastalCinemaActivity activity) {
+            final TextView poster = activity.findViewById(R.id.cinema_poster_badge);
+            final Rect bounds = new Rect();
+            if (!poster.isShown()
+                    || !poster.getGlobalVisibleRect(bounds)
+                    || !mExpected.contentEquals(poster.getText())) {
+                return;
+            }
+            final TextView title = activity.findViewById(R.id.cinema_poster_title);
+            final ViewGroup list = activity.findViewById(R.id.parchment_view);
+            final String playing = activity.getString(R.string.cinema_badge_playing);
+            final String paused = activity.getString(R.string.cinema_badge_paused);
+            int activeRows = 0;
+            for (int index = 0; index < list.getChildCount(); index++) {
+                final View row = list.getChildAt(index);
+                final TextView rowTitle = row.findViewById(R.id.cinema_row_title);
+                final TextView badge = row.findViewById(R.id.cinema_row_badge);
+                if (!badge.isShown() || !badge.getGlobalVisibleRect(bounds)) continue;
+                if (playing.contentEquals(badge.getText())
+                        || paused.contentEquals(badge.getText())) {
+                    activeRows++;
+                }
+                if (mExpected.contentEquals(badge.getText())
+                        && title.getText().toString().contentEquals(rowTitle.getText())) {
+                    final TextView meta = row.findViewById(R.id.cinema_row_meta);
+                    final View header = activity.findViewById(R.id.cinema_player_header);
+                    assertEquals(
+                            activity.getString(
+                                    R.string.cinema_poster_description, title.getText(), mExpected),
+                            header.getContentDescription());
+                    assertEquals(
+                            activity.getString(
+                                    R.string.cinema_row_description,
+                                    rowTitle.getText(),
+                                    meta.getText(),
+                                    mExpected),
+                            row.getContentDescription());
+                    mMatched = true;
+                }
+            }
+            if (mMatched) assertEquals("Only one visible clip can own playback", 1, activeRows);
         }
     }
 

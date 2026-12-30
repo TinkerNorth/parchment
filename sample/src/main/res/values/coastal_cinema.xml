@@ -11,7 +11,7 @@
     <string name="cinema_badge_paused">PAUSED</string>
 
     <string name="cinema_poster_paused">Shoreline reel standby</string>
-    <string name="cinema_poster_description">Active shoreline cinema stage showing %1$s</string>
+    <string name="cinema_poster_description">Shoreline cinema showing %1$s. %2$s.</string>
     <string name="cinema_timecode">%1$02d:%2$02d / %3$02d:%4$02d · gen %5$d</string>
     <string name="cinema_timecode_pending">%1$02d:%2$02d → %3$02d:%4$02d / %5$02d:%6$02d · gen %7$d</string>
 
