@@ -104,6 +104,10 @@ Extend `mobi.parchment.widget.adapterview.AsyncListAdapter<T>` and supply an app
 
 Call `submitList(items)` on the UI thread. The adapter takes a shallow copy, so the caller can reuse the list container. Keep each item's identity and content immutable across comparisons. The worker compares stable IDs and contents against the last published snapshot. Multiple pending submissions share one worker task. A newer submission supersedes a pending or in-progress comparison. Only the latest submission can publish, and publication runs on the main thread. A content-only snapshot binds changed visible rows. Submitting equal content replaces the snapshot without notifying observers. Structural changes publish as a single update. With item animations enabled, a visible item can move and show its content change in the same transition while other items enter or leave. The application controls the worker executor's lifetime.
 
+If the executor calls `submitList` again before returning from `execute`, the adapter copies the nested list immediately. Once the executor returns, the adapter reuses a queued task or tries to start a new one if the worker has already taken the first task. A burst of nested calls keeps at most one snapshot for that new attempt and one pending replacement. Clearing an already empty adapter releases the pending snapshot and leaves its queued worker available for reuse.
+
+Supply a listener to receive one outcome per request on the main thread. A nested list replaced before comparison reports `SUPERSEDED`. If the executor rejects a nested request, its listener receives `REJECTED` and the adapter can still process later lists. A listener may call `submitList` again. The adapter finishes delivering the current outcome before calling another listener.
+
 ## Preparing expensive row content
 
 Enable adjacent prefetch on the view and implement `ItemContentAdapter<K, V>` on the adapter to move eligible work such as text shaping to an application-owned background executor. Keep the full `getView` binder. The UI thread uses it immediately when a row is needed before its result is ready.

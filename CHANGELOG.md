@@ -55,6 +55,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- `AsyncListAdapter` keeps the latest list and reports each outcome when an executor submits another list before returning. Clearing an empty adapter also reuses its queued worker.
 - A long jump in a Views list now checks conflicting row sizes on both sides of the gap. Short and tall viewports land on the same row when the index disagrees with measured sizes.
 
 - Views lists now refresh position-dependent row sizes after a prepend and recognize changes in the availability of an exact prefix index. Short scrolls over the same rows no longer require a full prefix scan.
