@@ -5,10 +5,13 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotApplyResult
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -169,6 +172,36 @@ internal class LayoutObservationTest {
             publish(third)
             yield()
             assertEquals(listOf(ParchmentLayoutInfo.Empty, first), received)
+        }
+    }
+
+    @Test
+    fun backgroundInvalidationsResumeOnTheCollectorWithItsContextAndCancelWhenIdle() {
+        runBlocking {
+            val owner = Thread.currentThread()
+            val local = ThreadLocal<String>()
+            val waiting = CompletableDeferred<Unit>()
+            var calls = 0
+            val collector =
+                launch(local.asContextElement("collector"), start = CoroutineStart.UNDISPATCHED) {
+                    layouts.observe {
+                        assertSame(owner, Thread.currentThread())
+                        assertEquals("collector", local.get())
+                        calls++
+                        if (calls == 2) waiting.complete(Unit)
+                    }
+                }
+            val burst = FutureTask { repeat(1_024) { layouts.invalidate() } }
+            Thread(burst).start()
+            burst.get()
+            assertEquals(1, calls)
+            withTimeout(5_000L) {
+                waiting.await()
+                collector.cancelAndJoin()
+            }
+            layouts.invalidate()
+            yield()
+            assertEquals(2, calls)
         }
     }
 

@@ -115,6 +115,13 @@ public class ParchmentState(
         private set
 
     private val measuredLayout = mutableStateOf(ParchmentLayoutInfo.Empty)
+    private val detachedLayout = mutableStateOf(false)
+
+    // Keep the last measurement for state readers and restoration. Dwell observers need a
+    // separate signal when the host goes away or an equal window gets a new provider.
+    @get:JvmSynthetic
+    internal val layoutDetached: State<Boolean>
+        get() = detachedLayout
 
     /** The applied layout as a read-only observable input for dwell trackers. */
     @get:JvmSynthetic
@@ -214,6 +221,7 @@ public class ParchmentState(
         if (attachedOwner === owner) {
             attachedOwner = null
             targetResolver = null
+            detachedLayout.value = true
             hasFocusedDescendant = false
             focusMemory.pendingHeader = null
             scrollEngine.detachHost()
@@ -223,6 +231,7 @@ public class ParchmentState(
     internal fun applyEmptyMeasure(info: ParchmentLayoutInfo) {
         scrollEngine.viewportAvailable = false
         layoutInfo = info
+        detachedLayout.value = false
         totalItemsCount = info.totalItemsCount
         if (info.totalItemsCount == 0) {
             scrollEngine.updateBounds(0L)
@@ -255,6 +264,7 @@ public class ParchmentState(
         pendingJumpIndex = -1
         focusMemory.updateInsets(info)
         layoutInfo = info
+        detachedLayout.value = false
         totalItemsCount = info.totalItemsCount
         firstVisibleItemIndex = firstIndex
         firstVisibleItemScrollOffset = firstOffset
