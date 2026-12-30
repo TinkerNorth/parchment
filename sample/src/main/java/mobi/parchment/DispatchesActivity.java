@@ -9,8 +9,11 @@ import android.os.Bundle;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.widget.Button;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -39,6 +42,7 @@ public final class DispatchesActivity extends BaseSampleActivity implements View
     private final PrependAnchorCallback mPrependAnchorCallback = new PrependAnchorCallback(this);
     private ListView<DispatchReportsAdapter> mFeed;
     private View mLatest;
+    @Nullable private Button mTvAnchor;
     private AdpfWorkloadHintSink mAdpfSink;
     private PrependAnchorPolicy mAnchorPolicy = PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR;
     private int mFirst;
@@ -60,6 +64,12 @@ public final class DispatchesActivity extends BaseSampleActivity implements View
         mLatest.setOnClickListener(this);
         findViewById(R.id.dispatches_older).setOnClickListener(this);
         findViewById(R.id.dispatches_receive).setOnClickListener(this);
+        if (isTv()) {
+            mTvAnchor = findViewById(R.id.dispatches_tv_anchor);
+            mTvAnchor.setText(anchorActionTitle());
+            mTvAnchor.setOnClickListener(this);
+            mTvAnchor.setVisibility(View.VISIBLE);
+        }
         mFeed.setAdapter(
                 new DispatchReportsAdapter(
                         mWorker, getResources(), DispatchReportFactory.INSTANCE));
@@ -87,6 +97,10 @@ public final class DispatchesActivity extends BaseSampleActivity implements View
         }
         if (button == mLatest) {
             mFeed.scrollToPosition(mFeed.getCount() - 1);
+            return;
+        }
+        if (button == mTvAnchor) {
+            toggleAnchorPolicy();
             return;
         }
         if (button.getId() == R.id.dispatches_older) {
@@ -152,11 +166,7 @@ public final class DispatchesActivity extends BaseSampleActivity implements View
     @Override
     public boolean onOptionsItemSelected(final MenuItem item) {
         if (item.getItemId() == R.id.dispatches_anchor_mode) {
-            mAnchorPolicy =
-                    mAnchorPolicy == PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR
-                            ? PrependAnchorPolicy.PIN_TOP_IF_AT_TOP
-                            : PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR;
-            mFeed.setPrependAnchorPolicy(mAnchorPolicy);
+            toggleAnchorPolicy();
             updateAnchorMenuItem(item);
             return true;
         }
@@ -188,25 +198,46 @@ public final class DispatchesActivity extends BaseSampleActivity implements View
     }
 
     private void showPrependedSubtitle(final int prependedCount) {
+        final String subtitle =
+                getResources()
+                        .getQuantityString(
+                                R.plurals.dispatches_prepended_subtitle,
+                                prependedCount,
+                                prependedCount);
+        if (isTv()) {
+            final TextView status = findViewById(R.id.dispatches_tv_prepended);
+            status.setText(subtitle);
+            status.setVisibility(View.VISIBLE);
+            return;
+        }
         final ActionBar bar = getActionBar();
         if (bar != null) {
-            bar.setSubtitle(
-                    getResources()
-                            .getQuantityString(
-                                    R.plurals.dispatches_prepended_subtitle,
-                                    prependedCount,
-                                    prependedCount));
+            bar.setSubtitle(subtitle);
         }
     }
 
-    private void updateAnchorMenuItem(final MenuItem item) {
-        if (item == null) {
-            return;
-        }
-        item.setTitle(
+    private void toggleAnchorPolicy() {
+        mAnchorPolicy =
                 mAnchorPolicy == PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR
-                        ? R.string.dispatches_anchor_pin_top
-                        : R.string.dispatches_anchor_maintain);
+                        ? PrependAnchorPolicy.PIN_TOP_IF_AT_TOP
+                        : PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR;
+        mFeed.setPrependAnchorPolicy(mAnchorPolicy);
+        if (mTvAnchor != null) {
+            mTvAnchor.setText(anchorActionTitle());
+        }
+    }
+
+    @StringRes
+    private int anchorActionTitle() {
+        return mAnchorPolicy == PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR
+                ? R.string.dispatches_anchor_pin_top
+                : R.string.dispatches_anchor_maintain;
+    }
+
+    private void updateAnchorMenuItem(final MenuItem item) {
+        if (item != null) {
+            item.setTitle(anchorActionTitle());
+        }
     }
 
     private static PrependAnchorPolicy parseAnchorPolicy(final String saved) {
