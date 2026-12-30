@@ -27,8 +27,12 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -56,7 +60,6 @@ import mobi.parchment.showcase.ui.kit.ShowcaseStageChromeCallbacks
 import mobi.parchment.showcase.ui.kit.ShowcaseStageChromeState
 import mobi.parchment.showcase.ui.kit.ShowcaseStageScaffold
 import mobi.parchment.showcase.ui.kit.ShowcaseTvKeys
-import mobi.parchment.showcase.ui.kit.showcasePreviewKeyDownHandler
 import mobi.parchment.showcase.ui.viewhost.SpatialViewHostStage
 
 private const val KEY_SPATIAL_MODE: String = "spatial_mode"
@@ -138,24 +141,30 @@ internal class SpatialStage(
         }
     }
 
-    fun handleShortcut(key: Key): Boolean {
-        val undo = key == Key.ButtonL1 || key == Key.ButtonB || key == Key.Backspace || key == Key.Delete
-        return when {
-            ui.mode == SpatialGalleryMode.CARD_DECK && undo && deck.state.canUndo -> {
-                dispatch(SpatialDeckCommand.UNDO)
-                true
-            }
-            ShowcaseTvKeys.isNextModeKey(key) -> {
-                ui.selectMode(adjacentSpatialMode(ui.mode, forward = true))
-                true
-            }
-            ShowcaseTvKeys.isPrevModeKey(key) -> {
-                ui.selectMode(adjacentSpatialMode(ui.mode, forward = false))
-                true
-            }
-            else -> false
+    fun handleShortcut(
+        key: Key,
+        contentFocused: Boolean,
+        repeated: Boolean,
+    ): Boolean {
+        val deckFocused = contentFocused && ui.mode == SpatialGalleryMode.CARD_DECK
+        val command = if (deckFocused) deckCommand(key) else null
+        val forward = ShowcaseTvKeys.isNextModeKey(key)
+        if (command == null && !forward && !ShowcaseTvKeys.isPrevModeKey(key)) return false
+        // In particular, holding L1 after the final undo must not start cycling modes.
+        if (!repeated) {
+            if (command != null) dispatch(command) else ui.selectMode(adjacentSpatialMode(ui.mode, forward))
         }
+        return true
     }
+
+    private fun deckCommand(key: Key): SpatialDeckCommand? =
+        when (key) {
+            Key.ButtonL1, Key.ButtonB, Key.Backspace, Key.Delete ->
+                SpatialDeckCommand.UNDO.takeIf { deck.state.canUndo }
+            Key.DirectionLeft -> SpatialDeckCommand.DISMISS_LEFT.takeIf { deck.state.topIndex < artifacts.size }
+            Key.DirectionRight -> SpatialDeckCommand.DISMISS_RIGHT.takeIf { deck.state.topIndex < artifacts.size }
+            else -> null
+        }
 }
 
 private val spatialSaver =
@@ -207,14 +216,18 @@ private fun SpatialStageColumn(
     val audio = LocalShowcaseTvAudio.current
     val view = LocalView.current
     var size by remember { mutableStateOf(IntSize.Zero) }
+    var contentFocused by remember { mutableStateOf(false) }
     DisposableEffect(focusHost) {
         focusHost.stagePrimaryAttached = true
         onDispose { focusHost.stagePrimaryAttached = false }
     }
     Column(
-        Modifier.fillMaxSize().showcasePreviewKeyDownHandler { key ->
-            val handled = stage.handleShortcut(key)
-            if (handled) audio.playClick(view)
+        Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown || chrome.controlsOpen) return@onPreviewKeyEvent false
+            val repeated = event.nativeKeyEvent.repeatCount > 0
+            val focused = contentFocused && chrome.loadState == FeedLoadState.READY
+            val handled = stage.handleShortcut(event.key, focused, repeated)
+            if (handled && !repeated) audio.playClick(view)
             handled
         },
     ) {
@@ -225,18 +238,9 @@ private fun SpatialStageColumn(
                 .fillMaxWidth()
                 .onSizeChanged { size = it }
                 .focusRequester(focusHost.stagePrimaryRequester)
+                .onFocusChanged { contentFocused = it.hasFocus }
                 .focusGroup()
-                .semantics { testTag = "spatial_stage" }
-                .showcasePreviewKeyDownHandler { key ->
-                    val direction = deckDirection(key)
-                    val enabled = mode == SpatialGalleryMode.CARD_DECK && chrome.loadState == FeedLoadState.READY
-                    val dismiss = enabled && deck.topIndex < stage.artifacts.size
-                    if (dismiss && direction != null) {
-                        stage.dispatch(direction)
-                        audio.playClick(view)
-                    }
-                    dismiss && direction != null
-                },
+                .semantics { testTag = "spatial_stage" },
         ) {
             SpatialContent(chrome, stage, size, onRestore)
         }
@@ -245,13 +249,6 @@ private fun SpatialStageColumn(
         }
     }
 }
-
-private fun deckDirection(key: Key): SpatialDeckCommand? =
-    when (key) {
-        Key.DirectionLeft -> SpatialDeckCommand.DISMISS_LEFT
-        Key.DirectionRight -> SpatialDeckCommand.DISMISS_RIGHT
-        else -> null
-    }
 
 @Composable
 private fun SpatialRenderer(

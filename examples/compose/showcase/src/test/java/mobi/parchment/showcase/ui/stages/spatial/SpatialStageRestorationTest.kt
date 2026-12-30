@@ -41,13 +41,35 @@ internal class SpatialStageRestorationTest {
         assertEquals(SpatialGalleryMode.CARD_DECK, restoredUi.mode)
         assertEquals("dismiss:left", restoredUi.lastAction)
         assertTrue(cards[0].id in restoredUi.pinnedIds)
-        assertTrue(restored.handleShortcut(Key.ButtonB))
+        assertTrue(restored.handleShortcut(Key.ButtonB, contentFocused = true, repeated = false))
         assertEquals(1, restoredDeck.topIndex)
-        assertTrue(restored.handleShortcut(Key.ButtonL1))
+        assertTrue(restored.handleShortcut(Key.ButtonL1, contentFocused = true, repeated = false))
         assertEquals(0, restoredDeck.topIndex)
-        assertFalse(restored.handleShortcut(Key.ButtonB))
+        assertFalse(restored.handleShortcut(Key.ButtonB, contentFocused = true, repeated = false))
         assertEquals(0, restoredDeck.dismissedCount)
         restored.reset()
         assertTrue(cards[0].id in restoredUi.pinnedIds)
+    }
+
+    @Test
+    fun onlyTheFocusedDeckCanDismissOrUndoAndRepeatsNeverFallThroughToModeChanges() {
+        val cards = buildSpatialArtifacts()
+        val ui = SpatialGalleryUiState(SpatialGalleryMode.CARD_DECK)
+        val deck = ParchmentCardDeckState()
+        val stage = SpatialStage(cards, ui, SpatialDeckDriver(deck, cards.size))
+        for (key in listOf(Key.DirectionLeft, Key.DirectionRight)) {
+            assertFalse(stage.handleShortcut(key, contentFocused = false, repeated = false))
+            assertTrue(stage.handleShortcut(key, contentFocused = true, repeated = false))
+            assertTrue(stage.handleShortcut(key, contentFocused = true, repeated = true))
+            assertEquals(1, deck.topIndex)
+            assertFalse(stage.handleShortcut(Key.ButtonB, contentFocused = false, repeated = false))
+            assertEquals(1, deck.topIndex)
+            assertTrue(stage.handleShortcut(Key.ButtonL1, contentFocused = true, repeated = false))
+            assertTrue(stage.handleShortcut(Key.ButtonL1, contentFocused = true, repeated = true))
+            assertEquals(0, deck.topIndex)
+            assertEquals(SpatialGalleryMode.CARD_DECK, ui.mode)
+        }
+        assertTrue(stage.handleShortcut(Key.ButtonL1, contentFocused = true, repeated = false))
+        assertEquals(SpatialGalleryMode.HELIX_DEPTH, ui.mode)
     }
 }
