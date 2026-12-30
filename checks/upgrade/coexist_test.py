@@ -12,7 +12,7 @@ import check
 import coexist
 
 
-VERSION = "3.2.0"
+VERSION = check.rehearsal_version()
 LIBRARIES = ("parchment", "parchment-compose", "parchment-compose-native", "parchment-coroutines")
 BOM = "parchment-bom"
 
@@ -222,8 +222,8 @@ class CoexistenceTest(unittest.TestCase):
     @patch("coexist.supplement")
     def test_prepared_release_repository_requires_no_staging(self, supplement, build):
         output = self.work / "out"
-        coexist.main(["--repo", str(self.repo), "--version", "3.2.0", "--output", str(output)])
-        self.assertEqual((self.repo, "3.2.0", output, False), build.call_args.args[1:])
+        coexist.main(["--repo", str(self.repo), "--version", VERSION, "--output", str(output)])
+        self.assertEqual((self.repo, VERSION, output, False), build.call_args.args[1:])
         supplement.assert_not_called()
 
     @patch("sys.stderr")
@@ -232,7 +232,7 @@ class CoexistenceTest(unittest.TestCase):
             [],
             ["--repo", "r"],
             ["--staged-repo", "s", "--repo", "r", "--output", "o"],
-            ["--staged-repo", "s", "--version", "3.2.0", "--output", "o"],
+            ["--staged-repo", "s", "--version", VERSION, "--output", "o"],
             ["--repo", "r", "--version", "3.1.0", "--output", "o"],
             ["--bundle", "b"],
             ["--bundle", "b", "--serial", "device", "--api", "24", "--offline"],
