@@ -53,8 +53,10 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Native Compose grids refresh changed spans, hinge policies and measured row heights when a new snapshot replaces items and appends others. Masonry and justified layouts refresh changed aspect ratios, including ratios used to plan later rows.
 - Large lists now split and rebalance the row-size index without copying rows into temporary arrays.
 
+- Native Compose grids now reduce oversized lane gaps to keep tiles within the available width. They also honor left and right hinge policies in both layout directions and refresh prefetch sizes after the split changes. Grid searches respect shorter item counts after a longer layout. Masonry restores an empty viewport from the nearest tile across all columns.
 - Large lists now shift cached size adjustments after an insertion in logarithmic time. A shift that keeps all positions in range reuses the existing index without allocating.
 
 - Compose now updates readers when you change a host controller setting or replace the haptic controller on a native item gesture state. Previously, a reader could show the old value until another change triggered recomposition.

@@ -36,8 +36,13 @@ import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
  * @param contentPadding outer padding applied around grid content
  * @param reverseLayout whether grid rows are laid out and scrolled in reverse direction
  * @param verticalSpacing nonnegative vertical gap in `Dp` between adjacent rows
- * @param horizontalSpacing nonnegative horizontal gap in `Dp` between adjacent lanes
- * @param spanSizeLookup optional [GridSpanSizeLookup] assigning multi-lane spans per position
+ * @param horizontalSpacing requested nonnegative gap in `Dp` between lanes, reduced within each
+ *   pane when necessary to reserve one pixel per lane
+ * @param spanSizeLookup optional [GridSpanSizeLookup] assigning spans per position. With a
+ *   separating vertical [LocalParchmentHingeBounds], its hinge policy can confine an item to
+ *   the physical left or right pane in either layout direction. The default allows crossing.
+ *   Keep lookups cheap. A new snapshot can recheck every cached span and hinge policy. Supply a
+ *   new lookup instance if these values change while retaining the same snapshot.
  * @param flingBehavior fling physics applied after touch drags
  * @param userScrollEnabled whether user touch/wheel gestures can scroll this grid
  * @param overscrollEffect edge overscroll effect

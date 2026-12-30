@@ -40,6 +40,7 @@ internal class SpatialGridController(
     private var engine: SpatialIndexEngine? by mutableStateOf(null)
     private var surfaceCache: SpatialSurfaceCache? = null
     private var pendingSilentShift: Long = 0L
+    private var resetPrefetch: Boolean = false
     private var lastPaddingTotalPx: Int = 0
     private var lastMeasureCommandGeneration: Int = 0
     private var extraFocusStart: Int = -1
@@ -221,10 +222,13 @@ internal class SpatialGridController(
         val resolveResult: ExtentResolveResult
         val built =
             if (reusable) {
+                resetPrefetch = false
                 resolveResult = ExtentResolveResult(ExtentReuseMode.UNCHANGED)
                 checkNotNull(cached).engine
             } else if (cached != null && isSameSpatialGeometry(cached, currentConfig, breadth)) {
+                val packed = cached.engine.packedCount()
                 resolveResult = updateCachedSpatialEngine(cached, provider)
+                resetPrefetch = !resolveResult.isReusable || cached.engine.packedCount() < packed
                 val nextBoundary = PrependAnchorCore.capture(provider)
                 surfaceCache =
                     SpatialSurfaceCache(
@@ -233,11 +237,14 @@ internal class SpatialGridController(
                         itemCount = provider.itemCount,
                         snapshot = provider.snapshot,
                         boundary = nextBoundary,
+                        ratios = cached.ratios,
                     )
                 cached.engine
             } else {
                 resolveResult = ExtentResolveResult(ExtentReuseMode.REBUILT)
-                val created = buildSpatialEngine(currentConfig, breadth)
+                resetPrefetch = cached != null
+                val ratios = SpatialRatioCache(currentConfig.aspectRatios)
+                val created = buildSpatialEngine(currentConfig, breadth, ratios)
                 engine = created
                 surfaceCache =
                     SpatialSurfaceCache(
@@ -246,6 +253,7 @@ internal class SpatialGridController(
                         itemCount = provider.itemCount,
                         snapshot = provider.snapshot,
                         boundary = PrependAnchorCore.capture(provider),
+                        ratios = ratios,
                     )
                 created
             }
@@ -259,10 +267,14 @@ internal class SpatialGridController(
     ): ExtentResolveResult {
         val footerCount = PrependAnchorCore.detectAppendFooterCount(provider, cached.boundary, state.anchor)
         if (footerCount >= 0) {
-            cached.engine.invalidateFrom((cached.itemCount - footerCount).coerceAtLeast(0))
-            return ExtentResolveResult(ExtentReuseMode.APPENDED)
+            val limit = cached.itemCount - footerCount
+            val firstChanged = cached.ratios.validatePrefix(limit)
+            cached.engine.invalidateFrom(firstChanged)
+            val mode = if (firstChanged < limit) ExtentReuseMode.REBUILT else ExtentReuseMode.APPENDED
+            return ExtentResolveResult(mode)
         }
         val packed = PrependAnchorCore.detectPrependPacked(provider, cached.boundary, state.anchor)
+        cached.ratios.clear()
         cached.engine.invalidateFrom(0)
         return if (packed >= 0L) {
             ExtentResolveResult(
@@ -306,6 +318,7 @@ internal class SpatialGridController(
         animator.frame.prepare(animator, shift)
         recordSpatialState(state, frame, firstPos, firstTop, frame.infos)
 
+        if (resetPrefetch) prefetcher.cancelAll()
         if (!flags.isInspection && firstPos >= 0) {
             val window =
                 PrefetchWindow(
@@ -313,7 +326,7 @@ internal class SpatialGridController(
                     firstVisible = firstPos,
                     lastVisible = lastPos,
                     itemCount = frame.provider.itemCount,
-                    initialBind = isInitialBind,
+                    initialBind = isInitialBind || resetPrefetch,
                 )
             prefetcher.update(window, state.prefetchConfig) { pos ->
                 indexEngine.tileConstraints(pos, frame.provider.itemCount)

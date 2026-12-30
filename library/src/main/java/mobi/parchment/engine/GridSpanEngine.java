@@ -51,6 +51,7 @@ public final class GridSpanEngine {
 
     private final int mBreadthPx;
     private final int mSpacingPx;
+    private final int mEffectiveSpacingPx;
     private final int mLaneCount;
     private final int mLeftLanes;
     private final int mBaseLaneWidthPx;
@@ -77,10 +78,13 @@ public final class GridSpanEngine {
         mLeftLanes = leftLanes >= 1 && leftLanes < laneCount ? leftLanes : 0;
         mLookup = lookup;
 
-        final long spacingTotal = (long) mSpacingPx * (long) (mLaneCount - 1);
-        final long usable = Math.max(0L, (long) mBreadthPx - spacingTotal);
-        mBaseLaneWidthPx = (int) (usable / mLaneCount);
-        mExtraLanePixels = (int) (usable % mLaneCount);
+        final int sparePixels = Math.max(0, mBreadthPx - mLaneCount);
+        final int maxGap = mLaneCount > 1 ? sparePixels / (mLaneCount - 1) : 0;
+        mEffectiveSpacingPx = Math.min(mSpacingPx, maxGap);
+        final int spacingTotal = mEffectiveSpacingPx * (mLaneCount - 1);
+        final int usable = mBreadthPx - spacingTotal;
+        mBaseLaneWidthPx = usable / mLaneCount;
+        mExtraLanePixels = usable % mLaneCount;
 
         if (lookup != null) {
             mEnds = new long[INITIAL_CAPACITY];
@@ -183,7 +187,9 @@ public final class GridSpanEngine {
     }
 
     /**
-     * Returns the configured cross-axis spacing in pixels.
+     * Returns the configured cross-axis spacing in pixels. Placement reduces the gap when necessary
+     * to reserve a pixel for each lane. If lanes outnumber pixels, trailing lanes share the last
+     * available pixel.
      *
      * @return nonnegative spacing in pixels
      */
@@ -338,7 +344,8 @@ public final class GridSpanEngine {
         while (mCount < itemCount && (mCount == 0 || mEnds[mCount - 1] < firstSlot)) {
             append();
         }
-        final int found = Arrays.binarySearch(mEnds, 0, mCount, firstSlot);
+        final int limit = Math.min(itemCount, mCount);
+        final int found = Arrays.binarySearch(mEnds, 0, limit, firstSlot);
         return found < 0 ? ~found : found;
     }
 
@@ -349,7 +356,11 @@ public final class GridSpanEngine {
      * @return leading pixel offset
      */
     public int laneLeft(final int laneIndex) {
-        final int stride = mBaseLaneWidthPx + mSpacingPx;
+        if (mBaseLaneWidthPx == 0) {
+            final int lastPixel = Math.max(0, mBreadthPx - 1);
+            return Math.min(laneIndex, lastPixel);
+        }
+        final int stride = mBaseLaneWidthPx + mEffectiveSpacingPx;
         return laneIndex * stride + Math.min(laneIndex, mExtraLanePixels);
     }
 
@@ -368,7 +379,7 @@ public final class GridSpanEngine {
                         Math.min(laneIndex + spanCount, mExtraLanePixels)
                                 - Math.min(laneIndex, mExtraLanePixels));
         final int total = spanCount * mBaseLaneWidthPx + extraCount;
-        return Math.max(1, total + mSpacingPx * (spanCount - 1));
+        return Math.max(1, total + mEffectiveSpacingPx * (spanCount - 1));
     }
 
     private long end(final int position) {

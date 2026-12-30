@@ -40,7 +40,7 @@ internal class SpatialGridConfig(
 ) {
     fun matchesLayout(other: SpatialGridConfig): Boolean =
         isMasonry == other.isMasonry &&
-            aspectRatios == other.aspectRatios &&
+            aspectRatios === other.aspectRatios &&
             fixedLanes == other.fixedLanes &&
             minLaneOrTargetRowPx == other.minLaneOrTargetRowPx &&
             horizontalSpacingPx == other.horizontalSpacingPx &&
@@ -170,6 +170,7 @@ internal class SpatialSurfaceCache(
     val itemCount: Int,
     val snapshot: ParchmentSnapshot,
     val boundary: SnapshotBoundaryMeta,
+    val ratios: SpatialRatioCache = SpatialRatioCache(config.aspectRatios),
 )
 
 internal fun SpatialIndexEngine.tileConstraints(
@@ -319,9 +320,9 @@ internal fun recordSpatialState(
 internal fun buildSpatialEngine(
     config: SpatialGridConfig,
     breadth: Int,
-): SpatialIndexEngine {
-    val ratios = SpatialIndexEngine.AspectRatioLookup { pos -> config.aspectRatios.getItemAspectRatio(pos) }
-    return if (config.isMasonry) {
+    ratios: SpatialRatioCache,
+): SpatialIndexEngine =
+    if (config.isMasonry) {
         val lanes =
             if (config.fixedLanes > 0) {
                 config.fixedLanes
@@ -344,4 +345,3 @@ internal fun buildSpatialEngine(
             config.horizontalSpacingPx,
         )
     }
-}
