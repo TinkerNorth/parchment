@@ -36,8 +36,9 @@ WORKLOADS = (
 
 ENVIRONMENTS = ("host-jvm", "emulator", "physical-hardware")
 RUN_KINDS = ("cold", "warm")
-BASELINE_TRACKS = ("baseline-2.4.0", "baseline-3.0.0")
-ARTIFACT_TRACKS = ("candidate", "baseline-3.0.0", "baseline-2.4.0", "recycler-control")
+BASELINE_TRACKS = ("baseline-2.4.0", "baseline-3.0.0", "baseline-3.1.0")
+INPUT_MODES = ("touch", "dpad")
+ARTIFACT_TRACKS = ("candidate", *reversed(BASELINE_TRACKS), "recycler-control")
 CONTENT_PROFILES = ("fixed", "variable-text")
 LAYOUT_DIRECTIONS = ("ltr", "rtl")
 MOTION_MODES = ("host-jvm-deterministic", "ci-deterministic", "real-motion")
@@ -467,6 +468,7 @@ def validate_records(records, *, expected_refresh_rate_hz=None):
     iteration_orders = defaultdict(list)
     source_requested_rates = defaultdict(set)
     source_refresh_bands = defaultdict(set)
+    input_modes = {}
 
     for index, record in enumerate(records):
         prefix = f"record[{index}]"
@@ -477,6 +479,14 @@ def validate_records(records, *, expected_refresh_rate_hz=None):
 
         source = record.get("_source", "<memory>")
         slot_key = classify_hardware_slot(record)
+        if env != "host-jvm":
+            # Older captures only ran in touch mode. Never aggregate those
+            # frames with remote-control trials in the same hardware slot.
+            mode = record.get("inputMode", "touch")
+            if mode not in INPUT_MODES:
+                errors.append(f"{prefix}: invalid inputMode {mode!r}")
+            elif input_modes.setdefault(slot_key, mode) != mode:
+                errors.append(f"{prefix}: mixed input modes for {slot_key}")
 
         workload = record.get("workload")
         if workload not in WORKLOADS:
@@ -933,11 +943,10 @@ def _ordered_tracks(tracks_dict):
         "candidate": 0,
         "recycler-control (candidate pair)": 1,
         "recycler-control": 2,
-        "baseline-3.0.0": 3,
-        "recycler-control (baseline-3.0.0 pair)": 4,
-        "baseline-2.4.0": 5,
-        "recycler-control (baseline-2.4.0 pair)": 6,
     }
+    for index, baseline in enumerate(reversed(BASELINE_TRACKS)):
+        priority[baseline] = 3 + 2 * index
+        priority[f"recycler-control ({baseline} pair)"] = 4 + 2 * index
     return sorted(tracks_dict.keys(), key=lambda name: (priority.get(name, 99), name))
 
 
@@ -1040,35 +1049,35 @@ def _append_scenario_table(lines, env, scenarios, *, include_axes=False):
         if include_axes:
             lines.append(
                 "| Workload | Axis | Track | N | Binds | Measures | Layouts | Inval | "
-                "Host Settle ms | FrameMetrics / PSS | Parity (G/F/A/S) |"
+                "Host Settle ms | FrameMetrics / PSS | allocatedBytes | Parity (G/F/A/S) |"
             )
             lines.append(
-                "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |"
+                "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- |"
             )
         else:
             lines.append(
                 "| Workload | Track | N | Binds | Measures | Layouts | Inval | Creates | "
-                "Host Step P95 ms | Host Settle ms | FrameMetrics / PSS | Parity (G/F/A/S) |"
+                "Host Step P95 ms | Host Settle ms | FrameMetrics / PSS | allocatedBytes | Parity (G/F/A/S) |"
             )
             lines.append(
-                "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |"
+                "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- |"
             )
     else:
         if include_axes:
             lines.append(
                 "| Workload | Axis | Track | N | P50 ms | P95 ms | P99 ms | Overruns | "
-                "Binds | Measures | PSS KiB | Parity (G/F/A/S) |"
+                "Binds | Measures | PSS KiB | allocatedBytes | Parity (G/F/A/S) |"
             )
             lines.append(
-                "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"
+                "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"
             )
         else:
             lines.append(
                 "| Workload | Track | N | P50 ms | P95 ms | P99 ms | Overruns | Dropped | "
-                "Binds | Measures | Layouts | PSS KiB | Parity (G/F/A/S) |"
+                "Binds | Measures | Layouts | PSS KiB | allocatedBytes | Parity (G/F/A/S) |"
             )
             lines.append(
-                "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"
+                "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"
             )
 
     workload_order = {name: idx for idx, name in enumerate(WORKLOADS)}
@@ -1090,7 +1099,8 @@ def _append_scenario_table(lines, env, scenarios, *, include_axes=False):
                         f"{_fmt_int_disp(m.get('binds'))} | {_fmt_int_disp(m.get('measures'))} | "
                         f"{_fmt_int_disp(m.get('layouts'))} | "
                         f"{_fmt_int_disp(m.get('invalidations'))} | "
-                        f"{_fmt_ms_disp(m.get('timeToSettleMs'))} | N/A (host-jvm) | {parity} |"
+                        f"{_fmt_ms_disp(m.get('timeToSettleMs'))} | N/A (host-jvm) | "
+                        f"{_fmt_int_disp(m.get('allocatedBytes'))} | {parity} |"
                     )
                 else:
                     lines.append(
@@ -1100,7 +1110,8 @@ def _append_scenario_table(lines, env, scenarios, *, include_axes=False):
                         f"{_fmt_int_disp(m.get('invalidations'))} | "
                         f"{_fmt_int_disp(m.get('creates'))} | "
                         f"{_fmt_ms_disp(m.get('hostStepP95Ms'))} | "
-                        f"{_fmt_ms_disp(m.get('timeToSettleMs'))} | N/A (host-jvm) | {parity} |"
+                        f"{_fmt_ms_disp(m.get('timeToSettleMs'))} | N/A (host-jvm) | "
+                        f"{_fmt_int_disp(m.get('allocatedBytes'))} | {parity} |"
                     )
             else:
                 if include_axes:
@@ -1110,7 +1121,8 @@ def _append_scenario_table(lines, env, scenarios, *, include_axes=False):
                         f"{_fmt_ms_disp(m.get('p99Ms'))} | "
                         f"{_fmt_int_disp(m.get('overrunCount'))} | "
                         f"{_fmt_int_disp(m.get('binds'))} | {_fmt_int_disp(m.get('measures'))} | "
-                        f"{_fmt_int_disp(m.get('pssKb'))} | {parity} |"
+                        f"{_fmt_int_disp(m.get('pssKb'))} | "
+                        f"{_fmt_int_disp(m.get('allocatedBytes'))} | {parity} |"
                     )
                 else:
                     lines.append(
@@ -1121,7 +1133,8 @@ def _append_scenario_table(lines, env, scenarios, *, include_axes=False):
                         f"{_fmt_int_disp(m.get('droppedFrames'))} | "
                         f"{_fmt_int_disp(m.get('binds'))} | {_fmt_int_disp(m.get('measures'))} | "
                         f"{_fmt_int_disp(m.get('layouts'))} | "
-                        f"{_fmt_int_disp(m.get('pssKb'))} | {parity} |"
+                        f"{_fmt_int_disp(m.get('pssKb'))} | "
+                        f"{_fmt_int_disp(m.get('allocatedBytes'))} | {parity} |"
                     )
 
 
@@ -1299,8 +1312,10 @@ def _window_touch_mode(window_dump):
     return fallback
 
 
-def ensure_screen_ready(device):
-    """Fail fast if the target Android device is asleep/dozing, locked, or not in touch mode."""
+def ensure_screen_ready(device, input_mode="touch"):
+    """Require an awake, unlocked device with known display-zero input mode."""
+    if input_mode not in INPUT_MODES:
+        raise ValueError(f"Unsupported input mode: {input_mode!r}")
     power_dump = device.run("shell", "dumpsys", "power")
     wake_match = re.search(r"\bmWakefulness=(\w+)", power_dump)
     wakefulness = wake_match.group(1) if wake_match else "unknown"
@@ -1327,8 +1342,13 @@ def ensure_screen_ready(device):
 
     window_dump = device.run("shell", "dumpsys", "window")
     touch_mode = _window_touch_mode(window_dump)
-    if touch_mode is not True:
-        reported = "false" if touch_mode is False else "unknown"
+    if touch_mode is not (input_mode == "touch"):
+        reported = "unknown" if touch_mode is None else str(touch_mode).lower()
+        if input_mode == "dpad":
+            raise RuntimeError(
+                f"Android device is not in D-pad mode (dumpsys window reports "
+                f"mInTouchMode={reported}). Use the directional pad before running benchmarks."
+            )
         serial = getattr(device, "serial", None)
         serial_arg = shlex.quote(str(serial)) if serial else "<serial>"
         raise RuntimeError(
@@ -1568,7 +1588,7 @@ def _cmd_run_android(args):
     model = device.run("shell", "getprop", "ro.product.model")
     environment = classify_android_environment(is_qemu=is_qemu, model=model)
     fingerprint = device.run("shell", "getprop", "ro.build.fingerprint")
-    ensure_screen_ready(device)
+    ensure_screen_ready(device, input_mode=args.input_mode)
 
     apk_hashes = {
         track: hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -1619,6 +1639,7 @@ def _cmd_run_android(args):
                         )
                     row["requestedRefreshRateHz"] = args.refresh_rate
                 row["environment"] = environment
+                row["inputMode"] = args.input_mode
                 row["fingerprint"] = fingerprint
                 row["apkSha256"] = apk_hashes[step["track"]]
                 output.write(json.dumps(row, sort_keys=True) + "\n")
@@ -1681,6 +1702,10 @@ def build_parser():
     plan_p.set_defaults(func=_cmd_plan)
 
     run_p = subparsers.add_parser("run-android", help="Run suite on an Android emulator or device")
+    run_p.add_argument(
+        "--input-mode", choices=INPUT_MODES, default="touch",
+        help="Require touch or D-pad input mode on the target display before collecting samples",
+    )
     run_p.add_argument("--serial", help="ADB device serial (optional; fails cleanly if no device)")
     run_p.add_argument(
         "--candidate-apk",

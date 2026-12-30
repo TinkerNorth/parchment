@@ -196,7 +196,7 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
                 startVsyncNanos,
                 endVsyncNanos,
                 scratch,
-                false);
+                target.optInt("schemaVersion") >= 2);
         writePhasePercentiles(
                 target, "drawMs", mDraw, startVsyncNanos, endVsyncNanos, scratch, true);
         writePhasePercentiles(
@@ -218,6 +218,44 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
                 endVsyncNanos,
                 scratch,
                 false);
+    }
+
+    /** Aggregates a workload stage across all of its half-open vsync intervals. */
+    synchronized void writeIntervalMetrics(
+            final JSONObject target,
+            final String prefix,
+            final long[] starts,
+            final long[] ends,
+            final int count)
+            throws JSONException {
+        final long[] totals = new long[mCount];
+        int matched = 0;
+        for (int i = 0; i < mCount; i++) {
+            if (mFirstDraw[i] || mDeadline[i] <= 0L || mTotal[i] <= 0L) {
+                continue;
+            }
+            final long vsync = mIntendedVsync[i];
+            for (int j = 0; j < count; j++) {
+                if (vsync >= starts[j] && vsync < ends[j]) {
+                    totals[matched++] = mTotal[i];
+                    break;
+                }
+            }
+        }
+        Arrays.sort(totals, 0, matched);
+        target.put(prefix + "FrameCount", matched);
+        target.put(
+                prefix + "TotalMsP50",
+                matched == 0 ? JSONObject.NULL : percentileMs(totals, matched, 0.50));
+        target.put(
+                prefix + "TotalMsP95",
+                matched == 0 ? JSONObject.NULL : percentileMs(totals, matched, 0.95));
+        target.put(
+                prefix + "TotalMsP99",
+                matched == 0 ? JSONObject.NULL : percentileMs(totals, matched, 0.99));
+        target.put(
+                prefix + "TotalMsMax",
+                matched == 0 ? JSONObject.NULL : totals[matched - 1] / NANOS_PER_MS);
     }
 
     synchronized void writeBurstSliceMetrics(
@@ -307,6 +345,9 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
         target.put("inputMsP95", JSONObject.NULL);
         target.put("layoutMeasureMsP50", JSONObject.NULL);
         target.put("layoutMeasureMsP95", JSONObject.NULL);
+        if (target.optInt("schemaVersion") >= 2) {
+            target.put("layoutMeasureMsP99", JSONObject.NULL);
+        }
         target.put("drawMsP50", JSONObject.NULL);
         target.put("drawMsP95", JSONObject.NULL);
         target.put("drawMsP99", JSONObject.NULL);

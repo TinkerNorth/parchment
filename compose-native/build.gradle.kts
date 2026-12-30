@@ -44,3 +44,46 @@ dependencies {
     testImplementation(libs.compose.test.junit4)
     testImplementation(libs.compose.test.manifest)
 }
+
+// The host harness uses the Kotlin test fixtures to reach internal scrolling paths.
+// Run them against the locked release artifacts in a fresh VM without test instrumentation.
+val allocationHost =
+    tasks.register<JavaCompile>("compileAllocationHost") {
+        source("../benchmark/allocation/AllocHotPathSuite.java")
+        destinationDirectory.set(layout.buildDirectory.dir("allocation/classes"))
+        options.release.set(21)
+        options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
+        val release =
+            configurations.getByName("releaseRuntimeClasspath").incoming.artifactView {
+                attributes.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "android-classes-jar")
+            }
+        classpath =
+            files(
+                tasks.named("bundleLibRuntimeToJarRelease"),
+                release.files,
+                androidComponents.sdkComponents.bootClasspath,
+                tasks.named<Test>("testDebugUnitTest").get().testClassesDirs,
+            )
+    }
+
+// CI can start Gradle with JDK 17. The probe bytecode requires its own JDK 21+ launcher.
+val allocationJavaVersion = providers.gradleProperty("allocationJavaVersion").orElse("21")
+val allocationLauncher =
+    extensions.getByType<JavaToolchainService>().launcherFor {
+        languageVersion.set(allocationJavaVersion.map { JavaLanguageVersion.of(it) })
+    }
+
+tasks.register<Exec>("allocBenchmark") {
+    group = "verification"
+    description = "Checks fourteen release hot paths against the pre-overhaul JVM allocation baseline."
+    val host = allocationHost.get()
+    val runtime = files(host.destinationDirectory, host.classpath)
+    inputs.files(runtime)
+    commandLine("python3", "-B", "../benchmark/allocation/gate.py")
+    argumentProviders.add(
+        CommandLineArgumentProvider {
+            val launcher = allocationLauncher.get()
+            listOf(runtime.asPath, launcher.executablePath.asFile.absolutePath)
+        },
+    )
+}

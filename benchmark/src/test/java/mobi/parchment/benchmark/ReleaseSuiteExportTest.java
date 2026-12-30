@@ -28,27 +28,14 @@ public final class ReleaseSuiteExportTest {
     public void exportHostJvmComparativeSuiteWhenOutputPathIsProvided()
             throws IOException, JSONException {
         final String outputPath = System.getProperty(OUTPUT_PROPERTY);
-        if (outputPath == null || outputPath.isEmpty()) {
-            final List<BenchmarkRecord> smoke =
-                    ReleaseSuiteHarness.runCounterbalancedPair(
-                            ReleaseSuiteConfig.Workload.DRAG_REVERSAL,
-                            ReleaseSuiteConfig.ContentProfile.FIXED,
-                            ReleaseSuiteConfig.Direction.LTR,
-                            1.0f,
-                            ReleaseSuiteConfig.RunKind.WARM,
-                            0);
-            assertThat(smoke).hasSize(2);
-            for (final BenchmarkRecord record : smoke) {
-                assertThat(record.toJson().getString("environment")).isEqualTo("host-jvm");
-            }
-            return;
-        }
+        assertThat(outputPath).as("-PbenchmarkSuiteOutput").isNotBlank();
 
         final String iterationsRaw = System.getProperty(ITERATIONS_PROPERTY);
         final int iterations =
                 iterationsRaw == null || iterationsRaw.isEmpty()
                         ? DEFAULT_EXPORT_ITERATIONS
                         : Integer.parseInt(iterationsRaw);
+        assertThat(iterations).as("-PbenchmarkSuiteIterations").isPositive();
         final List<BenchmarkRecord> records = new ArrayList<>();
 
         for (final ReleaseSuiteConfig.Workload workload : ReleaseSuiteConfig.Workload.values()) {

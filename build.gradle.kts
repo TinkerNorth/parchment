@@ -13,6 +13,7 @@ spotless {
             "sample/src/**/*.java",
             "examples/compose/showcase/src/**/*.java",
             "benchmark/src/**/*.java",
+            "benchmark/allocation/**/*.java",
             "recyclerview/src/**/*.java",
             "adpf/src/**/*.java",
             "website/recipes/*.java",

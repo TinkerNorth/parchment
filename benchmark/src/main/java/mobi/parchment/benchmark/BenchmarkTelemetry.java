@@ -85,6 +85,17 @@ final class BenchmarkTelemetry {
         return context.getApplicationInfo().targetSdkVersion;
     }
 
+    /** A 60 Hz mode can be represented one float step above 60 by Android's vsync clock. */
+    static boolean isTvRateAllowed(final float vote, final float panelHz) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            return false;
+        }
+        if (vote == Math.nextUp(60f)) {
+            return vote == panelHz;
+        }
+        return vote > View.REQUESTED_FRAME_RATE_CATEGORY_HIGH && vote <= 60f;
+    }
+
     static Double refreshRateHz(final String environment, final View view) {
         if (ENV_HOST_JVM.equals(environment) || view == null) {
             return null;

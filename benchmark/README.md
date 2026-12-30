@@ -2,13 +2,31 @@
 
 The benchmark application compares Parchment with AndroidX RecyclerView 1.4.0. It runs on Android 12 (API 31) or newer and has a non-debuggable, shell-profileable release build. Its local debug signing key allows installation on a test device. The benchmark packages RecyclerView, and the library’s instrumented tests use it as a behavioral control. Parchment’s release AAR has no RecyclerView dependency.
 
+## Running
+
+Run commands from the repository root with Python 3.11+. Choose the comparison
+before building. The two baselines below have different provenance.
+
+| Question | Inputs and instructions |
+| --- | --- |
+| How does the current checkout compare with the published 3.1.0 AAR? | [Release suite commands](#comparing-the-published-310-aar) with `baseline-3.1.0`, the source candidate and a RecyclerView control for each build. [Workloads](#expanded-release-benchmark-suite) |
+| What changed since commit `a97c02cb`? | [Offline host capture](#offline-host-capture) and [regression gates](#regression-gates) against the checked-in snapshot. The snapshot has no Android trials. |
+| How do the 3.2 preview workloads behave on a phone or TV? | [Build both APKs and capture the six scenarios](scripts/bench32.md). These workloads use source candidates. |
+| Did a hot path start allocating? | [Standalone JVM allocation gate](allocation/README.md) for fourteen paths with escape analysis disabled. |
+
+Keep raw observations, hashes and reports together outside the checkout.
+The [results index](results/README.md) links to earlier measurements. Those
+figures describe the revisions and devices named in each report.
+
+## Earlier scrolling experiments
+
 The [entering-shelf experiment](results/shelf-entry/README.md) measures when native and RecyclerView horizontal shelves bind their first cards as a common parent scrolls them into view.
 
 The [input, window reuse and styled-layout comparison](results/pixel-8/input-and-window/README.md) reports matched Pixel 8 release workloads, independently injected gestures and actual compositor presentation. It includes the baseline, candidate and RecyclerView controls with replayable samples. A dedicated 60 Hz emulator exercised the subsequent fractional-input fixes with the same two engines. [Emulator release verification](results/emulator-input-and-window/README.md)
 
 The [reuse and preparation comparison](results/pixel-8/recycler-and-input/README.md) records before-and-after Pixel 8 frame times, touch dispatch, prepared text and the cost of long pixel scrolls through variable rows and finite grids. The [earlier runs](results/pixel-8/recycler-and-input/earlier-runs.md) include the emulator controls for those experiments. The [physical Pixel 8 measurements](results/pixel-8/README.md) cover 120 Hz scrolling, heavy text cards, display presentation and foreground memory. The [tile virtualization results](results/visible-tiles/README.md) compare the earlier tile changes with their preceding main branch and two RecyclerView controls. The [earlier API 35 results](results/README.md) include all measured pairs and warmups for the ordinary list and circular carousel. To reproduce the 2.3.0 input, build `:library:assembleRelease` from commit `7cd0772` in a separate checkout and use its `library/build/outputs/aar/library-release.aar`.
 
-For a comparison against Parchment 2.3.0, build the two APKs in the same checkout as shown below. The `-PbenchmarkBaseline` flag selects the adapter compatible with that older public API. The published `7261291` comparisons use the granular adapter in both APKs. [Exact build and run commands for the current matrix](results/emulator-input-and-window/scroll.md#reproduce)
+For a comparison against Parchment 2.3.0, build the two APKs in the same checkout as shown below. The `-PbenchmarkBaseline` flag selects the legacy adapter compatible with that older public API. Use the 2.3.0 input only with `scroll_benchmark.py` because the expanded release suite labels this flag `baseline-2.4.0`. The published `7261291` comparisons use the granular adapter in both APKs. [Build and run commands for that matrix](results/emulator-input-and-window/scroll.md#reproduce)
 
 Supply the release AAR from the 2.3.0 revision for the first build. The second build defaults to the library sources in this checkout. Supply `-PbenchmarkAar=/absolute/path/to/candidate.aar` to use a packaged candidate instead.
 
@@ -74,11 +92,11 @@ The window records Android FrameMetrics on a dedicated thread. The measurement i
 
 ## Feature comparison
 
-| Area | Parchment (3.0.0 and `main`) | RecyclerView 1.4.0 |
+| Area | Parchment (3.1.0 and `main`) | RecyclerView 1.4.0 |
 | --- | --- | --- |
 | Scrolling layouts | Built-in lists, grids, repeating tile patterns, circular scrolling, snap modes, paired parallax, masonry, justified rows, and masked carousel | Linear, grid and staggered grids, replaceable layout managers and snap helpers |
 | List changes | Range and payload notifications, stable-ID snapshots, retained unchanged windows. A visible regroup can rebuild the window. | Adapter notifications and DiffUtil with caller-defined identity and individual edit operations |
-| Prefetch | `3.0.0`: single-pass per-widget frame-budgeted adjacent prefetch. `main`: 5-stage resumable prefetch (`S0`–`S4`: data preparation, view creation, binding, measurement, and optional API 29+ `RenderNode` display-list warmup) with `StagedAdapter` and `TypedViewFactory`, background `AsyncPoolWarmer`, 3-state drag Kalman filter + fling physics trajectory prediction with reversal hysteresis, concentric working ranges (`WorkingRangeSpec` / `OnWorkingRangeListener`), per-widget frame deadline budget, and automatic thermal clamping | Prioritizes requests across widgets and can prefetch nested RecyclerViews |
+| Prefetch | Five-stage resumable prefetch (`S0`–`S4`: data preparation, view creation, binding, measurement, and optional API 29+ `RenderNode` display-list warmup) with `StagedAdapter` and `TypedViewFactory`, background `AsyncPoolWarmer`, 3-state drag Kalman filter + fling physics trajectory prediction with reversal hysteresis, concentric working ranges (`WorkingRangeSpec` / `OnWorkingRangeListener`), per-widget frame deadline budget, and automatic thermal clamping | Prioritizes requests across widgets and can prefetch nested RecyclerViews |
 | Nested scrolling | Platform drag and fling handoff, with per-frame settling consumption through the optional AndroidX bridge | Built-in typed nested scrolling during touch and settling |
 | Animations and gestures | Opt-in insert, move, remove and change transitions plus drag and swipe callbacks with accessibility actions | Replaceable ItemAnimator, pre-layout animation support and ItemTouchHelper |
 | Composition | `SectionAdapter` reserves a fixed view-type capacity and supports `StableIdMode.NONE` (positional), `StableIdMode.SHARED` (globally unique 64-bit IDs), `StableIdMode.ISOLATED` (persistent section keys with signed 32-bit child IDs), `ViewTypeMode.ISOLATED` (default), and opt-in `ViewTypeMode.SHARED`. | `ConcatAdapter` supports positional, shared, and isolated stable IDs plus isolated or opt-in shared view types |
@@ -139,7 +157,14 @@ launching each trial. Use a new output path on each run.
 
 ## Expanded release benchmark suite
 
-The expanded release suite compares **candidate (`:library`)**, **released Parchment `3.0.0` (`-PbenchmarkTrack=baseline-3.0.0 -PbenchmarkAar=...`, or legacy `2.4.0` via `-PbenchmarkBaseline -PbenchmarkAar=...`)**, and an **equally provisioned AndroidX `RecyclerView` 1.4.0 control** on ten matched tasks plus content, locale, and accessibility variants. Every trial fixes item content, visual layout, cache size (`2`), prefetch budget (`1`), target SDK, accessibility semantics, and total travel distance, alternates execution order across iterations (`orderIndex`), separates `cold` from `warm` runs, and executes geometry, focus, accessibility, and settle parity checks alongside timings.
+Compare `candidate` (`:library`) and `baseline-3.1.0` (the published core AAR)
+against AndroidX RecyclerView 1.4.0 on ten tasks plus content, locale and
+accessibility variants. The suite fixes content, visual layout, cache size
+(two), prefetch budget (one), target SDK, accessibility semantics and travel.
+It alternates execution order across iterations (`orderIndex`), separates
+`cold` from `warm` runs and checks geometry, focus, accessibility and settlement.
+The historical `baseline-3.0.0` and `baseline-2.4.0` tracks remain available.
+`-PbenchmarkBaseline` selects only the legacy 2.4.0 track.
 
 | Workload ID | Measured behavior |
 | --- | --- |
@@ -158,11 +183,39 @@ Content, locale, and accessibility variants exercise identical fixtures with `va
 
 ### Environment separation and telemetry schema
 
-Every JSONL record includes `environment` (`host-jvm`, `emulator`, or `physical-hardware`), `deviceModel`, `sdkInt`, `targetSdk`, `refreshRateHz`, `animationScale`, `thermalStatus` (API 29+ `PowerManager.getCurrentThermalStatus()`), `motionMode`, `runKind` (`cold` or `warm`), `iteration`, `orderIndex`, `artifactTrack`, work counts (`creates`, `binds`, `measures`, `layouts`, `invalidations`), real memory & allocation counters (`heapUsedBytes`, `allocatedBytes` via `ThreadMXBean` on host JVM or `art.gc.bytes-allocated` on ART, nullable `allocations`, and `pssKb` on Android), timing (`p50Ms`, `p95Ms`, `p99Ms`, `overrunCount`, `droppedFrames`, `inputToVisibleMs`, `timeToSettleMs`), and parity flags (`geometryParity`, `focusParity`, `accessibilityParity`, `settled`). On Android devices and emulators, `BenchmarkActivity` `suite_mode` drives every workload asynchronously one `Choreographer` frame per step and captures real window `FrameMetrics` across the measured frames (failing fast if zero frames are recorded).
+Each JSONL row identifies the environment (`host-jvm`, `emulator` or
+`physical-hardware`), device model, SDKs, motion mode, run kind, iteration,
+order and artifact track. New Android runs include `inputMode`. The work
+counts cover creates, binds, measures, layouts and invalidations.
+`geometryParity`, `focusParity`, `accessibilityParity` and `settled` make
+up the G/F/A/S checks.
 
-On `host-jvm` (Robolectric), Android-only hardware metrics (`p50Ms`, `p95Ms`, `p99Ms`, `overrunCount`, `droppedFrames`, `refreshRateHz`, `animationScale`, `thermalStatus`, `pssKb`) are explicitly `null` and never fabricated; `benchmark/scripts/suite.py validate` rejects any host-JVM record containing non-null hardware frame, animation scale, or PSS values, and rejects Android records missing `FrameMetrics` or violating `motionMode` / `animationScale` policy. Smoothness conclusions require real 60 Hz and 120 Hz Android hardware captures.
+On Android, `BenchmarkActivity` drives the workload one `Choreographer`
+frame per step. It collects window `FrameMetrics` and rejects trials with
+no frames. The report includes P50, P95, P99, deadline overruns, dropped
+reports, input-to-visible and settlement times, heap use and process PSS.
+Review refresh rate, animation scale and thermal status with each result.
 
-The current comparative results — **1,480 validated trials** with **0 errors, 0 capability waivers, and 100% G/F/A/S parity** across **host-JVM** (`540` trials) alongside **physical Pixel 8 (Android 17 / API 37, `thermal=NONE`, 0 dropped FrameMetrics reports) 60 Hz** (`400` trials) and **120 Hz** (`540` trials, including all 7 variable-text, RTL, and 1.5x/2.0x font release axes) real-motion captures comparing post-`15.2` `candidate`, released `baseline-3.0.0`, and matched `RecyclerView` 1.4.0 controls (with emulator slots explicitly marked pending) — are stored in [results/release-suite/README.md](results/release-suite/README.md).
+On Robolectric the Android frame metrics, refresh rate, animation scale,
+thermal status and PSS are `null`. `suite.py validate` rejects populated
+hardware measurements on the host, missing Android frame metrics and
+inconsistent Android motion mode and animation scale. The host wall times
+describe the test process.
+
+`suite.py analyze` shows the median `allocatedBytes` per trial in each table.
+A dash means there were no numeric samples. A zero delta means the sampled
+counter recorded no increase. ART measures a process-wide delta in
+`art.gc.bytes-allocated` and the host samples the current thread with
+`ThreadMXBean`. Neither establishes zero allocations for a specific hot path.
+Check each metric's `count` in the JSON report for partial coverage.
+
+### Archived 3.0.0 comparison
+
+The [1,480-trial report](results/release-suite/README.md) compares the
+post-`15.2` candidate, `baseline-3.0.0` and their RecyclerView controls.
+It covers 540 host trials and 400 physical 60 Hz and 540 physical 120 Hz
+trials. The 120 Hz results include all seven extra release scenarios.
+Both emulator slots were pending.
 
 ### Physical Pixel 8 highlights (`candidate` vs `baseline-3.0.0` vs `RecyclerView 1.4.0`)
 
@@ -201,183 +254,272 @@ Because the Phase 14 capabilities are opt-in and inactive by default (`setTouchP
 
 ### Reproducing the Phase 14 opt-in A/B suite
 
+Use a fresh directory so the runner can create its output and the analyzer
+leaves the archived report intact.
+
 ```sh
-./gradlew --no-daemon :benchmark:assembleRelease
-cp benchmark/build/outputs/apk/release/benchmark-release.apk /tmp/benchmark-candidate-release.apk
-
-python3 benchmark/scripts/phase14_ab.py run \
+phase=$(mktemp -d)
+./gradlew :benchmark:assembleRelease
+python3 -B benchmark/scripts/phase14_ab.py run \
   --serial "$SERIAL_120HZ" \
-  --apk /tmp/benchmark-candidate-release.apk \
-  --refresh-rate 120 \
-  --blocks 5 \
-  --warmup-pairs 1 \
-  --output benchmark/results/phase-14-ab/pixel8-120hz-phase14-ab.jsonl
-
-python3 benchmark/scripts/phase14_ab.py validate \
-  --refresh-rate 120 \
-  benchmark/results/phase-14-ab/pixel8-120hz-phase14-ab.jsonl
-
-python3 benchmark/scripts/phase14_ab.py analyze \
-  benchmark/results/phase-14-ab/pixel8-120hz-phase14-ab.jsonl \
-  --markdown-out benchmark/results/phase-14-ab/README.md \
-  --json-out benchmark/results/phase-14-ab/summary.json \
-  --strict
+  --apk benchmark/build/outputs/apk/release/benchmark-release.apk \
+  --refresh-rate 120 --blocks 5 --warmup-pairs 1 \
+  --output "$phase/trials.jsonl"
+python3 -B benchmark/scripts/phase14_ab.py validate \
+  --refresh-rate 120 "$phase/trials.jsonl"
+python3 -B benchmark/scripts/phase14_ab.py analyze "$phase/trials.jsonl" \
+  --markdown-out "$phase/report.md" --json-out "$phase/summary.json" --strict
 ```
+
+## Offline host capture
+The default test task runs `ReleaseSuiteSmokeTest` in both engine orders and checks parity and settlement. Pass `-PbenchmarkSuiteOutput` to include `ReleaseSuiteExportTest` and write a fresh JSONL file. The export task bypasses cached test results.
+
+
+The [pre-overhaul snapshot](results/baselines/pre_overhaul_baseline.json)
+records commit `a97c02cb` with `VERSION_NAME=3.1.0`. Run this comparison on
+a clean checkout of the candidate with fresh build outputs. Keep the
+checkout and revision unchanged through capture. The script reads the
+current Git state and existing build products. It does not build them.
+
+Use a machine with the Gradle distribution, dependencies and Robolectric
+images cached, Android SDK 37, `d8`, `apkanalyzer`, the NDK and CMake for
+`:adpf`, and the JDK 17 and 21 toolchains installed. The pinned Gradle
+daemon uses JDK 21. For a matched comparison, the reference host is
+`Darwin 27.2.0 (arm64)` and the first version line from `java -version`
+must match `openjdk version "25.0.4.1" 2026-08-18`. Put that JDK on `PATH`
+and make it visible to Gradle's toolchain discovery. The allocation process
+must use the same JDK with `-XX:-DoEscapeAnalysis`. The default JDK 21
+[allocation check](allocation/README.md) adds `-Xbatch` and cannot supply
+the matched capture.
+
+Run the following blocks in one shell, stopping on errors. Start with the
+host tests. The export needs all five iterations and both tracks in a
+single 270-row file. Run the full benchmark test task here because capture
+also checks its JUnit XML. A filtered export replaces the other test reports.
+
+```sh
+evidence=$(mktemp -d)
+echo "$evidence"
+java -version
+python3 -B -m unittest discover -s benchmark/scripts -p '*_test.py'
+python3 -B benchmark/allocation/gate_test.py
+python3 -B -m unittest discover -s scripts -p 'check_physical_pairs_test.py'
+
+./gradlew --offline :benchmark:testDebugUnitTest --rerun \
+  -PbenchmarkSuiteOutput="$evidence/host.jsonl" -PbenchmarkSuiteIterations=5 \
+  :library:testDebugUnitTest --rerun \
+  --tests '*CoreHotPathPerfTest' --tests '*TouchMoveHotPathProfileTest' \
+  --tests '*Tv3DDeckCarouselPlaybackAndPerfTest' \
+  :sample:assembleRelease :layout-compiler:jar :lint:jar
+./gradlew --offline -p examples/compose \
+  :parchment-compose-native:testDebugUnitTest --rerun --tests '*NativeHotPathPerfTest' \
+  :parchment-compose-native:allocBenchmark -PallocationJavaVersion=25
+cp benchmark/build/reports/allocation.json "$evidence/allocation.json"
+```
+
+Compile release metrics separately. Test and production compilations share
+report filenames. Start without stale `build/compose-metrics` directories
+under `compose-native` and `examples/compose/showcase`. Avoid running other
+builds against this checkout until capture finishes.
+
+```sh
+./gradlew --offline -p examples/compose -PparchmentComposeMetrics=true \
+  :parchment-compose-native:compileReleaseKotlin --rerun \
+  :parchment-compose-native:assembleRelease \
+  :showcase:compileReleaseKotlin --rerun :showcase:assembleRelease
+python3 -B scripts/verify_r8_consumers.py --offline --output "$evidence/consumer"
+python3 -B benchmark/scripts/capture_baseline.py \
+  --consumer "$evidence/consumer/r8-consumer" \
+  --allocation "$evidence/allocation.json" --host-suite "$evidence/host.jsonl" \
+  --output "$evidence/candidate.json"
+python3 -B benchmark/scripts/compare_baseline.py \
+  benchmark/results/baselines/pre_overhaul_baseline.json "$evidence/candidate.json" \
+  --markdown "$evidence/comparison.md" --json "$evidence/comparison.json"
+```
+
+`verify_r8_consumers.py` needs a **new** output directory. It stages six
+AARs at its local fixture version (`0.0.0-compose-test`) and builds the
+minified application offline. Pass its `r8-consumer` subdirectory to
+`capture_baseline.py`. Keep the staged `-sources.jar` files alongside the
+six fixture AARs in `consumer-maven`. Capture checks the source archives
+against the checkout and the AAR contents against the matching project
+releases under `build/outputs/aar`. For the sample, Showcase and consumer,
+retain each release APK, R8 mapping and the compiled Java and Kotlin classes under
+`build/intermediates`. Capture verifies the mapping body SHA-256 and the
+mapping ID in each DEX. It uses `d8 --min-api 21` for standalone AAR
+counts and attributes defined APK classes to their original owners with
+`apkanalyzer` and the mappings.
+
+## Regression gates
+
+Read `comparison.md` for changes and `comparison.json` for every metric,
+including passing host counters. Review the revision and working tree
+state before attributing a result to a commit. Compare exits 0 for `PASS` or `WARN`,
+1 for `FAIL` and 2 for invalid or incomparable inputs. A warning still
+merits review. A percentage change from zero is undefined. Inspect the
+absolute delta. `INFO` rows have no threshold.
+
+| Evidence | What the comparison enforces |
+| --- | --- |
+| Module footprint | Current [budgets](../checks/budgets/footprint.json) for archive size, runtime dependencies, AAR DEX methods and native bytes by ABI. Standalone DEX bytes are diagnostic. |
+| Minified consumer, sample and Showcase | Per APK, retained Parchment library DEX growth over 2% warns and over 5% fails. Whole APK and total DEX sizes are diagnostic. The consumer verifier also checks its own absolute DEX limits. |
+| Compose compiler | For Compose Native and Showcase, zero unstable or runtime classes in the checked API, zero restartable non-skippable named composables and a clean metrics check. Showcase includes non-public declarations. |
+| JUnit | Required test classes present and zero failures, errors or skips. |
+| JVM probes | Six [optimized paths](allocation/README.md#allocation-limits) require a zero median. Peaks above 1 B/op warn and above 16 B/op fail. For every probe with a zero reference median, any growth in median or maximum fails. Other increases up to 16 B/op warn and larger increases fail. The stricter limit always applies. |
+| Robolectric suite | Workloads, tracks, sample counts and minimum, median and maximum travel must match. Geometry, focus, accessibility and settlement must pass. Median and peak creates, binds, measures, layouts and invalidations cannot increase. Host timings, heap and aggregate allocated bytes are diagnostic. |
+
+The comparison applies current limits to every candidate. Comparing the
+pre-overhaul snapshot to itself reproduces its Compose check failure and
+fails both allocation limits on each of the six optimized paths.
+
+Host-only reports show Android as `NOT_CAPTURED`. For matched Android
+comparisons, supply two [Android workload captures](scripts/bench32.md#comparable-runs)
+or two measured Phase 14 ABBA files. A release-suite `suite.py` export uses
+a different trial plan. Keep it out of the Android ABBA inputs.
+
+## Comparing the published 3.1.0 AAR
+
+Set `AAR_310` to the absolute path of `mobi.parchment:parchment:3.1.0`.
+Verify its SHA-256 against the `parchment` entry in
+[the upgrade pins](../checks/upgrade/check.py). The Gradle track labels
+the supplied file. It cannot verify the Maven version of an arbitrary AAR.
+Use one shell and a fresh destination for each experiment.
 
 ### Reproducing the host-JVM comparative suite (Robolectric)
 
 ```sh
-# 1. Capture counterbalanced candidate vs RecyclerView control (5 iterations)
-./gradlew --no-daemon :benchmark:testDebugUnitTest \
+runs=$(mktemp -d)
+echo "$runs"
+./gradlew :benchmark:testDebugUnitTest --rerun \
   --tests mobi.parchment.benchmark.ReleaseSuiteExportTest \
-  -PbenchmarkSuiteOutput="$(pwd)/benchmark/results/release-suite/host-jvm-candidate-and-recycler.jsonl" \
-  -PbenchmarkSuiteIterations=5 --rerun-tasks
-
-# 2. Capture counterbalanced released 3.0.0 baseline vs RecyclerView control
-#    (use -PbenchmarkBaseline -PbenchmarkAar=/path/to/parchment-2.4.0.aar for legacy 2.4.0)
-./gradlew --no-daemon -PbenchmarkTrack=baseline-3.0.0 \
-  -PbenchmarkAar=/absolute/path/to/parchment-3.0.0.aar \
-  :benchmark:testDebugUnitTest \
+  -PbenchmarkSuiteOutput="$runs/host-candidate.jsonl" -PbenchmarkSuiteIterations=5
+./gradlew -PbenchmarkTrack=baseline-3.1.0 -PbenchmarkAar="$AAR_310" \
+  :benchmark:testDebugUnitTest --rerun \
   --tests mobi.parchment.benchmark.ReleaseSuiteExportTest \
-  -PbenchmarkSuiteOutput="$(pwd)/benchmark/results/release-suite/host-jvm-baseline-3.0.0.jsonl" \
-  -PbenchmarkSuiteIterations=5 --rerun-tasks
-
-# 3. Validate hardware honesty, parity, and counterbalanced order, and render tables
-python3 benchmark/scripts/suite.py validate \
-  benchmark/results/release-suite/host-jvm-candidate-and-recycler.jsonl \
-  benchmark/results/release-suite/host-jvm-baseline-3.0.0.jsonl
-python3 benchmark/scripts/suite.py analyze \
-  benchmark/results/release-suite/host-jvm-candidate-and-recycler.jsonl \
-  benchmark/results/release-suite/host-jvm-baseline-3.0.0.jsonl \
-  --markdown-out benchmark/results/release-suite/README.md \
-  --json-out benchmark/results/release-suite/summary.json --strict
+  -PbenchmarkSuiteOutput="$runs/host-baseline-3.1.0.jsonl" -PbenchmarkSuiteIterations=5
+python3 -B benchmark/scripts/suite.py validate \
+  "$runs/host-candidate.jsonl" "$runs/host-baseline-3.1.0.jsonl"
+python3 -B benchmark/scripts/suite.py analyze \
+  "$runs/host-candidate.jsonl" "$runs/host-baseline-3.1.0.jsonl" \
+  --markdown-out "$runs/host.md" --json-out "$runs/host.json" --strict
 ```
 
 ### Reproducing Android emulator and physical 60 Hz / 120 Hz device runs
 
-Build both release APKs (candidate and released `3.0.0` baseline):
+Build both release APKs in the same checkout. Copy the candidate before
+building the baseline because Gradle reuses the output path. If starting
+here, set `runs=$(mktemp -d)` first.
 
 ```sh
-./gradlew --no-daemon :benchmark:assembleRelease
-cp benchmark/build/outputs/apk/release/benchmark-release.apk /tmp/benchmark-candidate-release.apk
-
-./gradlew --no-daemon -PbenchmarkTrack=baseline-3.0.0 \
-  -PbenchmarkAar=/absolute/path/to/parchment-3.0.0.aar \
+./gradlew :benchmark:assembleRelease
+cp benchmark/build/outputs/apk/release/benchmark-release.apk "$runs/candidate.apk"
+./gradlew -PbenchmarkTrack=baseline-3.1.0 -PbenchmarkAar="$AAR_310" \
   :benchmark:assembleRelease
-cp benchmark/build/outputs/apk/release/benchmark-release.apk /tmp/benchmark-baseline-3.0.0-release.apk
+cp benchmark/build/outputs/apk/release/benchmark-release.apk "$runs/baseline-3.1.0.apk"
 ```
 
-Run the **deterministic animations-off CI emulator suite** (`animationScale=0.0`) separately from the **real-motion emulator suite** (`animationScale=1.0`):
+Use an explicit serial for an awake, unlocked test device. The runner
+checks the current window input mode before starting. `--input-mode touch`
+is the default and requires `mInTouchMode=true`. For `--input-mode dpad`
+use the directional pad first so it reads `false`. This selects the
+preflight check and records the mode. The release workloads still use
+their own scripted gestures. For key-repeat traversal use
+[the TV scenario](scripts/bench32.md#smoke-checks).
+
+`suite.py run-android` installs and speed-compiles the selected APKs,
+adjusts animation scales and, when `--refresh-rate` is given, requests
+the peak and minimum refresh settings. It attempts to restore those settings
+on exit. A failed run can leave a partial JSONL file. Preserve it and use a
+new output path for the retry.
+
+On an emulator keep `ci-deterministic` (animations off) separate from
+`real-motion` (1×). Use these trials for parity, work counts and diagnosis.
+Only physical captures can support hardware smoothness claims.
 
 ```sh
-# Deterministic CI emulator run (animations disabled, parity & work verification only)
-python3 benchmark/scripts/suite.py run-android \
-  --serial emulator-5554 \
-  --candidate-apk /tmp/benchmark-candidate-release.apk \
-  --baseline-apk /tmp/benchmark-baseline-3.0.0-release.apk \
-  --baseline-track baseline-3.0.0 \
-  --motion-mode ci-deterministic \
-  --iterations 3 \
-  --output benchmark/results/release-suite/emulator-ci-deterministic.jsonl
-
-# Real-motion emulator run (animationScale=1.0 enabled, restored automatically on exit; pass --release-axes for the 7 release axis scenarios or --include-axes for the full matrix)
-python3 benchmark/scripts/suite.py run-android \
-  --serial emulator-5554 \
-  --candidate-apk /tmp/benchmark-candidate-release.apk \
-  --baseline-apk /tmp/benchmark-baseline-3.0.0-release.apk \
-  --baseline-track baseline-3.0.0 \
-  --motion-mode real-motion \
-  --release-axes \
-  --iterations 5 \
-  --output benchmark/results/release-suite/emulator-real-motion.jsonl
+python3 -B benchmark/scripts/suite.py run-android \
+  --serial "$EMULATOR_SERIAL" --input-mode touch \
+  --candidate-apk "$runs/candidate.apk" \
+  --baseline-apk "$runs/baseline-3.1.0.apk" --baseline-track baseline-3.1.0 \
+  --motion-mode ci-deterministic --iterations 3 --output "$runs/emulator-ci.jsonl"
+python3 -B benchmark/scripts/suite.py run-android \
+  --serial "$EMULATOR_SERIAL" --input-mode touch \
+  --candidate-apk "$runs/candidate.apk" \
+  --baseline-apk "$runs/baseline-3.1.0.apk" --baseline-track baseline-3.1.0 \
+  --motion-mode real-motion --release-axes --iterations 5 --output "$runs/emulator-motion.jsonl"
 ```
 
-Run on **physical 60 Hz and 120 Hz Android devices** (preflight verifies the screen is awake and unlocked, `--refresh-rate` locks and restores `peak_refresh_rate` / `min_refresh_rate` while checking every trial's observed display rate, and thermal state is recorded via `PowerManager.getCurrentThermalStatus()`). Running `--candidate-apk` and `--baseline-apk` in two paired passes installs and ART speed-compiles each APK once while pairing each build with a contemporaneous `recycler-control` (matching the `host-jvm` capture design):
-
-Keep both passes at each rate on the same unlocked device with unchanged
-orientation and power conditions. The first engine alternates between
-iterations. The runner force-stops the app before cold trials and starts
-warm trials without a forced stop. Save the build revisions, commands and
-independent APK hashes with the raw files. The runner requires new output paths.
+For each physical rate, run two passes with a separate RecyclerView control
+in each APK. Keep orientation, power and device fixed. Save the revision,
+commands and APK hashes independently. The first engine alternates by
+iteration. Cold trials force-stop the app. Warm trials omit that step.
 
 ```sh
-runs=$(mktemp -d)
-echo "$runs"
-
-# Physical 60 Hz paired passes (candidate vs recycler-control, then 3.0.0 baseline vs recycler-control)
-python3 benchmark/scripts/suite.py run-android \
-  --serial "$SERIAL_60HZ" \
-  --candidate-apk /tmp/benchmark-candidate-release.apk \
-  --motion-mode real-motion \
-  --refresh-rate 60 \
-  --iterations 5 \
+python3 -B benchmark/scripts/suite.py run-android \
+  --serial "$SERIAL_60HZ" --candidate-apk "$runs/candidate.apk" \
+  --motion-mode real-motion --refresh-rate 60 --iterations 5 \
   --output "$runs/physical-60hz-candidate-and-recycler.jsonl"
+python3 -B benchmark/scripts/suite.py run-android \
+  --serial "$SERIAL_60HZ" --baseline-apk "$runs/baseline-3.1.0.apk" \
+  --baseline-track baseline-3.1.0 --motion-mode real-motion --refresh-rate 60 --iterations 5 \
+  --output "$runs/physical-60hz-baseline-3.1.0.jsonl"
 
-python3 benchmark/scripts/suite.py run-android \
-  --serial "$SERIAL_60HZ" \
-  --baseline-apk /tmp/benchmark-baseline-3.0.0-release.apk \
-  --baseline-track baseline-3.0.0 \
-  --motion-mode real-motion \
-  --refresh-rate 60 \
-  --iterations 5 \
-  --output "$runs/physical-60hz-baseline-3.0.0.jsonl"
-
-# Physical 120 Hz paired passes with --release-axes (Pixel 8 locked to 120 Hz, 270 trials per pass)
-python3 benchmark/scripts/suite.py run-android \
-  --serial "$SERIAL_120HZ" \
-  --candidate-apk /tmp/benchmark-candidate-release.apk \
-  --motion-mode real-motion \
-  --refresh-rate 120 \
-  --release-axes \
-  --iterations 5 \
+python3 -B benchmark/scripts/suite.py run-android \
+  --serial "$SERIAL_120HZ" --candidate-apk "$runs/candidate.apk" \
+  --motion-mode real-motion --refresh-rate 120 --release-axes --iterations 5 \
   --output "$runs/physical-120hz-candidate-and-recycler.jsonl"
-
-python3 benchmark/scripts/suite.py run-android \
-  --serial "$SERIAL_120HZ" \
-  --baseline-apk /tmp/benchmark-baseline-3.0.0-release.apk \
-  --baseline-track baseline-3.0.0 \
-  --motion-mode real-motion \
-  --refresh-rate 120 \
-  --release-axes \
-  --iterations 5 \
-  --output "$runs/physical-120hz-baseline-3.0.0.jsonl"
+python3 -B benchmark/scripts/suite.py run-android \
+  --serial "$SERIAL_120HZ" --baseline-apk "$runs/baseline-3.1.0.apk" \
+  --baseline-track baseline-3.1.0 --motion-mode real-motion --refresh-rate 120 \
+  --release-axes --iterations 5 --output "$runs/physical-120hz-baseline-3.1.0.jsonl"
 ```
 
 ### Check the physical pairs before analysis
 
-Use the directory from the capture above. To verify the archived inputs
-instead, set `runs=benchmark/results/release-suite`.
-
 ```sh
-python3 scripts/check_physical_pairs.py --refresh-rate 60 \
-  "$runs/physical-60hz-candidate-and-recycler.jsonl" "$runs/physical-60hz-baseline-3.0.0.jsonl"
-python3 scripts/check_physical_pairs.py --refresh-rate 120 --release-axes \
-  "$runs/physical-120hz-candidate-and-recycler.jsonl" "$runs/physical-120hz-baseline-3.0.0.jsonl"
+python3 -B scripts/check_physical_pairs.py --baseline-track baseline-3.1.0 --refresh-rate 60 \
+  "$runs/physical-60hz-candidate-and-recycler.jsonl" "$runs/physical-60hz-baseline-3.1.0.jsonl"
+python3 -B scripts/check_physical_pairs.py --baseline-track baseline-3.1.0 --refresh-rate 120 \
+  --release-axes "$runs/physical-120hz-candidate-and-recycler.jsonl" "$runs/physical-120hz-baseline-3.1.0.jsonl"
+python3 -B benchmark/scripts/suite.py analyze \
+  "$runs/physical-60hz-candidate-and-recycler.jsonl" "$runs/physical-60hz-baseline-3.1.0.jsonl" \
+  "$runs/physical-120hz-candidate-and-recycler.jsonl" "$runs/physical-120hz-baseline-3.1.0.jsonl" \
+  --markdown-out "$runs/physical.md" --json-out "$runs/physical.json" --strict
 ```
 
-This offline check requires the exact five-iteration release plans in file order,
-including the cold and warm runs and any requested extra warm axes. Each APK
-has its own RecyclerView control. The four corresponding trials must report
-equal pixel travel, cache size two and prefetch count one. The verifier checks
-the reported build hashes, model, fingerprint, SDKs, real motion at 1×, parity,
-thermal status `NONE` and zero dropped FrameMetrics reports. Deadline overruns
-remain valid observations. Display samples must round unambiguously to the
-requested whole Hz, so 59.94 qualifies for 60 and 90 does not qualify for 120.
+The offline checker requires the exact five-iteration plan in file order.
+There are 200 rows per pass at 60 Hz and 270 with the seven extra warm
+scenarios at 120 Hz. For each step all four observations need equal pixel
+travel, cache size two and prefetch count one. The verifier checks track
+labels, reported APK hashes, model, fingerprint, SDKs, matching input mode,
+real motion at 1×, parity, thermal status `NONE` and zero dropped FrameMetrics
+reports. Deadline overruns remain valid observations. Display samples must
+round unambiguously to the requested whole Hz. For example, 59.94 qualifies
+for 60 and 90 fails for 120. Zero PSS or a zero median frame time fails
+the physical check. Zero allocated bytes or overruns are valid observations.
 
-The files cannot prove physical device identity, the installed binary, stable
-refresh or thermal conditions between samples. Preserve failed runs and their
-context. Keep other protocols, including the Compose comparison tests, separate.
+The files cannot establish device identity, installed binaries or thermal
+and refresh conditions between samples. Keep any failed runs and their
+context. `suite.py analyze --strict` checks record validation and builds
+the tables. It does not enforce the [regression gates](#regression-gates).
+
+### Rebuild the archived 3.0.0 dashboard
+
+The original captures predate `inputMode`. Verify the two physical pairs
+and generate a separate dashboard with the current allocation columns.
+Only the exact checked-in pairs still accept the old commands without
+`--baseline-track`. The checker announces the archived track in that case.
 
 ```sh
-# Reproduce the combined report from the archived host and physical inputs
-python3 benchmark/scripts/suite.py analyze \
-  benchmark/results/release-suite/host-jvm-candidate-and-recycler.jsonl \
-  benchmark/results/release-suite/host-jvm-baseline-3.0.0.jsonl \
-  benchmark/results/release-suite/physical-60hz-candidate-and-recycler.jsonl \
-  benchmark/results/release-suite/physical-60hz-baseline-3.0.0.jsonl \
-  benchmark/results/release-suite/physical-120hz-candidate-and-recycler.jsonl \
-  benchmark/results/release-suite/physical-120hz-baseline-3.0.0.jsonl \
-  --markdown-out benchmark/results/release-suite/README.md \
-  --json-out benchmark/results/release-suite/summary.json --strict
+archive=benchmark/results/release-suite
+report=$(mktemp -d)
+python3 -B scripts/check_physical_pairs.py --baseline-track baseline-3.0.0 --refresh-rate 60 \
+  "$archive/physical-60hz-candidate-and-recycler.jsonl" "$archive/physical-60hz-baseline-3.0.0.jsonl"
+python3 -B scripts/check_physical_pairs.py --baseline-track baseline-3.0.0 --refresh-rate 120 \
+  --release-axes "$archive/physical-120hz-candidate-and-recycler.jsonl" "$archive/physical-120hz-baseline-3.0.0.jsonl"
+python3 -B benchmark/scripts/suite.py analyze \
+  "$archive/host-jvm-candidate-and-recycler.jsonl" "$archive/host-jvm-baseline-3.0.0.jsonl" \
+  "$archive/physical-60hz-candidate-and-recycler.jsonl" "$archive/physical-60hz-baseline-3.0.0.jsonl" \
+  "$archive/physical-120hz-candidate-and-recycler.jsonl" "$archive/physical-120hz-baseline-3.0.0.jsonl" \
+  --markdown-out "$report/dashboard.md" --json-out "$report/summary.json" --strict
 ```
-

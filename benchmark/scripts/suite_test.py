@@ -1036,6 +1036,11 @@ class RunnerAndPlanTests(unittest.TestCase):
             window="  All tokens:\n  Display #0\n    mInTouchMode=false\n",
             serial="PIXEL8SERIAL",
         )
+        suite.ensure_screen_ready(non_touch, input_mode="dpad")
+        with self.assertRaisesRegex(RuntimeError, "mInTouchMode=true"):
+            suite.ensure_screen_ready(awake_unlocked, input_mode="dpad")
+        with self.assertRaisesRegex(ValueError, "input"):
+            suite.ensure_screen_ready(non_touch, input_mode="any")
         with self.assertRaises(RuntimeError) as non_touch_ctx:
             suite.ensure_screen_ready(non_touch)
         self.assertIn("mInTouchMode=false", str(non_touch_ctx.exception))
@@ -1050,6 +1055,8 @@ class RunnerAndPlanTests(unittest.TestCase):
         )
         with self.assertRaises(RuntimeError) as unknown_touch_ctx:
             suite.ensure_screen_ready(unknown_touch)
+        with self.assertRaisesRegex(RuntimeError, "unknown"):
+            suite.ensure_screen_ready(unknown_touch, input_mode="dpad")
         self.assertIn("mInTouchMode=unknown", str(unknown_touch_ctx.exception))
         self.assertIn("adb -s PIXEL8SERIAL shell input tap 1 1", str(unknown_touch_ctx.exception))
 
@@ -1644,9 +1651,49 @@ class RunnerAndPlanTests(unittest.TestCase):
                 any(cmd[:3] == ("shell", "settings", "put") for cmd in non_touch_commands)
             )
 
+    def test_310_baseline_can_be_selected_without_capability_waivers(self):
+        apk = Path("baseline.apk")
+        parser = suite.build_parser()
+        options = ["run-android", "--output", "raw.jsonl", "--baseline-apk", str(apk)]
+        args = parser.parse_args(options + ["--baseline-track", "baseline-3.1.0", "--input-mode", "dpad"])
+        self.assertEqual("dpad", args.input_mode)
+        self.assertEqual("touch", parser.parse_args(options).input_mode)
+        self.assertEqual(
+            (["baseline-3.1.0", "recycler-control"], {"baseline-3.1.0": apk, "recycler-control": apk}),
+            suite.resolve_android_tracks(baseline_apk=apk, baseline_track=args.baseline_track),
+        )
+        clean = make_host_record(artifact_track="baseline-3.1.0")
+        self.assertTrue(suite.validate_records([clean])["valid"])
+        for field in ("geometryParity", "focusParity", "accessibilityParity", "settled"):
+            self.assertFalse(suite.validate_records([{**clean, field: False}])["valid"], field)
+
+    def test_allocated_bytes_tables_preserve_zero_and_column_widths(self):
+        for factory in (make_host_record, make_android_record):
+            for include_axes in (True, False):
+                row = factory()
+                row["allocatedBytes"] = 0
+                summary = suite.analyze_records([row])
+                env = next(iter(summary["environments"]))
+                lines = []
+                scenarios = summary["environments"][env]
+                # Extract a single run slice without relying on workload ordering.
+                suite._append_scenario_table(lines, env, next(iter(scenarios.values())), include_axes=include_axes)
+                cells = [[cell.strip() for cell in line.strip("|").split("|")] for line in lines]
+                self.assertIn("allocatedBytes", cells[0])
+                self.assertEqual(len(cells[0]), len(cells[1]))
+                self.assertEqual(len(cells[0]), len(cells[2]))
+                self.assertEqual("0", cells[2][cells[0].index("allocatedBytes")])
+
+    def test_validation_refuses_to_pool_dpad_and_touch_or_unknown_input(self):
+        first = make_android_record()
+        second = {**first, "iteration": 1}
+        self.assertTrue(suite.validate_records([first, second])["valid"])
+        for mode in ("dpad", "unknown", None):
+            self.assertFalse(suite.validate_records([first, {**second, "inputMode": mode}])["valid"])
+
     def test_baseline_3_0_0_track_resolution_strict_validation_and_ordering(self):
         self.assertIn("baseline-3.0.0", suite.ARTIFACT_TRACKS)
-        self.assertEqual(suite.BASELINE_TRACKS, ("baseline-2.4.0", "baseline-3.0.0"))
+        self.assertEqual(suite.BASELINE_TRACKS, ("baseline-2.4.0", "baseline-3.0.0", "baseline-3.1.0"))
 
         cand = Path("/tmp/cand.apk")
         base3 = Path("/tmp/base-3.0.0.apk")

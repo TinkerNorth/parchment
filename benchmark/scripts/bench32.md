@@ -1,0 +1,161 @@
+# Android 3.2 workload captures
+
+Run from the repository root with Python 3.11+ and ADB. The runner uses
+already installed source candidates and records each APK's SHA-256. It
+checks the hashes again after the run and cold-starts the selected package
+for each trial. It leaves input mode, animation scales and display settings
+unchanged.
+
+Use an awake, unlocked phone in touch mode or a television in D-pad mode.
+The apps require API 31+, the Views AGSL arm needs API 33+, and grid reflow
+needs at least 1080 px of width. Use a 120 Hz phone and a 60 Hz TV for the
+reference comparison. The runner also accepts 60 Hz phone captures and keeps
+the measured refresh rate and environment in every record.
+
+## Build and install the candidate APKs
+
+Build Views from `:library` without `-PbenchmarkTrack` or `-PbenchmarkAar`.
+The packaged baseline APKs omit the workload activity. The standalone
+Compose build includes `:benchmark-compose` only when explicitly enabled.
+
+```sh
+./gradlew :benchmark:assembleRelease
+./gradlew -p examples/compose -PenableComposeBenchmark=true \
+  :benchmark-compose:assembleRelease
+```
+
+On a dedicated test device set `SERIAL` to its ADB serial. The commands
+replace any matching benchmark installation signed with the same key.
+Install both for the default plan. For a single engine, install only that
+APK and set `--engine` accordingly.
+
+```sh
+adb -s "$SERIAL" install -r benchmark/build/outputs/apk/release/benchmark-release.apk
+adb -s "$SERIAL" install -r examples/compose/benchmark-compose/build/outputs/apk/release/benchmark-compose-release.apk
+```
+
+Views uses `mobi.parchment.benchmark` and Compose uses
+`mobi.parchment.benchmark.compose`. The preflight expects one APK per package.
+Tap the phone or use the TV remote to enter the right mode. D-pad trials
+require the television or Leanback-only system feature and non-touch input
+on the main display. A phone with a connected keyboard cannot substitute.
+
+## Smoke checks
+
+`plan` works entirely offline. `run` requires an explicit serial and a new
+output path. Set `PHONE_SERIAL` and `TV_SERIAL` to the intended ADB serials.
+
+```sh
+trials=$(mktemp -d)
+echo "$trials"
+python3 -B benchmark/scripts/bench32.py plan --input-mode touch --smoke
+python3 -B benchmark/scripts/bench32.py plan --input-mode dpad --smoke
+python3 -B benchmark/scripts/bench32.py run --input-mode touch --serial "$PHONE_SERIAL" \
+  --smoke --output "$trials/phone-smoke.jsonl"
+python3 -B benchmark/scripts/bench32.py run --input-mode dpad --serial "$TV_SERIAL" \
+  --smoke --output "$trials/tv-smoke.jsonl"
+```
+
+Smoke checks run each selected arm once. Use `--engine views` or
+`--engine compose-native` to select one APK and repeat `--scenario ID` to
+narrow the plan.
+
+| Scenario | Input mode | Variants |
+| --- | --- | --- |
+| `spatial-3d-coverflow` | touch | Cover flow |
+| `card-deck-peel-undo` | touch | Ten peel, dismiss and undo cycles |
+| `m3-carousel-centered-hero` | touch or dpad | Phone or TV, Views outline and AGSL, Compose hero |
+| `compose-native-core-10k` | touch | Compose list, grid and pattern, each alone and with trackers |
+| `masonry-justified-10k` | touch | Masonry and justified, two reflows and an append |
+| `tv-10ft-dpad-traversal` | dpad | List, grid, carousel and shelves |
+
+The TV trial sends 100 key events at 60 ms intervals. Views accepts 50
+moves under its 90 ms throttle. Compose expects 100 moves. Each accepted
+key must advance one card or one three-column grid row. The trial records
+`lastRepeatedIndex` before it tests restoration and Page Down. The Views
+field `motionRefreshIncludingZSortUs` times the public motion refresh after
+frame collection and includes Z sorting.
+
+## Comparable runs
+
+Omit `--smoke` for five blocks by default. Each four-trial block runs A, B,
+B, A for Views outline versus AGSL or Compose baseline versus tracked. Each
+standalone arm repeats four times per block. `--blocks` accepts five or more.
+`--refresh-rate` checks the observed rate without forcing a change.
+TV runs require 60 Hz even when the flag is omitted.
+The default plan with both engines yields 260 phone trials or 200 TV trials.
+
+```sh
+python3 -B benchmark/scripts/bench32.py run --input-mode touch --serial "$PHONE_SERIAL" \
+  --refresh-rate 120 --output "$trials/phone-after.jsonl"
+python3 -B benchmark/scripts/bench32.py run --input-mode dpad --serial "$TV_SERIAL" \
+  --refresh-rate 60 --output "$trials/tv-after.jsonl"
+```
+
+Each trial has a unique token and a 60-second launch and result deadline
+(`--timeout` accepts up to 300 seconds). A failed launch, inconsistent
+environment, missing frames, thermal status above light, dropped reports or
+violated workload invariant stops the run with exit 2. The runner requires
+positive PSS, frame count and median frame duration. A measured allocation
+delta of zero is valid.
+
+A full run saves validated JSONL even when it exceeds an absolute budget.
+Exit 1 means a budget failed. Exit 0 means all applicable checks passed.
+Smoke runs check individual trials only. Two budgets can be checked without
+any earlier Android run.
+
+- On physical hardware, each Compose core layout allows 128 B/frame of
+  tracker overhead. For each block subtract the bare arm's mean
+  `allocatedBytesPerFrame` from the tracked arm's mean, then take the median
+  difference across blocks. Emulator tracker overhead is diagnostic.
+- When `lowRamTv` is true, the highest measured `pssKb` in any trial must
+  stay at or below 120 MiB (122,880 KiB).
+
+### Comparing two revisions
+
+The [host snapshot](../results/baselines/pre_overhaul_baseline.json)
+contains no Android trials. To measure a device change, build and install
+both APKs from an earlier checkout that supports this protocol, then run
+the same commands with `phone-before.jsonl` and `tv-before.jsonl` as outputs.
+Repeat with the candidate installed for the `after` files. Record the actual
+revisions and APK hashes for both runs. If the earlier revision lacks
+these workloads, leave the comparison pending. Published 3.1.0 AAR runs,
+smoke samples and host results cannot fill those slots.
+
+Use the same hardware, OS build, input mode, refresh rate, animation scale,
+viewport, density, engines, scenarios and block count. Keep emulator and
+physical evidence separate. Compare each device separately with its own
+matched host captures. Set `BEFORE_HOST` to the earlier build's schema-1
+host JSON. Use the `trials` directory above and the `evidence` directory from
+the [candidate host capture](../README.md#offline-host-capture).
+
+Both drivers scroll 18 dp per drag frame, rounded to the nearest pixel
+with half pixels rounded up. The Views drag must cover the full distance.
+Compose allows one pixel of variation per step. Core and gallery record
+only the drag in `scrollDistancePx`. That distance must match at each
+paired block and position. Cover Flow and carousel include the fling, so
+their travel must exceed the minimum drag distance and can vary between
+launches. Review the reported distances before interpreting timing changes.
+
+```sh
+python3 -B benchmark/scripts/compare_baseline.py "$BEFORE_HOST" "$evidence/candidate.json" \
+  --baseline-android "$trials/phone-before.jsonl" --candidate-android "$trials/phone-after.jsonl" \
+  --markdown "$trials/phone.md" --json "$trials/phone.json"
+python3 -B benchmark/scripts/compare_baseline.py "$BEFORE_HOST" "$evidence/candidate.json" \
+  --baseline-android "$trials/tv-before.jsonl" --candidate-android "$trials/tv-after.jsonl" \
+  --markdown "$trials/tv.md" --json "$trials/tv.json"
+```
+
+The comparison includes the [host gates](../README.md#regression-gates),
+the absolute device budgets above and the following checks. Each timing
+or PSS change compares the two medians of per-block means for one arm.
+
+| Metric | Rule |
+| --- | --- |
+| Total, GPU and layout/measure P50, P95 and P99 | Pass if the increase is at most 0.15 ms or at most 3%. Fail above both 0.25 ms and 7%. Other increases warn. |
+| `pssKb` | Pass if growth is at most 1 MiB or at most 2%. Of the remaining increases, over 5% fails and the rest warn. |
+| Deadline overruns | Fail if any matched trial increases by more than two overruns or more than one percentage point in overrun rate. |
+
+The report also shows IQR overlap, Cliff's delta and the mean paired block
+difference. These describe dispersion and effect size. They do not change
+the verdict. Emulator results describe the emulator only.

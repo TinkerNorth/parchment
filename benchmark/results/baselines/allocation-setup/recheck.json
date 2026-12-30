@@ -1,0 +1,135 @@
+{
+  "java_version": "25.0.4.1",
+  "jvm_flags": [
+    "-XX:-DoEscapeAnalysis"
+  ],
+  "methodology": "5000-10000 ops/trial x 5 trials after 1000-2000 warmup ops; median ns/op and median ThreadMXBean allocated bytes/op",
+  "benchmarks": [
+    {
+      "name": "views.spatial_coverFlow3D_12cards",
+      "iters": 10000,
+      "trials": 5,
+      "median_ns_per_op": 224.9917,
+      "median_bytes_per_op": 0.0,
+      "min_bytes_per_op": 0.0,
+      "max_bytes_per_op": 0.1368
+    },
+    {
+      "name": "views.spatial_cylindricalWheel_12cards",
+      "iters": 10000,
+      "trials": 5,
+      "median_ns_per_op": 221.3042,
+      "median_bytes_per_op": 0.0,
+      "min_bytes_per_op": 0.0,
+      "max_bytes_per_op": 0.0
+    },
+    {
+      "name": "views.spatial_cardDeckStack_5cards",
+      "iters": 10000,
+      "trials": 5,
+      "median_ns_per_op": 39.2833,
+      "median_bytes_per_op": 0.0,
+      "min_bytes_per_op": 0.0,
+      "max_bytes_per_op": 0.0
+    },
+    {
+      "name": "spatial.masonry_10k_visible_window_query",
+      "iters": 5000,
+      "trials": 5,
+      "median_ns_per_op": 276.85,
+      "median_bytes_per_op": 0.0,
+      "min_bytes_per_op": 0.0,
+      "max_bytes_per_op": 0.0
+    },
+    {
+      "name": "spatial.justified_10k_visible_window_query",
+      "iters": 5000,
+      "trials": 5,
+      "median_ns_per_op": 111.6666,
+      "median_bytes_per_op": 0.0,
+      "min_bytes_per_op": 0.0,
+      "max_bytes_per_op": 0.0
+    },
+    {
+      "name": "compose_native.list_extent_10k_frame_lookup",
+      "iters": 10000,
+      "trials": 5,
+      "median_ns_per_op": 1033.0292,
+      "median_bytes_per_op": 0.0,
+      "min_bytes_per_op": 0.0,
+      "max_bytes_per_op": 0.0
+    },
+    {
+      "name": "compose_native.carousel_centered_hero_frame",
+      "iters": 10000,
+      "trials": 5,
+      "median_ns_per_op": 307.5791,
+      "median_bytes_per_op": 0.0,
+      "min_bytes_per_op": 0.0,
+      "max_bytes_per_op": 0.0
+    },
+    {
+      "name": "compose_native.spatial_coverFlow3D_12cards",
+      "iters": 10000,
+      "trials": 5,
+      "median_ns_per_op": 176.9541,
+      "median_bytes_per_op": 0.0,
+      "min_bytes_per_op": 0.0,
+      "max_bytes_per_op": 0.0
+    },
+    {
+      "name": "compose_native.projected_bounds_12cards",
+      "iters": 10000,
+      "trials": 5,
+      "median_ns_per_op": 451.0209,
+      "median_bytes_per_op": 0.0,
+      "min_bytes_per_op": 0.0,
+      "max_bytes_per_op": 0.0
+    },
+    {
+      "name": "compose_native.viewability_12items_same_window",
+      "iters": 5000,
+      "trials": 5,
+      "median_ns_per_op": 524.8,
+      "median_bytes_per_op": 0.0,
+      "min_bytes_per_op": 0.0,
+      "max_bytes_per_op": 0.0
+    },
+    {
+      "name": "compose_native.viewability_12items_sliding_window",
+      "iters": 5000,
+      "trials": 5,
+      "median_ns_per_op": 2019.6334,
+      "median_bytes_per_op": 803.2192,
+      "min_bytes_per_op": 803.2192,
+      "max_bytes_per_op": 804.5808
+    },
+    {
+      "name": "compose_native.playback_focus_12items_same_window",
+      "iters": 5000,
+      "trials": 5,
+      "median_ns_per_op": 449.075,
+      "median_bytes_per_op": 0.0,
+      "min_bytes_per_op": 0.0,
+      "max_bytes_per_op": 0.0896
+    },
+    {
+      "name": "compose_native.playback_focus_12items_sliding_window",
+      "iters": 5000,
+      "trials": 5,
+      "median_ns_per_op": 700.0834,
+      "median_bytes_per_op": 0.0,
+      "min_bytes_per_op": 0.0,
+      "max_bytes_per_op": 0.024
+    },
+    {
+      "name": "compose_native.prefetcher_sliding_window",
+      "iters": 5000,
+      "trials": 5,
+      "median_ns_per_op": 196.9916,
+      "median_bytes_per_op": 24.0,
+      "min_bytes_per_op": 24.0,
+      "max_bytes_per_op": 24.0304
+    }
+  ]
+}

@@ -45,6 +45,9 @@ dependencyResolutionManagement {
 }
 rootProject.name = "parchment-compose-example"
 include(":showcase")
+if (providers.gradleProperty("enableComposeBenchmark").orNull == "true") {
+    include(":benchmark-compose")
+}
 include(":parchment-compose")
 project(":parchment-compose").projectDir = file("../../compose")
 include(":parchment-compose-native")

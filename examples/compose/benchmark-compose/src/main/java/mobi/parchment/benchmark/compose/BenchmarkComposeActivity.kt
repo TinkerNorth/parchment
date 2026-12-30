@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.benchmark.compose
+
+import android.os.Bundle
+import android.util.Log
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalView
+import kotlinx.coroutines.withTimeoutOrNull
+import mobi.parchment.benchmark.Telemetry
+import org.json.JSONObject
+import kotlin.math.roundToInt
+
+private const val TIMEOUT_MS = 45_000L
+
+class BenchmarkComposeActivity : ComponentActivity() {
+    private var interrupted = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val trial =
+            try {
+                TrialRequest.from(intent)
+            } catch (invalid: IllegalArgumentException) {
+                Log.e("ParchmentBench", "Rejected trial", invalid)
+                null
+            }
+        if (savedInstanceState != null || trial == null) {
+            finish()
+            return
+        }
+        val telemetry = Telemetry(this, trial)
+        val scene = Scene(trial)
+        setContent {
+            BenchmarkScene(scene)
+            val host = LocalView.current
+            LaunchedEffect(scene) {
+                runTrial(driver(scene, host), telemetry)
+                finish()
+            }
+        }
+    }
+
+    override fun onPause() {
+        interrupted = true
+        super.onPause()
+    }
+
+    private suspend fun runTrial(
+        driver: TrialDriver,
+        telemetry: Telemetry,
+    ) {
+        telemetry.attach()
+        try {
+            val end =
+                withTimeoutOrNull(TIMEOUT_MS) {
+                    while (!hasWindowFocus() || driver.host.width == 0) nextFrame()
+                    repeat(driver.scene.trial.workload.warmupFrames) { nextFrame() }
+                    driver.prepare()
+                    driver.scene.counts.start()
+                    telemetry.start(nextFrame())
+                    driver.exercise()
+                    nextFrame()
+                }
+            driver.expect(end != null, "Timed out")
+            driver.expect(!interrupted && hasWindowFocus(), "Lost foreground")
+            telemetry.finish(end ?: System.nanoTime(), driver)
+        } finally {
+            telemetry.detach()
+        }
+    }
+}
+
+internal suspend fun nextFrame(): Long = withFrameNanos { it }
+
+private fun driver(
+    scene: Scene,
+    host: View,
+): TrialDriver =
+    when (scene.trial.workload) {
+        Workload.COVERFLOW, Workload.CAROUSEL -> FlingTrial(scene, host)
+        Workload.GALLERY -> GalleryTrial(scene, host)
+        Workload.CORE -> CoreTrial(scene, host)
+        Workload.DECK -> DeckTrial(scene, host)
+        Workload.TV -> TvTrial(scene, host)
+    }
+
+internal abstract class TrialDriver(
+    val scene: Scene,
+    val host: View,
+) {
+    val state = scene.state
+    val workload = scene.trial.workload
+    val windows = mutableListOf<Intervals>()
+    var failure: String? = null
+        private set
+
+    fun expect(
+        pass: Boolean,
+        reason: String,
+    ) {
+        if (!pass && failure == null) failure = reason
+    }
+
+    fun px(dp: Int): Int = (dp * host.resources.displayMetrics.density).roundToInt()
+
+    open suspend fun prepare() {
+        expect(state.layoutInfo.totalItemsCount == workload.count, "Wrong item count")
+    }
+
+    abstract suspend fun exercise()
+
+    open fun report(json: JSONObject) {
+        json.put("itemCount", state.layoutInfo.totalItemsCount)
+        json.put("warmupFrames", workload.warmupFrames)
+        json.put("entryCount", scene.counts.entries)
+        json.put("recompositionCount", scene.counts.recompositions)
+    }
+
+    fun intervals(
+        name: String,
+        capacity: Int,
+    ): Intervals = Intervals(name, capacity).also { windows.add(it) }
+}
+
+internal class Intervals(
+    val name: String,
+    capacity: Int,
+) {
+    val starts = LongArray(capacity)
+    val ends = LongArray(capacity)
+    var count = 0
+        private set
+
+    fun add(
+        start: Long,
+        end: Long,
+    ) {
+        starts[count] = start
+        ends[count] = end
+        count++
+    }
+}
