@@ -155,6 +155,14 @@ at most the measured frames. Their durations must fit the whole-window
 percentiles. For example, in a 200-frame window at most 10 frames across
 all stages can exceed the overall P95.
 
+A successful schema-2 trial can omit `validationDetail` or report an empty
+string or `ok`. In Compose carousel and CoverFlow trials, a reported
+`scrollFrames` must equal `dragFrames`. These count scripted steps.
+The collector records the number of sampled drag frames separately in
+`scrollFrameCount`. The drivers report gallery anchor drift, carousel focal
+error and TV pivot error in whole pixels from 0 to 2. The same limit
+applies to `centerErrorPx` when Compose CoverFlow reports it.
+
 New Compose core records include `trackerWindowMeasured: true` on both
 arms. The driver resets counters after warmup and records them before
 waiting for late frame reports. Tracked trials require a positive
