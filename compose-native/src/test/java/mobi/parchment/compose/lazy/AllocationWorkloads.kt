@@ -109,8 +109,9 @@ internal class AllocationWorkloads {
 
     private fun AllocationRunner.extents() {
         val surface = ListExtentSurface(ITEM_COUNT, 8, null, true, 160)
+        val measuredExtents = intArrayOf(120, 140, 160, 180, 200, 220, 240)
         for (i in 0 until ITEM_COUNT step 3) {
-            surface.observeMeasured(i, 120 + (i % 7) * 20)
+            surface.observeMeasured(i, measuredExtents[i % measuredExtents.size])
         }
         val range = maxOf(2000L, surface.totalContentExtent() - 2000L)
         measure("compose_native.list_extent_10k_frame_lookup", 10_000) { iteration ->
