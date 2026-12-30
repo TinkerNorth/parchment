@@ -4,10 +4,15 @@
 package mobi.parchment.compose.lazy.internal.focus
 
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.ui.modifier.modifierLocalOf
+import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentPivotBringIntoViewSpec
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.ViewportItemMetrics
 import kotlin.math.abs
+
+internal val LocalFocusViewport = modifierLocalOf<ViewportInsetBringIntoViewSpec?> { null }
 
 /** Compose reports physical coordinates. Resolve the logical insets from the latest measure on each request. */
 internal class ViewportInsetBringIntoViewSpec(
@@ -29,10 +34,7 @@ internal class ViewportInsetBringIntoViewSpec(
                 state.scrollEngine.layoutDirection,
             )
         val pivot = delegate as? ParchmentPivotBringIntoViewSpec
-        val sticky = stickyInsetPx?.invoke() ?: 0f
-        val chrome = pivot?.leadingInsetPx?.invoke() ?: 0f
-        val before = info.beforeContentPadding.toFloat() + info.viewportOriginPx
-        val leading = maxOf(before, sticky.validInset(), chrome.validInset())
+        val leading = leadingInset(info)
         val trailing = info.afterContentPadding.toFloat()
         val start = if (mirrored) trailing else leading
         val end = if (mirrored) leading else trailing
@@ -45,6 +47,19 @@ internal class ViewportInsetBringIntoViewSpec(
             mirrored -> -pivot.distanceInViewport(available - relative - abs(size), size, available)
             else -> pivot.distanceInViewport(relative, size, available)
         }
+    }
+
+    fun availableExtent(): Float {
+        val info = state.layoutInfo
+        val size = ViewportItemMetrics.viewportMainExtent(info).toFloat()
+        return (size - leadingInset(info) - info.afterContentPadding).coerceAtLeast(0f)
+    }
+
+    private fun leadingInset(info: ParchmentLayoutInfo): Float {
+        val sticky = stickyInsetPx?.invoke() ?: 0f
+        val chrome = (delegate as? ParchmentPivotBringIntoViewSpec)?.leadingInsetPx?.invoke() ?: 0f
+        val before = info.beforeContentPadding.toFloat() + info.viewportOriginPx
+        return maxOf(before, sticky.validInset(), chrome.validInset())
     }
 
     private fun Float.validInset(): Float = if (isFinite() && this > 0f) this else 0f

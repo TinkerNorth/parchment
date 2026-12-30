@@ -95,8 +95,10 @@ internal class ParchmentFocusMemory {
                 item.coroutineScope.launch {
                     withFrameNanos {}
                     if (item.isAttached && focused === item) {
-                        val bounds = item.focusedBounds()
-                        item.bringIntoView { bounds }
+                        // An animating IME can make the editor taller than the remaining viewport.
+                        item.bringIntoView {
+                            if (item.isAttached && focused === item) item.focusedBounds() else null
+                        }
                     }
                 }
         }

@@ -43,7 +43,9 @@ import org.robolectric.annotation.Config;
  * non-spurious prepend guards, and {@code NativeFocusKeyline} {@code reverseLayout} symmetry.
  */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 35, qualifiers = "mdpi")
+@Config(
+        sdk = {35, 36},
+        qualifiers = "mdpi")
 public final class ImeResizeAndEditTextBringIntoViewTest {
     private static final int WIDTH = 400;
     private static final int FULL_HEIGHT = 600;

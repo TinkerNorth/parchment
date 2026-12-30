@@ -3,10 +3,13 @@
 
 package mobi.parchment.compose.lazy.internal.focus
 
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusProperties
+import androidx.compose.ui.focus.FocusPropertiesModifierNode
 import androidx.compose.ui.focus.FocusRequesterModifierNode
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.geometry.Rect
@@ -14,6 +17,7 @@ import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.toComposeRect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.modifier.ModifierLocalModifierNode
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -75,10 +79,13 @@ internal class ItemNode(
 ) : Modifier.Node(),
     CompositionLocalConsumerModifierNode,
     FocusEventModifierNode,
+    FocusPropertiesModifierNode,
     FocusRequesterModifierNode,
     LayoutAwareModifierNode,
+    ModifierLocalModifierNode,
     ParentDataModifierNode,
     SemanticsModifierNode {
+    private var readingEditorBounds = false
     private val memory get() = item.surface.scrollHostState.focusMemory
 
     override fun onPlaced(coordinates: LayoutCoordinates) {
@@ -109,11 +116,26 @@ internal class ItemNode(
         memory.onFocusChanged(item.key, this, focusState.hasFocus)
     }
 
-    // The host reports the focused descendant in root coordinates. Query after placement so a
-    // tall row can reveal its editor without introducing another focus group around each item.
+    // Text fields report the caret for focus navigation. For a padding change, ask Compose for
+    // the focused descendant's full layout bounds without changing ordinary focus requests.
+    override fun applyFocusProperties(focusProperties: FocusProperties) {
+        if (readingEditorBounds) focusProperties.focusRect = FocusProperties.UnsetFocusRect
+    }
+
     fun focusedBounds(): Rect? {
+        val view = currentValueOf(LocalView)
         val bounds = android.graphics.Rect()
-        currentValueOf(LocalView).getFocusedRect(bounds)
+        readingEditorBounds = true
+        try {
+            view.getFocusedRect(bounds)
+        } finally {
+            readingEditorBounds = false
+        }
+        val info = item.surface.scrollHostState.layoutInfo
+        val available = LocalFocusViewport.current?.availableExtent() ?: 0f
+        val extent = if (info.orientation == Orientation.Vertical) bounds.height() else bounds.width()
+        // For an oversized field only the caret can be brought fully into view.
+        if (extent > available) view.getFocusedRect(bounds)
         if (bounds.isEmpty) return null
         val coordinates = requireLayoutCoordinates()
         val transform = Matrix()

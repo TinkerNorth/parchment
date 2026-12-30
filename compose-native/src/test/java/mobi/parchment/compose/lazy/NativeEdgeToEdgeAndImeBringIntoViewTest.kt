@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -32,6 +33,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.node.RootForTest
@@ -55,7 +57,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35, 36])
 public class NativeEdgeToEdgeAndImeBringIntoViewTest {
     @Test
     public fun textEditorClearsImeInUnclippedList() {
@@ -105,6 +107,15 @@ public class NativeEdgeToEdgeAndImeBringIntoViewTest {
 
     @Test
     public fun changingImePaddingClearsTheAlreadyFocusedEditor() {
+        verifyImeReveal(Modifier)
+    }
+
+    @Test
+    public fun imeRevealsTheWholeRowWhenTheEditorReportsOnlyItsCaret() {
+        verifyImeReveal(Modifier.focusProperties { focusRect = Rect(5f, 0f, 7f, 24f) })
+    }
+
+    private fun verifyImeReveal(editor: Modifier) {
         val target = FocusRequester()
         var imeOpen by mutableStateOf(false)
         var bottom = Float.NaN
@@ -117,7 +128,7 @@ public class NativeEdgeToEdgeAndImeBringIntoViewTest {
                     BasicTextField(
                         state = rememberTextFieldState("Editor"),
                         modifier =
-                            Modifier.fillMaxWidth().height(row).focusRequester(target).onGloballyPositioned {
+                            editor.fillMaxWidth().height(row).focusRequester(target).onGloballyPositioned {
                                 bottom = it.positionInRoot().y + it.size.height
                             },
                     )
@@ -136,6 +147,15 @@ public class NativeEdgeToEdgeAndImeBringIntoViewTest {
 
     @Test
     public fun changingImePaddingRevealsTheEditorInsideAnOversizedItem() {
+        verifyNestedImeReveal(Modifier)
+    }
+
+    @Test
+    public fun imeRevealsTheFocusedEditorWithinATallItemWhenOnlyTheCaretIsReported() {
+        verifyNestedImeReveal(Modifier.focusProperties { focusRect = Rect(5f, 0f, 7f, 24f) })
+    }
+
+    private fun verifyNestedImeReveal(editor: Modifier) {
         val target = FocusRequester()
         var imeOpen by mutableStateOf(false)
         var bottom = Float.NaN
@@ -149,7 +169,7 @@ public class NativeEdgeToEdgeAndImeBringIntoViewTest {
                         BasicTextField(
                             state = rememberTextFieldState("Editor"),
                             modifier =
-                                Modifier.fillMaxWidth().height(row).focusRequester(target).onGloballyPositioned {
+                                editor.fillMaxWidth().height(row).focusRequester(target).onGloballyPositioned {
                                     bottom = it.positionInRoot().y + it.size.height
                                 },
                         )
@@ -164,6 +184,121 @@ public class NativeEdgeToEdgeAndImeBringIntoViewTest {
             imeOpen = true
             host.stepFrames(30)
             assertEquals(300f, bottom, 2f)
+        }
+    }
+
+    @Test
+    public fun imeFollowsTheCaretWhenTheEditorIsTallerThanTheRemainingViewport() {
+        val target = FocusRequester()
+        var imeOpen by mutableStateOf(false)
+        var top = Float.NaN
+        withComposeNativeHost(200, 460, content = {
+            val row = with(LocalDensity.current) { 100.toDp() }
+            val padding = WindowInsets(top = 20, bottom = if (imeOpen) 160 else 0).asPaddingValues()
+            LazyParchmentList(contentPadding = padding) {
+                item {
+                    BasicTextField(
+                        state = rememberTextFieldState("Editor"),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(row * 4)
+                                .focusRequester(target)
+                                .focusProperties { focusRect = Rect(5f, 350f, 7f, 374f) }
+                                .onGloballyPositioned { top = it.positionInRoot().y },
+                    )
+                }
+                items(4) { Box(Modifier.height(row)) }
+            }
+        }) { host ->
+            assertTrue(target.requestFocus())
+            host.stepFrames(5)
+            assertEquals(20f, top, 1f)
+            imeOpen = true
+            host.stepFrames(30)
+            assertEquals(300f, top + 374f, 2f)
+        }
+    }
+
+    @Test
+    public fun growingImeSwitchesFromTheWholeEditorToItsCaretDuringReveal() {
+        val state = ParchmentState()
+        val target = FocusRequester()
+        val caret = Rect(5f, 280f, 7f, 304f)
+        var imeHeight by mutableIntStateOf(0)
+        var top = Float.NaN
+        withComposeNativeHost(200, 460, content = {
+            val row = with(LocalDensity.current) { 100.toDp() }
+            val editorHeight = with(LocalDensity.current) { 320.toDp() }
+            val padding = WindowInsets(top = 20, bottom = imeHeight).asPaddingValues()
+            LazyParchmentList(state = state, contentPadding = padding) {
+                item { Box(Modifier.fillMaxWidth().height(row)) }
+                item {
+                    BasicTextField(
+                        state = rememberTextFieldState("Editor"),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(editorHeight)
+                                .focusRequester(target)
+                                .focusProperties { focusRect = caret }
+                                .onGloballyPositioned { top = it.positionInRoot().y },
+                    )
+                }
+                items(4) { Box(Modifier.height(row)) }
+            }
+        }) { host ->
+            assertTrue(target.requestFocus())
+            host.stepFrames(5)
+            assertEquals(120f, top, 1f)
+            // The field fits in 360 px, then the IME leaves only 260 px during the same scroll.
+            imeHeight = 80
+            host.stepFrames(4)
+            assertTrue(state.isScrollInProgress)
+            imeHeight = 180
+            host.stepFrames(30)
+            assertFalse(state.isScrollInProgress)
+            assertEquals(280f, top + caret.bottom, 2f)
+        }
+    }
+
+    @Test
+    public fun imeFollowsTheCaretWhenTheEditorCannotFitBelowThePinnedHeader() {
+        val state = ParchmentState()
+        val target = FocusRequester()
+        val caret = Rect(5f, 220f, 7f, 244f)
+        var imeOpen by mutableStateOf(false)
+        var top = Float.NaN
+        withComposeNativeHost(200, 460, content = {
+            val density = LocalDensity.current
+            val row = with(density) { 100.toDp() }
+            val padding = WindowInsets(top = 20, bottom = if (imeOpen) 160 else 0).asPaddingValues()
+            LazyParchmentList(state = state, contentPadding = padding) {
+                stickyHeader { Box(Modifier.fillMaxWidth().height(with(density) { 80.toDp() })) }
+                item { Box(Modifier.fillMaxWidth().height(row)) }
+                item {
+                    BasicTextField(
+                        state = rememberTextFieldState("Editor"),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(with(density) { 260.toDp() })
+                                .focusRequester(target)
+                                .focusProperties { focusRect = caret }
+                                .onGloballyPositioned { top = it.positionInRoot().y },
+                    )
+                }
+                items(4) { Box(Modifier.height(row)) }
+            }
+        }) { host ->
+            state.scrollEngine.jumpTo(100L)
+            host.stepFrames(5)
+            assertTrue(target.requestFocus())
+            host.stepFrames(5)
+            assertEquals(100f, top, 1f)
+            imeOpen = true
+            host.stepFrames(30)
+            assertEquals(300f, top + caret.bottom, 2f)
         }
     }
 
