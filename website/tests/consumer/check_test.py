@@ -302,6 +302,7 @@ class ConsumerGeneratorTest(unittest.TestCase):
             self.assertFalse((stable_layouts / "motion_coverflow.xml").exists())
             self.assertFalse((stable_layouts / "motion_carousel_m3.xml").exists())
             self.assertFalse((stable_layouts / "motion_tv_browse.xml").exists())
+            self.assertFalse((stable_layouts / "motion_tv_card.xml").exists())
             self.assertFalse((stable_pkg / "CoverFlowActivity.kt").exists())
             self.assertFalse((stable_pkg / "TvBrowseActivity.kt").exists())
             self.assertFalse((stable_pkg / "NextGridActivity.kt").exists())
@@ -313,6 +314,21 @@ class ConsumerGeneratorTest(unittest.TestCase):
             check.examples(preview_root, preview=True)
             check.motion_examples(preview_root, preview=True)
             self.assert_kotlin_fixtures(preview_root, preview=True)
+            snippets = check.HERE.parents[1] / "src/data/lab-snippets"
+            for pattern, target in (
+                ("java/*.java", "app/src/main/java/com/example/labs"),
+                ("kotlin/*.kt", "compose-native/src/main/java/com/example/labs"),
+                ("res/layout/*.xml", "app/src/main/res/layout"),
+            ):
+                files = list(snippets.glob(pattern))
+                self.assertTrue(files, pattern)
+                for source in files:
+                    destination = Path(target) / source.name
+                    self.assertFalse((stable_root / destination).exists())
+                    staged = preview_root / destination
+                    self.assertTrue(staged.is_file(), destination)
+                    self.assertEqual(staged.read_bytes(), source.read_bytes())
+
             preview_pkg = preview_root / "app/src/main/java/com/example/coast"
             preview_layouts = preview_root / "app/src/main/res/layout"
             for name in (
@@ -342,6 +358,7 @@ class ConsumerGeneratorTest(unittest.TestCase):
                 "motion_cube.xml",
                 "motion_carousel_m3.xml",
                 "motion_tv_browse.xml",
+                "motion_tv_card.xml",
                 "next_place.xml",
                 "next_coast_grid.xml",
                 "next_coast_pattern.xml",

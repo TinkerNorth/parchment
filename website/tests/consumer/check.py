@@ -20,6 +20,8 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 from fixtures import (
+    COROUTINE_SAMPLES,
+    NATIVE_SAMPLES,
     DEV_MAVEN_PLACEHOLDER,
     HERE,
     ROOT,
@@ -184,6 +186,7 @@ PREVIEW_LAYOUTS = frozenset(
         "motion_cube.xml",
         "motion_carousel_m3.xml",
         "motion_tv_browse.xml",
+        "motion_tv_card.xml",
     }
 )
 
@@ -404,6 +407,25 @@ def copy_test(root, module, name):
     shutil.copy(HERE / relative, root / relative)
 
 
+def next_lab_examples(root):
+    """Compile the exact raw files imported by the Next lab code panels."""
+    snippets = HERE.parents[1] / "src/data/lab-snippets"
+    for pattern, target in (
+        ("java/*.java", "app/src/main/java/com/example/labs"),
+        ("kotlin/*.kt", "compose-native/src/main/java/com/example/labs"),
+        ("res/layout/*.xml", "app/src/main/res/layout"),
+    ):
+        sources = sorted(snippets.glob(pattern))
+        if not sources:
+            raise ValueError(f"Missing Next lab examples for {pattern}")
+        destination = root / target
+        destination.mkdir(parents=True, exist_ok=True)
+        for source in sources:
+            if (destination / source.name).exists():
+                raise ValueError(f"Duplicate lab example {source.name}")
+            shutil.copyfile(source, destination / source.name)
+
+
 def motion_examples(root, preview=False, blocks=None):
     if preview and blocks is None:
         _, blocks, _ = guide_cases()
@@ -464,6 +486,7 @@ def motion_examples(root, preview=False, blocks=None):
             package / "NextPatternJavaActivity.java",
             rewrite_next_grid_layouts(blocks.example("next_pattern_java", "java"), pattern_layouts),
         )
+        next_lab_examples(root)
         copy_test(root, "app", "NextGridTest.kt")
         copy_test(root, "bridge", "NextBridgeTest.kt")
 
@@ -729,8 +752,10 @@ def verify_release_outputs(root, preview):
             native_classes_bytes = bundle.read("classes.jar")
         with zipfile.ZipFile(io.BytesIO(native_classes_bytes)) as classes:
             native_names = set(classes.namelist())
+        lab_sources = HERE.parents[1] / "src/data/lab-snippets/kotlin"
         for entry in (
-            "com/example/coast/lazy/NativePatternSampleKt.class",
+            *(f"com/example/coast/lazy/{stem}Kt.class" for stem in NATIVE_SAMPLES.values()),
+            *(f"com/example/labs/{source.stem}Kt.class" for source in lab_sources.glob("*.kt")),
             "com/example/coast/lazy/NativeTutorialSamplesKt.class",
             "mobi/parchment/compose/lazy/LazyParchmentPatternKt.class",
         ):
@@ -747,14 +772,7 @@ def verify_release_outputs(root, preview):
         with zipfile.ZipFile(io.BytesIO(coroutines_classes_bytes)) as classes:
             coroutines_names = set(classes.namelist())
         for entry in (
-            "com/example/coast/coroutines/CoroutinesGuideViewportKt.class",
-            "com/example/coast/coroutines/CoroutinesGuideLifecycleKt.class",
-            "com/example/coast/coroutines/CoroutinesGuideScrollKt.class",
-            "com/example/coast/coroutines/CoroutinesGuideAdapterKt.class",
-            "com/example/coast/coroutines/CoroutinesGuideCheckedKt.class",
-            "com/example/coast/coroutines/CoroutinesGuideWorkingRangeKt.class",
-            "com/example/coast/coroutines/CoroutinesGuideUpcomingMediaKt.class",
-            "com/example/coast/coroutines/CoroutinesGuideSavedStateKt.class",
+            *(f"com/example/coast/coroutines/{stem}Kt.class" for stem in COROUTINE_SAMPLES.values()),
             "mobi/parchment/coroutines/ViewportFlowKt.class",
         ):
             if entry not in coroutines_names:
