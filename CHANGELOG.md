@@ -47,6 +47,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Working-range observers now receive exits only for positions they entered, including when another callback changes the range. A listener added during layout waits for the settled range, and an exception during immediate subscription releases the listener.
 - Pinches continue across column changes. Cancelling a deck drag or closing auto-play from a listener releases its pending work. A late scroll completion cannot reset auto-play on a new host. Cancelling range selection restores the original checked items, even when the selection mode changes during a callback. Nested scrolling parents can now claim the initial swipe before a deck or row gesture takes control.
 - Compose restores the saved reading position when data arrives after an empty first frame or the viewport regains space. A subsequent scroll request overrides the saved position. Finite pagers now honor restored positions too.
 - Grid and parallax placements retain 64-bit offsets through reversal and pane positioning. Folded displays release stale clip state, and fixed-rate TVs keep their default frame-rate vote.

@@ -13,6 +13,9 @@ public final class WorkingRangeSubscription implements AutoCloseable {
     private WorkingRangeTracker mTracker;
     private OnWorkingRangeListener mListener;
     private boolean mClosed;
+    private boolean mAwaitingInitial = true;
+    private int mLastSnapshotGeneration;
+    private WorkingRangeDelivery mDelivery = new WorkingRangeDelivery(this);
 
     WorkingRangeSubscription(
             @NonNull final WorkingRangeTracker tracker,
@@ -28,6 +31,37 @@ public final class WorkingRangeSubscription implements AutoCloseable {
      */
     public boolean isClosed() {
         return mClosed;
+    }
+
+    boolean awaitsInitial() {
+        return mAwaitingInitial;
+    }
+
+    boolean beginSnapshot(final int generation) {
+        if (!mAwaitingInitial && generation == mLastSnapshotGeneration) return false;
+        mLastSnapshotGeneration = generation;
+        return true;
+    }
+
+    void markInitialized() {
+        mAwaitingInitial = false;
+    }
+
+    boolean canDeliver(final int generation) {
+        return mTracker != null && mTracker.isDispatchGenerationCurrent(generation);
+    }
+
+    void send(final WorkingRangeTier tier, final int position, final boolean entering) {
+        if (!mClosed) mDelivery.send(tier, position, entering);
+    }
+
+    void reconcile(
+            final WorkingRangeMath.Bounds previous,
+            final WorkingRangeMath.Bounds bounds,
+            final int generation,
+            final boolean entering) {
+        if (!mClosed && !mAwaitingInitial)
+            mDelivery.reconcile(previous, bounds, generation, entering);
     }
 
     OnWorkingRangeListener activeListener() {
@@ -47,6 +81,7 @@ public final class WorkingRangeSubscription implements AutoCloseable {
         final WorkingRangeTracker tracker = mTracker;
         mTracker = null;
         mListener = null;
+        mDelivery = null;
         if (tracker != null) {
             tracker.remove(this);
         }
