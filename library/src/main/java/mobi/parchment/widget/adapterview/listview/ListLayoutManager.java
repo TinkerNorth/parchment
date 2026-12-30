@@ -11,6 +11,7 @@ import java.util.List;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.LayoutManagerAttributes;
+import mobi.parchment.widget.adapterview.LinearExtentBridge;
 import mobi.parchment.widget.adapterview.MediaTarget;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
 import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
@@ -23,6 +24,7 @@ public class ListLayoutManager extends LayoutManager<View> {
     private long mItemStep;
     private ItemExtentIndex mExtents;
     private MeasuredRows mReplay;
+    private int mSourceNeighbor = INVALID_POSITION;
     private Adapter mLastHintAdapter;
     private int mLastFixedHint;
     private long mLastVariableHint;
@@ -242,6 +244,9 @@ public class ListLayoutManager extends LayoutManager<View> {
     @Override
     protected boolean prepareFiniteSeek(final boolean prepend) {
         if (preparePixelIndex()) {
+            // Binding here could replace the adapter before the old window is detached.
+            // Wait until the destination is laid out before measuring either gap edge.
+            mSourceNeighbor = gapNeighbor(prepend);
             return true;
         }
         final boolean cannotSeek =
@@ -270,6 +275,7 @@ public class ListLayoutManager extends LayoutManager<View> {
 
     @Override
     protected void abortFiniteSeek() {
+        mSourceNeighbor = INVALID_POSITION;
         mReplay = null;
         if (mExtents != null) {
             mExtents.finishSeek();
@@ -287,6 +293,7 @@ public class ListLayoutManager extends LayoutManager<View> {
 
     @Override
     protected void finishFiniteSeek() {
+        mSourceNeighbor = INVALID_POSITION;
         mReplay = null;
         if (mExtents != null) {
             mExtents.finishSeek();
@@ -303,7 +310,52 @@ public class ListLayoutManager extends LayoutManager<View> {
 
     @Override
     protected boolean indexedSeekNeedsReseek() {
-        return mReplay == null && mItemStep == 0L && mExtents != null && mExtents.seekNeedsReseek();
+        if (mReplay != null || mItemStep != 0L || mExtents == null) {
+            return false;
+        }
+        if (!mCircular && mExtents.hasPrefixCorrections()) {
+            final boolean forward = mExtents.seekForward();
+            final int source = mSourceNeighbor;
+            mSourceNeighbor = INVALID_POSITION;
+            if (!verifyGapEdge(source, !forward)) {
+                return false;
+            }
+            final int destination = gapNeighbor(forward);
+            if (!verifyGapEdge(destination, forward)) {
+                return false;
+            }
+        }
+        return mExtents.seekNeedsReseek();
+    }
+
+    private int gapNeighbor(final boolean before) {
+        final ItemExtentIndex current = mExtents;
+        if (current == null || !current.hasPrefixCorrections() || mCells.isEmpty()) {
+            return INVALID_POSITION;
+        }
+        final int drawn = mCells.size();
+        final int edge = before ? 0 : drawn - 1;
+        final int position = getPosition(mCells.get(edge));
+        // With exactly two drawn rows, neither step has a measured neighbor on both sides.
+        final boolean checkInner = drawn == 2;
+        return current.uncheckedNeighbor(position, before, checkInner);
+    }
+
+    private boolean verifyGapEdge(final int skipped, final boolean before) {
+        if (skipped < 0) {
+            return true;
+        }
+        final ItemExtentIndex current = mExtents;
+        // Obtain and recycle a measured neighbor through the ordinary observation path.
+        final ItemExtentIndex.Mutation mutation = current.mutation();
+        itemEndInCell(skipped);
+        if (mutation.isCurrent()) {
+            final int next = current.uncheckedNeighbor(skipped, before, true);
+            if (next >= 0) {
+                itemEndInCell(next);
+            }
+        }
+        return mutation.isCurrent();
     }
 
     @Override
@@ -373,7 +425,16 @@ public class ListLayoutManager extends LayoutManager<View> {
         }
         if (mExtents != null && mExtents.isKnown()) {
             mReplay = null;
-            if (mExtents.onItemsPrepended(insertedCount)) {
+            if (getClass() == ListLayoutManager.class
+                    && LinearExtentBridge.deferPrepend(this, insertedCount)) {
+                invalidateScenePixelIndex();
+                return false;
+            }
+            final ItemExtentIndex current = mExtents;
+            final int count = getCellCount();
+            if (current != mExtents || current.coversCount(count)) return false;
+            if (current.coversCount(count - insertedCount)
+                    && current.onItemsPrepended(insertedCount)) {
                 invalidateScenePixelIndex();
                 return false;
             }

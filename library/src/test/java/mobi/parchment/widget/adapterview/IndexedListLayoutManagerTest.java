@@ -415,6 +415,279 @@ public final class IndexedListLayoutManagerTest {
         }
     }
 
+    private static final int DRIFT_JUMP = 48_013;
+
+    @Test
+    public void programmaticJumpsRejectColdAndLatePrefixDriftInATallWindow() {
+        assertDriftingJumps(true, 1_000);
+    }
+
+    @Test
+    public void programmaticJumpsRejectColdAndLatePrefixDriftInAShortWindow() {
+        assertDriftingJumps(true, 128);
+    }
+
+    @Test
+    public void inputJumpsRejectColdAndLatePrefixDriftAcrossWindowSizes() {
+        assertDriftingJumps(false, 128);
+        assertDriftingJumps(false, 1_000);
+    }
+
+    @Test
+    public void disjointWindowsWithOnlyOneRowStillDetectPrefixDrift() {
+        assertDriftingJumps(true, 24);
+        assertDriftingJumps(false, 24);
+    }
+
+    private void assertDriftingJumps(final boolean programmatic, final int viewport) {
+        for (final int count : new int[] {1_000_003, Integer.MAX_VALUE}) {
+            for (final boolean vertical : new boolean[] {true, false}) {
+                final FrameLayout root = new FrameLayout(mActivity);
+                mActivity.setContentView(root);
+                final Rows measured = new Rows(vertical);
+                measured.mCount = count;
+                final SurfaceListView oracle = attachWindow(root, measured, viewport);
+                for (final boolean cold : new boolean[] {true, false}) {
+                    final PrefixRows rows = new PrefixRows(vertical);
+                    rows.mCount = count;
+                    rows.mDriftPerRow = cold ? 10 : 0;
+                    final SurfaceListView list = attachWindow(root, rows, viewport);
+                    rows.mDriftPerRow = 10;
+                    assertDriftingRoundTrip(oracle, list, rows, programmatic);
+                    root.removeView(list);
+                }
+            }
+        }
+    }
+
+    private void assertDriftingRoundTrip(
+            final SurfaceListView oracle,
+            final SurfaceListView list,
+            final PrefixRows rows,
+            final boolean programmatic) {
+        rows.mBinds = 0;
+        rows.mPrefixes = 0;
+        assertJump(oracle, list, programmatic, rows.mVertical, DRIFT_JUMP);
+        assertThat(rows.mPrefixes).isPositive();
+        assertThat(rows.mBinds).isGreaterThan(900);
+
+        rows.mPrefixes = 0;
+        for (final int distance : new int[] {-DRIFT_JUMP, DRIFT_JUMP, -DRIFT_JUMP}) {
+            assertJump(oracle, list, programmatic, rows.mVertical, distance);
+            assertThat(rows.mPrefixes).isZero();
+        }
+
+        rows.mDriftPerRow = 0;
+        rows.mGeneration++;
+        rows.mBinds = 0;
+        assertJump(oracle, list, programmatic, rows.mVertical, DRIFT_JUMP);
+        assertThat(rows.mPrefixes).isPositive();
+        assertThat(rows.mBinds).isLessThanOrEqualTo(oracle.getChildCount() + 4);
+        assertJump(oracle, list, programmatic, rows.mVertical, -DRIFT_JUMP);
+    }
+
+    private SurfaceListView attachWindow(
+            final FrameLayout root, final Rows rows, final int viewport) {
+        final int resource =
+                rows.mVertical ? R.layout.surface_vertical_list_view : R.layout.surface_list_view;
+        final SurfaceListView list = (SurfaceListView) View.inflate(mActivity, resource, null);
+        list.setAdapter(rows);
+        final int width = rows.mVertical ? 48 : viewport;
+        final int height = rows.mVertical ? viewport : 48;
+        root.addView(list, new FrameLayout.LayoutParams(width, height));
+        list.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        list.layout(0, 0, width, height);
+        return list;
+    }
+
+    private static void assertJump(
+            final AbstractAdapterView<?, ?> oracle,
+            final AbstractAdapterView<?, ?> list,
+            final boolean programmatic,
+            final boolean vertical,
+            final int distance) {
+        assertThat(-oracle.scrollForInput(-distance)).isEqualTo(distance);
+        final int consumed =
+                programmatic ? list.scrollByPixels(distance) : -list.scrollForInput(-distance);
+        assertThat(consumed).isEqualTo(distance);
+        final View first = oracle.getChildAt(0);
+        final int firstPosition = distance > 0 ? 1_200 : 0;
+        assertThat(vertical ? first.getTop() : first.getLeft()).isEqualTo(distance > 0 ? -13 : 0);
+        assertSameWindow(oracle, list);
+        for (int index = 0; index < list.getChildCount(); index++) {
+            final View child = list.getChildAt(index);
+            assertThat(list.getPositionForView(child)).isEqualTo(firstPosition + index);
+        }
+    }
+
+    @Test
+    public void driftAfterAnAccurateSourceStillRejectsTheSkippedDistance() {
+        for (final int viewport : new int[] {1, 128}) {
+            for (final int drift : new int[] {-10, 10}) {
+                final FrameLayout root = new FrameLayout(mActivity);
+                mActivity.setContentView(root);
+                final PrefixRows rows = new PrefixRows(true);
+                rows.mDriftFromRow = 10;
+                rows.mDriftPerRow = drift;
+                final Rows measured = new Rows(true);
+                measured.mCount = rows.mCount;
+                final SurfaceListView oracle = attachWindow(root, measured, viewport);
+                final SurfaceListView list = attachWindow(root, rows, viewport);
+                assertDriftingRoundTrip(oracle, list, rows, true);
+                assertThat(rows.mExtentReads).isZero();
+            }
+        }
+    }
+
+    @Test
+    public void aStaleBoundaryOnEitherSideOfTheGapPatchesBothSteps() {
+        for (final int boundary : new int[] {1, 1_200, 1_201}) {
+            final PrefixRows rows = new PrefixRows(false);
+            rows.mWrongBoundary = boundary;
+            assertSparseJump(rows, 1);
+        }
+    }
+
+    @Test
+    public void isolatedCorrectionsAtBothEndsKeepThePrefixIndex() {
+        for (final int viewport : new int[] {1, 128}) {
+            final PrefixRows rows = new PrefixRows(true);
+            rows.mCustomPrefix = new IsolatedShifts();
+            assertSparseJump(rows, viewport);
+        }
+    }
+
+    private void assertSparseJump(final PrefixRows rows, final int viewport) {
+        final FrameLayout root = new FrameLayout(mActivity);
+        mActivity.setContentView(root);
+        final Rows measured = new Rows(rows.mVertical);
+        measured.mCount = rows.mCount;
+        final SurfaceListView oracle = attachWindow(root, measured, viewport);
+        final SurfaceListView list = attachWindow(root, rows, viewport);
+        for (final int distance : new int[] {DRIFT_JUMP, -DRIFT_JUMP}) {
+            rows.mBinds = 0;
+            rows.mPrefixes = 0;
+            assertJump(oracle, list, true, rows.mVertical, distance);
+            assertThat(rows.mBinds).isLessThanOrEqualTo(list.getChildCount() + 4);
+            assertThat(rows.mPrefixes).isBetween(1, 128);
+            assertThat(rows.mExtentReads).isZero();
+        }
+    }
+
+    private static final class IsolatedShifts implements PrefixOverride {
+        @Override
+        public long prefix(final int end) {
+            final long exact = (end / 2L) * 80L + (end % 2) * 32L;
+            final long first = end > 0 ? 10L : 0L;
+            final long distant = end > 1_200 ? 10L : 0L;
+            return exact + first + distant;
+        }
+    }
+
+    @Test
+    public void gapProbeCannotReuseTheIndexAcrossAdapterReplacement() {
+        for (final boolean atSource : new boolean[] {true, false}) {
+            final FrameLayout root = new FrameLayout(mActivity);
+            mActivity.setContentView(root);
+            final PrefixRows rows = new PrefixRows(true);
+            rows.mWrongBoundary = atSource ? 1 : 1_200;
+            final SurfaceListView list = attachWindow(root, rows, 1);
+            final Rows replacement = new Rows(true);
+            final int probe = atSource ? 1 : 1_199;
+            rows.mOnBind = new ReplaceDuringProbe(probe, list, replacement);
+            rows.mBinds = 0;
+            list.scrollByPixels(DRIFT_JUMP);
+            assertThat(list.getAdapter()).isSameAs(replacement);
+            assertThat(rows.mBinds).isLessThan(8);
+            assertThat(replacement.mBinds).isLessThan(8);
+            list.forceLayout();
+            list.measure(
+                    View.MeasureSpec.makeMeasureSpec(48, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1, View.MeasureSpec.EXACTLY));
+            list.layout(0, 0, 48, 1);
+            assertThat(list.getChildCount()).isPositive();
+            assertThat(replacement.mBinds).isLessThan(8);
+        }
+    }
+
+    private static final class ReplaceDuringProbe implements BindHook {
+        private final int mProbe;
+        private final SurfaceListView mList;
+        private final Rows mReplacement;
+
+        ReplaceDuringProbe(final int probe, final SurfaceListView list, final Rows replacement) {
+            mProbe = probe;
+            mList = list;
+            mReplacement = replacement;
+        }
+
+        @Override
+        public void onBind(final int position) {
+            if (position == mProbe) {
+                mList.setAdapter(mReplacement);
+            }
+        }
+    }
+
+    @Test
+    public void backwardDisjointJumpsDetectEitherDirectionOfDrift() {
+        for (final int viewport : new int[] {1, 32, 128}) {
+            for (final int drift : new int[] {-10, 10}) {
+                final FrameLayout root = new FrameLayout(mActivity);
+                mActivity.setContentView(root);
+                final PrefixRows rows = new PrefixRows(true);
+                final SurfaceListView list = attachWindow(root, rows, viewport);
+                assertThat(list.scrollByPixels(96_013)).isEqualTo(96_013);
+                rows.mDriftFromRow = 10;
+                rows.mDriftPerRow = drift;
+                rows.mGeneration++;
+                assertThat(list.scrollByPixels(-48_000)).isEqualTo(-48_000);
+                assertThat(list.getPositionForView(list.getChildAt(0))).isEqualTo(1_200);
+                assertThat(list.getChildAt(0).getTop()).isEqualTo(-13);
+            }
+        }
+    }
+
+    @Test
+    public void everyOtherIncorrectStepStillInvalidatesTheJumpAcrossShortWindows() {
+        for (final int viewport : new int[] {1, 32, 128}) {
+            for (final boolean even : new boolean[] {true, false}) {
+                final FrameLayout root = new FrameLayout(mActivity);
+                mActivity.setContentView(root);
+                final PrefixRows rows = new PrefixRows(false);
+                rows.mCustomPrefix = new AlternatingShifts(even);
+                final Rows measured = new Rows(false);
+                measured.mCount = rows.mCount;
+                final SurfaceListView oracle = attachWindow(root, measured, viewport);
+                final SurfaceListView list = attachWindow(root, rows, viewport);
+                rows.mBinds = 0;
+                assertJump(oracle, list, true, false, DRIFT_JUMP);
+                assertThat(rows.mBinds).isGreaterThan(900);
+                assertThat(rows.mExtentReads).isZero();
+                rows.mPrefixes = 0;
+                assertJump(oracle, list, false, false, -DRIFT_JUMP);
+                assertThat(rows.mPrefixes).isZero();
+            }
+        }
+    }
+
+    private static final class AlternatingShifts implements PrefixOverride {
+        private final boolean mEven;
+
+        AlternatingShifts(final boolean even) {
+            mEven = even;
+        }
+
+        @Override
+        public long prefix(final int end) {
+            final long exact = (end / 2L) * 80L + (end % 2) * 32L;
+            final long shifted = mEven ? (end + 1L) / 2L : end / 2L;
+            return exact + 10L * shifted;
+        }
+    }
+
     @Test
     public void multiContradictionAdversarialPrefixProviderFallsBackToMeasuredReplay() {
         for (final boolean atDestination : new boolean[] {false, true}) {
@@ -1796,6 +2069,468 @@ public final class IndexedListLayoutManagerTest {
         assertSameWindow(oracle, list);
     }
 
+    @Test
+    public void prependWithNewMetadataSeeksPastAnOffscreenRowAtItsNewSize() {
+        verifyPrependSeek(new PrependRows(true), 36, true, false);
+    }
+
+    @Test
+    public void prependCanChangeAnOffscreenPositionalExtentWithoutChangingItsGeneration() {
+        final PrependRows rows = new PrependRows(false);
+        rows.mPositional = true;
+        verifyPrependSeek(rows, 36, false, false);
+    }
+
+    @Test
+    public void prependWithNewMetadataRecomputesTheCurrentPhysicalOffset() {
+        final PrependRows rows = new PrependRows(true);
+        final SurfaceListView list = attachedList(rows);
+        final PrependListener listener = new PrependListener();
+        list.setPrependAnchorPolicy(PrependAnchorPolicy.PIN_TOP_IF_AT_TOP);
+        list.setOnPrependAnchorListener(listener);
+        assertThat(list.scrollByPixels(4531)).isEqualTo(4531);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(45);
+        rows.mSpecialSize = 36;
+        rows.prepend(true);
+        layout(list, 192);
+        assertThat(listener.mCalls).isOne();
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(46);
+        assertThat(list.getChildAt(0).getTop()).isEqualTo(-11);
+        assertThat(list.getScrollOffsetPixels()).isEqualTo(4547);
+    }
+
+    @Test
+    public void prependWithAFreshPrefixRetiresAnEarlierMeasurementCorrection() {
+        final PrependRows rows = new PrependRows(true);
+        rows.mPrefix = true;
+        rows.mStalePrefix = true;
+        final SurfaceListView list = attachedList(rows);
+        assertThat(list.scrollByPixels(1801)).isEqualTo(1801);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(18);
+        assertThat(list.scrollByPixels(900)).isEqualTo(900);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(26);
+        assertThat(list.scrollByPixels(-2701)).isEqualTo(-2701);
+        rows.mStalePrefix = false;
+        rows.mSpecialSize = 36;
+        rows.prepend(true);
+        layout(list, 192);
+        assertThat(list.getFirstVisiblePosition()).isOne();
+        assertThat(list.scrollByPixels(2647)).isEqualTo(2647);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(28);
+        assertThat(list.getChildAt(0).getTop()).isEqualTo(-11);
+        assertThat(rows.mReads).isZero();
+    }
+
+    @Test
+    public void localMovementAfterPrependDoesNotScanToTheCurrentRow() {
+        final PrependRows rows = new PrependRows(true);
+        final SurfaceListView list = attachedList(rows);
+        assertThat(list.scrollByPixels(90031)).isEqualTo(90031);
+        rows.mSpecialSize = 36;
+        rows.mReads = 0;
+        rows.prepend(true);
+        assertThat(rows.mReads).isOne();
+        assertThat(list.scrollByPixels(95)).isEqualTo(95);
+        assertThat(list.scrollByPixels(-105)).isEqualTo(-105);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(901);
+        assertThat(list.getChildAt(0).getTop()).isEqualTo(-1);
+        assertThat(rows.mReads).isLessThanOrEqualTo(7);
+        assertThat(list.getScrollOffsetPixels()).isEqualTo(90037);
+        assertThat(rows.mReads).isLessThan(910);
+        final int reads = rows.mReads;
+        assertThat(list.getScrollOffsetPixels()).isEqualTo(90037);
+        assertThat(rows.mReads - reads).isLessThanOrEqualTo(3);
+    }
+
+    @Test
+    public void touchingTheDrawnWindowAtEitherEdgeStillUsesLocalMovement() {
+        for (final int distance : new int[] {189, -139}) {
+            final PrependRows rows = new PrependRows(true);
+            final SurfaceListView list = attachedList(rows);
+            assertThat(list.scrollByPixels(90031)).isEqualTo(90031);
+            rows.prepend(true);
+            assertThat(list.getChildAt(0).getTop()).isEqualTo(-11);
+            assertThat(list.getChildAt(list.getChildCount() - 1).getBottom()).isEqualTo(189);
+            rows.mReads = 0;
+            assertThat(list.scrollByPixels(distance)).isEqualTo(distance);
+            assertThat(rows.mReads).isLessThanOrEqualTo(3);
+            assertThat(list.getScrollOffsetPixels()).isEqualTo(90131L + distance);
+        }
+    }
+
+    @Test
+    public void prependCanStartUsingNewlyAvailablePrefixSumsWithoutScanningRows() {
+        final PrependRows rows = new PrependRows(true);
+        final SurfaceListView list = attachedList(rows);
+        assertThat(list.scrollByPixels(4531)).isEqualTo(4531);
+        rows.mReads = 0;
+        rows.mPrefix = true;
+        rows.prepend(true);
+        layout(list, 192);
+        assertThat(list.scrollByPixels(85000)).isEqualTo(85000);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(896);
+        assertThat(list.getScrollOffsetPixels()).isEqualTo(89631);
+        assertThat(rows.mReads).isZero();
+    }
+
+    @Test
+    public void prependCanFallBackToExactIndividualExtentsWhenPrefixSumsDisappear() {
+        final PrependRows rows = new PrependRows(true);
+        rows.mPrefix = true;
+        final SurfaceListView list = attachedList(rows);
+        assertThat(list.scrollByPixels(4531)).isEqualTo(4531);
+        rows.mPrefix = false;
+        rows.prepend(true);
+        layout(list, 192);
+        assertThat(list.getScrollOffsetPixels()).isEqualTo(4631);
+        rows.mBinds = 0;
+        assertThat(list.scrollByPixels(85000)).isEqualTo(85000);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(896);
+        assertThat(rows.mBinds).isLessThan(8);
+    }
+
+    @Test
+    public void prefixCallbackCannotShiftASelectionOnTheReplacementAdapter() {
+        final PrependRows rows = new PrependRows(true);
+        final SettleListView list = settleList(R.layout.settle_list_start, rows);
+        mActivity.setContentView(list);
+        layout(list, 192);
+        assertThat(list.scrollByPixels(4531)).isEqualTo(4531);
+        rows.mReplaceOnPrefix = list;
+        rows.mPrefix = true;
+        rows.prepend(true);
+        layout(list, 192);
+        assertThat(list.getAdapter()).isNotSameAs(rows);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(5);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(5);
+    }
+
+    @Test
+    public void sameAdapterSelectionDuringPrefixQueryUsesTheNewPositions() {
+        final PrependRows rows = new PrependRows(true);
+        final SettleListView list = settleList(R.layout.settle_list_start, rows);
+        mActivity.setContentView(list);
+        layout(list, 192);
+        assertThat(list.scrollByPixels(4531)).isEqualTo(4531);
+        rows.mSelectOnPrefix = list;
+        rows.mPrefix = true;
+        rows.prepend(true);
+        layout(list, 192);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(5);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(5);
+    }
+
+    @Test
+    public void changeDuringPrefixQueryRebindsTheShiftedRow() {
+        final PrependRows rows = new PrependRows(true);
+        final SurfaceListView list = attachedList(rows);
+        assertThat(list.scrollByPixels(4531)).isEqualTo(4531);
+        final View reader = list.getChildAt(0);
+        assertThat(list.getPositionForView(reader)).isEqualTo(45);
+        rows.mChangeOnPrefix = true;
+        rows.mPrefix = true;
+        rows.prepend(true);
+        layout(list, 192);
+        assertThat(list.getPositionForView(reader)).isEqualTo(46);
+        assertThat(reader.getTag()).isEqualTo("changed");
+        assertThat(list.getChildAt(1).getTag()).isNull();
+    }
+
+    @Test
+    public void fullRefreshDuringPrefixQueryAppliesThePrependOnlyOnce() {
+        final PrependRows rows = new PrependRows(true);
+        final SurfaceListView list = attachedList(rows);
+        final PrependListener listener = new PrependListener();
+        list.setPrependAnchorPolicy(PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR);
+        list.setOnPrependAnchorListener(listener);
+        assertThat(list.scrollByPixels(4531)).isEqualTo(4531);
+        rows.mRefreshOnPrefix = true;
+        rows.mPrefix = true;
+        rows.prepend(true);
+        layout(list, 192);
+        assertThat(rows.mRefreshOnPrefix).isFalse();
+        assertThat(listener.mCalls).isOne();
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(46);
+        assertThat(list.getScrollOffsetPixels()).isEqualTo(4631);
+    }
+
+    @Test
+    public void prependListenerCanReadTheNewOffsetAndPrependAgain() {
+        for (final boolean prefix : new boolean[] {false, true}) {
+            final PrependRows rows = new PrependRows(true);
+            rows.mPrefix = prefix;
+            final SurfaceListView list = attachedList(rows);
+            final ReadingPrependListener listener = new ReadingPrependListener(list, rows);
+            list.setPrependAnchorPolicy(PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR);
+            list.setOnPrependAnchorListener(listener);
+            assertThat(list.scrollByPixels(4531)).isEqualTo(4531);
+            rows.mSpecialSize = 36;
+            rows.mPrefix = !prefix;
+            rows.prepend(true);
+            assertThat(listener.mCalls).isEqualTo(2);
+            rows.mReads = 0;
+            assertThat(list.getScrollOffsetPixels()).isEqualTo(4647);
+            assertThat(rows.mReads).isLessThanOrEqualTo(3);
+        }
+    }
+
+    @Test
+    public void customLinearLayoutCanStillRegroupBeforeTheWindowShifts() {
+        final RegroupingList list = new RegroupingList(mActivity);
+        final PrependRows rows = new PrependRows(true);
+        list.setAdapter(rows);
+        mActivity.setContentView(list);
+        layout(list, 192);
+        assertThat(list.scrollByPixels(4531)).isEqualTo(4531);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(45);
+        rows.prepend(true);
+        assertThat(list.mLayout.mFirstAtPrepend).isEqualTo(45);
+        assertThat(list.isLayoutRequested()).isTrue();
+    }
+
+    @Test
+    public void pinnedStartRevealsNewRowsAfterTheExtentGenerationChanges() {
+        for (final boolean prefix : new boolean[] {false, true}) {
+            final PrependRows rows = new PrependRows(true);
+            rows.mPrefix = prefix;
+            final SurfaceListView list = attachedList(rows);
+            final PrependListener listener = new PrependListener();
+            list.setPrependAnchorPolicy(PrependAnchorPolicy.PIN_TOP_IF_AT_TOP);
+            list.setOnPrependAnchorListener(listener);
+            list.scrollByPixels(4531);
+            list.scrollByPixels(-4531);
+            rows.prepend(true);
+            layout(list, 192);
+            assertThat(listener.mCalls).isZero();
+            assertThat(list.getFirstVisiblePosition()).isZero();
+            assertThat(list.getScrollOffsetPixels()).isZero();
+        }
+    }
+
+    @Test
+    public void exactPrefixAndExplicitRebindAgreeWithStableKeyAndChangedSizeSeeks() {
+        final PrependRows prefix = new PrependRows(true);
+        prefix.mPrefix = true;
+        verifyPrependSeek(prefix, 36, true, false);
+        assertThat(prefix.mReads).isZero();
+        verifyPrependSeek(new PrependRows(true), 36, false, true);
+        verifyPrependSeek(new PrependRows(false), 120, false, false);
+    }
+
+    private void verifyPrependSeek(
+            final PrependRows rows, final int size, final boolean bump, final boolean rebind) {
+        final SurfaceListView list = attachedList(rows);
+        final PrependListener listener = new PrependListener();
+        list.setPrependAnchorPolicy(PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR);
+        list.setOnPrependAnchorListener(listener);
+        final int step = rows.mVertical ? 100 : 120;
+        final int initial = 45 * step + 20 + 11;
+        assertThat(list.scrollByPixels(initial)).isEqualTo(initial);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(45);
+        assertThat(list.scrollByPixels(-initial)).isEqualTo(-initial);
+        assertThat(list.getFirstVisiblePosition()).isZero();
+        if (!rows.mPositional) rows.mSpecialSize = size;
+        rows.prepend(bump);
+        assertThat(rows.getItemId(19)).isEqualTo(18L);
+        assertThat(rows.extent(19)).isEqualTo(size);
+        if (rebind) rows.notifyItemRangeChanged(19, 1, null);
+        layout(list, 192);
+        assertThat(listener.mCalls).isOne();
+        assertThat(list.getFirstVisiblePosition()).isOne();
+        assertThat(list.getScrollOffsetPixels()).isEqualTo(step);
+        final int distance = 27 * step + size - 100 + 11;
+        rows.mBinds = 0;
+        assertThat(list.scrollByPixels(distance)).isEqualTo(distance);
+        assertThat(rows.mBinds).isLessThan(8);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(28);
+        final View first = list.getChildAt(0);
+        assertThat(rows.mVertical ? first.getTop() : first.getLeft()).isEqualTo(-11);
+        assertThat(list.getScrollOffsetPixels()).isEqualTo(step + distance);
+        assertThat(list.scrollByPixels(-distance)).isEqualTo(-distance);
+        assertThat(list.getFirstVisiblePosition()).isOne();
+    }
+
+    private SurfaceListView attachedList(final PrependRows rows) {
+        final int resource =
+                rows.mVertical
+                        ? R.layout.surface_vertical_list_view
+                        : R.layout.surface_spaced_list_view;
+        final SurfaceListView list = (SurfaceListView) View.inflate(mActivity, resource, null);
+        list.setAdapter(rows);
+        mActivity.setContentView(list);
+        layout(list, 192);
+        assertThat(list.isAttachedToWindow()).isTrue();
+        return list;
+    }
+
+    private static final class ReadingPrependListener implements OnPrependAnchorListener {
+        private final SurfaceListView mList;
+        private final PrependRows mRows;
+        private int mCalls;
+
+        ReadingPrependListener(final SurfaceListView list, final PrependRows rows) {
+            mList = list;
+            mRows = rows;
+        }
+
+        @Override
+        public void onItemsPrepended(final int count, final int firstPosition) {
+            mCalls++;
+            assertThat(mList.getFirstVisiblePosition()).isEqualTo(45 + mCalls);
+            assertThat(mList.getScrollOffsetPixels()).isEqualTo(mCalls == 1 ? 4547 : 4647);
+            if (mCalls == 1) mRows.prepend(true);
+        }
+    }
+
+    private static final class RegroupingList extends ListView<BaseAdapter> {
+        private RegroupingLayout mLayout;
+
+        RegroupingList(final Context context) {
+            super(context);
+        }
+
+        @Override
+        protected AdapterViewInitializer<View> getAdapterViewInitializer(
+                final Context context, final AttributeSet attrs) {
+            final AdapterViewManager manager = new AdapterViewManager();
+            mLayout = new RegroupingLayout(this, manager);
+            return createAdapterViewInitializer(context, false, manager, mLayout, true, null, 0);
+        }
+    }
+
+    private static final class RegroupingLayout extends ListLayoutManager {
+        private int mFirstAtPrepend = -1;
+
+        RegroupingLayout(final RegroupingList host, final AdapterViewManager manager) {
+            super(
+                    host,
+                    host,
+                    manager,
+                    new LayoutManagerAttributes(
+                            false,
+                            false,
+                            false,
+                            0,
+                            SnapPosition.onScreen,
+                            false,
+                            0,
+                            false,
+                            false,
+                            true));
+        }
+
+        @Override
+        protected boolean usesStandardLinearExtentIndex() {
+            return true;
+        }
+
+        @Override
+        protected boolean onItemsPrependedGeometry(final int count) {
+            mFirstAtPrepend = getFirstVisibleAdapterPosition();
+            return true;
+        }
+    }
+
+    private static final class PrependListener implements OnPrependAnchorListener {
+        private int mCalls;
+
+        @Override
+        public void onItemsPrepended(final int count, final int firstPosition) {
+            assertThat(count).isOne();
+            assertThat(firstPosition).isZero();
+            mCalls++;
+        }
+    }
+
+    private static final class PrependRows extends Rows implements ItemExtentProvider {
+        private int mSpecialSize = 120;
+        private int mInserted;
+        private long mGeneration;
+        private boolean mPositional;
+        private boolean mPrefix;
+        private boolean mStalePrefix;
+        private boolean mRefreshOnPrefix;
+        private SettleListView mReplaceOnPrefix;
+        private SettleListView mSelectOnPrefix;
+        private boolean mChangeOnPrefix;
+        private int mReads;
+
+        PrependRows(final boolean vertical) {
+            super(vertical);
+        }
+
+        @Override
+        public View getView(
+                final int position, final View view, final ViewGroup parent, final Object payload) {
+            view.setTag(payload);
+            return view;
+        }
+
+        void prepend(final boolean bump) {
+            if (bump) mGeneration++;
+            mCount++;
+            mInserted++;
+            notifyItemRangeInserted(0, 1);
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return position - mInserted;
+        }
+
+        @Override
+        int extent(final int position) {
+            if (getItemId(position) != 18) return 100;
+            if (mPositional) return position % 2 == 0 ? 120 : 36;
+            return mSpecialSize;
+        }
+
+        @Override
+        public int getItemExtent(
+                final int position, final ViewGroup viewport, final boolean vertical) {
+            mReads++;
+            return extent(position);
+        }
+
+        @Override
+        public long getItemExtentPrefix(
+                final int end, final ViewGroup viewport, final boolean vertical) {
+            if (!mPrefix) return -1L;
+            if (mReplaceOnPrefix != null) {
+                final SettleListView list = mReplaceOnPrefix;
+                mReplaceOnPrefix = null;
+                list.setAdapter(new PrependRows(true));
+                list.setSelection(5);
+            }
+            if (mSelectOnPrefix != null) {
+                final SettleListView list = mSelectOnPrefix;
+                mSelectOnPrefix = null;
+                list.setSelection(5);
+            }
+            if (mChangeOnPrefix) {
+                mChangeOnPrefix = false;
+                notifyItemRangeChanged(46, 1, "changed");
+            }
+            if (mRefreshOnPrefix) {
+                mRefreshOnPrefix = false;
+                notifyDataSetChanged();
+            }
+            if (mStalePrefix) return end * 100L;
+            final int special = mInserted + 18;
+            return end * 100L + (end > special ? extent(special) - 100 : 0);
+        }
+
+        @Override
+        public long getItemExtentGeneration() {
+            return mGeneration;
+        }
+    }
+
     private CountingListView list(final int resource, final BaseAdapter rows) {
         final CountingListView list = (CountingListView) View.inflate(mActivity, resource, null);
         list.setAdapter(rows);
@@ -1952,6 +2687,7 @@ public final class IndexedListLayoutManagerTest {
 
     private static final class PrefixRows extends Rows implements ItemExtentProvider {
         private int mPrefixes;
+        private int mExtentReads;
         private boolean mMissingMiddle;
         private int mWrongBoundary = -1;
         private int mMissingBoundary = -1;
@@ -1985,6 +2721,7 @@ public final class IndexedListLayoutManagerTest {
         @Override
         public int getItemExtent(
                 final int position, final ViewGroup viewport, final boolean vertical) {
+            mExtentReads++;
             return extent(position);
         }
 
@@ -2022,7 +2759,7 @@ public final class IndexedListLayoutManagerTest {
             }
             final long scaled = ((end / 2L) * 80L + (end % 2) * 32L) * mScale;
             final long drift =
-                    mDriftPerRow > 0 && end > mDriftFromRow
+                    mDriftPerRow != 0 && end > mDriftFromRow
                             ? (long) (end - mDriftFromRow) * mDriftPerRow
                             : 0L;
             return scaled + drift + (end == mWrongBoundary ? 1L : 0L);

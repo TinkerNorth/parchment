@@ -38,6 +38,8 @@ public final class ConsumerCompilationTest {
     private static final int BUFFER_SIZE = 4096;
     private static final String PARALLAX_PROJECTION =
             "mobi.parchment.widget.adapterview.ParallaxOptions.Projection";
+    private static final String LINEAR_BRIDGE =
+            "mobi.parchment.widget.adapterview.LinearExtentBridge";
     private static final String PATTERN_BRIDGE =
             "mobi.parchment.widget.adapterview.PatternTileBridge";
     private static final Set<String> RESTRICTED_BRIDGE_TYPES =
@@ -47,6 +49,7 @@ public final class ConsumerCompilationTest {
                                     "mobi.parchment.widget.adapterview.FocusKeylineController",
                                     "mobi.parchment.widget.adapterview.MediaForecastBridge",
                                     "mobi.parchment.widget.adapterview.MediaForecastBridge.Source",
+                                    LINEAR_BRIDGE,
                                     PARALLAX_PROJECTION,
                                     PATTERN_BRIDGE,
                                     "mobi.parchment.widget.adapterview.TileExposureBridge",
@@ -424,19 +427,20 @@ public final class ConsumerCompilationTest {
             assertThat(projection.mExitCode).isNotZero();
             assertThat(projection.mOutput).contains("Scope.LIBRARY_GROUP");
 
-            final CompileResult patternBridge =
-                    compile(
-                            javac,
-                            classpath,
-                            workDir,
-                            outDir,
-                            "AllPublicTypesConsumer.java",
-                            buildExhaustiveConsumerSource(
-                                    Collections.singletonList(PATTERN_BRIDGE)));
-            assertThat(patternBridge.mExitCode).isNotZero();
-            assertThat(patternBridge.mOutput)
-                    .contains("Scope.LIBRARY")
-                    .doesNotContain("Scope.LIBRARY_GROUP");
+            for (final String bridge : Arrays.asList(PATTERN_BRIDGE, LINEAR_BRIDGE)) {
+                final CompileResult restrictedBridge =
+                        compile(
+                                javac,
+                                classpath,
+                                workDir,
+                                outDir,
+                                "AllPublicTypesConsumer.java",
+                                buildExhaustiveConsumerSource(Collections.singletonList(bridge)));
+                assertThat(restrictedBridge.mExitCode).isNotZero();
+                assertThat(restrictedBridge.mOutput)
+                        .contains("Scope.LIBRARY")
+                        .doesNotContain("Scope.LIBRARY_GROUP");
+            }
 
             final CompileResult consumer =
                     compile(

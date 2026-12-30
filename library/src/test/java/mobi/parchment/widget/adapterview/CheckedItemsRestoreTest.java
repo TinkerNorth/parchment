@@ -29,6 +29,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
@@ -1247,6 +1248,47 @@ public final class CheckedItemsRestoreTest {
         assertThat(mList.isItemChecked(MID_LIST_INSERT_POSITION + 1)).isTrue();
         assertThat(mList.isItemChecked(CATALOG_COUNT + 1)).isTrue();
         assertThat(mChanges.mCounts).isEmpty();
+    }
+
+    @Test
+    public void consecutiveKeysFitTheHierarchyInAscendingOrderButNeedAppRestoreWhenShuffled() {
+        final int count = 100_000;
+        final List<Integer> ids = new ArrayList<>(count);
+        for (int id = 1; id <= count; id++) ids.add(id);
+        assertOrderedHierarchy(ids, false);
+        Collections.shuffle(ids, new Random(1));
+        assertOrderedHierarchy(ids, true);
+    }
+
+    private void assertOrderedHierarchy(final List<Integer> ids, final boolean external) {
+        final int count = ids.size();
+        final long[] ordered = new long[count];
+        for (int index = 0; index < count; index++) ordered[index] = ids.get(index);
+        mRoot.removeView(mList);
+        attach(new ArithmeticCatalog(count, 1));
+        mList.restoreCheckedItemIds(ordered);
+        assertThat(mList.getCheckedItemIds()).isEqualTo(ordered);
+        for (int recreation = 0; recreation < 2; recreation++) {
+            final SparseArray<Parcelable> saved = new SparseArray<>();
+            mRoot.saveHierarchyState(saved);
+            assertThat(saved.size()).isEqualTo(1);
+            final SparseArray<Parcelable> state =
+                    roundTripHierarchyWithinBudget(saved, MAX_VIEW_STATE_BYTES);
+            restoreStateOntoNewList(new ArithmeticCatalog(count, 1), state);
+            layout();
+            assertThat(mList.isCheckedItemRestoreRequired()).isEqualTo(external);
+            assertThat(mChanges.mCounts).isEmpty();
+            if (external) {
+                assertThat(mList.getCheckedItemIds()).isEmpty();
+                assertThat(mList.getChildAt(0).isActivated()).isFalse();
+                mList.restoreCheckedItemIds(ordered);
+            }
+            assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+            assertThat(mList.getCheckedItemIds()).isEqualTo(ordered);
+            assertThat(mList.getChildAt(0).isActivated()).isTrue();
+            assertThat(mList.isItemChecked(count - 1)).isTrue();
+            assertThat(mChanges.mCounts).isEmpty();
+        }
     }
 
     @Test

@@ -34,7 +34,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -239,6 +241,269 @@ public final class MultiSelectionInstrumentedTest {
         }
     }
 
+    private static final String EXTRA_ANCHOR_MODE = "anchorMode";
+    private static final String WIDE = "wide";
+    private static final int ORIGINAL_ROWS = 300;
+
+    private enum AnchorMode {
+        STABLE,
+        LATE,
+        UNSTABLE,
+        NO_VIEW_ID
+    }
+
+    @Test
+    public void checkedAnchorSurvivesResizeAndInsertionOnTwoRecreations()
+            throws InterruptedException, TimeoutException {
+        assertAnchorRecreation(AnchorMode.STABLE);
+    }
+
+    @Test
+    public void checkedAnchorWaitsForTheFirstInsertionAfterEachRecreation()
+            throws InterruptedException, TimeoutException {
+        assertAnchorRecreation(AnchorMode.LATE);
+    }
+
+    @Test
+    public void unstableIdsRestoreThePositionAndMissingViewIdsSkipHierarchyRestore()
+            throws InterruptedException, TimeoutException {
+        assertAnchorRecreation(AnchorMode.UNSTABLE);
+        assertAnchorRecreation(AnchorMode.NO_VIEW_ID);
+    }
+
+    private static void assertAnchorRecreation(final AnchorMode mode)
+            throws InterruptedException, TimeoutException {
+        final Intent intent =
+                new Intent(ApplicationProvider.getApplicationContext(), BoundedRestoreScreen.class);
+        intent.putExtra(EXTRA_ANCHOR_MODE, mode.name());
+        try (final ActivityScenario<BoundedRestoreScreen> scenario =
+                ActivityScenario.launch(intent)) {
+            waitForBoundedLayout(scenario);
+            scenario.onActivity(MultiSelectionInstrumentedTest::checkAndScroll);
+            for (int pass = 0; pass < 2; pass++) {
+                scenario.recreate();
+                if (mode == AnchorMode.LATE) {
+                    scenario.onActivity(MultiSelectionInstrumentedTest::submitEditedRows);
+                }
+                waitForBoundedLayout(scenario);
+                scenario.onActivity(new VerifyAnchor(mode, pass == 0));
+                if (mode == AnchorMode.STABLE || mode == AnchorMode.LATE) {
+                    verifyNodeSelected(42, 4, true);
+                    verifyNodeSelected(43, 5, false);
+                }
+            }
+        }
+    }
+
+    private static void checkAndScroll(final BoundedRestoreScreen screen) {
+        final ListView<BaseAdapter> list = screen.mList;
+        assertEquals(ORIGINAL_ROWS, list.getCount());
+        if (list.getAdapter().hasStableIds()) {
+            list.setMultiSelectEnabled(true);
+            list.setItemChecked(2, true);
+            list.setItemChecked(3, true);
+            assertArrayEquals(new long[] {41, 42}, list.getCheckedItemIds());
+        }
+        assertEquals(105, list.scrollByPixels(105));
+        assertAnchor(list, 3, 42, -5);
+    }
+
+    private static void submitEditedRows(final BoundedRestoreScreen screen) {
+        final AnchorRows rows = (AnchorRows) screen.mList.getAdapter();
+        assertEquals(0, rows.getCount());
+        assertArrayEquals(new long[] {41, 42}, screen.mList.getCheckedItemIds());
+        rows.mCount = ORIGINAL_ROWS + 1;
+        rows.notifyItemRangeInserted(0, rows.mCount);
+    }
+
+    private static final class VerifyAnchor implements ActivityAction<BoundedRestoreScreen> {
+        private final AnchorMode mMode;
+        private final boolean mWide;
+
+        VerifyAnchor(final AnchorMode mode, final boolean wide) {
+            mMode = mode;
+            mWide = wide;
+        }
+
+        @Override
+        public void perform(final BoundedRestoreScreen screen) {
+            final ListView<BaseAdapter> list = screen.mList;
+            assertEquals(ORIGINAL_ROWS + 1, list.getCount());
+            assertEquals(mWide ? ASYNC_SURFACE_WIDTH : SURFACE_WIDTH, list.getWidth());
+            assertEquals(mWide ? SURFACE_HEIGHT : ASYNC_SURFACE_HEIGHT, list.getHeight());
+            assertTrue(screen.mChanges.mCounts.isEmpty());
+            if (mMode == AnchorMode.NO_VIEW_ID) {
+                assertAnchor(list, 0, 39, 0);
+                assertFalse(list.isMultiSelectEnabled());
+                assertEquals(0, list.getCheckedItemIds().length);
+                return;
+            }
+            if (mMode == AnchorMode.UNSTABLE) {
+                assertAnchor(list, 3, 90, -5);
+                return;
+            }
+            assertAnchor(list, 4, 42, -5);
+            assertArrayEquals(new long[] {41, 42}, list.getCheckedItemIds());
+            assertTrue(list.isItemChecked(2));
+            assertFalse(list.isItemChecked(3));
+            assertTrue(list.isItemChecked(4));
+            assertTrue(list.getChildAt(0).isActivated());
+        }
+    }
+
+    private static void assertAnchor(
+            final ListView<BaseAdapter> list, final int position, final int id, final int top) {
+        final TextView first = (TextView) list.getChildAt(0);
+        assertEquals(position, list.getFirstVisiblePosition());
+        assertEquals(position, list.getPositionForView(first));
+        assertEquals(id, list.getItemIdAtPosition(position));
+        assertEquals("Print " + id, first.getText().toString());
+        assertEquals(top, first.getTop());
+    }
+
+    private static final class AnchorRows extends IncrementalAdapter {
+        private final boolean mStable;
+        private final boolean mEdited;
+        private int mCount;
+
+        AnchorRows(final AnchorMode mode, final boolean edited) {
+            mStable = mode != AnchorMode.UNSTABLE;
+            mEdited = edited;
+            mCount = edited ? ORIGINAL_ROWS + 1 : ORIGINAL_ROWS;
+            if (edited && mode == AnchorMode.LATE) mCount = 0;
+        }
+
+        @Override
+        public int getCount() {
+            return mCount;
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return mStable;
+        }
+
+        @Override
+        public Integer getItem(final int position) {
+            if (mEdited && position == 3) return 90;
+            final int original = mEdited && position > 3 ? position - 1 : position;
+            return original < 10 ? 39 + original : 100 + original;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return getItem(position);
+        }
+
+        @Override
+        public View getView(final int position, final View convert, final ViewGroup parent) {
+            final TextView row =
+                    convert == null ? new TextView(parent.getContext()) : (TextView) convert;
+            final int id = getItem(position);
+            final int height =
+                    switch (id) {
+                        case 39 -> mEdited ? 40 : 30;
+                        case 40 -> 50;
+                        case 41 -> 20;
+                        case 90 -> 35;
+                        default -> ROW_HEIGHT;
+                    };
+            row.setText("Print " + id);
+            row.setLayoutParams(
+                    new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height));
+            return row;
+        }
+    }
+
+    private static final String EXTRA_SWAP_FIRST_TWO = "swapFirstTwo";
+
+    @Test
+    public void theSameConsecutiveChecksInTwoOrdersRestoreAroundAMovedRow()
+            throws InterruptedException, TimeoutException {
+        final List<Integer> positions = new ArrayList<>();
+        for (int position = 1; position <= SPARSE_OVERFLOW_COUNT; position++) {
+            positions.add(position);
+        }
+        assertOrderedRecreation(positions, false);
+        Collections.shuffle(positions, new Random(1));
+        assertOrderedRecreation(positions, true);
+    }
+
+    private static void assertOrderedRecreation(
+            final List<Integer> positions, final boolean external)
+            throws InterruptedException, TimeoutException {
+        final Intent intent =
+                new Intent(ApplicationProvider.getApplicationContext(), BoundedRestoreScreen.class);
+        intent.putExtra(EXTRA_COUNT, SPARSE_OVERFLOW_COUNT + 1);
+        intent.putExtra(EXTRA_STEP, DENSE_STEP);
+        intent.putExtra(EXTRA_SWAP_FIRST_TWO, true);
+        try (final ActivityScenario<BoundedRestoreScreen> scenario =
+                ActivityScenario.launch(intent)) {
+            waitForBoundedLayout(scenario);
+            final OrderedChecks checks = new OrderedChecks(positions, external);
+            scenario.onActivity(checks::select);
+            for (int pass = 0; pass < 2; pass++) {
+                scenario.recreate();
+                waitForBoundedLayout(scenario);
+                scenario.onActivity(checks::verify);
+                verifyNodeSelected((int) CATALOG_BASE_ID + 1, 0, true);
+                verifyNodeSelected((int) CATALOG_BASE_ID, 1, false);
+            }
+        }
+    }
+
+    private static final class OrderedChecks {
+        private final List<Integer> mPositions;
+        private final boolean mExternal;
+        private final long[] mExpected;
+
+        OrderedChecks(final List<Integer> positions, final boolean external) {
+            mPositions = positions;
+            mExternal = external;
+            mExpected = new long[positions.size()];
+        }
+
+        void select(final BoundedRestoreScreen screen) {
+            final ListView<BaseAdapter> list = screen.mList;
+            list.setMultiSelectEnabled(true);
+            for (int index = 0; index < mPositions.size(); index++) {
+                final int position = mPositions.get(index);
+                mExpected[index] = CATALOG_BASE_ID + position;
+                list.setItemChecked(position, true);
+            }
+            assertArrayEquals(mExpected, list.getCheckedItemIds());
+            assertEquals(mPositions.size(), screen.mChanges.mCounts.size());
+            assertFalse(list.isItemChecked(0));
+            assertTrue(list.isItemChecked(1));
+        }
+
+        void verify(final BoundedRestoreScreen screen) {
+            final ListView<BaseAdapter> list = screen.mList;
+            assertEquals(mExternal, list.isCheckedItemRestoreRequired());
+            assertTrue(screen.mChanges.mCounts.isEmpty());
+            if (mExternal) {
+                assertEquals(0, list.getCheckedItemIds().length);
+                assertFalse(list.isItemChecked(0));
+                list.restoreCheckedItemIds(mExpected);
+            }
+            assertFalse(list.isCheckedItemRestoreRequired());
+            assertArrayEquals(mExpected, list.getCheckedItemIds());
+            assertTrue(list.isItemChecked(0));
+            assertFalse(list.isItemChecked(1));
+            assertTrue(screen.mChanges.mCounts.isEmpty());
+
+            // The saved leading ID can follow its move to position 1. Bring the moved
+            // sibling on screen before asking the accessibility service for both nodes.
+            final int first = list.getPositionForView(list.getChildAt(0));
+            assertTrue(first == 0 || first == 1);
+            if (first == 1) {
+                assertEquals(-ROW_HEIGHT, list.scrollByPixels(-ROW_HEIGHT));
+            }
+            assertEquals(0, list.getPositionForView(list.getChildAt(0)));
+            assertEquals(1, list.getPositionForView(list.getChildAt(1)));
+        }
+    }
+
     private static void verifyNodeSelected(
             final int id, final int expectedRowIndex, final boolean expectedSelected)
             throws TimeoutException {
@@ -370,27 +635,46 @@ public final class MultiSelectionInstrumentedTest {
 
     public static final class BoundedRestoreScreen extends Activity {
         private final AsyncChanges mChanges = new AsyncChanges();
-        private IndexedCatalog mAdapter;
+        private boolean mWide;
         private ListView<BaseAdapter> mList;
 
         @Override
         protected void onCreate(final Bundle savedInstanceState) {
             super.onCreate(savedInstanceState);
             final Intent intent = getIntent();
-            final int count = intent.getIntExtra(EXTRA_COUNT, SPARSE_OVERFLOW_COUNT);
-            final int step = intent.getIntExtra(EXTRA_STEP, SPARSE_STEP);
-            mAdapter = new IndexedCatalog(count, step);
             final FrameLayout root = new FrameLayout(this);
             final LayoutInflater inflater = LayoutInflater.from(this);
             final View inflated = inflater.inflate(R.layout.instrumented_surface_list, root, false);
             mList = inflated.findViewById(R.id.parchment_view);
-            mList.setAdapter(mAdapter);
+            final String mode = intent.getStringExtra(EXTRA_ANCHOR_MODE);
+            final int width;
+            final int height;
+            if (mode == null) {
+                final int count = intent.getIntExtra(EXTRA_COUNT, SPARSE_OVERFLOW_COUNT);
+                final int step = intent.getIntExtra(EXTRA_STEP, SPARSE_STEP);
+                final boolean swap =
+                        savedInstanceState != null
+                                && intent.getBooleanExtra(EXTRA_SWAP_FIRST_TWO, false);
+                mList.setAdapter(new IndexedCatalog(count, step, swap));
+                width = ASYNC_SURFACE_WIDTH;
+                height = ASYNC_SURFACE_HEIGHT;
+            } else {
+                final AnchorMode anchor = AnchorMode.valueOf(mode);
+                if (anchor == AnchorMode.NO_VIEW_ID) mList.setId(View.NO_ID);
+                mList.setAdapter(new AnchorRows(anchor, savedInstanceState != null));
+                mWide = savedInstanceState != null && !savedInstanceState.getBoolean(WIDE);
+                width = mWide ? ASYNC_SURFACE_WIDTH : SURFACE_WIDTH;
+                height = mWide ? SURFACE_HEIGHT : ASYNC_SURFACE_HEIGHT;
+            }
             mList.setOnCheckedItemsChangedListener(mChanges);
-            final FrameLayout.LayoutParams params =
-                    new FrameLayout.LayoutParams(
-                            ASYNC_SURFACE_WIDTH, ASYNC_SURFACE_HEIGHT, Gravity.CENTER);
-            root.addView(mList, params);
+            root.addView(mList, new FrameLayout.LayoutParams(width, height, Gravity.CENTER));
             setContentView(root);
+        }
+
+        @Override
+        protected void onSaveInstanceState(final Bundle state) {
+            super.onSaveInstanceState(state);
+            state.putBoolean(WIDE, mWide);
         }
     }
 
@@ -502,7 +786,10 @@ public final class MultiSelectionInstrumentedTest {
         private final int mCount;
         private final int mStep;
 
-        private IndexedCatalog(final int count, final int step) {
+        private final boolean mSwap;
+
+        private IndexedCatalog(final int count, final int step, final boolean swap) {
+            mSwap = swap;
             mCount = count;
             mStep = step;
         }
@@ -519,7 +806,11 @@ public final class MultiSelectionInstrumentedTest {
 
         @Override
         public long getItemId(final int position) {
-            return CATALOG_BASE_ID + (long) position * mStep;
+            return CATALOG_BASE_ID + (long) swapFirstTwo(position) * mStep;
+        }
+
+        private int swapFirstTwo(final int position) {
+            return mSwap && position < 2 ? 1 - position : position;
         }
 
         @Override
@@ -532,7 +823,9 @@ public final class MultiSelectionInstrumentedTest {
             final long delta = stableId - CATALOG_BASE_ID;
             if (delta < 0L || delta % mStep != 0L) return LayoutManager.INVALID_POSITION;
             final long position = delta / mStep;
-            return position < mCount ? (int) position : LayoutManager.INVALID_POSITION;
+            return position < mCount
+                    ? swapFirstTwo((int) position)
+                    : LayoutManager.INVALID_POSITION;
         }
 
         @Override

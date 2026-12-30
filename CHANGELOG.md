@@ -55,6 +55,10 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- A long jump in a Views list now checks conflicting row sizes on both sides of the gap. Short and tall viewports land on the same row when the index disagrees with measured sizes.
+
+- Views lists now refresh position-dependent row sizes after a prepend and recognize changes in the availability of an exact prefix index. Short scrolls over the same rows no longer require a full prefix scan.
+
 - Section adapters now discard stale ID lookups when a child is removed, collapsed or moved during the search. Nested sections stop at the first invalidated read.
 
 - Native Compose lists now report the first visible row when only the gap after its predecessor remains on screen.

@@ -326,6 +326,8 @@ final class LayoutUpdateCoordinator<Cell> {
     }
 
     void onItemsUpdated(final AdapterUpdate update) {
+        final int reset = mLayout.sharedObserver().resetGeneration();
+        final int swap = mLayout.mAdapterViewManager.adapterSwapGeneration();
         mLayout.mWindowRetainedPendingHostSync = false;
         final LayoutRequestCoordinator<Cell> req = mLayout.requestCoordinator();
         req.remapReveal(update);
@@ -340,6 +342,10 @@ final class LayoutUpdateCoordinator<Cell> {
                                 update.changedStart(),
                                 update.changedEnd(),
                                 update.changesStructure());
+        if (!mLayout.mAdapterViewManager.isAdapterSwapCurrent(swap)
+                || reset != mLayout.sharedObserver().resetGeneration()) {
+            return;
+        }
         if (mLayout.isPassive()) {
             mLayout.clearScene();
             mLayout.mAdapterViewManager.updateBoundViews(update);
