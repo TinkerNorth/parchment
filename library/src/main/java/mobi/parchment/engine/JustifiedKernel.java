@@ -31,6 +31,9 @@ final class JustifiedKernel extends SpatialKernel {
     private int[] mMaxColumns = new int[INITIAL_CAPACITY];
     private int[] mRowHorizonEnds = new int[INITIAL_CAPACITY];
     private int mCount;
+    private int mPackingItemCount;
+    // Zero when idle, positive while measuring a row, negative if its horizon was invalidated.
+    private int mLimitHorizonEnd;
     private int mRowCount;
     private int mFirstVisible;
 
@@ -218,6 +221,10 @@ final class JustifiedKernel extends SpatialKernel {
 
     @Override
     void invalidateFrom(final int position) {
+        invalidateLookupFrom(position);
+        if (mLimitHorizonEnd > 0 && position <= mLimitHorizonEnd) {
+            mLimitHorizonEnd = -1;
+        }
         if (position <= 0) {
             mRowCount = 0;
             mCount = 0;
@@ -227,6 +234,8 @@ final class JustifiedKernel extends SpatialKernel {
         if (mRowCount > 0 && mRowHorizonEnds[mRowCount - 1] >= position) {
             mRowCount = firstHorizonReaching(position);
             mCount = rowStart(mRowCount);
+            // A retained row's horizon can extend past the ratios still in the cache.
+            invalidateLookupFrom(mCount);
             mLookaheadCount = 0;
             return;
         }
@@ -252,6 +261,14 @@ final class JustifiedKernel extends SpatialKernel {
     }
 
     private void appendRow(final int itemCount) {
+        checkCanPack();
+        if (mLimitHorizonEnd != 0) {
+            throw new IllegalStateException("Recursive packing during tile limit lookup");
+        }
+        if (inLookup() && itemCount != mPackingItemCount) {
+            throw new IllegalStateException("Inconsistent item count during aspect ratio lookup");
+        }
+        mPackingItemCount = itemCount;
         if (mMaxItemsPerRow == 1) {
             appendSingleItemRow(itemCount);
             return;
@@ -264,7 +281,9 @@ final class JustifiedKernel extends SpatialKernel {
         int window = 0;
         double windowSum = 0.0;
         while (window < maxWindow && (window == 0 || windowSum < horizonRatio)) {
-            windowSum += readLookahead(window, loaded);
+            final float ratio = readLookahead(window, loaded);
+            if (ratio == 0f) return;
+            windowSum += ratio;
             window++;
             if (window > loaded) {
                 loaded = window;
@@ -290,6 +309,7 @@ final class JustifiedKernel extends SpatialKernel {
     private void appendSingleItemRow(final int itemCount) {
         final int loaded = mLookaheadCount;
         final float ratio = readLookahead(0, loaded);
+        if (ratio == 0f) return;
         if (loaded == 0) {
             mLookaheadCount = 1;
         }
@@ -310,6 +330,7 @@ final class JustifiedKernel extends SpatialKernel {
         int readCount = initialSize;
         while (size < limit && fit > mTarget) {
             final float ratio = readLookahead(size, loaded);
+            if (ratio == 0f) return;
             if (size + 1 > loaded) {
                 loaded = size + 1;
             }
@@ -331,7 +352,10 @@ final class JustifiedKernel extends SpatialKernel {
         if (offset < loaded) {
             return mLookaheadRatios[offset];
         }
-        final float ratio = aspectRatio(mCount + offset);
+        final int start = mCount;
+        final float ratio = aspectRatio(start + offset);
+        // A nested request already committed this row and shifted the lookahead.
+        if (start != mCount) return 0f;
         if (offset >= mLookaheadRatios.length) {
             mLookaheadRatios = Arrays.copyOf(mLookaheadRatios, capacityFor(offset + 1));
         }
@@ -430,16 +454,32 @@ final class JustifiedKernel extends SpatialKernel {
             mRights[position] = boundary + column * mGap;
         }
         mEnds[mRowCount] = end;
-        final int limit = mLimit == null ? MAX_MEASURED_SIZE_PX : mLimit.maxExtentPx(widest);
-        mBottoms[mRowCount] = rowTop(mRowCount) + roundedSize(height, 1, limit);
-        mMaxColumns[mRowCount] = Math.max(columnCount(), size);
         mRowHorizonEnds[mRowCount] =
                 mRowCount == 0 ? horizonEnd : Math.max(mRowHorizonEnds[mRowCount - 1], horizonEnd);
+        final int limit = resolveLimit(widest);
+        mBottoms[mRowCount] = rowTop(mRowCount) + roundedSize(height, 1, limit);
+        mMaxColumns[mRowCount] = Math.max(columnCount(), size);
         mCount = end;
         mRowCount++;
         mLookaheadCount -= size;
         if (mLookaheadCount > 0) {
             System.arraycopy(mLookaheadRatios, size, mLookaheadRatios, 0, mLookaheadCount);
+        }
+    }
+
+    private int resolveLimit(final int widest) {
+        if (mLimit == null) {
+            return MAX_MEASURED_SIZE_PX;
+        }
+        mLimitHorizonEnd = mRowHorizonEnds[mRowCount];
+        try {
+            final int limit = mLimit.maxExtentPx(widest);
+            if (mLimitHorizonEnd < 0) {
+                throw new IllegalStateException("Index invalidated during tile limit lookup");
+            }
+            return limit;
+        } finally {
+            mLimitHorizonEnd = 0;
         }
     }
 

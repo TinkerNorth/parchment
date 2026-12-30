@@ -10,14 +10,54 @@ abstract class SpatialKernel {
     /** Matches Android {@code View.MEASURED_SIZE_MASK} ({@code (1 << 24) - 1}) without SDK deps. */
     static final int MAX_MEASURED_SIZE_PX = 0x00ffffff;
 
+    private static final int NO_LOOKUP = -1;
+    private static final int INVALIDATED_LOOKUP = -2;
+
     @Nullable private final SpatialIndexEngine.AspectRatioLookup mLookup;
+    private int mLookupPosition = NO_LOOKUP;
+    private int mOuterLookupPosition = NO_LOOKUP;
 
     SpatialKernel(@Nullable final SpatialIndexEngine.AspectRatioLookup lookup) {
         mLookup = lookup;
     }
 
+    final boolean inLookup() {
+        return mLookupPosition != NO_LOOKUP;
+    }
+
+    // A nested pack can consume cached justified ratios without invoking the lookup again.
+    final void checkCanPack() {
+        if (mOuterLookupPosition != NO_LOOKUP || mLookupPosition == INVALIDATED_LOOKUP) {
+            throw new IllegalStateException("Recursive packing during aspect ratio lookup");
+        }
+    }
+
+    final void invalidateLookupFrom(final int position) {
+        if (mLookupPosition >= 0 && position <= mLookupPosition) {
+            mLookupPosition = INVALIDATED_LOOKUP;
+        }
+        if (mOuterLookupPosition >= 0 && position <= mOuterLookupPosition) {
+            mOuterLookupPosition = INVALIDATED_LOOKUP;
+        }
+    }
+
     final float aspectRatio(final int position) {
-        final float ratio = mLookup == null ? 1f : mLookup.getItemAspectRatio(position);
+        if (mLookup == null) {
+            return 1f;
+        }
+        final float ratio;
+        mOuterLookupPosition = mLookupPosition;
+        mLookupPosition = position;
+        try {
+            ratio = mLookup.getItemAspectRatio(position);
+            // Let invalidation complete and preserve any exception thrown by the host.
+            if (mLookupPosition == INVALIDATED_LOOKUP) {
+                throw new IllegalStateException("Index invalidated during aspect ratio lookup");
+            }
+        } finally {
+            mLookupPosition = mOuterLookupPosition;
+            mOuterLookupPosition = NO_LOOKUP;
+        }
         if (!(ratio > 0f) || Float.isInfinite(ratio)) {
             throw new IllegalArgumentException(
                     "Aspect ratio "
