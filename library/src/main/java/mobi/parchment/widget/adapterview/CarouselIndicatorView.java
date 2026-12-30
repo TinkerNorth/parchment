@@ -881,15 +881,15 @@ public class CarouselIndicatorView extends View {
         }
     }
 
-    int getLastDrawnDotCountForTest() {
+    int lastDrawnDotCountForTest() {
         return mLastDrawnDotCount;
     }
 
-    float getLastDrawnMinDotScaleForTest() {
+    float lastDrawnMinDotScaleForTest() {
         return mLastDrawnMinDotScale;
     }
 
-    float getLastDrawnMaxDotScaleForTest() {
+    float lastDrawnMaxDotScaleForTest() {
         return mLastDrawnMaxDotScale;
     }
 

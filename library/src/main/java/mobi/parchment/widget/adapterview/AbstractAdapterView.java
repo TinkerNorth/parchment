@@ -126,7 +126,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private DragRangeSelectController mDragRangeSelectController;
     ItemTransitions mItemTransitions;
     private AccessibilityManager mAccessibilityManager;
-    private AccessibilityDelegate mAccessibilityDelegate;
     private boolean mHasAccessibilityDelegate;
 
     /**
@@ -856,7 +855,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mPrefetchCoordinator.clearTracker();
     }
 
-    final void setSubpixelOffsetForTest(final float nextSubpixel) {
+    final void applySubpixelOffsetForTest(final float nextSubpixel) {
         mFramePipeline.setSubpixelOffset(nextSubpixel);
     }
 
@@ -877,12 +876,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mPrefetchCoordinator.prefetchForTest();
     }
 
-    final void setThermalGovernorForTest(final ThermalGovernor governor) {
-        mFramePipeline.mTelemetry.setThermalGovernorForTest(governor);
+    final void installThermalGovernorForTest(final ThermalGovernor governor) {
+        mFramePipeline.mTelemetry.installThermalGovernorForTest(governor);
     }
 
-    final void setFrameRateControllerForTest(final FrameRateController controller) {
-        mFramePipeline.mTelemetry.setFrameRateControllerForTest(controller);
+    final void installFrameRateControllerForTest(final FrameRateController controller) {
+        mFramePipeline.mTelemetry.installFrameRateControllerForTest(controller);
     }
 
     final VsyncFrameScheduler vsyncSchedulerForTest() {
@@ -2519,14 +2518,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void setAccessibilityDelegate(final AccessibilityDelegate delegate) {
-        mAccessibilityDelegate = delegate;
         super.setAccessibilityDelegate(delegate);
         mHasAccessibilityDelegate = delegate != null;
-    }
-
-    @Nullable
-    final AccessibilityDelegate getCurrentAccessibilityDelegate() {
-        return mAccessibilityDelegate;
     }
 
     @Override
@@ -2968,41 +2961,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final boolean wasMovingForWorkloadHintForTest() {
         return mFramePipeline.mTelemetry.wasMovingForWorkloadHint();
-    }
-
-    private static final class DefaultParentBoundCacheHook implements ChildCacheLifecycleHook {
-        static final DefaultParentBoundCacheHook INSTANCE = new DefaultParentBoundCacheHook();
-
-        @Override
-        public void onEnterParentBoundCache(final View view) {
-            ParentBoundCachePreserver.enterParentBoundCache(view);
-        }
-
-        @Override
-        public void onClearRetainedInParentBoundCache(final View view) {
-            ParentBoundCachePreserver.clearRetainedInParentBoundCache(view);
-        }
-
-        @Override
-        public void onTeardownParentBoundCache(final View view) {
-            ParentBoundCachePreserver.teardownParentBoundCache(view);
-        }
-
-        @Override
-        public void onFinalizeDetached(final View view) {}
-
-        @Override
-        public void onRemoveOrphanedChild(final View view) {}
-
-        @Override
-        public Context hostContext() {
-            return null;
-        }
-
-        @Override
-        public int hostLayoutDirection() {
-            return View.LAYOUT_DIRECTION_LTR;
-        }
     }
 
     private static final class AdapterDataSetObserver extends ItemUpdateObserver {

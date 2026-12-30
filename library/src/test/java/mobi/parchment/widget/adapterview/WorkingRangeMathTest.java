@@ -92,6 +92,125 @@ public final class WorkingRangeMathTest {
     }
 
     @Test
+    public void everySmallVisibleIntervalMatchesAnItemWalkInBothDirections() {
+        final WorkingRangeMath.Bounds bounds = new WorkingRangeMath.Bounds();
+        final int[] scratch = new int[4];
+        for (int count = 1; count <= 8; count++) {
+            for (int first = 0; first < count; first++) {
+                for (int last = 0; last < count; last++) {
+                    for (int direction = -1; direction <= 1; direction++) {
+                        for (final boolean circular : new boolean[] {false, true}) {
+                            WorkingRangeMath.computeBounds(
+                                    WorkingRangeSpec.DEFAULT,
+                                    ThermalPolicyMachine.TIER_NOMINAL,
+                                    first,
+                                    last,
+                                    count,
+                                    2,
+                                    1,
+                                    direction,
+                                    -1,
+                                    -1,
+                                    circular,
+                                    scratch,
+                                    bounds);
+                            if (!circular && last < first) {
+                                assertThat(bounds.isEmpty()).isTrue();
+                                continue;
+                            }
+                            final int step = direction < 0 ? -1 : 1;
+                            assertThat(
+                                            new int[] {
+                                                bounds.mPreloadFirst,
+                                                bounds.mPreloadLast,
+                                                bounds.mPreloadWrapFirst,
+                                                bounds.mPreloadWrapLast
+                                            })
+                                    .containsExactly(walk(first, last, count, step, circular, 5));
+                            assertThat(
+                                            new int[] {
+                                                bounds.mDisplayFirst,
+                                                bounds.mDisplayLast,
+                                                bounds.mDisplayWrapFirst,
+                                                bounds.mDisplayWrapLast
+                                            })
+                                    .containsExactly(walk(first, last, count, step, circular, 2));
+                            assertThat(
+                                            new int[] {
+                                                bounds.mTrailingFirst,
+                                                bounds.mTrailingLast,
+                                                bounds.mTrailingWrapFirst,
+                                                bounds.mTrailingWrapLast
+                                            })
+                                    .containsExactly(walk(first, last, count, -step, circular, 1));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static int[] walk(
+            final int first,
+            final int last,
+            final int count,
+            final int step,
+            final boolean circular,
+            final int horizon) {
+        final int[] result = {-1, -1, -1, -1};
+        int position = step > 0 ? last : first;
+        int segment = 0;
+        for (int i = 0; i < horizon; i++) {
+            position += step;
+            if (position < 0 || position >= count) {
+                if (!circular) break;
+                if (i != 0) segment = 2;
+                position = step > 0 ? 0 : count - 1;
+            }
+            if (position == (step > 0 ? first : last)) break;
+            if (result[segment] < 0) {
+                result[segment] = position;
+                result[segment + 1] = position;
+            } else {
+                result[segment + (step > 0 ? 1 : 0)] = position;
+            }
+        }
+        return result;
+    }
+
+    @Test
+    public void wrappedGapAtMaximumAdapterSizeStopsBeforeEitherVisibleEdge() {
+        final WorkingRangeMath.Bounds bounds = new WorkingRangeMath.Bounds();
+        final int[] scratch = new int[4];
+        final int count = Integer.MAX_VALUE;
+        for (final int direction : new int[] {-1, 1}) {
+            WorkingRangeMath.computeBounds(
+                    WorkingRangeSpec.DEFAULT,
+                    ThermalPolicyMachine.TIER_NOMINAL,
+                    count - 2,
+                    count - 5,
+                    count,
+                    count,
+                    1,
+                    direction,
+                    count - 1,
+                    0,
+                    true,
+                    scratch,
+                    bounds);
+            assertThat(bounds.mPreloadFirst).isEqualTo(count - 4);
+            assertThat(bounds.mPreloadLast).isEqualTo(count - 3);
+            assertThat(bounds.mDisplayFirst).isEqualTo(count - 4);
+            assertThat(bounds.mDisplayLast).isEqualTo(count - 3);
+            assertThat(bounds.mTrailingFirst).isEqualTo(count - 4);
+            assertThat(bounds.mTrailingLast).isEqualTo(count - 3);
+            assertThat(bounds.mPreloadWrapFirst).isEqualTo(WorkingRangeMath.EMPTY);
+            assertThat(bounds.mLandingFirst).isEqualTo(count - 1);
+            assertThat(bounds.mLandingWrapLast).isZero();
+        }
+    }
+
+    @Test
     public void circularSeamWrappingAndTwoSegmentDiffEmitExactDeltaEvents() {
         final WorkingRangeMath.Bounds bounds = new WorkingRangeMath.Bounds();
         final int[] scratch = new int[4];

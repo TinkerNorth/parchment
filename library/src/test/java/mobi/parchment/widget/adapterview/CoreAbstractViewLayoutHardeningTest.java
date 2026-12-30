@@ -473,7 +473,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
 
         final RecordingArrTarget arrTarget = new RecordingArrTarget();
         final FrameRateController controller = new FrameRateController(arrTarget);
-        host(list).setFrameRateControllerForTest(controller);
+        host(list).installFrameRateControllerForTest(controller);
 
         final View firstChild = list.getChildAt(0);
         assertThat(firstChild).isNotNull();

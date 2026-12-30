@@ -557,7 +557,7 @@ public final class WorkloadHintSinkTest {
 
         // ThermalGovernor SEVERE suppresses; MODERATE and NOMINAL allow.
         final MutableThermalSource thermal = new MutableThermalSource();
-        host(list).setThermalGovernorForTest(new ThermalGovernor(thermal));
+        host(list).installThermalGovernorForTest(new ThermalGovernor(thermal));
         thermal.mStatus = ThermalGovernor.STATUS_SEVERE;
         dispatchDownUp(list, 150f, 150f);
         list.scrollToPosition(10);

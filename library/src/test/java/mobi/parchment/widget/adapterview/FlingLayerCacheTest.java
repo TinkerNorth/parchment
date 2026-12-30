@@ -1067,7 +1067,7 @@ public final class FlingLayerCacheTest {
 
         // 9. ThermalGovernor.Tier.SEVERE discards and suppresses until cooled.
         final MutableThermalSource thermalSource = new MutableThermalSource();
-        host(list).setThermalGovernorForTest(new ThermalGovernor(thermalSource));
+        host(list).installThermalGovernorForTest(new ThermalGovernor(thermalSource));
         activateAndCache(list);
         thermalSource.mStatus = ThermalGovernor.STATUS_SEVERE;
         ShadowSystemClock.advanceBy(Duration.ofSeconds(2));

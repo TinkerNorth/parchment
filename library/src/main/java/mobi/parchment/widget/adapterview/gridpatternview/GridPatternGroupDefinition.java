@@ -3,10 +3,10 @@
 
 package mobi.parchment.widget.adapterview.gridpatternview;
 
-import android.view.View;
 import android.view.ViewGroup;
 import java.util.ArrayList;
 import java.util.List;
+import mobi.parchment.engine.PatternViewportEngine;
 import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 
 /** Defines one repeating tile group template and resolves its pixel geometry. */
@@ -17,12 +17,7 @@ public class GridPatternGroupDefinition {
         END
     }
 
-    private static final int ONE_PIXEL = 1;
-    private static final int LARGEST_SIZE = View.MEASURED_SIZE_MASK;
-    private static final int LAST_PIXEL = LARGEST_SIZE - ONE_PIXEL;
     private static final int NO_POSITION = -1;
-    private static final int FIRST_ROW = 0;
-    private static final int FIRST_COLUMN = 0;
     private static final int ONE_ROW = 1;
     private static final int ONE_COLUMN = 1;
 
@@ -192,7 +187,8 @@ public class GridPatternGroupDefinition {
         final int left = gridPatternItemDefinition.getLeft();
         final int height = gridPatternItemDefinition.getHeight();
         final int width = gridPatternItemDefinition.getWidth();
-        final boolean isUndrawable = isUndrawable(top, left, height, width);
+        final boolean isUndrawable =
+                PatternViewportEngine.Intervals.isUndrawable(top, left, height, width);
         if (isUndrawable) return;
         mGridPatternItemDefinitions.add(gridPatternItemDefinition);
         mGeometry = null;
@@ -219,24 +215,6 @@ public class GridPatternGroupDefinition {
             mLastGridGroupPositions.add(gridPosition);
             mLastEnd = end;
         }
-    }
-
-    private static boolean isUndrawable(
-            final int top, final int left, final int height, final int width) {
-        final boolean startsAboveTheFirstRow = top < FIRST_ROW;
-        final boolean startsLeftOfTheFirstColumn = left < FIRST_COLUMN;
-        final boolean spansLessThanARow = height < ONE_ROW;
-        final boolean spansLessThanAColumn = width < ONE_COLUMN;
-        final long rowCount = (long) top + height;
-        final long columnCount = (long) left + width;
-        final boolean spansTooManyRows = rowCount > Integer.MAX_VALUE;
-        final boolean spansTooManyColumns = columnCount > Integer.MAX_VALUE;
-        return startsAboveTheFirstRow
-                || startsLeftOfTheFirstColumn
-                || spansLessThanARow
-                || spansLessThanAColumn
-                || spansTooManyRows
-                || spansTooManyColumns;
     }
 
     /**
@@ -364,8 +342,7 @@ public class GridPatternGroupDefinition {
     }
 
     static int offsetWithSpacing(final int offset, final int cellSpacing) {
-        final long spacedOffset = (long) offset + cellSpacing;
-        return (int) Math.min(spacedOffset, Integer.MAX_VALUE);
+        return PatternViewportEngine.Intervals.offsetWithSpacing(offset, cellSpacing);
     }
 
     /**
@@ -451,10 +428,9 @@ public class GridPatternGroupDefinition {
             final boolean across,
             final int start,
             final int count) {
-        final long end = (long) start + count;
-        final int startPixel = pixelEdge(breadth, cellSpacing, ratio, across, start, Edge.START);
-        final int endPixel = pixelEdge(breadth, cellSpacing, ratio, across, end, Edge.END);
-        return Math.max(0, endPixel - startPixel);
+        final int units = mIsVerticalScroll ? mWidth : mHeight;
+        return PatternViewportEngine.Intervals.pixelSpan(
+                units, mFixedExtent, breadth, cellSpacing, ratio, across, start, count);
     }
 
     final PatternGeometry geometry(final ViewGroup viewport, final int spacing, final float ratio) {
@@ -513,49 +489,8 @@ public class GridPatternGroupDefinition {
             final long line,
             final Edge edge) {
         final int units = mIsVerticalScroll ? mWidth : mHeight;
-        if (units <= 0 || line == 0) return 0;
-        if (mFixedExtent > 0) {
-            if (!across) return mFixedExtent;
-            if (line == units) return Math.max(0, breadth);
-        }
-        final long gapCount = units - 1L;
-        final long gaps = gapCount * cellSpacing;
-        final long available = breadth - gaps;
-        final long wholeUnit = available / units;
-        if (across && wholeUnit < ONE_PIXEL) {
-            return proportionalEdge(breadth, units, line, edge);
-        }
-        final int unit =
-                across
-                        ? boundedPixel(wholeUnit, Edge.END)
-                        : scrollUnit(breadth, units, wholeUnit, ratio);
-        final long step = (long) unit + cellSpacing;
-        final long start = line * step;
-        final long position = edge == Edge.START ? start : start - cellSpacing;
-        return boundedPixel(position, edge);
-    }
-
-    private static int scrollUnit(
-            final int breadth, final int units, final long wholeUnit, final float ratio) {
-        final float breadthUnit = wholeUnit >= ONE_PIXEL ? wholeUnit : (float) breadth / units;
-        final long scaled = (long) (breadthUnit * ratio);
-        final int size = boundedPixel(scaled, Edge.END);
-        return Math.max(ONE_PIXEL, size);
-    }
-
-    private static int proportionalEdge(
-            final int breadth, final int units, final long line, final Edge edge) {
-        final int pixels = Math.max(0, breadth);
-        final long numerator = line * pixels;
-        final long rounding = edge == Edge.START ? 0 : units - 1L;
-        final long pixel = (numerator + rounding) / units;
-        return boundedPixel(pixel, edge);
-    }
-
-    private static int boundedPixel(final long pixel, final Edge edge) {
-        final int limit = edge == Edge.START ? LAST_PIXEL : LARGEST_SIZE;
-        final long nonnegative = Math.max(0L, pixel);
-        final long bounded = Math.min(nonnegative, limit);
-        return (int) bounded;
+        final boolean isStart = edge == Edge.START;
+        return PatternViewportEngine.Intervals.pixelEdge(
+                units, mFixedExtent, breadth, cellSpacing, ratio, across, line, isStart);
     }
 }

@@ -536,16 +536,16 @@ public final class CarouselHardeningRegressionTest {
             assertEquals(
                     "Resting circular dot count for " + pageCount,
                     pageCount,
-                    indicator.getLastDrawnDotCountForTest());
-            assertEquals(1f, indicator.getLastDrawnMinDotScaleForTest(), 0.001f);
+                    indicator.lastDrawnDotCountForTest());
+            assertEquals(1f, indicator.lastDrawnMinDotScaleForTest(), 0.001f);
 
             indicator.setPageState(pageCount, pageCount - 1, 0.5f);
             drawToCanvas(indicator);
             assertEquals(
                     "Wrapping circular dot count for " + pageCount,
                     pageCount,
-                    indicator.getLastDrawnDotCountForTest());
-            assertEquals(1f, indicator.getLastDrawnMinDotScaleForTest(), 0.001f);
+                    indicator.lastDrawnDotCountForTest());
+            assertEquals(1f, indicator.lastDrawnMinDotScaleForTest(), 0.001f);
         }
 
         // 2. syncFromHost() updates circular flag and triggers redraw when circular toggles.

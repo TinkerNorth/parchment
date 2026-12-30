@@ -125,7 +125,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         final ThermalGovernor governor = new ThermalGovernor(thermalSource);
 
         final VerticalListView list = new VerticalListView(mActivity);
-        host(list).setThermalGovernorForTest(governor);
+        host(list).installThermalGovernorForTest(governor);
         list.setItemPrefetchCount(2);
         list.setWorkingRangeSpec(
                 new WorkingRangeSpec.Builder()
@@ -489,8 +489,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         severeStage.setOptions(ONE_SCENE_START);
         final VerticalListView severeBg = new VerticalListView(mActivity);
         final VerticalListView severeFg = new VerticalListView(mActivity);
-        host(severeFg).setThermalGovernorForTest(fgGovernor);
-        host(severeBg).setThermalGovernorForTest(bgGovernor);
+        host(severeFg).installThermalGovernorForTest(fgGovernor);
+        host(severeBg).installThermalGovernorForTest(bgGovernor);
         severeBg.setItemPrefetchEnabled(true);
         severeBg.setItemViewCacheSize(4);
 
@@ -1033,7 +1033,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                 new TimedStagedAdapter(
                         30, VIEWPORT, ROW_EXTENT, clock, 1_000_000L, 1_000_000L, 500_000L);
         final TimedListView list = new TimedListView(mActivity, clock);
-        host(list).setThermalGovernorForTest(governor);
+        host(list).installThermalGovernorForTest(governor);
         list.setItemPrefetchEnabled(true);
         list.setItemViewCacheSize(6);
         final WorkingRangeSpec warmupSpec =

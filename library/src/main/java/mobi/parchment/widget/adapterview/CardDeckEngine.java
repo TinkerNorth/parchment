@@ -16,6 +16,7 @@ import android.view.ViewParent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import mobi.parchment.engine.ScrollPhysicsEngine;
 
 /**
  * Android interaction, physics, and child-parking engine behind {@link CardDeckTouchController},
@@ -28,8 +29,8 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
 
     final CardDeckTouchController mController;
     final CardDeckStateMachine mState;
-    private final ScrollPhysics mPhysicsX = new ScrollPhysics();
-    private final ScrollPhysics mPhysicsY = new ScrollPhysics();
+    private final ScrollPhysicsEngine mPhysicsX = new ScrollPhysicsEngine();
+    private final ScrollPhysicsEngine mPhysicsY = new ScrollPhysicsEngine();
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     private final Matrix mInverseMatrix = new Matrix();
     private final float[] mTouchPoint = new float[2];
@@ -636,13 +637,13 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
                 startDx,
                 0.0,
                 vx,
-                ScrollPhysics.chooseSnapOmega(-startDx, vx, mDensityDpi),
+                ScrollPhysicsEngine.chooseSnapOmega(-startDx, vx, mDensityDpi),
                 nowNanos);
         mPhysicsY.startCriticalSpring(
                 startDy,
                 0.0,
                 vy,
-                ScrollPhysics.chooseSnapOmega(-startDy, vy, mDensityDpi),
+                ScrollPhysicsEngine.chooseSnapOmega(-startDy, vy, mDensityDpi),
                 nowNanos);
         if (mPhysicsX.isFinished() && mPhysicsY.isFinished()) {
             finishSnapBack();

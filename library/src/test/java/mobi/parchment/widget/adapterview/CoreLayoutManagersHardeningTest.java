@@ -600,8 +600,7 @@ public final class CoreLayoutManagersHardeningTest {
         final Class<?> chapterIndexClass =
                 Class.forName(
                         "mobi.parchment.widget.adapterview.gridpatternview.PatternChapterIndex");
-        final Method groupAt =
-                chapterIndexClass.getDeclaredMethod("groupAt", long[].class, long.class);
+        final Method groupAt = chapterIndexClass.getMethod("groupAt", long[].class, long.class);
         groupAt.setAccessible(true);
 
         assertThat((Integer) groupAt.invoke(null, new long[] {0L, 0L}, 10L)).isZero();

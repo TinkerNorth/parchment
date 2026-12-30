@@ -97,6 +97,35 @@ public final class PackageBoundaryAndCorePurityRulesTest {
     }
 
     @Test
+    public void scrollAndDeckAnimationUseTheSharedPhysicsEngine() throws NoSuchFieldException {
+        final Class<?> physics = mobi.parchment.engine.ScrollPhysicsEngine.class;
+        assertEquals(physics, ScrollAnimator.class.getDeclaredField("mPhysics").getType());
+        assertEquals(physics, CardDeckEngine.class.getDeclaredField("mPhysicsX").getType());
+        assertEquals(physics, CardDeckEngine.class.getDeclaredField("mPhysicsY").getType());
+    }
+
+    @Test
+    public void androidAnimationRulesNeverKeepTestHooksOnViews() {
+        for (final Class<?> view :
+                new Class<?>[] {
+                    AbstractAdapterView.class, CarouselIndicatorView.class, ParallaxStage.class
+                }) {
+            for (final java.lang.reflect.Method method : view.getDeclaredMethods()) {
+                final String name = method.getName();
+                if (!name.endsWith("ForTest")) {
+                    continue;
+                }
+                final boolean getter = name.startsWith("get") && method.getParameterCount() == 0;
+                final boolean setter =
+                        name.startsWith("set")
+                                && method.getParameterCount() == 1
+                                && method.getReturnType() == void.class;
+                assertFalse(view.getName() + "." + name + " would survive R8", getter || setter);
+            }
+        }
+    }
+
+    @Test
     public void nativeParallaxPlanesImplementTheSharedProjectionContract() {
         assertTrue(
                 mobi.parchment.engine.ParallaxProjectionEngine.Plane.class.isAssignableFrom(

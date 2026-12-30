@@ -489,7 +489,6 @@ public final class PinchPrependPlaybackFocusTest {
         controller.installAccessibilityActions();
         controller.installAccessibilityActions(); // Idempotent.
 
-        final AbstractAdapterView<?, ?> gridHost = grid;
         final AccessibilityNodeInfo info = grid.createAccessibilityNodeInfo();
         assertThat(originalInitCalled.get()).isTrue();
         assertThat(hasAction(info, controller.getZoomInActionId())).isTrue();
@@ -510,7 +509,7 @@ public final class PinchPrependPlaybackFocusTest {
 
         controller.close();
         controller.close(); // Idempotent.
-        assertThat(gridHost.getCurrentAccessibilityDelegate()).isSameAs(existingDelegate);
+        assertThat(grid.getAccessibilityDelegate()).isSameAs(existingDelegate);
         assertThat(controller.zoomIn()).isFalse();
         assertThat(controller.zoomOut()).isFalse();
         assertThat(controller.setColumnCount(3)).isFalse();

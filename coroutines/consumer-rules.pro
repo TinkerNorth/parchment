@@ -3,7 +3,7 @@
 
 # Preserve Kotlin suspend continuation attributes and extension entry points when retained.
 -keepattributes Signature,InnerClasses,EnclosingMethod
--keepclassmembers,allowshrinking class mobi.parchment.coroutines.** {
+-keepclassmembers,allowshrinking,allowoptimization class mobi.parchment.coroutines.** {
     public static <methods>;
 }
 

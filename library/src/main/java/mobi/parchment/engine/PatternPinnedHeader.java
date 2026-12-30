@@ -7,24 +7,14 @@ import androidx.annotation.RestrictTo;
 
 /** Immutable pinned header descriptor in content coordinates along the scroll axis. */
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-public final class PatternPinnedHeader {
-    private final int mGroup;
-    private final int mPosition;
-    private final long mNaturalStart;
-    private final long mOccupiedEnd;
-    private final int mExtent;
-
+public final class PatternPinnedHeader extends PatternChapterKernel.HeaderBounds {
     PatternPinnedHeader(
             final int group,
             final int position,
             final long naturalStart,
             final long occupiedEnd,
             final int extent) {
-        mGroup = group;
-        mPosition = position;
-        mNaturalStart = naturalStart;
-        mOccupiedEnd = occupiedEnd;
-        mExtent = extent;
+        super(group, position, naturalStart, occupiedEnd, extent);
     }
 
     /**
@@ -70,15 +60,5 @@ public final class PatternPinnedHeader {
      */
     public int extent() {
         return mExtent;
-    }
-
-    /**
-     * Computes the clamped placed leading coordinate for the given viewport leading edge.
-     *
-     * @param leading current viewport leading pixel in content coordinates
-     * @return placed header start pixel in content coordinates
-     */
-    public long placedStart(final long leading) {
-        return Math.max(mNaturalStart, Math.min(leading, mOccupiedEnd - mExtent));
     }
 }

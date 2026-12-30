@@ -661,7 +661,7 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         final ThermalGovernor severeGov = new ThermalGovernor(severeSource);
         severeGov.update(1_000_000_000L);
         assertThat(severeGov.tier()).isEqualTo(ThermalGovernor.Tier.SEVERE);
-        ((AbstractAdapterView<?, ?>) opaqueList).setThermalGovernorForTest(severeGov);
+        ((AbstractAdapterView<?, ?>) opaqueList).installThermalGovernorForTest(severeGov);
         final Bitmap severeBmp = Bitmap.createBitmap(240, 120, Bitmap.Config.ARGB_8888);
         final SaveLayerCountingCanvas severeCanvas = new SaveLayerCountingCanvas(severeBmp);
         opaqueList.draw(severeCanvas);
