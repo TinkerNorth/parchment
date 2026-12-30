@@ -91,3 +91,10 @@ mavenPublishing {
         )
     }
 }
+
+// AdpfNativeContractTest compares the bridge declarations with the native implementation.
+tasks.withType<Test>().configureEach {
+    inputs.files(fileTree("src/main") { include("cpp/**/*.c", "java/**/*.java") })
+        .withPropertyName("nativeBridgeSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}

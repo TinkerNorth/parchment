@@ -41,7 +41,7 @@ case "${1:-}" in
       :parchment-compose:checkComposeInputs :showcase:testDebugUnitTest --rerun \
       :showcase:lintDebug :showcase:lintRelease \
       :showcase:assembleDebug
-    python3 -B scripts/jvm_reports.py
+    python3 -B scripts/jvm_reports.py --host
     python3 -B -m unittest discover -s checks/mosaic-trial -p '*_test.py'
     PATH="$analyzer_path" python3 -B checks/mosaic-trial/check_apk.py \
       checks/mosaic-trial/build/outputs/apk/release/*.apk
@@ -63,6 +63,7 @@ case "${1:-}" in
     python3 scripts/check_maven_archives.py --built recyclerview
     python3 scripts/check_maven_archives.py --built adpf
     python3 scripts/check_maven_archives.py --built layout-compiler
+    python3 -B scripts/compose_visibility_integration.py
     python3 -B scripts/check_public_abi.py --check --compat --repo . --abi-dir checks/abi/3.1.0
     python3 -B scripts/check_aar_extras.py --aar library/build/outputs/aar/library-release.aar --require-profile --require-lint
     python3 -B scripts/check_aar_extras.py --aar recyclerview/build/outputs/aar/recyclerview-release.aar --require-profile --require-lint
@@ -86,6 +87,7 @@ case "${1:-}" in
   instrumented)
     scripts/gradle-with-maven-retry.sh --console=plain :library:connectedDebugAndroidTest
     scripts/gradle-with-maven-retry.sh --console=plain :adpf:connectedDebugAndroidTest
+    scripts/gradle-with-maven-retry.sh --console=plain :sample:connectedDebugAndroidTest
     scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose connectedDebugAndroidTest
     ;;
   shard)
@@ -110,6 +112,9 @@ case "${1:-}" in
         scripts/gradle-with-maven-retry.sh --console=plain :library:connectedDebugAndroidTest \
           -Pandroid.testInstrumentationRunnerArguments.numShards=4 \
           "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$(( $2 - 1 ))"
+        if [[ $2 == 4 ]]; then
+          scripts/gradle-with-maven-retry.sh --console=plain :sample:connectedDebugAndroidTest
+        fi
         ;;
       5)
         scripts/gradle-with-maven-retry.sh --console=plain --stacktrace -p examples/compose \

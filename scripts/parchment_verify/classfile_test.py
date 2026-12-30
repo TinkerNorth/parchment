@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import io
-from pathlib import Path
 import struct
 import unittest
 from zipfile import ZipFile
@@ -21,9 +20,6 @@ from parchment_verify.classfile import (
     extract_public_classes_from_jar_bytes,
     parse_classfile,
 )
-
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _encode_varint(value: int) -> bytes:
@@ -278,54 +274,6 @@ class ClassfileAndKotlinMetadataTest(unittest.TestCase):
         synth_meta = decode_kotlin_metadata(kind=3, metadata_version=(2, 4, 0), d1=(), d2=())
         self.assertTrue(synth_meta.is_synthetic_class)
         self.assertFalse(synth_meta.is_class_public_api())
-
-    def test_real_compiled_compose_native_and_compose_aars_exclude_internal_symbols(self) -> None:
-        aars = [
-            (
-                "compose-native",
-                REPO_ROOT / "compose-native/build/outputs/aar/parchment-compose-native-release.aar",
-                "$parchment_compose_native",
-            ),
-            (
-                "compose",
-                REPO_ROOT / "compose/build/outputs/aar/parchment-compose-release.aar",
-                "$parchment_compose",
-            ),
-        ]
-        checked = 0
-        for label, aar_path, mangled_suffix in aars:
-            if not aar_path.is_file():
-                continue
-            checked += 1
-            with ZipFile(aar_path) as aar:
-                jar_bytes = aar.read("classes.jar")
-            public_classes = extract_public_classes_from_jar_bytes(jar_bytes, label=label)
-            self.assertGreater(len(public_classes), 0)
-            with ZipFile(io.BytesIO(jar_bytes)) as jar:
-                internal_class_count = 0
-                internal_method_count = 0
-                for entry in jar.namelist():
-                    if not entry.endswith(".class"):
-                        continue
-                    parsed = parse_classfile(jar.read(entry), entry)
-                    km = parsed.kotlin_metadata
-                    if km is None:
-                        continue
-                    if not km.is_class_public_api():
-                        self.assertNotIn(parsed.internal_name, public_classes)
-                        internal_class_count += 1
-                    else:
-                        for method in parsed.methods:
-                            if mangled_suffix in method.name:
-                                self.assertTrue(
-                                    km.is_method_non_public(method.name, method.descriptor),
-                                    f"Mangled internal method {parsed.internal_name}.{method.name} leaked as public!",
-                                )
-                                internal_method_count += 1
-                self.assertGreater(internal_class_count, 0, f"Expected internal classes in {label}")
-                self.assertGreater(internal_method_count, 0, f"Expected internal methods in {label}")
-        if checked == 0:
-            self.skipTest("Built compose/compose-native release AARs not present in this checkout")
 
     def test_extract_invokestatic_rejects_corrupt_magic(self) -> None:
         with self.assertRaisesRegex(ValueError, "Invalid Java classfile header"):

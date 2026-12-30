@@ -210,7 +210,8 @@ public final class BaselineProfileFreshnessTest {
             final File entry = entries[index];
             final String name = entry.getName();
             if (entry.isDirectory()) {
-                if ("build".equals(name)
+                if ((root.equals(current) && "planning".equals(name))
+                        || "build".equals(name)
                         || ".git".equals(name)
                         || ".gradle".equals(name)
                         || "node_modules".equals(name)

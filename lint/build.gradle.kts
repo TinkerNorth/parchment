@@ -79,3 +79,13 @@ configurations.named("compileClasspath") {
 configurations.named("runtimeClasspath") {
     resolutionStrategy.activateDependencyLocking()
 }
+
+// The catalog and architecture tests inspect declarations across the Android modules.
+tasks.withType<Test>().configureEach {
+    inputs.files(fileTree("..") {
+        include("*/src/main/java/**/*.java", "*/src/main/java/**/*.kt")
+        exclude("planning/**")
+    })
+        .withPropertyName("detectorSourceContracts")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}

@@ -38,6 +38,10 @@ class AndroidGatesTest(unittest.TestCase):
                 "with open('python_calls', 'a') as log: print('check_third_party', file=log)\n",
                 encoding="utf-8",
             )
+            (scripts / "compose_visibility_integration.py").write_text(
+                "with open('python_calls', 'a') as log: print('compose_visibility', file=log)\n",
+                encoding="utf-8",
+            )
             (scripts / "check_aar_extras.py").write_text(
                 "import sys\nwith open('python_calls', 'a') as log: print('check_aar_extras ' + ' '.join(sys.argv[1:]), file=log)\n",
                 encoding="utf-8",
@@ -76,7 +80,7 @@ class AndroidGatesTest(unittest.TestCase):
             )
             (scripts / "jvm_reports.py").write_text(
                 "import sys\n"
-                "assert sys.flags.dont_write_bytecode and len(sys.argv) == 1\n"
+                "assert sys.flags.dont_write_bytecode and sys.argv[1:] == ['--host']\n"
                 "with open('python_calls', 'a') as log: print('jvm_reports', file=log)\n"
                 f"sys.exit({jvm_status})\n",
                 encoding="utf-8",
@@ -279,6 +283,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_maven_archives --built recyclerview",
                 "check_maven_archives --built adpf",
                 "check_maven_archives --built layout-compiler",
+                "compose_visibility",
                 "check_public_abi --check --compat --repo . --abi-dir checks/abi/3.1.0",
                 "check_aar_extras --aar library/build/outputs/aar/library-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar recyclerview/build/outputs/aar/recyclerview-release.aar --require-profile --require-lint",
@@ -385,7 +390,7 @@ class AndroidGatesTest(unittest.TestCase):
     def test_local_and_release_gates_still_run_all_complete_suites_with_retry(self):
         status, calls, python_calls, delays = self.run_gate(
             "instrumented",
-            outcomes=[(1, RATE_LIMIT), (0, "ok"), (0, "ok"), (0, "ok")],
+            outcomes=[(1, RATE_LIMIT), (0, "ok"), (0, "ok"), (0, "ok"), (0, "ok")],
         )
         self.assertEqual(0, status)
         self.assertEqual(["30"], delays)
@@ -395,12 +400,13 @@ class AndroidGatesTest(unittest.TestCase):
                 ["--console=plain", ":library:connectedDebugAndroidTest"],
                 ["--console=plain", ":library:connectedDebugAndroidTest"],
                 ["--console=plain", ":adpf:connectedDebugAndroidTest"],
+                ["--console=plain", ":sample:connectedDebugAndroidTest"],
                 ["--console=plain", "-p", "examples/compose", "connectedDebugAndroidTest"],
             ],
             calls,
         )
 
-    def test_six_shards_partition_library_compose_showcase_and_adpf_cleanly(self):
+    def test_six_shards_run_each_suite_on_its_assigned_emulators(self):
         expected_calls = {
             0: [
                 [
@@ -438,6 +444,7 @@ class AndroidGatesTest(unittest.TestCase):
                     "-Pandroid.testInstrumentationRunnerArguments.numShards=4",
                     "-Pandroid.testInstrumentationRunnerArguments.shardIndex=3",
                 ],
+                ["--console=plain", ":sample:connectedDebugAndroidTest"],
             ],
             5: [
                 [
@@ -458,6 +465,12 @@ class AndroidGatesTest(unittest.TestCase):
                 self.assertEqual(0, status)
                 self.assertEqual(expected_calls[index], calls)
                 self.assertEqual(["check_showcase_launch emulator-5554"] if index == 5 else [], python_calls)
+
+    def test_sample_failure_fails_its_shard(self):
+        status, calls, _, delays = self.run_gate("shard", "4", outcomes=[(0, "ok"), (11, "test failure")])
+        self.assertEqual(11, status)
+        self.assertIn(":sample:connectedDebugAndroidTest", calls[-1])
+        self.assertEqual([], delays)
 
     def test_showcase_launch_failure_fails_shard_five_without_retry(self):
         status, calls, python_calls, delays = self.run_gate("shard", "5", showcase_failure="launch")

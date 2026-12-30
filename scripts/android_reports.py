@@ -38,9 +38,9 @@ from parchment_verify.source_lex import (  # noqa: E402, F401
 
 
 TARGET_API_LEVEL = 35
-TEST_ANNOTATION_RE = re.compile(r"@(?:org\.junit\.)?Test\b")
+TEST_ANNOTATION_RE = re.compile(r"@\s*(?:org\s*\.\s*junit\s*\.\s*)?Test\b")
 PACKAGE_RE = re.compile(r"^\s*package\s+([\w.]+)", re.MULTILINE)
-ANNOTATION_NAME_RE = re.compile(r"@(?:[a-z]+:)?([A-Za-z_][\w.]*)")
+ANNOTATION_NAME_RE = re.compile(r"@\s*(?:[a-z]+:)?([A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*)")
 JAVA_METHOD_RE = re.compile(
     r"\s*(?:public\s+(?:final\s+)?|final\s+public\s+)void\s+([A-Za-z_$][\w$]*)\s*\("
 )
@@ -69,6 +69,7 @@ ANNOTATION_ALIAS_RE = re.compile(
 PROJECTS = {
     "library": ("library", (1, 2, 3, 4)),
     "adpf": ("adpf", (1,)),
+    "sample": ("sample", (4,)),
     "compose": ("examples/compose", (0, 5)),
     "showcase": ("examples/compose/showcase", (5,)),
 }
@@ -121,7 +122,7 @@ def _consume_annotation_chain(source, start):
         match = ANNOTATION_NAME_RE.match(source, pos)
         if not match:
             break
-        name = match.group(1)
+        name = "".join(match.group(1).split())
         pos = _skip_whitespace(source, match.end())
         raw_args = None
         if pos < length and source[pos] == "(":
@@ -296,7 +297,7 @@ def discover_tests(project):
     return discover_source_tests(project / "src/androidTest", _api35_names)
 
 
-def discover_source_tests(directory, case_names):
+def discover_source_tests(directory, case_names, *, parameterized_suite=None):
     active = set()
     ignored = set()
     for file in sorted(directory.rglob("*")):
@@ -313,6 +314,8 @@ def discover_source_tests(directory, case_names):
         for _, _, annotations in chains:
             for name, raw_args in annotations:
                 if name in RUN_WITH_NAMES and UNSUPPORTED_RUNNER_RE.search(raw_args or ""):
+                    if file == parameterized_suite and (raw_args or "").strip() == "Parameterized.class":
+                        continue
                     raise ValueError(f"Unsupported JUnit runner @RunWith({raw_args}) in {file}")
 
         method_re = KOTLIN_METHOD_RE if is_kotlin else JAVA_METHOD_RE
@@ -401,6 +404,8 @@ def _validate_suite(suite, path):
             raise ValueError(f"Unsuccessful case in {path}")
         if case.find("skipped") is not None:
             skipped_cases += 1
+    if len(suite.findall(".//skipped")) != skipped_cases:
+        raise ValueError(f"Misplaced or duplicate skipped result in {path}")
     if skipped_attr != skipped_cases:
         raise ValueError(f"Inconsistent skipped count in {path}")
     return len(cases), skipped_cases
@@ -423,6 +428,12 @@ def read_report(path):
             cases, skipped = _validate_suite(suite, path)
             total_cases += cases
             total_skipped += skipped
+        if (
+            root.findall(".//testsuite") != suites
+            or len(root.findall(".//testcase")) != total_cases
+            or len(root.findall(".//skipped")) != total_skipped
+        ):
+            raise ValueError(f"Misplaced JUnit results in {path}")
         if root.get("tests") is not None and root.get("tests") != str(total_cases):
             raise ValueError(f"Inconsistent root case count in {path}")
         for key in ("errors", "failures"):

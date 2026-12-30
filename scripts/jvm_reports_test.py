@@ -1,4 +1,4 @@
-"""Compare Kotlin test declarations with Gradle's per-class JVM reports."""
+"""Compare JVM test declarations with Gradle's per-class JVM reports."""
 
 from pathlib import Path
 import tempfile
@@ -200,7 +200,140 @@ class JvmReportsTest(unittest.TestCase):
                 self.source(annotations=RUNNER + f"@Config(sdk = [36, {last}])")
                 self.reject()
 
-    def test_method_level_robolectric_config_fails(self):
+    def test_method_screen_qualifier_preserves_all_class_sdks(self):
+        self.source(
+            annotations=MOSAIC,
+            body='@Test @Config(qualifiers = "w360dp-h960dp") fun first() {}\n    @Test fun second() {}',
+        )
+        self.report("first[35]", "second[35]", "first", "second")
+        self.assertEqual(4, verify_project(self.project))
+        self.report("second[35]", "first", "second")
+        self.reject()
+
+    def test_method_level_robolectric_sdk_change_fails(self):
         self.source(annotations=RUNNER + "@Config(sdk = [36])", body="@Config(sdk = [35])\n    " + BODY)
         self.report("first", "second")
         self.reject()
+
+    def java_source(self, annotations="", first="", second="", name="NameTest"):
+        path = self.project / f"src/test/java/mobi/parchment/lint/{name}.java"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            f"package demo;\n{annotations}\npublic final class {name} {{\n"
+            f"  {first} @Test public void first() {{}}\n  {second} @Test public void second() {{}}\n}}",
+            encoding="utf-8",
+        )
+        return path
+
+    def test_java_methods_inherit_the_class_sdk_list_unless_they_replace_it(self):
+        self.java_source(
+            "@RunWith(RobolectricTestRunner.class) @Config(sdk = {24, 36})",
+            '@Config(qualifiers = "mdpi")',
+            "@Config(sdk = 35)",
+        )
+        self.report("first[24]", "first", "second")
+        self.assertEqual(3, verify_project(self.project))
+        self.report("first", "second")
+        self.reject()
+        self.report("first[24]", "first", "second[24]", "second")
+        self.reject()
+
+    def test_qualified_java_annotations_allow_comments_and_whitespace_between_tokens(self):
+        path = self.java_source()
+        path.write_text(
+            "package demo;\npublic class NameTest {"
+            "@org.junit. /* marker */ Test public void first() {}"
+            "@ org . junit . Test public void second() {}"
+            "}"
+        )
+        self.report("first", "second")
+        self.assertEqual(2, verify_project(self.project))
+        path.write_text(path.read_text().replace("@org.junit.", "@org.junit. Ignore @org.junit."))
+        self.reject()
+
+    def test_java_sdk_arrays_allow_one_trailing_comma(self):
+        self.java_source("@RunWith(RobolectricTestRunner.class) @Config(sdk = {24, 36, })")
+        self.report("first[24]", "first", "second[24]", "second")
+        self.assertEqual(4, verify_project(self.project))
+        self.java_source("@RunWith(RobolectricTestRunner.class) @Config(sdk = {24, 36,, })")
+        self.reject()
+
+    def test_default_java_runner_and_named_api_levels_match_gradle(self):
+        self.java_source(
+            "@RunWith(RobolectricTestRunner.class)",
+            "@Config(sdk = {Build.VERSION_CODES.N, Build.VERSION_CODES.N_MR1, Build.VERSION_CODES.BAKLAVA})",
+        )
+        self.report("first[24]", "first[25]", "first", "second")
+        self.assertEqual(4, verify_project(self.project))
+        self.report("first[24]", "first[36]", "first", "second")
+        self.reject()
+
+    def test_unresolved_or_ambiguous_java_sdk_configuration_fails_closed(self):
+        self.report("first", "second")
+        for sdk in ("sdk = UNKNOWN", "sdk = {24, 24}", "sdk = {36, 24}", "minSdk = 23", "sdk = 35, sdk = 36"):
+            with self.subTest(sdk=sdk):
+                self.java_source("@RunWith(RobolectricTestRunner.class)", f"@Config({sdk})")
+                self.reject()
+
+    def test_local_compiler_reports_only_count_in_the_jvm_test_directory(self):
+        self.java_source()
+        self.report("first", "second")
+        with self.assertRaises(ValueError):
+            verify_project(self.project, task="test")
+        self.reports.rename(self.reports.parent / "test")
+        self.assertEqual(2, verify_project(self.project, task="test"))
+
+    def test_only_the_lint_detector_suite_can_report_kotlin_language_parameters(self):
+        self.java_source("@RunWith(Parameterized.class)", name="ParchmentLintDetectorsTest")
+        for cases in (
+            ("first", "second"),
+            ("first[kotlin=1.9]", "second[kotlin=2.0]"),
+        ):
+            self.report(*cases, name="ParchmentLintDetectorsTest")
+            with self.assertRaises(ValueError):
+                verify_project(self.project, lint=True)
+        self.report(
+            "first[kotlin=1.9]", "second[kotlin=1.9]", "first[kotlin=2.0]", "second[kotlin=2.0]",
+            name="ParchmentLintDetectorsTest",
+        )
+        self.reject()
+        self.assertEqual(4, verify_project(self.project, lint=True))
+        self.java_source("@RunWith(Parameterized.class)")
+        with self.assertRaisesRegex(ValueError, "Unsupported"):
+            verify_project(self.project, lint=True)
+
+    def test_benchmark_scene_sdk_override_and_qualifier_inheritance_are_explicit_opt_ins(self):
+        self.source(
+            annotations=RUNNER + "@Config(sdk = [35, 36])",
+            body='@Config(sdk = [35]) @Test fun first() {}\n    @Config(qualifiers = "mdpi") @Test fun second() {}',
+        )
+        self.report("first", "second[35]", "second")
+        self.reject()
+        self.assertEqual(3, verify_project(self.project, benchmark=True))
+        self.report("first", "second")
+        with self.assertRaises(ValueError):
+            verify_project(self.project, benchmark=True)
+
+    def test_host_benchmark_requires_phase14_and_excludes_only_the_opt_in_export(self):
+        self.java_source()
+        self.report("first", "second")
+        extra = self.project / "src/phase14Test/java/demo/Extra.java"
+        extra.parent.mkdir(parents=True)
+        extra.write_text("package demo;\npublic class Extra { @Test public void devicePlan() {} }")
+        exporter = self.project / "src/test/java/ReleaseSuiteExportTest.java"
+        source = (
+            "package mobi.parchment.benchmark;\npublic class ReleaseSuiteExportTest {"
+            "@Test public void exportHostJvmComparativeSuiteWhenOutputPathIsProvided() {}"
+        )
+        exporter.write_text(source + "}")
+        with self.assertRaisesRegex(ValueError, "Extra"):
+            verify_project(self.project, phase14=True)
+        self.report("devicePlan", name="Extra")
+        self.assertEqual(3, verify_project(self.project, phase14=True))
+        exporter.write_text(source + " @Test public void alsoRequired() {} }")
+        with self.assertRaisesRegex(ValueError, "ReleaseSuiteExportTest"):
+            verify_project(self.project, phase14=True)
+        exporter.write_text(source + "}")
+        extra.write_text("package demo;\npublic class Extra { @Ignore @Test public void devicePlan() {} }")
+        with self.assertRaisesRegex(ValueError, "Ignored"):
+            verify_project(self.project, phase14=True)

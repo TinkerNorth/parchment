@@ -70,8 +70,8 @@ public final class LayoutCompilerTest {
                 .contains("public RecyclingCardFactory() {}")
                 .contains("Objects.requireNonNull(context, \"context\");")
                 .contains(
-                        "final mobi.parchment.TideCard root = new mobi.parchment.TideCard(context,"
-                                + " null);")
+                        "final mobi.parchment.ui.widget.TideCard root = new"
+                                + " mobi.parchment.ui.widget.TideCard(context, null);")
                 .contains("root.setOrientation(LinearLayout.VERTICAL);")
                 .contains("root.setBackgroundResource(R.drawable.suite_focus_panel);")
                 .contains("root.setFocusable(true);")
@@ -820,7 +820,7 @@ public final class LayoutCompilerTest {
     @Test
     public void strictModeRejectsUnsupportedAttributesAndApi26AndInvalidValues() {
         assertStrictFailure(
-                "<mobi.parchment.TideCard"
+                "<mobi.parchment.ui.widget.TideCard"
                         + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
                         + "    style=\"@style/SuitePanel\"\n"
                         + "    android:layout_width=\"match_parent\"\n"
@@ -1038,8 +1038,8 @@ public final class LayoutCompilerTest {
                 .contains(
                         "root.setForeground(context.getDrawable(R.drawable.print_selection_frame));")
                 .contains(
-                        "final mobi.parchment.CoastImage v1 = new"
-                                + " mobi.parchment.CoastImage(context, null);")
+                        "final mobi.parchment.ui.widget.CoastImage v1 = new"
+                                + " mobi.parchment.ui.widget.CoastImage(context, null);")
                 .contains(
                         "final TextView v2 = new TextView(context, null, 0,"
                                 + " R.style.CoastOverlayCaption);")
@@ -1276,7 +1276,7 @@ public final class LayoutCompilerTest {
                     + "        android:layout_width=\"wrap_content\"\n"
                     + "        android:layout_height=\"wrap_content\"\n"
                     + "        android:button=\"?android:attr/selectableItemBackground\" />\n"
-                    + "    <mobi.parchment.TideCard\n"
+                    + "    <mobi.parchment.ui.widget.TideCard\n"
                     + "        android:layout_width=\"match_parent\"\n"
                     + "        android:layout_height=\"wrap_content\"\n"
                     + "        android:foreground=\"#40000000\"\n"
@@ -3771,8 +3771,8 @@ public final class LayoutCompilerTest {
                         + "}\n");
         writeSource(
                 root,
-                "mobi/parchment/TideCard.java",
-                "package mobi.parchment;\n"
+                "mobi/parchment/ui/widget/TideCard.java",
+                "package mobi.parchment.ui.widget;\n"
                         + "import android.content.Context;\n"
                         + "import android.util.AttributeSet;\n"
                         + "import android.widget.LinearLayout;\n"
@@ -3781,8 +3781,8 @@ public final class LayoutCompilerTest {
                         + "}\n");
         writeSource(
                 root,
-                "mobi/parchment/CoastImage.java",
-                "package mobi.parchment;\n"
+                "mobi/parchment/ui/widget/CoastImage.java",
+                "package mobi.parchment.ui.widget;\n"
                         + "import android.content.Context;\n"
                         + "import android.util.AttributeSet;\n"
                         + "import android.widget.ImageView;\n"
