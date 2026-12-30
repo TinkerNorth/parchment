@@ -78,6 +78,7 @@ public final class ListPrependInstrumentedTest {
     }
 
     private void install(final ListView<BaseAdapter> list) {
+        ParchmentViewHarness.excludeDefaultFocusHighlight(list);
         list.setItemAnimationsEnabled(false);
         list.setItemPrefetchEnabled(false);
         list.setAdapter(mMessages);

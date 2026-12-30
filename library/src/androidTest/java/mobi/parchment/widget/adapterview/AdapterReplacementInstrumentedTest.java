@@ -60,6 +60,7 @@ public final class AdapterReplacementInstrumentedTest {
     }
 
     private static void configure(final ListView<BaseAdapter> list) {
+        ParchmentViewHarness.excludeDefaultFocusHighlight(list);
         list.setItemAnimationsEnabled(false);
         list.setItemPrefetchEnabled(false);
     }
