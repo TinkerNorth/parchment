@@ -3,7 +3,6 @@
 
 package mobi.parchment.widget.adapterview;
 
-import android.animation.ValueAnimator;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.database.ContentObserver;
@@ -90,11 +89,8 @@ final class FlingLayerCache {
     }
 
     FlingLayerCache(final Context context, final LayerFactory factory, final Host host) {
-        final Context appContext =
-                context != null && context.getApplicationContext() != null
-                        ? context.getApplicationContext()
-                        : context;
-        mContentResolver = appContext != null ? appContext.getContentResolver() : null;
+        final Context appContext = MotionSettings.applicationContext(context);
+        mContentResolver = MotionSettings.contentResolver(appContext);
         mFactory = factory;
         mHost = host;
         mReducedMotion = factory != null && queryReducedMotion();
@@ -187,9 +183,7 @@ final class FlingLayerCache {
     }
 
     boolean isReducedMotionEnabled() {
-        return mReducedMotion
-                || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                        && !Api26Animators.areAnimatorsEnabled());
+        return mReducedMotion || MotionSettings.isAnimatorGloballyDisabled();
     }
 
     void onChildAttached(final View child) {
@@ -494,21 +488,7 @@ final class FlingLayerCache {
     }
 
     private boolean queryReducedMotion() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && !Api26Animators.areAnimatorsEnabled()) {
-            return true;
-        }
-        if (mContentResolver == null) {
-            return false;
-        }
-        try {
-            final float scale =
-                    Settings.Global.getFloat(
-                            mContentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
-            return !Float.isFinite(scale) || scale <= 0f;
-        } catch (final RuntimeException ignored) {
-            return false;
-        }
+        return MotionSettings.isReducedMotion(mContentResolver);
     }
 
     private void resetFlingInvalidations() {
@@ -639,13 +619,6 @@ final class FlingLayerCache {
             if (cache != null) {
                 cache.onReducedMotionSettingChanged();
             }
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.O)
-    private static final class Api26Animators {
-        static boolean areAnimatorsEnabled() {
-            return ValueAnimator.areAnimatorsEnabled();
         }
     }
 

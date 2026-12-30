@@ -157,11 +157,11 @@ public final class CoreHotPathPerfTest {
         coverFlow.applyRaw(spy, 0.25f, 50f, false, false);
         assertThat(spy.mCameraSetCount).isEqualTo(1);
 
-        // ItemMotionPose.isAnimatorGloballyDisabled reflects ValueAnimator without IPC.
-        assertThat(ItemMotionPose.isAnimatorGloballyDisabled()).isFalse();
+        // MotionSettings.isAnimatorGloballyDisabled reflects ValueAnimator without IPC.
+        assertThat(MotionSettings.isAnimatorGloballyDisabled()).isFalse();
         setAnimatorScale(0f);
         try {
-            assertThat(ItemMotionPose.isAnimatorGloballyDisabled()).isTrue();
+            assertThat(MotionSettings.isAnimatorGloballyDisabled()).isTrue();
             final ListView<SimpleStableAdapter> list = new ListView<>(mActivity);
             list.setAdapter(new SimpleStableAdapter(10, 100));
             ParchmentViewTestFixtures.mountAndLayout(mRoot, list, 400, 120);
@@ -174,7 +174,7 @@ public final class CoreHotPathPerfTest {
         } finally {
             setAnimatorScale(1f);
         }
-        assertThat(ItemMotionPose.isAnimatorGloballyDisabled()).isFalse();
+        assertThat(MotionSettings.isAnimatorGloballyDisabled()).isFalse();
     }
 
     @Test

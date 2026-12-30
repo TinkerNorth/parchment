@@ -4,7 +4,6 @@
 package mobi.parchment.widget.adapterview;
 
 import android.content.ContentResolver;
-import android.content.Context;
 import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.Handler;
@@ -22,20 +21,9 @@ final class ParallaxMotionPreference extends ContentObserver {
     ParallaxMotionPreference(final View host) {
         super(new Handler(Looper.getMainLooper()));
         mHostRef = host != null ? new WeakReference<>(host) : null;
-        final Context context = host != null ? host.getContext() : null;
-        final Context appContext =
-                context != null && context.getApplicationContext() != null
-                        ? context.getApplicationContext()
-                        : context;
-        ContentResolver resolver = null;
-        if (appContext != null) {
-            try {
-                resolver = appContext.getContentResolver();
-            } catch (final RuntimeException ignored) {
-                resolver = null;
-            }
-        }
-        mResolver = resolver;
+        mResolver =
+                MotionSettings.contentResolver(
+                        MotionSettings.applicationContext(host == null ? null : host.getContext()));
         mEnabled = enabledBySystem();
     }
 
@@ -67,11 +55,11 @@ final class ParallaxMotionPreference extends ContentObserver {
     }
 
     boolean isEnabled() {
-        return mEnabled && !ItemMotionPose.isAnimatorGloballyDisabled();
+        return mEnabled && !MotionSettings.isAnimatorGloballyDisabled();
     }
 
     boolean isReducedMotion() {
-        return !enabledBySystem();
+        return MotionSettings.isReducedMotion(mResolver);
     }
 
     @Override
@@ -86,18 +74,6 @@ final class ParallaxMotionPreference extends ContentObserver {
     }
 
     private boolean enabledBySystem() {
-        if (mResolver != null) {
-            try {
-                final float scale =
-                        Settings.Global.getFloat(
-                                mResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
-                if (!Float.isFinite(scale) || scale <= 0f) {
-                    return false;
-                }
-            } catch (final RuntimeException ignored) {
-                // Fall back to ValueAnimator.areAnimatorsEnabled() when settings access fails.
-            }
-        }
-        return !ItemMotionPose.isAnimatorGloballyDisabled();
+        return !MotionSettings.isReducedMotion(mResolver);
     }
 }

@@ -627,7 +627,7 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
 
     private void startSnapBackAnimation(
             final float startDx, final float startDy, final float vx, final float vy) {
-        if ((mHost != null && refreshAndReadReducedMotion(mHost))
+        if ((mHost != null && mHost.refreshAndReadReducedMotion())
                 || (startDx == 0f && startDy == 0f && vx == 0f && vy == 0f)) {
             finishSnapBack();
             return;
@@ -667,7 +667,7 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
             finishSnapBack();
             return;
         }
-        if (mHost != null && refreshAndReadReducedMotion(mHost)) {
+        if (mHost != null && mHost.refreshAndReadReducedMotion()) {
             commitDismiss(direction);
             return;
         }
@@ -684,13 +684,6 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
         }
         mState.mState = CardDeckStateMachine.STATE_DISMISSING;
         scheduleNextAnimationFrame();
-    }
-
-    private static boolean refreshAndReadReducedMotion(
-            @NonNull final AbstractAdapterView<?, ?> host) {
-        final SystemEnvironmentHub hub = host.systemEnvironmentHub();
-        hub.refreshReducedMotion();
-        return hub.isReducedMotion();
     }
 
     private void finishSnapBack() {

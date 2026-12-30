@@ -3,12 +3,8 @@
 
 package mobi.parchment.widget.adapterview;
 
-import android.animation.ValueAnimator;
-import android.content.ContentResolver;
-import android.content.Context;
 import android.content.res.Resources;
 import android.os.Build;
-import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.View;
 import androidx.annotation.NonNull;
@@ -195,30 +191,6 @@ public final class ItemMotionPose {
                 reducedMotion);
     }
 
-    static boolean isAnimatorGloballyDisabled() {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && !Api26Animators.areAnimatorsEnabled();
-    }
-
-    static boolean isSystemReducedMotion(@NonNull final Context context) {
-        if (context != null) {
-            try {
-                final ContentResolver resolver = context.getContentResolver();
-                if (resolver != null) {
-                    final float scale =
-                            Settings.Global.getFloat(
-                                    resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
-                    if (!Float.isFinite(scale) || scale <= 0f) {
-                        return true;
-                    }
-                }
-            } catch (final RuntimeException ignored) {
-                // Fall back to ValueAnimator.areAnimatorsEnabled() when settings access fails.
-            }
-        }
-        return isAnimatorGloballyDisabled();
-    }
-
     static float clampProgress(final float value) {
         return clamp(value, MIN_PROGRESS, MAX_PROGRESS);
     }
@@ -362,15 +334,6 @@ public final class ItemMotionPose {
                 + ", reducedMotion="
                 + mReducedMotion
                 + '}';
-    }
-
-    @RequiresApi(Build.VERSION_CODES.O)
-    private static final class Api26Animators {
-        private Api26Animators() {}
-
-        static boolean areAnimatorsEnabled() {
-            return ValueAnimator.areAnimatorsEnabled();
-        }
     }
 
     @RequiresApi(Build.VERSION_CODES.P)

@@ -77,7 +77,7 @@ final class HardwarePlaneEligibility {
         if (!stage.isMotionEnabledForHardwarePlane()) {
             return false;
         }
-        if (ItemMotionPose.isAnimatorGloballyDisabled()) {
+        if (MotionSettings.isAnimatorGloballyDisabled()) {
             return false;
         }
         if (background.currentThermalTier() == ThermalGovernor.Tier.SEVERE

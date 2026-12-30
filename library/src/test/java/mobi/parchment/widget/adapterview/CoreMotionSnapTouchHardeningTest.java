@@ -633,7 +633,7 @@ public final class CoreMotionSnapTouchHardeningTest {
         orphanPref.observe();
         assertTrue(orphanPref.isEnabled());
         assertFalse(orphanPref.isReducedMotion());
-        assertFalse(ItemMotionPose.isSystemReducedMotion(nullResolverContext));
+        assertFalse(MotionSettings.isSystemReducedMotion(nullResolverContext));
         orphanPref.stop();
 
         // Toggling ValueAnimator duration scale to 0f disables motion even when Settings.Global
@@ -651,8 +651,8 @@ public final class CoreMotionSnapTouchHardeningTest {
             assertTrue(normalPref.isReducedMotion());
             assertFalse(orphanPref.isEnabled());
             assertTrue(orphanPref.isReducedMotion());
-            assertTrue(ItemMotionPose.isSystemReducedMotion(mContext));
-            assertTrue(ItemMotionPose.isSystemReducedMotion(nullResolverContext));
+            assertTrue(MotionSettings.isSystemReducedMotion(mContext));
+            assertTrue(MotionSettings.isSystemReducedMotion(nullResolverContext));
         } finally {
             normalPref.stop();
             setAnimatorScale(1f);
