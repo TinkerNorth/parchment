@@ -19,6 +19,7 @@ import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toSize
+import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowLog
 import java.time.Duration
@@ -149,6 +151,7 @@ class BenchmarkSceneTest {
 
     @Test
     @Config(qualifiers = "w412dp-h915dp-420dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun galleryMarginsOnlyAppearDuringTheCenteredNarrowReflow() {
         for (arm in Workload.GALLERY.arms) {
             val draws = GalleryDraws(arm)
@@ -349,7 +352,7 @@ class BenchmarkSceneTest {
             forceLayout()
             measure(widthSpec, heightSpec)
             layout(0, 0, measuredWidth, measuredHeight)
-            draw(Canvas())
+            draw(gallery?.nextCanvas() ?: Canvas())
             gallery?.record(this, frame)
             main.idle()
             failure()?.let { throw AssertionError("Uncaught trial failure", it) }
@@ -379,6 +382,15 @@ private class GalleryDraws(
     private var lastWide = emptyList<Rect>()
     private var firstNarrow = emptyList<Rect>()
 
+    private val bitmap = createBitmap(1080, 2400)
+    private val canvas = Canvas(bitmap)
+    private val column = IntArray(2400)
+
+    fun nextCanvas(): Canvas {
+        bitmap.eraseColor(0)
+        return canvas
+    }
+
     fun record(
         view: ComposeView,
         frame: Int,
@@ -401,6 +413,15 @@ private class GalleryDraws(
                 .sortedWith(compareBy({ it.top }, { it.left }))
         assertTrue(message, tiles.isNotEmpty())
         checkGaps(message, bounds, tiles)
+        // A one-draw clip can leave the layout bounds unchanged. Ignore the gaps between tiles.
+        for (x in listOf(bounds.left.toInt(), bounds.right.toInt() - 1)) {
+            bitmap.getPixels(column, 0, 1, x, 0, 1, bitmap.height)
+            val painted =
+                tiles
+                    .filter { it.left <= x && x < it.right }
+                    .sumOf { it.intersect(bounds).height.toInt() }
+            assertEquals("$message, column $x", painted, column.count { it != 0 })
+        }
         if (widths.lastOrNull() != width) widths.add(width)
         when {
             width == 840 -> {
