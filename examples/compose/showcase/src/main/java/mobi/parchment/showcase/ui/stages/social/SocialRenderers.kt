@@ -177,7 +177,7 @@ internal fun SocialColumn(
                         }
                     SocialFeedParts.FoundationShelfRail(section, rowState, height, onReact)
                 } else {
-                    ViewShelfRail(section, hosts, height, onReact)
+                    ViewShelfRail(section, hosts, uiState.resetEpoch, height, onReact)
                 }
             }
         }
@@ -188,6 +188,7 @@ internal fun SocialColumn(
 private fun ViewShelfRail(
     section: SocialShelfSection,
     hosts: SocialFeedHostStates,
+    resetEpoch: Int,
     height: Dp,
     onReact: () -> Unit,
 ) {
@@ -196,7 +197,7 @@ private fun ViewShelfRail(
     val widthPx = with(density) { SOCIAL_CARD_WIDTH_DP.dp.roundToPx() }
     val heightPx = with(density) { height.roundToPx().coerceAtLeast(1) }
     val adapter =
-        remember(section.id, section.cards, widthPx, heightPx, cache) {
+        remember(section.id, section.cards, resetEpoch, widthPx, heightPx, cache) {
             SocialFeedParts.buildShelfAdapter(section, cache, widthPx, heightPx)
         }
     val callbacks = remember(onReact) { ParchmentItemCallbacks(onItemClick = { _, _ -> onReact() }) }
