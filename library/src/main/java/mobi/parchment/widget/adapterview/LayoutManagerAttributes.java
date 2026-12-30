@@ -5,11 +5,8 @@ package mobi.parchment.widget.adapterview;
 
 /** Immutable layout configuration shared by {@link LayoutManager} implementations. */
 public class LayoutManagerAttributes {
-
-    private static class DefaultValues {
-        private static final SnapPosition SNAP_POSITION = SnapPosition.center;
-        private static final int VIEW_PAGER_INTERVAL = 0;
-    }
+    private static final SnapPosition DEFAULT_SNAP_POSITION = SnapPosition.center;
+    private static final int DEFAULT_VIEW_PAGER_INTERVAL = 0;
 
     private final boolean mIsCircularScroll;
     private final boolean mIsViewPager;
@@ -51,9 +48,9 @@ public class LayoutManagerAttributes {
         super();
 
         if (snapPosition != null) mSnapPosition = snapPosition;
-        else mSnapPosition = DefaultValues.SNAP_POSITION;
+        else mSnapPosition = DEFAULT_SNAP_POSITION;
 
-        mViewPagerInterval = Math.max(viewPagerInterval, DefaultValues.VIEW_PAGER_INTERVAL);
+        mViewPagerInterval = Math.max(viewPagerInterval, DEFAULT_VIEW_PAGER_INTERVAL);
         mIsViewPager = isViewPager;
         mIsCircularScroll = isCircularScroll;
         mSnapToPosition = snapToPosition;
