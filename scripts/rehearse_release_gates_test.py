@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -102,6 +103,143 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         ):
             _write_fake_gate(self.scripts_dir, name, body)
 
+    def full_config(self, **changes) -> RehearsalConfig:
+        config = RehearsalConfig(
+            repo=self.repo, version=self.version, full=True,
+            release_bundle=self.root, compose_metrics_dir=self.root,
+        )
+        return dataclasses.replace(config, **changes)
+
+    def full_plan(self) -> RehearsalReport:
+        def accept(gate, commands, **_):
+            return GateResult(gate, "PASS", 0, 1, "OK", tuple(commands))
+
+        with patch("rehearse_release_gates._run_commands", side_effect=accept):
+            return rehearse_release_gates(self.full_config())
+
+    def fixture_plan(self) -> RehearsalReport:
+        self._install_passing_gates()
+        website = self.project_root / "website"
+        website.mkdir(exist_ok=True)
+        (website / "versions.json").write_text('{"stable":{"version":"3.1.0"}}', encoding="utf-8")
+        with patch("rehearse_release_gates.__file__", str(self.scripts_dir / "rehearse_release_gates.py")):
+            return self.full_plan()
+
+    def test_full_rehearsal_plans_all_published_abis_and_staged_native_metrics(self) -> None:
+        report = self.full_plan()
+        self.assertTrue(report.passed)
+        data = report.to_dict()
+        self.assertTrue(data["automated_passed"])
+        self.assertEqual(data["overall_status"], "PASS_AUTOMATED_PENDING_MANUAL")
+        self.assertEqual(data["counts"], {"pass": len(ALL_GATES), "fail": 0, "skipped": 0})
+        self.assertIn("PENDING_HUMAN_REVIEW", format_markdown_report(report))
+        plans = {result.gate: result.commands for result in report.results}
+        abis = {
+            Path(cmd[cmd.index("--check-compat") + 1]).stem
+            for cmd in plans["public-abi"]
+        }
+        self.assertEqual(abis, {"library", "recyclerview", "adpf", "layout-compiler"})
+        self.assertEqual(sum("--require-profile" in cmd for cmd in plans["aar-extras"]), 5)
+        self.assertEqual(sum("--require-lint" in cmd for cmd in plans["aar-extras"]), 6)
+        metrics, = plans["compose-metrics"]
+        native = self.repo / "mobi/parchment/parchment-compose-native" / self.version
+        archive = native / f"parchment-compose-native-{self.version}.aar"
+        self.assertEqual(Path(metrics[metrics.index("--archive") + 1]), archive.resolve())
+        self.assertIn("--allowlist", metrics)
+        self.assertIn("--require-complete", metrics)
+
+    def test_full_rehearsal_rejects_incomplete_or_substituted_checks(self) -> None:
+        custom = self.root / "partial"
+        custom.mkdir()
+        (custom / "adpf.api").write_text("// Empty snapshot\n", encoding="utf-8")
+        for changes in (
+            {"gates": ("maven-archives",)},
+            {"lockfiles_only": True},
+            {"allow_missing_d8": True},
+            {"release_bundle": None},
+            {"compose_metrics_dir": None},
+            {"scripts_dir": self.scripts_dir},
+            {"project_root": self.project_root},
+            {"script_overrides": {"public-abi": custom / "other.py"}},
+            {"abi_baseline_dir": custom},
+            {"budgets": custom / "budget.json"},
+            {"compose_metrics_archive": custom / "other.aar"},
+            {"compose_metrics_public_classes": custom / "one.txt"},
+            {"compose_metrics_allowlist": custom / "skip.txt"},
+        ):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, "--full"):
+                rehearse_release_gates(self.full_config(**changes))
+
+    def test_full_rehearsal_rejects_missing_and_empty_published_snapshots(self) -> None:
+        abi = self.project_root / "checks/abi/3.1.0"
+        abi.mkdir(parents=True)
+        for name in ("library", "adpf", "recyclerview"):
+            (abi / f"{name}.api").write_text("public class test/Sample {\n}\n", encoding="utf-8")
+        for missing in (True, False):
+            if not missing:
+                (abi / "layout-compiler.api").write_text("// truncated\n", encoding="utf-8")
+            with self.subTest(missing=missing):
+                report = self.fixture_plan()
+                abi_result = next(r for r in report.results if r.gate == "public-abi")
+                self.assertEqual(abi_result.status, "FAIL")
+                self.assertIn("layout-compiler.api", abi_result.summary)
+                self.assertFalse(report.passed)
+
+    def test_full_rehearsal_checks_footprint_coverage(self) -> None:
+        folder = self.project_root / "checks/budgets"
+        folder.mkdir(parents=True)
+        (folder / "footprint.json").write_text(
+            '{"schema_version":1,"modules":{"layout-compiler":{}}}', encoding="utf-8",
+        )
+        report = self.fixture_plan()
+        result = next(r for r in report.results if r.gate == "footprint-budgets")
+        self.assertEqual(result.status, "FAIL")
+        self.assertIn("compose-native", result.summary)
+        self.assertIn("lint", result.summary)
+
+    def test_full_rehearsal_uses_inventory_even_with_an_old_verifier_present(self) -> None:
+        _write_fake_gate(self.scripts_dir, "check_release_artifacts.py", "print('old')\n")
+        result = next(r for r in self.fixture_plan().results if r.gate == "release-artifacts")
+        command, = result.commands
+        self.assertEqual(Path(command[2]).name, "check_release_inventory.py")
+        self.assertIn("--staged-repo", command)
+
+    def test_full_rehearsal_cannot_disable_dex_measurement_with_null_limits(self) -> None:
+        relative = Path("checks/budgets/footprint.json")
+        budgets = json.loads((Path(__file__).resolve().parents[1] / relative).read_text(encoding="utf-8"))
+        budgets["modules"]["compose"]["max_dex_methods"] = None
+        fixture = self.project_root / relative
+        fixture.parent.mkdir(parents=True)
+        fixture.write_text(json.dumps(budgets), encoding="utf-8")
+        result = next(r for r in self.fixture_plan().results if r.gate == "footprint-budgets")
+        self.assertEqual(result.status, "FAIL")
+        self.assertIn("compose", result.summary)
+
+    def test_isolated_full_cli_refuses_incomplete_inputs(self) -> None:
+        script = Path(__file__).resolve().with_name("rehearse_release_gates.py")
+        previous = self.root / "previous.json"
+        previous.write_text('{"automated_passed":true}', encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", str(script), "--full", "--repo", str(self.repo),
+             "--version", self.version, "--report-json", str(previous)],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--full requires", result.stderr)
+        self.assertFalse(json.loads(previous.read_text(encoding="utf-8"))["automated_passed"])
+        self.assertNotIn("PASS", result.stdout)
+
+    def test_full_mode_cannot_skip_even_one_gate(self) -> None:
+        def incomplete(gate, *_args, **_kwargs):
+            status = "SKIPPED" if gate == "public-abi" else "PASS"
+            return GateResult(gate, status, None, 0, "missing")
+
+        with patch("rehearse_release_gates._plan_gate_commands", side_effect=incomplete):
+            report = rehearse_release_gates(self.full_config())
+        self.assertFalse(report.passed)
+        self.assertFalse(report.to_dict()["automated_passed"])
+        self.assertEqual(report.to_dict()["overall_status"], "FAIL")
+
     def test_all_gates_pass_and_emit_deterministic_json_and_markdown(self) -> None:
         call_log = self.root / "calls.log"
         self._install_passing_gates(log_file=call_log)
@@ -150,7 +288,8 @@ class RehearseReleaseGatesTest(unittest.TestCase):
 
         # Verify exact pending non-automated markers are ALWAYS preserved verbatim.
         payload = report.to_dict()
-        self.assertEqual(payload["overall_status"], "PASS_AUTOMATED_PENDING_MANUAL")
+        self.assertEqual(payload["overall_status"], "PASS_DIAGNOSTIC_ONLY")
+        self.assertFalse(payload["automated_passed"])
         self.assertEqual(
             payload["pending_gates"],
             {
@@ -400,7 +539,10 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         self.assertEqual(0, ok_proc.returncode, ok_proc.stderr)
         parsed = json.loads(json_out.read_text(encoding="utf-8"))
         self.assertEqual(parsed["version"], self.version)
-        self.assertEqual(parsed["overall_status"], "PASS_AUTOMATED_PENDING_MANUAL")
+        self.assertEqual(parsed["overall_status"], "PASS_DIAGNOSTIC_ONLY")
+        self.assertFalse(parsed["automated_passed"])
+        self.assertTrue(parsed["checks_passed"])
+        self.assertEqual(parsed["mode"], "diagnostic")
         self.assertEqual(
             parsed["pending_gates"]["signing_and_maven_central"],
             "PENDING_MAINTAINER_ACTION",
@@ -419,6 +561,7 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         )
         md_text = md_out.read_text(encoding="utf-8")
         self.assertIn("## Automated Gates", md_text)
+        self.assertIn("diagnostic only", md_text)
         self.assertIn("## Maintainer-Only & Pending Hardware Gates", md_text)
         self.assertIn("signing_and_maven_central: PENDING_MAINTAINER_ACTION", md_text)
 
@@ -460,19 +603,21 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         self.assertEqual(aar_entry["status"], "FAIL")
         self.assertIn("stale profile rule", aar_entry["output_excerpt"])
 
-    def test_in_process_main_rejects_unknown_gate(self) -> None:
-        with self.assertRaises(SystemExit) as ctx:
-            main(
-                [
-                    "--repo",
-                    str(self.repo),
-                    "--version",
-                    self.version,
-                    "--gates",
-                    "not-a-real-gate",
-                ]
-            )
-        self.assertEqual(ctx.exception.code, 2)
+    def test_invalid_gate_or_override_replaces_previous_reports(self) -> None:
+        previous = self.root / "previous.json"
+        markdown = self.root / "previous.md"
+        for option, name in (("--gates", "not-a-real-gate"), ("--script", "no-equals-sign")):
+            with self.subTest(option=option):
+                previous.write_text('{"automated_passed":true}', encoding="utf-8")
+                markdown.write_text("PASS", encoding="utf-8")
+                with self.assertRaises(SystemExit) as ctx:
+                    main([
+                        "--repo", str(self.repo), "--version", self.version, option, name,
+                        "--report-json", str(previous), "--report-md", str(markdown),
+                    ])
+                self.assertEqual(ctx.exception.code, 2)
+                self.assertFalse(json.loads(previous.read_text(encoding="utf-8"))["automated_passed"])
+                self.assertIn("FAIL", markdown.read_text(encoding="utf-8"))
 
     def test_release_artifacts_prefers_check_release_artifacts_over_inventory(self) -> None:
         call_log = self.root / "rel.log"
@@ -583,20 +728,6 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         j2 = format_json_report(report)
         self.assertEqual(j1, j2)
         self.assertTrue(j1.endswith("\n"))
-
-    def test_invalid_script_override_syntax_rejected(self) -> None:
-        with self.assertRaises(SystemExit) as ctx:
-            main(
-                [
-                    "--repo",
-                    str(self.repo),
-                    "--version",
-                    self.version,
-                    "--script",
-                    "no-equals-sign",
-                ]
-            )
-        self.assertEqual(ctx.exception.code, 2)
 
     def test_archive_gate_rejects_incomplete_publications_before_running_verifiers(self) -> None:
         self._install_passing_gates()

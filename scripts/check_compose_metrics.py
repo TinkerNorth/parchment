@@ -4,9 +4,12 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
+import csv
 from dataclasses import dataclass
 import importlib.util
 import io
+import json
 from pathlib import Path
 import re
 import sys
@@ -39,6 +42,7 @@ _bootstrap_parchment_verify()
 from parchment_verify.classfile import (  # noqa: E402, F401
     ACC_BRIDGE,
     ACC_PUBLIC,
+    ACC_STATIC,
     ACC_SYNTHETIC,
     extract_public_classes_from_jar_bytes as _public_classes_from_jar_bytes,
     parse_classfile,
@@ -485,6 +489,24 @@ def load_public_api_from_archive(
     archive_path: Path,
 ) -> tuple[frozenset[str], frozenset[str] | None]:
     """Return (public_class_names, public_kotlin_function_names_or_None) decoded via Kotlin @Metadata."""
+    api = _read_archive_api(archive_path)
+    return api.public_classes, api.public_functions
+
+
+@dataclass(frozen=True)
+class _ArchiveApi:
+    public_classes: frozenset[str]
+    public_functions: frozenset[str] | None
+    stability_classes: frozenset[str]
+    public_composables: tuple[tuple[str, int], ...]
+
+
+# Compose places the compiler-injected Composer and change/default masks after user parameters.
+_COMPOSER = "Landroidx/compose/runtime/Composer;"
+_JVM_PARAMETER = re.compile(r"\[*(?:L[^;]+;|[BCDFIJSZ])")
+
+
+def _read_archive_api(archive_path: Path) -> _ArchiveApi:
     jar_bytes, label = _read_classes_jar_bytes(archive_path)
     public_internal = _public_classes_from_jar_bytes(jar_bytes, label)
     if not public_internal:
@@ -492,20 +514,26 @@ def load_public_api_from_archive(
 
     saw_kotlin_metadata = False
     public_functions: set[str] = set()
+    stability_classes: set[str] = set()
+    public_composables: list[tuple[str, int]] = []
     try:
         with ZipFile(io.BytesIO(jar_bytes)) as jar:
             for entry in jar.namelist():
                 if not entry.endswith(".class"):
                     continue
                 cls = parse_classfile(jar.read(entry), f"{label}!{entry}")
+                dotted_owner = cls.internal_name.replace("/", ".").replace("$", ".")
                 if cls.kotlin_metadata is not None:
                     saw_kotlin_metadata = True
+                if any(
+                    field.name == "$stable" and field.descriptor == "I" and field.access_flags & ACC_STATIC
+                    for field in cls.fields
+                ):
+                    stability_classes.add(dotted_owner)
                 if cls.internal_name not in public_internal:
                     continue
-                pkg_cls = cls.internal_name.replace("/", ".")
-                pkg = pkg_cls.rsplit(".", 1)[0] if "." in pkg_cls else ""
                 is_facade = cls.kotlin_metadata is not None and cls.kotlin_metadata.kind in (2, 5)
-                dotted_owner = pkg_cls.replace("$", ".")
+                owner = cls.internal_name.rpartition("/")[0].replace("/", ".") if is_facade else dotted_owner
                 for method in cls.methods:
                     if not (method.access_flags & ACC_PUBLIC):
                         continue
@@ -516,17 +544,24 @@ def load_public_api_from_archive(
                     ):
                         continue
                     base_name = method.name.split("-", 1)[0]
+                    qualified_name = f"{owner}.{base_name}" if owner else base_name
                     public_functions.add(base_name)
-                    if is_facade:
-                        public_functions.add(f"{pkg}.{base_name}" if pkg else base_name)
-                    else:
-                        public_functions.add(f"{dotted_owner}.{base_name}")
+                    public_functions.add(qualified_name)
+                    params = method.descriptor.partition(")")[0]
+                    before, composer, masks = params.rpartition(_COMPOSER)
+                    if composer and re.fullmatch(r"I+", masks):
+                        # Member reports include the dispatch receiver in addition to JVM arguments.
+                        receiver = 0 if method.access_flags & ACC_STATIC else 1
+                        arity = len(_JVM_PARAMETER.findall(before)) + receiver
+                        public_composables.append((qualified_name, arity))
     except BadZipFile as error:
         raise ValueError(f"{label} is not a valid zip archive") from error
 
-    return (
+    return _ArchiveApi(
         _expand_class_names(public_internal),
         frozenset(public_functions) if saw_kotlin_metadata else None,
+        frozenset(stability_classes),
+        tuple(public_composables),
     )
 
 
@@ -624,6 +659,84 @@ def check_metrics(
     )
 
 
+def _check_named_composables(path: Path, report: ComposeMetricsReport) -> None:
+    # The compiler CSV covers the same named functions as the text, including non-public helpers.
+    columns = ("package", "name", "composable", "skippable", "restartable", "readonly", "inline", "isLambda")
+    with path.open(newline="", encoding="utf-8") as stream:
+        rows = csv.DictReader(stream, strict=True)
+        if not rows.fieldnames or any(rows.fieldnames.count(key) != 1 for key in columns):
+            raise ValueError(f"{path.name}: missing or duplicate Compose compiler columns")
+        actual = Counter(tuple(row[key] for key in columns) for row in rows)
+    expected = Counter(
+        (c.name, c.name.rsplit(".", 1)[-1], "1", str(int(c.skippable)), str(int(c.restartable)),
+         str(int(c.readonly)), str(int(c.inline)), "0")
+        for c in report.composables
+    )
+    if actual != expected:
+        raise ValueError(f"{path.name}: named composables or flags differ from the text report")
+
+
+def _require_complete(
+    root: Path, report: ComposeMetricsReport, api: _ArchiveApi, result: ComposeMetricsCheckResult,
+) -> None:
+    """Check coverage against the staged AAR and the pinned Compose compiler's release outputs."""
+    module = "parchment-compose-native"
+    for files, suffix in ((report.class_files, "classes"), (report.composable_files, "composables")):
+        path = root / f"{module}-{suffix}.txt"
+        if files != (path,):
+            raise ValueError(f"Expected exactly one release report: {path}")
+    metadata = root / "release" / f"{module}-module.json"
+    metrics = json.loads(metadata.read_text(encoding="utf-8"))
+    if not isinstance(metrics, dict):
+        raise ValueError(f"{metadata}: expected a Compose module metrics object")
+    counts = Counter(c.stability for c in report.classes)
+    totals = {
+        "totalClasses": len(report.classes),
+        "effectivelyStableClasses": counts["stable"],
+        "inferredUnstableClasses": counts["unstable"],
+        "inferredUncertainClasses": counts["runtime"],
+    }
+    for key, expected in totals.items():
+        value = metrics.get(key)
+        if type(value) is not int or value != expected:
+            raise ValueError(f"{metadata}: expected {key}={expected} from class report, got {value!r}")
+    # The module total also counts lambdas absent from the named reports.
+    total = metrics.get("totalComposables")
+    if type(total) is not int or total < len(report.composables):
+        raise ValueError(f"{metadata}: expected totalComposables >= {len(report.composables)}, got {total!r}")
+
+    unnamed = total - len(report.composables)
+    for flag in ("skippable", "restartable", "readonly"):
+        key = f"{flag}Composables"
+        named = sum(getattr(entry, flag) for entry in report.composables)
+        value = metrics.get(key)
+        if type(value) is not int or not named <= value <= named + unnamed:
+            raise ValueError(f"{metadata}: expected {key} between {named} and {named + unnamed}, got {value!r}")
+
+    # The pinned plugin emits a static int $stable for each class in its stability report.
+    classes = Counter(c.name for c in report.classes)
+    required = Counter(api.stability_classes)
+    if classes != required:
+        raise ValueError(
+            f"Class report differs from staged $stable fields: missing {sorted(required - classes)}, "
+            f"unexpected or duplicate {sorted(classes - required)}"
+        )
+    hidden = (api.stability_classes & api.public_classes) - {c.name for c in result.public_classes}
+    if hidden:
+        raise ValueError(f"Public classes hidden in the compiler report: {sorted(hidden)}")
+    if api.public_functions is None or not api.public_composables:
+        raise ValueError("Staged archive must have Kotlin metadata and public Compose methods")
+    methods = Counter((c.name, len(c.params)) for c in result.public_composables)
+    expected_methods = Counter(api.public_composables)
+    if methods != expected_methods:
+        raise ValueError(
+            "Public composable names and parameter counts differ from staged archive: "
+            f"missing {sorted((expected_methods - methods).elements())}, "
+            f"unexpected {sorted((methods - expected_methods).elements())}"
+        )
+    _check_named_composables(root / f"{module}-composables.csv", report)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -660,17 +773,28 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Also enforce stability/skippability on internal/private/protected declarations",
     )
+    parser.add_argument(
+        "--require-complete",
+        action="store_true",
+        help="Check Native Compose release report coverage against the staged --archive AAR",
+    )
     args = parser.parse_args(argv)
     try:
+        if args.require_complete:
+            if args.archive is None or args.archive.suffix != ".aar":
+                raise ValueError("--require-complete requires a staged .aar via --archive")
+            if args.public_classes is not None or args.include_non_public:
+                raise ValueError("--require-complete cannot use --public-classes or --include-non-public")
         allowlist = load_allowlist(args.allowlist)
         public_classes: frozenset[str] | None = None
         public_composables: frozenset[str] | None = None
         if args.public_classes is not None:
             public_classes = load_public_classes(args.public_classes)
-        if args.archive is not None:
-            archive_classes, public_composables = load_public_api_from_archive(args.archive)
+        api = _read_archive_api(args.archive) if args.archive is not None else None
+        if api is not None:
+            public_composables = api.public_functions
             public_classes = (
-                archive_classes if public_classes is None else (public_classes & archive_classes)
+                api.public_classes if public_classes is None else (public_classes & api.public_classes)
             )
         report = discover_reports(args.report_dir)
         result = check_metrics(
@@ -680,7 +804,9 @@ def main(argv: list[str] | None = None) -> int:
             public_classes=public_classes,
             public_composables=public_composables,
         )
-    except (OSError, ValueError) as error:
+        if args.require_complete and api is not None:
+            _require_complete(args.report_dir, report, api, result)
+    except (OSError, ValueError, csv.Error) as error:
         print(f"Compose metrics check failed: {error}", file=sys.stderr)
         return 1
 

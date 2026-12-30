@@ -150,6 +150,7 @@ class RehearsalConfig:
     require_lint: bool = False
     script_overrides: Mapping[str, Path] = dataclasses.field(default_factory=dict)
     timeout_seconds: int = 300
+    full: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -192,7 +193,14 @@ class RehearsalReport:
     passed: bool
     results: tuple[GateResult, ...]
     staged_modules: tuple[str, ...]
-    pending_gates: Mapping[str, str] = PENDING_NON_AUTOMATED_GATES
+    pending_gates: Mapping[str, str] = dataclasses.field(default_factory=lambda: PENDING_NON_AUTOMATED_GATES)
+    full: bool = False
+
+    @property
+    def overall_status(self) -> str:
+        if not self.passed:
+            return "FAIL"
+        return "PASS_AUTOMATED_PENDING_MANUAL" if self.full else "PASS_DIAGNOSTIC_ONLY"
 
     def to_dict(self) -> dict[str, Any]:
         counts = {
@@ -204,8 +212,10 @@ class RehearsalReport:
             "version": self.version,
             "repo": str(self.repo),
             "staged_modules": list(self.staged_modules),
-            "overall_status": "PASS_AUTOMATED_PENDING_MANUAL" if self.passed else "FAIL",
-            "automated_passed": self.passed,
+            "overall_status": self.overall_status,
+            "mode": "full" if self.full else "diagnostic",
+            "checks_passed": self.passed,
+            "automated_passed": self.passed and self.full,
             "counts": counts,
             "gates": [r.to_dict() for r in self.results],
             "pending_gates": dict(self.pending_gates),
@@ -420,7 +430,9 @@ def _plan_gate_commands(
     if gate == "release-artifacts":
         script = _resolve_script(
             gate,
-            ("check_release_artifacts.py", "check_release_inventory.py"),
+            ("check_release_inventory.py",) if config.full else (
+                "check_release_artifacts.py", "check_release_inventory.py",
+            ),
             scripts_dir,
             config.script_overrides,
         )
@@ -527,6 +539,14 @@ def _plan_gate_commands(
                     explicit=explicit,
                     reason="No --abi-baseline-dir provided and checks/abi has no .api snapshots",
                 )
+        if config.full:
+            for spec in _MANIFEST.PUBLISHED_ARTIFACTS:
+                snapshot = baseline_dir / f"{spec.module}.api"
+                if not snapshot.is_file() or not any(
+                    line.startswith(("public ", "protected "))
+                    for line in snapshot.read_text(encoding="utf-8").splitlines()
+                ):
+                    return GateResult(gate, "FAIL", 1, 0, f"Missing or empty ABI snapshot: {snapshot}")
         commands = []
         for item in staged:
             if item.extension == ".pom":
@@ -590,6 +610,21 @@ def _plan_gate_commands(
                     explicit=explicit,
                     reason="No --budgets config provided and checks/budgets/footprint.json is absent",
                 )
+        if config.full:
+            required = {a.module for a in _MANIFEST.ALL_ARTIFACTS if a.packaging != "pom"}
+            required.add("lint")
+            content = json.loads(budgets_path.read_text(encoding="utf-8"))
+            modules = content.get("modules") if isinstance(content, dict) else None
+            missing = required.difference(modules) if isinstance(modules, dict) else required
+            if missing:
+                names = ", ".join(sorted(missing))
+                return GateResult(gate, "FAIL", 1, 0, f"Missing footprint budgets for {names}")
+            for spec in _MANIFEST.ALL_ARTIFACTS:
+                if spec.packaging != "aar":
+                    continue
+                budget = modules[spec.module]
+                if not isinstance(budget, dict) or budget.get("max_dex_methods") is None:
+                    return GateResult(gate, "FAIL", 1, 0, f"Missing DEX budget for {spec.module}")
         cmd = [
             py,
             "-B",
@@ -656,6 +691,8 @@ def _plan_gate_commands(
                 summary=f"Compose metrics directory does not exist: {config.compose_metrics_dir}",
             )
         cmd = [py, "-B", str(script), str(config.compose_metrics_dir)]
+        if config.full:
+            cmd.append("--require-complete")
         if config.compose_metrics_allowlist is not None:
             cmd.extend(["--allowlist", str(config.compose_metrics_allowlist)])
         if config.compose_metrics_public_classes is not None:
@@ -689,9 +726,50 @@ def _plan_gate_commands(
     raise ValueError(f"Unknown release gate: {gate!r}")
 
 
+def _full_config(config: RehearsalConfig) -> RehearsalConfig:
+    """Bind a full run to this checkout's verifiers, published ABI and footprint limits."""
+    if config.release_bundle is None or config.compose_metrics_dir is None:
+        raise ValueError("--full requires --release-bundle and --compose-metrics-dir")
+    if config.gates is not None or config.script_overrides or config.scripts_dir or config.project_root:
+        raise ValueError("--full runs all gates from this checkout without script or root overrides")
+    if config.allow_missing_d8 or config.lockfiles_only:
+        raise ValueError("--full requires D8 and all footprint checks")
+    if config.budgets or config.abi_baseline_dir or config.compose_metrics_allowlist:
+        raise ValueError("--full uses the checked-in budgets, stable ABI and Compose allowlist")
+    if config.compose_metrics_public_classes or config.compose_metrics_archive:
+        raise ValueError("--full obtains public Compose classes from the staged compose-native AAR")
+
+    root = Path(__file__).resolve().parent.parent
+    try:
+        versions = json.loads((root / "website/versions.json").read_text(encoding="utf-8"))
+        stable = versions["stable"]["version"]
+    except (KeyError, TypeError, OSError, ValueError) as error:
+        raise ValueError("--full requires Stable version metadata in website/versions.json") from error
+    if not isinstance(stable, str):
+        raise ValueError("--full requires a Stable version string")
+    abi = root / "checks/abi" / _validate_version(stable)
+    native = _MANIFEST.all_artifact_for_module("compose-native")
+    prefix = native.staged_prefix(config.repo.resolve(), config.version)
+    return dataclasses.replace(
+        config,
+        repo=config.repo.resolve(),
+        release_bundle=config.release_bundle.resolve(),
+        abi_baseline_dir=abi,
+        abi_compat=True,
+        require_profile=True,
+        require_lint=True,
+        compose_metrics_dir=config.compose_metrics_dir.resolve(),
+        compose_metrics_allowlist=root / "checks/compose-metrics/allowlist.txt",
+        compose_metrics_archive=Path(f"{prefix}{native.primary_suffix}"),
+        apks=tuple(apk.resolve() for apk in config.apks),
+    )
+
+
 def rehearse_release_gates(config: RehearsalConfig) -> RehearsalReport:
     """Execute selected offline release-readiness gates and return an immutable report."""
     version = _validate_version(config.version)
+    if config.full:
+        config = _full_config(config)
     if not config.repo.is_dir():
         raise ValueError(f"Staged Maven repository directory does not exist: {config.repo}")
     if config.timeout_seconds <= 0:
@@ -708,7 +786,7 @@ def rehearse_release_gates(config: RehearsalConfig) -> RehearsalReport:
         else scripts_dir.parent
     )
 
-    explicit = config.gates is not None
+    explicit = config.full or config.gates is not None
     selected_gates = config.gates if config.gates is not None else ALL_GATES
     if not selected_gates:
         raise ValueError("At least one gate must be selected")
@@ -759,11 +837,17 @@ def rehearse_release_gates(config: RehearsalConfig) -> RehearsalReport:
     passed_count = sum(1 for r in results if r.status == "PASS")
     failed_count = sum(1 for r in results if r.status == "FAIL")
     overall_passed = failed_count == 0 and passed_count > 0
+    if config.full:
+        overall_passed = (
+            passed_count == len(ALL_GATES)
+            and len(staged) == len(_MANIFEST.ALL_ARTIFACTS)
+        )
 
     return RehearsalReport(
         repo=config.repo,
         version=version,
         passed=overall_passed,
+        full=config.full,
         results=tuple(results),
         staged_modules=tuple(m.module for m in staged),
         pending_gates=PENDING_NON_AUTOMATED_GATES,
@@ -777,7 +861,12 @@ def format_json_report(report: RehearsalReport) -> str:
 
 def format_markdown_report(report: RehearsalReport) -> str:
     """Render a concise Markdown readiness report with explicit pending manual gates."""
-    status_label = "PASS (automated gates green; manual/hardware gates pending)" if report.passed else "FAIL"
+    status_label = "FAIL"
+    if report.passed:
+        status_label = (
+            "PASS (all automated gates passed, manual and hardware checks pending)"
+            if report.full else "PASS (diagnostic only, run --full for release readiness)"
+        )
     staged_list = ", ".join(f"`{m}`" for m in report.staged_modules) if report.staged_modules else "_none_"
     lines = [
         f"# Release Readiness Rehearsal (`{report.version}`)",
@@ -859,6 +948,25 @@ def _parse_script_overrides(raw_values: Sequence[str] | None) -> dict[str, Path]
     return overrides
 
 
+def _configuration_failure(args: argparse.Namespace, error: Exception) -> RehearsalReport:
+    failure = GateResult("configuration", "FAIL", 2, 0, str(error))
+    return RehearsalReport(
+        repo=args.repo, version=args.version, passed=False, results=(failure,),
+        staged_modules=(), full=args.full,
+    )
+
+
+def _write_reports(args: argparse.Namespace, report: RehearsalReport) -> str:
+    md_text = format_markdown_report(report)
+    if args.report_json is not None:
+        args.report_json.parent.mkdir(parents=True, exist_ok=True)
+        args.report_json.write_text(format_json_report(report), encoding="utf-8")
+    if args.report_md is not None:
+        args.report_md.parent.mkdir(parents=True, exist_ok=True)
+        args.report_md.write_text(md_text, encoding="utf-8")
+    return md_text
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, required=True, help="Staged Maven repository directory")
@@ -882,6 +990,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--fail-fast",
         action="store_true",
         help="Stop executing remaining gates after the first failure",
+    )
+    parser.add_argument(
+        "--full", action="store_true",
+        help="Require every automated release gate, the staged bundle and Compose metrics. "
+             "By default run diagnostic checks only.",
     )
     parser.add_argument("--release-bundle", type=Path, default=None, help="Optional release bundle directory")
     parser.add_argument("--abi-baseline-dir", type=Path, default=None, help="Directory of <module>.api baselines")
@@ -928,10 +1041,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         gates = _parse_gates(args.gates)
         overrides = _parse_script_overrides(args.script)
     except ValueError as error:
+        _write_reports(args, _configuration_failure(args, error))
         parser.error(str(error))
 
     config = RehearsalConfig(
         repo=args.repo,
+        full=args.full,
         version=args.version,
         project_root=args.project_root,
         scripts_dir=args.scripts_dir,
@@ -958,21 +1073,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         report = rehearse_release_gates(config)
-    except ValueError as error:
+        exit_code = 0 if report.passed else 1
+    except (OSError, ValueError) as error:
         print(f"Release rehearsal configuration error: {error}", file=sys.stderr)
-        return 2
+        exit_code = 2
+        report = _configuration_failure(args, error)
 
-    json_text = format_json_report(report)
-    md_text = format_markdown_report(report)
-    if args.report_json is not None:
-        args.report_json.parent.mkdir(parents=True, exist_ok=True)
-        args.report_json.write_text(json_text, encoding="utf-8")
-    if args.report_md is not None:
-        args.report_md.parent.mkdir(parents=True, exist_ok=True)
-        args.report_md.write_text(md_text, encoding="utf-8")
-
-    print(md_text, end="")
-    return 0 if report.passed else 1
+    print(_write_reports(args, report), end="")
+    return exit_code
 
 
 if __name__ == "__main__":
