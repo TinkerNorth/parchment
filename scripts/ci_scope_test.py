@@ -529,6 +529,41 @@ class ChangeScopeTest(unittest.TestCase):
             dry_run = (REPO_ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
             self.assertNotIn("pending_publications.py", dry_run)
 
+    def test_upgrade_clients_only_read_the_native_runtime_cache(self):
+        workflows = REPO_ROOT / ".github/workflows"
+        android = (workflows / "android-ci.yml").read_text(encoding="utf-8")
+        upgrade = (workflows / "upgrade.yml").read_text(encoding="utf-8")
+        host = android.split("  host:\n", 1)[1].split("  consumers:\n", 1)[0]
+        clients = upgrade.split("  clients:\n", 1)[1].split("  coexist:\n", 1)[0]
+        lock = (REPO_ROOT / "checks/paging/gradle.lockfile").read_text(encoding="utf-8")
+        (version,) = (
+            line.split("=")[0].split(":")[2]
+            for line in lock.splitlines()
+            if line.startswith("org.robolectric:nativeruntime-dist-compat:")
+        )
+        path = (
+            "path: ~/.gradle/caches/modules-2/files-2.1/org.robolectric/nativeruntime-dist-compat/"
+            f"{version}/*/nativeruntime-dist-compat-{version}.jar"
+        )
+        key = "key: robolectric-native-${{ runner.os }}-" + version
+        for job, action, condition, build in (
+            (
+                host,
+                "actions/cache@",
+                "github.event_name == 'push' && github.ref == 'refs/heads/main'",
+                "scripts/android-gates.sh build",
+            ),
+            (clients, "actions/cache/restore@", "github.event_name == 'pull_request'", "checks/upgrade/check.py"),
+        ):
+            steps = [step for step in job.split("\n      - ") if "nativeruntime-dist-compat/" in step]
+            self.assertEqual(1, len(steps))
+            lines = [line.strip() for line in steps[0].strip().splitlines()]
+            self.assertIn(f"if: {condition}", lines)
+            self.assertIn(f"uses: {action}", steps[0])
+            self.assertEqual(["with:", path, key], lines[-3:])
+            self.assertLess(job.index("uses: gradle/actions/setup-gradle@"), job.index(path))
+            self.assertLess(job.index(path), job.index(build))
+
     def test_android_and_website_workflows_enforce_hardening_invariants(self):
         android_yml = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
         for snippet in (

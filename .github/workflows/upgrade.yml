@@ -80,6 +80,12 @@ jobs:
         with:
           name: consumer-upgrade-staged
           path: build/upgrade-staged
+      - name: Restore Robolectric's native runtime from Android CI
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2/files-2.1/org.robolectric/nativeruntime-dist-compat/1.0.20/*/nativeruntime-dist-compat-1.0.20.jar
+          key: robolectric-native-${{ runner.os }}-1.0.20
       - name: Compile, substitute AARs, recompile and run host tests
         run: python3 -Bu checks/upgrade/check.py --staged-repo build/upgrade-staged --group ${{ matrix.group }} --output build/upgrade-apks-${{ matrix.group }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

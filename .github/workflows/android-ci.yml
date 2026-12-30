@@ -102,6 +102,14 @@ jobs:
           restore-keys: |
             robolectric-${{ runner.os }}-
 
+      # Upgrade clients can inherit a device-only Gradle cache without the native test runtime.
+      - name: Cache Robolectric's native runtime for upgrade clients
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2/files-2.1/org.robolectric/nativeruntime-dist-compat/1.0.20/*/nativeruntime-dist-compat-1.0.20.jar
+          key: robolectric-native-${{ runner.os }}-1.0.20
+
       - name: Build, test, lint, format
         if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         run: scripts/android-gates.sh build
