@@ -210,6 +210,22 @@ internal class CarouselReflowTest {
     }
 
     @Test
+    fun dragAfterReorderMovesFromTheRestoredFocalCard() {
+        for (options in listOf(ParchmentCarouselOptions.Default, ring)) {
+            CarouselHost(10, options = options).use { host ->
+                host.measure(288)
+                host.jump(3, 7)
+                host.reverse()
+                assertEquals(24f, host.state.dispatchRawDelta(24f), 0f)
+                assertEquals(ParchmentAnchor(3L, 6, -31), host.state.anchor)
+                host.reverse()
+                assertEquals(-48f, host.state.dispatchRawDelta(-48f), 0f)
+                assertEquals(ParchmentAnchor(3L, 3, 17), host.state.anchor)
+            }
+        }
+    }
+
+    @Test
     fun queuedPixelCommandsWinOverResizeAndReorder() {
         CarouselHost(10).use { host ->
             host.measure(1080)

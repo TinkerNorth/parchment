@@ -4,6 +4,7 @@
 package mobi.parchment.compose.lazy
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -72,6 +73,62 @@ class NativeNavigationRestoreTest {
         compose.runOnIdle { pages = keys }
         assertTile(102, x = -24)
         assertTile(103, x = 136)
+    }
+
+    @Test
+    fun pagerAppliesUserInputFromTheReorderedPage() {
+        checkReorderedScroll { state, pages ->
+            LazyParchmentPager(state = state, overscrollEffect = null, content = pages)
+        }
+    }
+
+    @Test
+    fun carouselAppliesUserInputFromTheReorderedCard() {
+        checkReorderedScroll { state, cards ->
+            LazyParchmentCarousel(
+                state = state,
+                preset = ParchmentCarouselPreset.FULL_SCREEN,
+                options = ParchmentCarouselOptions(itemMaskParallaxFactor = 0f),
+                overscrollEffect = null,
+                content = cards,
+            )
+        }
+    }
+
+    private fun checkReorderedScroll(surface: @Composable (ParchmentState, ParchmentPatternScope.() -> Unit) -> Unit) {
+        val state = ParchmentState(2, 16)
+        var pages by mutableStateOf(keys)
+        compose.setContent {
+            Viewport {
+                surface(state) { items(pages, key = { it }) { Tile(it) } }
+            }
+        }
+        assertTile(102, x = -16)
+
+        fun move(
+            order: List<Long>,
+            delta: Float,
+            expectedX: Int,
+        ) {
+            compose.runOnIdle {
+                runBlocking {
+                    state.scroll(MutatePriority.UserInput) {
+                        // Keep the edit and input in the same frame, before Compose can measure the new order.
+                        pages = order
+                        assertEquals(delta, scrollBy(delta), 0f)
+                        assertEquals(order.indexOf(102L) * 160L - expectedX, state.scrollOffsetPixels)
+                        assertEquals(delta > 0f, state.lastScrolledForward)
+                    }
+                }
+            }
+            assertTile(102, x = expectedX)
+        }
+
+        // The key moves to a higher index while input goes backward, then the reverse.
+        move(keys.reversed(), delta = -56f, expectedX = 40)
+        assertTile(103, x = -120)
+        move(keys, delta = 80f, expectedX = -40)
+        assertTile(103, x = 120)
     }
 
     @Test

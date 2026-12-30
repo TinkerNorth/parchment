@@ -17,6 +17,7 @@ import androidx.compose.ui.layout.RemeasurementModifier
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.Job
 import mobi.parchment.compose.lazy.ParchmentSnapshot
+import mobi.parchment.compose.lazy.ParchmentState
 import kotlin.math.roundToLong
 
 private const val MIN_VELOCITY_DT_NANOS = 1_000_000L
@@ -47,6 +48,8 @@ internal interface ScrollTargetResolver {
     val viewportExtent: Int
     val itemCount: Int
     val activeSnapshot: ParchmentSnapshot?
+        get() = null
+    val pageInput: SpatialScrollEngine.PageInput?
         get() = null
     val needsRemeasure: Boolean
         get() = false
@@ -124,6 +127,27 @@ internal class ScrollVelocityTracker {
     }
 }
 
+private inline fun SpatialScrollEngine.resolveMovement(
+    delta: Float,
+    apply: (Long, Long, Double, Float) -> Float,
+): Float {
+    val minMove = (-offset).toDouble()
+    val maxMove = (maximum - offset).toDouble()
+    val movement = (fraction + delta.toDouble()).coerceIn(minMove, maxMove)
+    val consumed = movement - fraction
+    val pixels = movement.roundToLong()
+    val nextOffset =
+        if (pixels > 0L && offset > maximum - pixels) {
+            maximum
+        } else if (pixels < 0L && offset < -pixels) {
+            0L
+        } else {
+            offset + pixels
+        }
+    val actualPixels = nextOffset - offset
+    return apply(nextOffset, actualPixels, movement - actualPixels, consumed.toFloat())
+}
+
 internal fun interface ScrollDeltaObserver {
     fun onScroll(delta: Long)
 }
@@ -138,7 +162,78 @@ internal fun SpatialScrollEngine.observeScroll(observer: ScrollDeltaObserver): D
 /**
  * 64-bit pixel scroll engine with double-precision subpixel accumulation.
  */
-internal class SpatialScrollEngine : RemeasurementModifier {
+internal class SpatialScrollEngine(
+    private val state: ParchmentState? = null,
+) : RemeasurementModifier {
+    private var measuredPageInput: PageInput? = null
+
+    // Pages can move or change size in the same frame as a gesture. Clamp that step only
+    // after resolving the new reading anchor. Publish it once the new layout is visible.
+    internal class PageInput(
+        private val state: ParchmentState,
+    ) {
+        private val engine = state.scrollEngine
+        private var request = 0f
+        private var consumed = 0f
+        private var generation = 0
+        private var host: Remeasurement? = null
+        var pixels = 0L
+            private set
+
+        fun measure(
+            attached: Remeasurement?,
+            delta: Float,
+        ): Float {
+            if (attached == null || host != null || state.targetResolver?.viewportExtent == 0) return 0f
+            host = attached
+            request = delta
+            consumed = 0f
+            pixels = 0L
+            generation = state.scrollCommandGeneration
+            try {
+                if (staysWithinPixel(delta) && state.targetResolver?.needsRemeasure == false) {
+                    apply()
+                } else if (host === engine.host && generation == state.scrollCommandGeneration) {
+                    attached.forceRemeasure()
+                    // A host may defer layout. Only the last measured geometry can take this step.
+                    if (request != 0f && engine.viewportAvailable && state.targetResolver?.needsRemeasure == false) {
+                        apply()
+                    }
+                }
+            } finally {
+                host = null
+                engine.measuredPageInput = null
+            }
+            val result = consumed
+            val current = generation == state.scrollCommandGeneration && state.targetResolver?.pageInput === this
+            if (current && engine.host === attached) engine.lastConsumedPixels = pixels
+            return result
+        }
+
+        // Retain subpixel motion without forcing layout. At a bound a data edit can reopen travel.
+        private fun staysWithinPixel(delta: Float): Boolean {
+            val movement = engine.fraction + delta
+            val blocked = if (movement > 0.0) engine.offset == engine.maximum else engine.offset == 0L
+            return blocked || movement.roundToLong() == 0L
+        }
+
+        fun apply() {
+            val owner = host != null && host === engine.host && state.targetResolver?.pageInput === this
+            if (!owner || generation != state.scrollCommandGeneration || request == 0f) return
+            val delta = request
+            request = 0f
+            consumed =
+                engine.resolveMovement(delta) { next, movement, remainder, amount ->
+                    engine.fraction = remainder
+                    if (movement != 0L) engine.offset = next
+                    if (amount == 0f) engine.velocityTracker.clear() else engine.velocityTracker.record(amount)
+                    pixels = movement
+                    engine.measuredPageInput = this
+                    amount
+                }
+        }
+    }
+
     var offset: Long by mutableLongStateOf(0L)
         private set
     var maximum: Long by mutableLongStateOf(0L)
@@ -153,6 +248,7 @@ internal class SpatialScrollEngine : RemeasurementModifier {
     var lastScrolledBackward: Boolean by mutableStateOf(false)
         private set
     var lastConsumedPixels: Long = 0L
+        get() = measuredPageInput?.pixels ?: field
         private set(pixels) {
             field = pixels
             if (pixels == 0L) return
@@ -199,34 +295,22 @@ internal class SpatialScrollEngine : RemeasurementModifier {
 
     fun consume(delta: Float): Float {
         val attached = if (viewportAvailable && delta.isFinite()) host else null
-        if (attached == null) return 0f
-        val minMove = (-offset).toDouble()
-        val maxMove = (maximum - offset).toDouble()
-        val movement = (fraction + delta.toDouble()).coerceIn(minMove, maxMove)
-        val consumed = movement - fraction
-        val pixels = movement.roundToLong()
-        val nextOffset =
-            if (pixels > 0L && offset > maximum - pixels) {
-                maximum
-            } else if (pixels < 0L && offset < -pixels) {
-                0L
+        val input = if (delta == 0f) null else state?.targetResolver?.pageInput
+        if (attached == null || input != null) return input?.measure(attached, delta) ?: 0f
+        return resolveMovement(delta) { nextOffset, actualPixels, remainder, consumedPx ->
+            fraction = remainder
+            if (actualPixels != 0L) offset = nextOffset
+            lastConsumedPixels = actualPixels
+            if (actualPixels != 0L) {
+                velocityTracker.record(consumedPx)
+                attached.forceRemeasure()
+            } else if (consumedPx != 0f) {
+                velocityTracker.record(consumedPx)
             } else {
-                offset + pixels
+                velocityTracker.clear()
             }
-        val actualPixels = nextOffset - offset
-        fraction = movement - actualPixels.toDouble()
-        if (actualPixels != 0L) offset = nextOffset
-        lastConsumedPixels = actualPixels
-        val consumedPx = consumed.toFloat()
-        if (actualPixels != 0L) {
-            velocityTracker.record(consumedPx)
-            attached.forceRemeasure()
-        } else if (consumedPx != 0f) {
-            velocityTracker.record(consumedPx)
-        } else {
-            velocityTracker.clear()
+            consumedPx
         }
-        return consumedPx
     }
 
     fun updateBounds(nextMaximum: Long) {
@@ -239,6 +323,7 @@ internal class SpatialScrollEngine : RemeasurementModifier {
     }
 
     fun jumpTo(target: Long) {
+        measuredPageInput = null
         val clamped = target.coerceIn(0L, maximum)
         val delta = clamped - offset
         offset = clamped

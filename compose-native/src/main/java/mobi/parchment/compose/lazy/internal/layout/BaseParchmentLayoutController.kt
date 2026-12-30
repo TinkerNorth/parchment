@@ -116,9 +116,15 @@ internal abstract class BaseParchmentLayoutController(
         state.scrollEngine.host != null && position in 0 until itemCount && measuredViewportExtent > 0
 
     override fun scrollToIndex(position: Int): Boolean {
-        val target = if (canScrollToIndex(position)) scrollOffsetForItem(position, 0) else null
-        if (target == null) return false
-        state.scrollEngine.jumpTo(target)
+        val generation = state.scrollCommandGeneration
+        val available = state.targetResolver === this && canScrollToIndex(position)
+        val stale = available && pageInput != null && needsRemeasure
+        val target = if (available && !stale) scrollOffsetForItem(position, 0) else null
+        val current = state.targetResolver === this && generation == state.scrollCommandGeneration
+        if (!current || (!stale && target == null)) return false
+        state.scrollCommandGeneration++
+        state.applyScrollRequest(position, 0, target, animate = false)
+        if (stale) state.scrollEngine.host?.forceRemeasure()
         return true
     }
 

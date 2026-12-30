@@ -24,6 +24,7 @@ import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
 import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
+import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
 import mobi.parchment.compose.lazy.internal.core.constrainPackedSize
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
 
@@ -59,6 +60,8 @@ internal class PagerLayoutController private constructor(
 
     val currentProvider: PatternItemProvider
         get() = providerState.value
+
+    override val pageInput = SpatialScrollEngine.PageInput(state)
 
     override val activeItemProvider: LazyLayoutItemProvider
         get() = currentProvider
@@ -110,8 +113,6 @@ internal class PagerLayoutController private constructor(
         super.dispose()
         if (ownsScope) animatorScope.cancel()
     }
-
-    override fun canScrollToIndex(position: Int): Boolean = true
 
     override fun scrollOffsetForItem(
         index: Int,
@@ -177,6 +178,7 @@ internal class PagerLayoutController private constructor(
             return layout(viewportSize.width, viewportSize.height) {}
         }
         val viewportSpec = buildViewportSpec(viewportSize, padding, vertical, count)
+        pageInput.apply()
         val pinned = FocusNav.collectPinnedIndices(state, this@PagerLayoutController)
         val frame =
             PagerMeasureFrame(

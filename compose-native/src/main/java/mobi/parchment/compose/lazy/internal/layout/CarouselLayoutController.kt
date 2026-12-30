@@ -38,6 +38,7 @@ import mobi.parchment.compose.lazy.internal.core.MeasuredTilePlacement
 import mobi.parchment.compose.lazy.internal.core.ParchmentPrefetcher
 import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
+import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
 import mobi.parchment.compose.lazy.internal.focus.CircularFocusWrapTracker
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
 import mobi.parchment.engine.CarouselEngine
@@ -210,6 +211,8 @@ internal class CarouselLayoutController(
 
     val currentProvider: MaskedCarouselItemProvider
         get() = providerState.value
+
+    override val pageInput = SpatialScrollEngine.PageInput(state)
 
     override val activeItemProvider: LazyLayoutItemProvider
         get() = currentProvider
@@ -388,6 +391,7 @@ internal class CarouselLayoutController(
         } else {
             restoreCarouselScrollOffset(state, provider, geometry, reusable)
         }
+        pageInput.apply()
         return measureCarouselWindows(currentConfig, geometry, provider, viewportSize)
     }
 

@@ -3,6 +3,7 @@
 
 package mobi.parchment.compose.lazy
 
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.BroadcastFrameClock
@@ -126,6 +127,111 @@ internal class NavigationRestoreTest {
                 assertEquals(ParchmentAnchor(112L, 16, -offset), fresh.state.anchor)
                 assertEquals(fresh.state.anchor, host.state.anchor)
             }
+        }
+    }
+
+    @Test
+    fun dragUsesTheMovedKeyBeforeItsFirstRemeasure() {
+        for (ring in listOf(false, true)) {
+            Host(Kind.PAGER).use { host ->
+                host.circular = ring
+                host.load(ids)
+                host.jump(12, 7)
+                runBlocking {
+                    host.state.scroll(MutatePriority.UserInput) {
+                        host.rows = moved
+                        assertEquals(24f, scrollBy(24f), 0f)
+                        host.assertEdge(16, 31)
+                        host.rows = ids
+                        assertEquals(-48f, scrollBy(-48f), 0f)
+                        host.assertEdge(12, -17)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun dragUsesTheNewPageSizeWhenTheViewportChangesBeforeMeasurement() {
+        Host(Kind.PAGER).use { host ->
+            host.load(ids)
+            host.jump(12, 7)
+            host.size = 144
+            assertEquals(7f, host.state.dispatchRawDelta(7f), 0f)
+            host.assertEdge(12, 14)
+            assertEquals(12 * 144L + 14L, host.state.scrollOffsetPixels)
+        }
+    }
+
+    @Test
+    fun rawDeltaClampsToTheNewBoundsAndCanLeaveTheOldEnd() {
+        Host(Kind.PAGER).use { host ->
+            host.load(ids)
+            host.jump(12, -7)
+            host.rows = ids.toMutableList().apply { add(removeAt(12)) }
+            assertEquals(7f, host.state.dispatchRawDelta(24f), 0f)
+            host.assertEdge(ids.lastIndex, 0)
+            host.rows = ids
+            assertEquals(7f, host.state.dispatchRawDelta(7f), 0f)
+            host.assertEdge(12, 7)
+            host.rows = ids.toMutableList().apply { add(0, removeAt(12)) }
+            assertEquals(-7f, host.state.dispatchRawDelta(-24f), 0f)
+            host.assertEdge(0, 0)
+        }
+    }
+
+    @Test
+    fun measuredPagesRetainFractionalInputAndSkipUnneededLayout() {
+        Host(Kind.PAGER).use { host ->
+            host.load(ids)
+            val initial = host.requests
+            assertEquals(0f, host.state.dispatchRawDelta(-24f), 0f)
+            assertEquals(0.25f, host.state.dispatchRawDelta(0.25f), 0f)
+            assertEquals(initial, host.requests)
+            assertEquals(0.25, host.state.scrollEngine.fraction, 0.0)
+            host.defer = true
+            assertEquals(24f, host.state.dispatchRawDelta(24f), 0f)
+            assertEquals(initial + 1, host.requests)
+            host.defer = false
+            host.measure()
+            host.assertEdge(0, 24)
+            assertEquals(0.25, host.state.scrollEngine.fraction, 0.0)
+        }
+    }
+
+    @Test
+    fun unmeasuredEditsCannotConsumeInputOrReplayItAfterReset() {
+        Host(Kind.PAGER).use { host ->
+            host.load(ids)
+            host.jump(12, 7)
+            host.defer = true
+            host.rows = moved
+            assertEquals(0f, host.state.dispatchRawDelta(24f), 0f)
+            host.defer = false
+            host.measure()
+            host.assertEdge(16, 7)
+            host.rows = emptyList()
+            assertEquals(0f, host.state.dispatchRawDelta(-24f), 0f)
+            assertEquals(0L, host.state.scrollOffsetPixels)
+            host.load(ids)
+            host.assertEdge(0, 0)
+        }
+    }
+
+    @Test
+    fun indexInputWinsOverTheMovedReadingKey() {
+        Host(Kind.PAGER).use { host ->
+            host.load(ids)
+            host.jump(12, 7)
+            host.rows = moved
+            host.defer = true
+            assertTrue(host.scrollToIndex(4))
+            host.defer = false
+            host.measure()
+            host.assertEdge(4, 0)
+            host.size = 144
+            assertTrue(host.scrollToIndex(12))
+            host.assertEdge(12, 0)
         }
     }
 
@@ -430,6 +536,7 @@ internal class NavigationRestoreTest {
         var estimates: Estimates? = null
         var circular = false
         var defer = false
+        var requests = 0
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         private val tracker = StickyPinTracker()
         private val list =
@@ -461,6 +568,7 @@ internal class NavigationRestoreTest {
         }
 
         override fun forceRemeasure() {
+            requests++
             if (!defer) measure()
         }
 
@@ -468,6 +576,8 @@ internal class NavigationRestoreTest {
             rows = ids
             measure()
         }
+
+        fun scrollToIndex(index: Int): Boolean = controller.scrollToIndex(index)
 
         fun jump(
             index: Int,

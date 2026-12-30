@@ -72,7 +72,7 @@ public class ParchmentState(
             candidateOverscanState = value
         }
 
-    internal val scrollEngine: SpatialScrollEngine = SpatialScrollEngine()
+    internal val scrollEngine: SpatialScrollEngine = SpatialScrollEngine(this)
     internal val pinnedItems: LazyLayoutPinnedItemList = LazyLayoutPinnedItemList()
     internal val focusMemory: ParchmentFocusMemory = ParchmentFocusMemory()
     internal var suppressOffscreenPinned: Boolean = false
