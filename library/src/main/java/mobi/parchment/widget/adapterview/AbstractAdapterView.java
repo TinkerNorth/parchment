@@ -364,6 +364,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mSystemEnvironmentHub;
     }
 
+    // A deck samples at animation boundaries. Only refresh observers if the host already owns them.
+    final boolean refreshAndReadReducedMotion() {
+        final SystemEnvironmentHub hub = mSystemEnvironmentHub;
+        if (hub == null) {
+            return MotionSettings.isSystemReducedMotion(
+                    MotionSettings.applicationContext(getContext()));
+        }
+        hub.refreshReducedMotion();
+        return hub.isReducedMotion();
+    }
+
     final boolean isChildVisuallyHidden(@Nullable final View child) {
         if (child == null) {
             return false;

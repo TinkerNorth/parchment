@@ -1845,7 +1845,7 @@ public final class HardwareParallaxPlaneTest {
             Settings.Global.putFloat(
                     mActivity.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
             setAnimatorScale(0f);
-            assertThat(ItemMotionPose.isAnimatorGloballyDisabled()).isTrue();
+            assertThat(MotionSettings.isAnimatorGloballyDisabled()).isTrue();
             shadowOf(Looper.getMainLooper()).idle();
             final ParallaxMotionPreference motion =
                     ReflectionHelpers.getField(mounted.mStage, "mMotion");
@@ -1859,7 +1859,7 @@ public final class HardwareParallaxPlaneTest {
             // second ContentObserver callback. ParallaxMotionPreference.mEnabled is still stale
             // (false), so ParallaxStage MUST refresh it and recover cleanly!
             setAnimatorScale(1f);
-            assertThat(ItemMotionPose.isAnimatorGloballyDisabled()).isFalse();
+            assertThat(MotionSettings.isAnimatorGloballyDisabled()).isFalse();
             assertThat(motion.isEnabled()).isFalse();
             dispatchPreDraw(mounted.mStage);
             assertThat(motion.isEnabled()).isTrue();

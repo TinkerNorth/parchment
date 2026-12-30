@@ -4,7 +4,6 @@
 package mobi.parchment.widget.adapterview;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
-import android.animation.ValueAnimator;
 import android.app.ActivityManager;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -210,9 +209,8 @@ final class SystemEnvironmentHub {
         if (mSource.usesProcessLocalAnimatorCheck()) {
             return mSource.queryReducedMotion();
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && mSource instanceof AndroidEnvironmentSource
-                && !Api26Animators.areAnimatorsEnabled()) {
+        if (mSource instanceof AndroidEnvironmentSource
+                && MotionSettings.isAnimatorGloballyDisabled()) {
             return true;
         }
         if (!mReducedMotionCached || !mObserving) {
@@ -436,21 +434,12 @@ final class SystemEnvironmentHub {
 
         AndroidEnvironmentSource(final View host) {
             mHostRef = new WeakReference<>(host);
-            final Context context = host.getContext();
-            final Context appContext =
-                    context != null && context.getApplicationContext() != null
-                            ? context.getApplicationContext()
-                            : context;
+            final Context appContext = MotionSettings.applicationContext(host.getContext());
             mAppContext = appContext;
-            ContentResolver resolver = null;
+            mAppResolver = MotionSettings.contentResolver(appContext);
             AccessibilityManager accessibilityManager = null;
             DisplayManager displayManager = null;
             if (appContext != null) {
-                try {
-                    resolver = appContext.getContentResolver();
-                } catch (final RuntimeException ignored) {
-                    resolver = null;
-                }
                 try {
                     final Object service =
                             appContext.getSystemService(Context.ACCESSIBILITY_SERVICE);
@@ -469,7 +458,6 @@ final class SystemEnvironmentHub {
                     displayManager = null;
                 }
             }
-            mAppResolver = resolver;
             mAccessibilityManager = accessibilityManager;
             mDisplayManager = displayManager;
         }
@@ -481,21 +469,7 @@ final class SystemEnvironmentHub {
 
         @Override
         public boolean queryReducedMotion() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                    && !Api26Animators.areAnimatorsEnabled()) {
-                return true;
-            }
-            if (mAppResolver != null) {
-                try {
-                    final float scale =
-                            Settings.Global.getFloat(
-                                    mAppResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
-                    return !Float.isFinite(scale) || scale <= 0f;
-                } catch (final RuntimeException ignored) {
-                    return false;
-                }
-            }
-            return false;
+            return MotionSettings.isReducedMotion(mAppResolver);
         }
 
         @Override
@@ -765,15 +739,6 @@ final class SystemEnvironmentHub {
                     source.onDisplayUpdated(displayId);
                 }
             }
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.O)
-    private static final class Api26Animators {
-        private Api26Animators() {}
-
-        static boolean areAnimatorsEnabled() {
-            return ValueAnimator.areAnimatorsEnabled();
         }
     }
 

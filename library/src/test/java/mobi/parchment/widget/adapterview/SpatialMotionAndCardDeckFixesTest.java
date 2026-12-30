@@ -916,7 +916,7 @@ public final class SpatialMotionAndCardDeckFixesTest {
     }
 
     @Test
-    public void depthBackdropClampsBandsSettingsGuardSurvivesExceptionsAndTileClippingAvoidsNaN() {
+    public void depthBackdropClampsBandsAndTileClippingAvoidsNaN() {
         // 11d. DepthBackdropRenderer clamps every band strictly within [0, W] x [0, H].
         final DepthBackdropRenderer renderer =
                 new DepthBackdropRenderer(
@@ -944,34 +944,50 @@ public final class SpatialMotionAndCardDeckFixesTest {
         }
         bitmap.recycle();
 
-        // 11e. Settings/ContentResolver RuntimeException & non-finite scale guards.
-        final Context throwingContext =
-                new ContextWrapper(mContext) {
-                    @Override
-                    public ContentResolver getContentResolver() {
-                        throw new SecurityException("Blocked ContentResolver");
-                    }
-                };
-        assertFalse(ItemMotionPose.isSystemReducedMotion(throwingContext));
-        final View hostWithThrowingContext = new View(throwingContext);
-        final ParallaxMotionPreference pref = new ParallaxMotionPreference(hostWithThrowingContext);
-        pref.observe();
-        assertTrue(pref.isEnabled());
-        pref.stop();
-
-        Settings.Global.putString(
-                mContext.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, "NaN");
-        assertTrue(ItemMotionPose.isSystemReducedMotion(mContext));
-        final ParallaxMotionPreference nanPref = new ParallaxMotionPreference(new View(mContext));
-        assertTrue(nanPref.isReducedMotion());
-        Settings.Global.putFloat(
-                mContext.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
-
         // 11f. TileClipping.fraction guards 0/0 fullArea against NaN.
         final TileClipping clipping = new TileClipping();
         final double frac = clipping.fraction(false);
         assertFalse("TileClipping.fraction must never return NaN", Double.isNaN(frac));
         assertEquals(0.0, frac, 0.0);
+    }
+
+    @Test
+    public void motionChecksHandleRestrictedApplicationResolversAndNonFiniteScales() {
+        final Context throwingContext =
+                new ContextWrapper(mContext) {
+                    @Override
+                    public Context getApplicationContext() {
+                        return this;
+                    }
+
+                    @Override
+                    public ContentResolver getContentResolver() {
+                        throw new SecurityException("Blocked ContentResolver");
+                    }
+                };
+        assertFalse(MotionSettings.isSystemReducedMotion(throwingContext));
+        final View hostWithThrowingContext = new View(throwingContext);
+        final ParallaxMotionPreference pref = new ParallaxMotionPreference(hostWithThrowingContext);
+        pref.observe();
+        assertTrue(pref.isEnabled());
+        pref.stop();
+        final FlingLayerCache cache =
+                new FlingLayerCache(throwingContext, FlingLayerCache.defaultLayerFactory());
+        cache.attach();
+        try {
+            assertTrue(cache.isSupported());
+            assertFalse(cache.isReducedMotionEnabled());
+        } finally {
+            cache.detach();
+        }
+
+        Settings.Global.putString(
+                mContext.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, "NaN");
+        assertTrue(MotionSettings.isSystemReducedMotion(mContext));
+        final ParallaxMotionPreference nanPref = new ParallaxMotionPreference(new View(mContext));
+        assertTrue(nanPref.isReducedMotion());
+        Settings.Global.putFloat(
+                mContext.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
     }
 
     @Test

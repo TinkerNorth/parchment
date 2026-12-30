@@ -515,13 +515,13 @@ final class SpatialMotionHost {
     private boolean isItemMotionReduced() {
         final ParallaxMotionPreference preference = mItemMotionPreference;
         if ((preference != null && !preference.isEnabled())
-                || ItemMotionPose.isAnimatorGloballyDisabled()) {
+                || MotionSettings.isAnimatorGloballyDisabled()) {
             return true;
         }
         if (preference != null) {
             return false;
         }
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.O
-                && ItemMotionPose.isSystemReducedMotion(mHost.getContext());
+                && MotionSettings.isSystemReducedMotion(mHost.getContext());
     }
 }

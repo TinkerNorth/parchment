@@ -204,7 +204,7 @@ abstract class ParallaxStage extends FrameLayout {
         if (mMotion.isEnabled()) {
             return true;
         }
-        if (!ItemMotionPose.isAnimatorGloballyDisabled()) {
+        if (!MotionSettings.isAnimatorGloballyDisabled()) {
             mMotion.onChange(false);
             return mMotion.isEnabled();
         }

@@ -46,6 +46,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -1331,6 +1332,67 @@ public final class SpatialMotion3DAndCardDeckTest {
     }
 
     @Test
+    @Config(sdk = {24, 35, 36})
+    public void deckReleasesReadCurrentMotionPreferenceWithoutCreatingAnEnvironmentHub() {
+        try (final ActivityController<Activity> activity =
+                        Robolectric.buildActivity(Activity.class).setup();
+                final CardDeckTouchController deck = new CardDeckTouchController()) {
+            final AbstractAdapterView<?, ?> host = mountStackedDeck(activity.get());
+            deck.attach(host);
+            deck.setDismissVelocityThresholdPxPerSecond(Float.MAX_VALUE);
+
+            final long start = SystemClock.uptimeMillis();
+            dispatchTouch(host, MotionEvent.ACTION_DOWN, start, start, 100f, 120f);
+            dispatchTouch(host, MotionEvent.ACTION_MOVE, start, start + 100L, 148f, 120f);
+            dispatchTouch(host, MotionEvent.ACTION_UP, start, start + 200L, 148f, 120f);
+            assertTrue(deck.isAnimating());
+            advanceControllerAnimations(deck);
+            assertFalse(deck.canUndo());
+            assertNull(ReflectionHelpers.getField(host, "mSystemEnvironmentHub"));
+
+            final long next = SystemClock.uptimeMillis();
+            dispatchTouch(host, MotionEvent.ACTION_DOWN, next, next, 100f, 120f);
+            dispatchTouch(host, MotionEvent.ACTION_MOVE, next, next + 100L, 200f, 120f);
+            assertTrue(deck.isDragging());
+            Settings.Global.putFloat(
+                    mContext.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 0f);
+            dispatchTouch(host, MotionEvent.ACTION_UP, next, next + 200L, 200f, 120f);
+            assertFalse(deck.isAnimating());
+            assertEquals(1, deck.getDismissedCount());
+            assertNull(ReflectionHelpers.getField(host, "mSystemEnvironmentHub"));
+        }
+    }
+
+    @Test
+    public void deckDismissRefreshesExistingHubBeforeTheSettingsObserverRuns() {
+        try (final ActivityController<Activity> activity =
+                        Robolectric.buildActivity(Activity.class).setup();
+                final CardDeckTouchController deck = new CardDeckTouchController()) {
+            final AbstractAdapterView<?, ?> host = mountStackedDeck(activity.get());
+            final SystemEnvironmentHub hub = host.systemEnvironmentHub();
+            assertTrue(hub.isAttached());
+            assertFalse(hub.isReducedMotion());
+            deck.attach(host);
+            final List<Integer> changes = new ArrayList<>();
+            try (final SystemEnvironmentHub.Subscription subscription =
+                    hub.subscribe(changes::add)) {
+                Settings.Global.putFloat(
+                        mContext.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 0f);
+                assertTrue(changes.isEmpty());
+                assertTrue(deck.dismiss(CardDeckTouchController.SwipeDirection.RIGHT));
+                assertFalse(deck.isAnimating());
+                assertTrue(subscription.isActive());
+                assertTrue(hub.isReducedMotion());
+                assertEquals(
+                        Collections.singletonList(SystemEnvironmentHub.CHANGE_REDUCED_MOTION),
+                        changes);
+                shadowOf(Looper.getMainLooper()).idle();
+                assertEquals(1, changes.size());
+            }
+        }
+    }
+
+    @Test
     public void cardDeckTouchControllerCommitsThresholdVelocityUndoRingAndProgrammaticDismiss() {
         final ListView<BaseAdapter> listView = createStackedDeckHost(6);
         final CardDeckTouchController controller = new CardDeckTouchController(2);
@@ -1457,6 +1519,14 @@ public final class SpatialMotion3DAndCardDeckTest {
         assertEquals(1, controller.getDismissedCount());
 
         controller.detach();
+    }
+
+    private AbstractAdapterView<?, ?> mountStackedDeck(final Activity activity) {
+        final ListView<BaseAdapter> host = createStackedDeckHost(5);
+        activity.setContentView(host, new FrameLayout.LayoutParams(480, 240));
+        layoutView(host, 480, 240);
+        assertTrue(host.isAttachedToWindow());
+        return host;
     }
 
     private ListView<BaseAdapter> createStackedDeckHost(final int count) {

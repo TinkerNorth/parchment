@@ -124,7 +124,7 @@ public final class ViewStage08To10MotionInstrumentedTest {
                     assertEquals(5, listView.getChildCount());
                     assertFalse(
                             "AnimatorScaleRule must disable system reduced motion",
-                            ItemMotionPose.isSystemReducedMotion(activity));
+                            MotionSettings.isSystemReducedMotion(activity));
                     // Center child (index 2) draws strictly last (frontmost).
                     assertEquals(2, listView.getChildDrawingOrder(5, 4));
                     assertSame(
