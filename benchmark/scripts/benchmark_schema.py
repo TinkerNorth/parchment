@@ -3,6 +3,7 @@
 """Shared field, workload and device checks for live captures and saved evidence."""
 
 from fractions import Fraction
+import json
 import math
 import re
 
@@ -21,6 +22,7 @@ STANDALONES = {
 }
 MIN_BLOCKS = 5
 ITEM_COUNTS = {COVER: 120, DECK: 60, CAROUSEL: 60, CORE: 10_000, GALLERY: 11_000}
+TOTAL_RANKS = (("P50", 50), ("P95", 95), ("P99", 99), ("Max", 100))
 
 
 def arm_groups(scenario, engine, mode):
@@ -45,6 +47,40 @@ def arm_groups(scenario, engine, mode):
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def unique_object(pairs):
+    obj = {}
+    for key, value in pairs:
+        require(key not in obj, f"Duplicate JSON field {key!r}")
+        obj[key] = value
+    return obj
+
+
+def finite_float(text):
+    value = float(text)
+    require(math.isfinite(value), f"Non-finite number {text}")
+    return value
+
+
+def parse(text):
+    return json.loads(text, object_pairs_hook=unique_object, parse_float=finite_float,
+                      parse_constant=finite_float)
+
+
+def read_android(path):
+    if path is None:
+        return None
+    rows = []
+    for index, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if line.strip():
+            try:
+                row = parse(line)
+                require(isinstance(row, dict), "Expected Android JSON object")
+                rows.append(row)
+            except ValueError as error:
+                raise ValueError(f"{path}:{index}: {error}") from error
+    return rows
 
 
 def label(row, key):
@@ -91,9 +127,102 @@ def android_configuration(row, schema):
 
 def expect_fields(row, **expected):
     for name, value in expected.items():
-        actual = row.get(name)
+        require(name in row, f"Missing {name}")
+        actual = row[name]
         require(type(actual) is type(value) and actual == value,
                 f"Expected {name}={value!r}, got {actual!r}")
+
+
+def check_trial_id(row, seen=None):
+    trial = label(row, "trialId")
+    require(re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", trial), "Invalid trial ID")
+    if seen is not None:
+        require(trial not in seen, f"Repeated trial ID {trial}")
+        seen.add(trial)
+
+
+def check_apk(row, expected=None):
+    digest = label(row, "apkSha256")
+    require(re.fullmatch(r"[0-9a-f]{64}", digest), "Invalid APK SHA-256")
+    require(expected is None or digest == expected, "Mixed APKs in capture")
+    return digest
+
+
+def check_totals(row, prefix, count, percentiles=TOTAL_RANKS):
+    """Match Phase14FrameCollector's nearest ranks for a complete set of total durations."""
+    previous_rank = previous = 0
+    samples = []
+    for suffix, percentile in percentiles:
+        key = prefix + suffix
+        value = number(row, key)
+        rank = (count * percentile + 99) // 100
+        require(value > 0 and value >= previous, f"Invalid {key} duration")
+        require(rank != previous_rank or value == previous, f"Inconsistent {key} at rank {rank}")
+        previous_rank, previous = rank, value
+        samples.append((rank, value))
+    return samples
+
+
+def check_stage_bounds(row, stages):
+    """Disjoint stages bound the number of samples on each side of a whole-window rank."""
+    for suffix, percentile in TOTAL_RANKS:
+        key = "totalMs" + suffix
+        value = row[key]
+        rank = (row["frameCount"] * percentile + 99) // 100
+        below = above = 0
+        for count, samples in stages:
+            # Count only the guaranteed prefix and suffix. Ties may span the whole-window rank.
+            below += max((i for i, duration in samples if duration < value), default=0)
+            above += max((count - i + 1 for i, duration in samples if duration > value), default=0)
+        require(below < rank and above <= row["frameCount"] - rank, f"Stage durations contradict {key}")
+
+
+def check_stages(row):
+    # The drivers record disjoint, half-open intervals within the full measurement window.
+    matched = 0
+    stages = []
+    for stage in ("drag", "settle", "scroll", "append", "reflow"):
+        key, prefix = stage + "FrameCount", stage + "TotalMs"
+        if key not in row and not any(prefix + suffix in row for suffix, _ in TOTAL_RANKS):
+            continue
+        count = number(row, key, integer=True)
+        if count == 0:
+            expect_fields(row, **{prefix + suffix: None for suffix, _ in TOTAL_RANKS})
+            continue
+        matched += count
+        require(matched <= row["frameCount"], f"Stage counts through {key} exceed frameCount")
+        stages.append((count, check_totals(row, prefix, count)))
+    if stages:
+        check_stage_bounds(row, stages)
+    if "singleFrameMaxMs" in row:
+        require("reflowTotalMsMax" in row, "Missing reflowTotalMsMax for singleFrameMaxMs")
+        expect_fields(row, singleFrameMaxMs=row["reflowTotalMsMax"])
+
+
+def frame_metrics(row, schema):
+    """Check the frame report shared by Phase 14 and the current Android drivers."""
+    expect_fields(row, invalidFrameReports=0, droppedFrames=0)
+    number(row, "firstDrawFrames", integer=True)
+    frames = number(row, "frameCount", integer=True, minimum=1)
+    overruns = number(row, "overrunCount", integer=True)
+    require(overruns <= frames, "Overruns exceed frame count")
+    require(number(row, "missedDeadlineFraction") == overruns / frames,
+            "Inconsistent missedDeadlineFraction")
+    check_totals(row, "totalMs", frames)
+    metrics = {key: row[key] for key in ("totalMsP50", "totalMsP95", "totalMsP99")}
+    # Each phase can omit unavailable samples but can never have more samples than frames.
+    for name in ("gpuMs", "drawMs", "layoutMeasureMs"):
+        percentiles = ("P50", "P95", "P99")
+        if schema == 1 and name == "layoutMeasureMs" and "layoutMeasureMsP99" not in row:
+            percentiles = ("P50", "P95")
+        values = {name + key: number(row, name + key) for key in percentiles}
+        require(list(values.values()) == sorted(values.values()), f"Invalid {name} percentiles")
+        if frames == 1:
+            require(values[name + "P50"] == values[name + "P95"], f"Inconsistent {name}P95")
+        if frames < 20 and name + "P99" in values:
+            require(values[name + "P95"] == values[name + "P99"], f"Inconsistent {name}P99")
+        metrics.update(values)
+    return metrics
 
 
 def check_scroll_distance(row, *, fling):
@@ -111,6 +240,25 @@ def check_scroll_distance(row, *, fling):
         maximum = frames * (step + tolerance)
         require(minimum <= distance <= maximum,
                 f"Expected scrollDistancePx in [{minimum}, {maximum}] for drag, got {distance}")
+
+
+def check_tracker_window(row, windows):
+    if row["scenario"] == CORE:
+        measured = "trackerWindowMeasured" in row
+        require(windows.setdefault(row["apkSha256"], measured) == measured,
+                "Inconsistent trackerWindowMeasured for the same APK")
+
+
+def check_trackers(row):
+    if "trackerWindowMeasured" in row:
+        expect_fields(row, trackerWindowMeasured=True)
+    events = number(row, "viewabilityEvents", integer=True)
+    require((events > 0) == row["trackersAttached"], "Unexpected tracker activity")
+    if row["trackersAttached"]:
+        require(number(row, "playbackIndex", integer=True, minimum=-1) < row["itemCount"],
+                "playbackIndex outside the workload")
+    else:
+        expect_fields(row, playbackIndex=None)
 
 
 def check_outcome(row):
@@ -151,6 +299,7 @@ def check_outcome(row):
         if scenario == CORE:
             expect_fields(row, trackersAttached=arm.endswith("-tracked"), flingCount=3,
                           jumpCount=3, maxJumpFrames=1)
+            check_trackers(row)
         else:
             expect_fields(row, itemCount=11000, reflowCount=2)
             number(row, "viewportWidthPx", integer=True, minimum=1080)
@@ -159,35 +308,26 @@ def check_outcome(row):
                 expect_fields(row, unchangedTileLayouts=0)
 
 
-def trial_metrics(row, schema):
+def trial_metrics(row, schema, trial_ids=None):
     """Validate the measured quantities before aggregating a live or imported trial."""
-    expect_fields(row, schemaVersion=schema, artifactTrack="candidate", scenarioValid=True,
-                  warmup=False, invalidFrameReports=0, droppedFrames=0)
-    require(re.fullmatch(r"[0-9a-f]{64}", label(row, "apkSha256")), "Invalid APK SHA-256")
-    require(re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", label(row, "trialId")), "Invalid trial ID")
+    expect_fields(row, schemaVersion=schema, artifactTrack="candidate", scenarioValid=True, warmup=False)
+    check_apk(row)
+    check_trial_id(row, trial_ids)
     for key in ("thermalStatusBefore", "thermalStatusAfter"):
         require(row.get(key) in ("NONE", "LIGHT"), f"Unsafe {key}: {row.get(key)!r}")
-    frames = number(row, "frameCount", integer=True, minimum=1)
-    overruns = number(row, "overrunCount", integer=True)
-    require(overruns <= frames, "Overruns exceed frame count")
+    durations = frame_metrics(row, schema)
+    frames, overruns = row["frameCount"], row["overrunCount"]
     # Both ratios participate in exact ceiling checks before conversion for display.
     metrics = {"overrunCount": overruns, "overrunRatePct": Fraction(100 * overruns, frames),
-               "pssKb": number(row, "pssKb", integer=True, minimum=1)}
-    for name in ("totalMs", "gpuMs", "drawMs", "layoutMeasureMs"):
-        percentiles = ("P50", "P95", "P99")
-        if schema == 1 and name == "layoutMeasureMs" and "layoutMeasureMsP99" not in row:
-            percentiles = ("P50", "P95")
-        values = {name + key: number(row, name + key) for key in percentiles}
-        require(list(values.values()) == sorted(values.values()), f"Invalid {name} percentiles")
-        metrics.update(values)
-    require(metrics["totalMsP50"] > 0, "No measured frame duration")
+               "pssKb": number(row, "pssKb", integer=True, minimum=1), **durations}
     if schema == 1:
         return metrics
 
+    check_stages(row)
     cold = number(row, "coldPssKb", integer=True, minimum=1)
     expect_fields(row, pssDeltaKb=metrics["pssKb"] - cold)
     allocated = number(row, "allocatedBytes", integer=True)
-    require(math.isclose(number(row, "allocatedBytesPerFrame"), allocated / frames),
+    require(number(row, "allocatedBytesPerFrame") == allocated / frames,
             "Inconsistent allocated bytes per frame")
     metrics.update(allocatedBytesPerFrame=Fraction(allocated, frames), coldPssKb=cold, pssDeltaKb=row["pssDeltaKb"])
 
@@ -198,20 +338,24 @@ def trial_metrics(row, schema):
     expect_fields(row, warmupFrames=18 if scenario == CAROUSEL else 20)
     if scenario != TV:
         expect_fields(row, itemCount=ITEM_COUNTS[scenario])
+    elif engine == "compose-native":
+        expect_fields(row, itemCount=6 if arm == "shelves" else 600)
+    elif "itemCount" in row:
+        number(row, "itemCount", integer=True, minimum=1)
     if arm.endswith("-agsl"):
         number(row, "sdkInt", integer=True, minimum=33)
-    if engine == "compose-native" and scenario in (COVER, DECK, CORE):
-        expect_fields(row, recompositionCount=0)
+    if engine == "compose-native":
+        number(row, "entryCount", integer=True)
+        number(row, "recompositionCount", integer=True)
+        if scenario in (COVER, DECK, CORE):
+            expect_fields(row, recompositionCount=0)
     if row.get("saveLayerCount") is not None:
         expect_fields(row, saveLayerCount=0)
     check_outcome(row)
     if scenario in (COVER, CAROUSEL, CORE, GALLERY):
         metrics["scrollDistancePx"] = row["scrollDistancePx"]
-    if scenario == CORE:
-        events = number(row, "viewabilityEvents", integer=True)
-        require((events > 0) == row["trackersAttached"], "Unexpected tracker activity")
     if scenario == DECK:
-        require(math.isclose(number(row, "allocatedBytesPerCycle"), allocated / row["cycleCount"]),
+        require(number(row, "allocatedBytesPerCycle") == allocated / row["cycleCount"],
                 "Inconsistent deck allocations")
         metrics["allocatedBytesPerCycle"] = allocated / row["cycleCount"]
     if scenario == TV:

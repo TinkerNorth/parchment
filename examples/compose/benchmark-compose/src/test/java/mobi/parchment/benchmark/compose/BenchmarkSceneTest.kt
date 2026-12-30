@@ -3,6 +3,7 @@
 
 package mobi.parchment.benchmark.compose
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Canvas
 import android.os.Looper
@@ -18,9 +19,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import mobi.parchment.benchmark.Telemetry
+import mobi.parchment.compose.lazy.ParchmentPlaybackFocusState
+import mobi.parchment.compose.lazy.ParchmentViewabilityTracker
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,6 +42,80 @@ import java.time.Duration
 @Config(sdk = [35], qualifiers = "w540dp-h960dp-xhdpi")
 class BenchmarkSceneTest {
     @Test
+    fun reportingDelayCannotAddTrackedEventsOrMountedItemCommits() {
+        ShadowLog.clear()
+        val trial = TrialRequest.from(request(Workload.CORE, "list-tracked"))
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val host = controller.get()
+            val scene = trackedScene(trial)
+            val driver = CoreTrial(scene, host.window.decorView)
+            val telemetry = Telemetry(host, trial)
+            val scope = CoroutineScope(Dispatchers.Main.immediate)
+            val item = scene.counts.item()
+            try {
+                item.commit()
+                scene.viewabilityEvents++
+                telemetry.start(1L, driver)
+                scene.viewabilityEvents++
+                scope.launch { telemetry.finish(2L, driver) }
+                scene.playback = null
+                scene.viewability = null
+                item.commit()
+                scene.viewabilityEvents++
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+                val log = messages().single { it.startsWith("BENCH32_RESULT") }
+                val result = JSONObject(log.substringAfter("trial-list-tracked "))
+                assertNull(driver.failure)
+                assertTrue(result.getBoolean("trackerWindowMeasured"))
+                assertTrue(result.getBoolean("trackersAttached"))
+                assertEquals(-1, result.getInt("playbackIndex"))
+                assertEquals(1, result.getInt("viewabilityEvents"))
+                assertEquals(0, result.getInt("recompositionCount"))
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    private fun trackedScene(trial: TrialRequest): Scene {
+        val scene = Scene(trial)
+        scene.playback = ParchmentPlaybackFocusState()
+        scene.viewability = ParchmentViewabilityTracker()
+        return scene
+    }
+
+    @Test
+    fun bareTrialsRejectEitherTrackerEvenWithoutVisibleEvents() {
+        val trial = TrialRequest.from(request(Workload.CORE, "list"))
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val host = controller.get().window.decorView
+            val viewabilityOnly = Scene(trial)
+            viewabilityOnly.viewability = ParchmentViewabilityTracker()
+            val playbackOnly = Scene(trial)
+            playbackOnly.playback = ParchmentPlaybackFocusState()
+            for (scene in listOf(viewabilityOnly, playbackOnly)) {
+                val driver = CoreTrial(scene, host)
+                driver.captureMeasurements()
+                assertEquals("Tracker attachment changed", driver.failure)
+            }
+        }
+    }
+
+    @Test
+    fun warmupAloneCannotSatisfyTrackerActivity() {
+        val trial = TrialRequest.from(request(Workload.CORE, "grid-tracked"))
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val host = controller.get()
+            val scene = trackedScene(trial)
+            val driver = CoreTrial(scene, host.window.decorView)
+            scene.viewabilityEvents++
+            Telemetry(host, trial).start(1L, driver)
+            driver.captureMeasurements()
+            assertEquals("Unexpected measured tracker activity", driver.failure)
+        }
+    }
+
+    @Test
     fun everyCoreLayoutBindsTheSameSnapshotAndOnlyTrackedArmsInstallObservers() {
         for (arm in Workload.CORE.arms) {
             val result = runTrial(Workload.CORE, arm)
@@ -45,6 +124,7 @@ class BenchmarkSceneTest {
             assertEquals(arm, 3, result.getInt("flingCount"))
             assertEquals(arm, 3, result.getInt("jumpCount"))
             assertEquals(arm, 1, result.getInt("maxJumpFrames"))
+            assertTrue(arm, result.getBoolean("trackerWindowMeasured"))
             assertEquals(arm, arm.endsWith("-tracked"), result.getBoolean("trackersAttached"))
             assertEquals(arm, arm.endsWith("-tracked"), result.getInt("viewabilityEvents") > 0)
             assertEquals(arm, 0, result.getInt("recompositionCount"))

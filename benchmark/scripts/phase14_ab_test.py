@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -123,6 +123,7 @@ def make_trial(scenario, arm, block, order_index, **overrides):
         "scenarioValid": True,
         "validationDetail": "",
         "frameCount": 180,
+        "firstDrawFrames": 0,
         "droppedFrames": 0,
         "invalidFrameReports": 0,
         "overrunCount": 0,
@@ -148,7 +149,7 @@ def make_trial(scenario, arm, block, order_index, **overrides):
         "renderThreadMsP50": 1.45,
         "renderThreadMsP95": 2.10,
         "fingerprint": "google/shiba/shiba:17/TEST:user/release-keys",
-        "apkSha256": "abc123",
+        "apkSha256": "a" * 64,
     }
     if scenario == "touch-prediction":
         record.update(
@@ -187,7 +188,11 @@ def make_trial(scenario, arm, block, order_index, **overrides):
                 "fullResBlurApplied": not is_treatment,
                 "scrollDistancePx": 1800,
                 "gpuMsP50": 1.8 if is_treatment else 7.2,
+                "gpuMsP95": 2.4 if is_treatment else 8.0,
+                "gpuMsP99": 2.8 if is_treatment else 8.9,
                 "totalMsP95": 4.1 if is_treatment else 11.8,
+                "totalMsP99": 5.6 if is_treatment else 12.0,
+                "totalMsMax": 6.1 if is_treatment else 14.0,
             }
         )
     elif scenario == "fling-layer-cache":
@@ -233,6 +238,8 @@ def make_trial(scenario, arm, block, order_index, **overrides):
                 "burstFirst6FramesP50Ms": 4.2 if is_treatment else 4.5,
                 "burstFirst6FramesP95Ms": 6.1 if is_treatment else 6.6,
                 "burstFirst6FramesMaxMs": 7.0 if is_treatment else 7.4,
+                "totalMsP99": 6.6,
+                "totalMsMax": 7.4,
                 "scrollDistancePx": 12000,
             }
         )
@@ -352,6 +359,22 @@ class Phase14AbTest(unittest.TestCase):
         self.assertEqual(report["errors"], [])
         self.assertEqual(report["warnings"], [])
 
+    def test_validate_rejects_repeated_trial_ids_and_impossible_frame_reports(self):
+        rows = build_complete_dataset(blocks=1)
+        for change in (
+            dict(schemaVersion=True), dict(trialId=rows[0]["trialId"]), dict(trialId="bad token"),
+            dict(trialId=None),
+            dict(overrunCount=181, missedDeadlineFraction=181 / 180), dict(overrunCount=True),
+            dict(frameCount=0), dict(droppedFrames=1), dict(invalidFrameReports=1),
+            dict(missedDeadlineFraction=1), dict(totalMsMax=5.5), dict(firstDrawFrames=-1),
+            dict(totalMsP50=0), dict(frameCount=1), dict(drawMsP99=0),
+        ):
+            with self.subTest(change=change):
+                report = phase14_ab.validate_records([*rows[:-1], dict(rows[-1], **change)])
+                self.assertFalse(report["valid"])
+                self.assertEqual(1, len(report["errors"]))
+                self.assertIn(f"record[{len(rows) - 1}]", report["errors"][0])
+
     def test_validate_records_catches_invariants_and_abba_imbalance(self):
         # 1. Broken ABBA ordering
         broken_order = [
@@ -418,6 +441,24 @@ class Phase14AbTest(unittest.TestCase):
         rep = phase14_ab.validate_records(bad_steady)
         self.assertFalse(rep["valid"])
         self.assertTrue(any("steadyDragFrames" in e for e in rep["errors"]))
+
+    def test_phase14_requires_one_apk_and_consistent_burst_slice(self):
+        rows = [make_trial("adpf-workload-hints", arm, 0, i)
+                for i, arm in enumerate(phase14_ab.ABBA_ORDER)]
+        self.assertTrue(phase14_ab.validate_records(rows)["valid"])
+        for change in (
+            dict(apkSha256="c" * 64), dict(apkSha256="invalid"), dict(burstCycleCount=4),
+            dict(burstFirst6FrameCount=31), dict(burstFirst6Overruns=1), dict(burstFirst6Overruns=False),
+            dict(burstFirst6FramesP95Ms=3), dict(burstFirst6FramesMaxMs=8), dict(burstFirst6FrameCount=19),
+            dict(burstFirst6FramesP50Ms=5.0), dict(overrunCount=180, missedDeadlineFraction=1),
+        ):
+            with self.subTest(change=change):
+                report = phase14_ab.validate_records([*rows[:-1], dict(rows[-1], **change)])
+                self.assertFalse(report["valid"])
+                self.assertIn("record[3]", report["errors"][0])
+        valid_slice = dict(rows[0], burstFirst6FrameCount=1, burstFirst6FramesP50Ms=5.5,
+                           burstFirst6FramesP95Ms=5.5, burstFirst6FramesMaxMs=5.5)
+        self.assertTrue(phase14_ab.validate_records([valid_slice, *rows[1:]])["valid"])
 
     def test_paired_abba_block_delta_requires_complete_blocks_and_cancels_drift(self):
         # True treatment effect is -5.0 ms; linear drift adds +2.0 ms per orderIndex.
@@ -554,6 +595,32 @@ class Phase14AbTest(unittest.TestCase):
                     read(process, stream, "abc", time.monotonic() + 1)
                 self.assertTrue(str(error.exception).startswith(expected))
                 self.assertNotIn("private", str(error.exception))
+
+    def test_phase14_log_checks_the_body_token_and_rejects_ambiguous_results(self):
+        def read(payload):
+            stream = io.BytesIO(f"PHASE14_RESULT abc {payload}\n".encode())
+            return phase14_ab._await_phase14_log(mock.Mock(), stream, "abc", time.monotonic() + 1)[0]
+
+        self.assertEqual({"trialId": "abc"}, read('{"trialId":"abc"}'))
+        for payload in ('{"trialId":"private"}', '{"trialId":"private","trialId":"abc"}',
+                        '{"trialId":"abc","overrunCount":NaN}', '[]', '{}'):
+            with self.subTest(payload=payload):
+                with self.assertRaisesRegex(RuntimeError, "PHASE14_RESULT") as error:
+                    read(payload)
+                self.assertNotIn("private", str(error.exception))
+
+    def test_phase14_cli_rejects_duplicate_members_before_validation_or_analysis(self):
+        rows = build_complete_dataset(blocks=1)
+        lines = [json.dumps(row) for row in rows]
+        lines[0] = '{"trialId":"' + rows[1]["trialId"] + '",' + lines[0][1:]
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "duplicate.jsonl"
+            source.write_text("\n".join(lines), encoding="utf-8")
+            for command in ("validate", "analyze"):
+                err = io.StringIO()
+                with self.subTest(command=command), redirect_stdout(io.StringIO()), redirect_stderr(err):
+                    self.assertEqual(2, phase14_ab.main([command, str(source)]))
+                    self.assertIn("Duplicate JSON field 'trialId'", err.getvalue())
 
     def test_analyze_and_cli_roundtrip_render_markdown_and_json(self):
         records = build_complete_dataset(blocks=2)

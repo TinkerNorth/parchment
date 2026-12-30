@@ -16,7 +16,7 @@ import compare_baseline as gate
 import suite
 from benchmark_schema import (
     CAROUSEL, CORE, COVER, DECK, GALLERY, MIN_BLOCKS, PROFILES, TV,
-    arm_groups, check_outcome, expect_fields, trial_metrics,
+    arm_groups, check_outcome, check_tracker_window, expect_fields, trial_metrics,
 )
 
 
@@ -167,6 +167,7 @@ def capture(args, steps):
     identity, fingerprint, hashes = preflight(device, args.input_mode, steps)
     refresh = 60 if args.input_mode == "dpad" else args.refresh_rate
     rows = []
+    tracker_windows = {}
     config = None
     for index, step in enumerate(steps, 1):
         if index > 1:
@@ -177,11 +178,15 @@ def capture(args, steps):
         row = run_trial(device, step, token, args.timeout)
         row.update(fingerprint=fingerprint, apkSha256=hashes[step["engine"]])
         current = validate(row, step, token, identity, refresh)
+        check_tracker_window(row, tracker_windows)
         gate.require(config is None or config == current, "Device configuration changed during capture")
         config = current
         rows.append(row)
     for engine, digest in hashes.items():
         gate.require(installed_hash(device, engine) == digest, f"{engine} APK changed during capture")
+    if False in tracker_windows.values():
+        print("INFO Core tracker counts cover the scene's lifetime. Activity during measurement is unverified.",
+              file=sys.stderr)
     budgets = [] if args.smoke else list(gate.device_budgets(*gate.android_runs(rows)))
     with args.output.open("x", encoding="utf-8") as stream:
         for row in rows:

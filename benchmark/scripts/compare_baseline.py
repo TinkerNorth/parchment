@@ -22,7 +22,8 @@ sys.path.insert(0, str(HERE))
 import phase14_ab  # noqa: E402
 import suite  # noqa: E402
 from benchmark_schema import (  # noqa: E402
-    CORE, GALLERY, MIN_BLOCKS, SCENARIOS, android_configuration, arm_groups, label, number, require, trial_metrics,
+    CORE, GALLERY, MIN_BLOCKS, SCENARIOS, android_configuration, arm_groups, check_tracker_window,
+    label, number, parse, read_android, require, trial_metrics,
 )
 
 BUDGETS = HERE.parents[1] / "checks/budgets/footprint.json"
@@ -43,25 +44,6 @@ APK_FIELDS = (
     "parchment_library_defined_classes", "parchment_library_defined_methods",
     "parchment_library_dex_bytes",
 )
-
-
-def unique_object(pairs):
-    obj = {}
-    for key, value in pairs:
-        require(key not in obj, f"Duplicate JSON field {key!r}")
-        obj[key] = value
-    return obj
-
-
-def finite_float(text):
-    value = float(text)
-    require(math.isfinite(value), f"Non-finite number {text}")
-    return value
-
-
-def parse(text):
-    return json.loads(text, object_pairs_hook=unique_object, parse_float=finite_float,
-                      parse_constant=finite_float)
 
 
 def mapping(row, key):
@@ -326,11 +308,14 @@ def host(before, after):
                             limit(right["max"], left["max"]))
 
 
-def android_runs(records):
+def android_runs(records, *, tracker_windows=None):
+    records = tuple(records)
     require(records, "No Android records")
+    if tracker_windows is None:
+        tracker_windows = {}
     runs = defaultdict(dict)
     configs = {}
-    trials = set()
+    trial_ids = set()
     apk_by_engine = {}
     capture_config = None
     for row in records:
@@ -345,9 +330,8 @@ def android_runs(records):
             capture_config = (version, config)
         require(capture_config == (version, config), f"Mixed Android schema or environment for {group}")
         configs[group] = config
-        metrics = trial_metrics(row, version)
-        require(row["trialId"] not in trials, f"Repeated trial ID for {group}")
-        trials.add(row["trialId"])
+        metrics = trial_metrics(row, version, trial_ids)
+        check_tracker_window(row, tracker_windows)
         require(apk_by_engine.setdefault(engine, row["apkSha256"]) == row["apkSha256"],
                 f"Mixed APKs for {engine}")
         block = number(row, "block", integer=True)
@@ -422,8 +406,14 @@ def device_budgets(runs, configs):
 
 
 def android(before, after):
-    baseline, a_meta = android_runs(before)
-    candidate, b_meta = android_runs(after)
+    # Revisit the same observations for Phase 14 validation and ID matching, even for iterators.
+    before, after = tuple(before), tuple(after)
+    tracker_windows = {}
+    baseline, a_meta = android_runs(before, tracker_windows=tracker_windows)
+    candidate, b_meta = android_runs(after, tracker_windows=tracker_windows)
+    baseline_ids = {row["trialId"] for row in before}
+    require(baseline_ids.isdisjoint(row["trialId"] for row in after),
+            "Android captures share a trial ID")
     require(a_meta == b_meta, "Android environment, scenario or arm mismatch")
     previous = {(group, metric): value for group, metric, value, _, _ in device_budgets(baseline, a_meta)}
     for group, metric, value, ceiling, status in device_budgets(candidate, b_meta):
@@ -492,15 +482,22 @@ def compare(before, after, baseline_android=None, candidate_android=None):
     captured = baseline_android is not None
     require(captured == (candidate_android is not None), "Both Android JSONL files are required")
     if captured:
+        baseline_android, candidate_android = tuple(baseline_android), tuple(candidate_android)
         rows.extend({"section": "android", **row} for row in android(baseline_android, candidate_android))
     statuses = [row["status"] for row in rows]
-    return {
+    report = {
         "baseline": metadata[0], "candidate": metadata[1],
         "android": "CAPTURED" if captured else "NOT_CAPTURED",
         "android_environment": candidate_android[0]["environment"] if captured else None,
         "status": "FAIL" if "FAIL" in statuses else "WARN" if "WARN" in statuses else "PASS",
         "failures": statuses.count("FAIL"), "warnings": statuses.count("WARN"), "rows": rows,
     }
+    if captured and any(row["scenario"] == CORE for row in candidate_android):
+        report["tracker_window_measured"] = {
+            side: all(row.get("trackerWindowMeasured", False) for row in trials if row["scenario"] == CORE)
+            for side, trials in (("baseline", baseline_android), ("candidate", candidate_android))
+        }
+    return report
 
 
 def render_markdown(report):
@@ -527,8 +524,12 @@ def render_markdown(report):
     for row in report["rows"]:
         if row["section"] == "android" and not android_heading:
             android_heading = True
+            lines.extend(["", f"## Android ABBA runs ({report['android_environment']})", ""])
+            for side, measured in report.get("tracker_window_measured", {}).items():
+                if not measured:
+                    lines.extend([f"The {side} includes lifetime tracker counts. Activity during "
+                                  "measurement is unverified.", ""])
             lines.extend([
-                "", f"## Android ABBA runs ({report['android_environment']})", "",
                 "Frame times and PSS use the median of block means. Overruns show the worst paired "
                 "trial difference. The 120 MiB low-RAM TV cap applies to peak PSS across all trials. "
                 "Tracker overhead is the median within-block difference between tracked and bare "
@@ -550,12 +551,6 @@ def render_markdown(report):
             line += " — | — | — |"
         lines.append(line)
     return "\n".join(lines) + "\n"
-
-
-def read_android(path):
-    if path is None:
-        return None
-    return [parse(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def main(argv=None):
