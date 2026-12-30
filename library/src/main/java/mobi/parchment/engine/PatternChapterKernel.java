@@ -482,7 +482,7 @@ class PatternChapterKernel {
         return mChapterLines[chapter] + beforeGroup(template(chapter).mLines, local);
     }
 
-    Pixels measure(final int breadth, final int spacing, final float ratio) {
+    Pixels measureViewport(final int breadth, final int spacing, final float ratio) {
         return new Pixels(this, measureTemplates(breadth, spacing, ratio));
     }
 
