@@ -13,8 +13,8 @@ googleJavaFormat = "2.0.0"
 # Kotlin 2.5.0 hits upstream KT-90674 (false-positive CAN_BE_VAL on init {} local vars under extraWarnings, targeted for 2.5.20)
 # and DEPRECATED_LANGUAGE_VERSION against :parchment-coroutines's KOTLIN_2_2 pin for AGP 9.5.3.
 # Kept distinct from kotlinBom = "2.5.0" used by :sample.
-kotlin = "2.4.21"
-coroutinesStdlib = "2.2.21"
+kotlin = "2.5.0"
+coroutinesStdlib = "2.5.0"
 coroutines = "1.11.0"
 composeBom = "2026.12.00"
 androidxCore = "1.20.0"
@@ -39,7 +39,7 @@ paging = "3.3.6"
 espresso = "3.7.0"
 
 # Sample image loader (later Glide releases require API 23)
-glide = "5.0.7"
+glide = "5.0.10"
 kotlinBom = "2.5.0"
 
 # RecyclerView bridge, Compose host, and benchmark
