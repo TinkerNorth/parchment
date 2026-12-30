@@ -160,8 +160,29 @@ class NativeNavigationRestoreTest {
         }
     }
 
+    @Test
+    fun skippedPagerDoesNotReplayPageDownAtTheOldWidth() {
+        checkPageDown(LayoutDirection.Ltr, skip = true) { modifier, state, pages ->
+            LazyParchmentPager(modifier = modifier, state = state, overscrollEffect = null, content = pages)
+        }
+    }
+
+    @Test
+    fun skippedCarouselDoesNotReplayPageDownAtTheOldWidthInRtl() {
+        checkPageDown(LayoutDirection.Rtl, skip = true) { modifier, state, cards ->
+            LazyParchmentCarousel(
+                modifier = modifier,
+                state = state,
+                preset = ParchmentCarouselPreset.FULL_SCREEN,
+                overscrollEffect = null,
+                content = cards,
+            )
+        }
+    }
+
     private fun checkPageDown(
         direction: LayoutDirection,
+        skip: Boolean = false,
         surface: @Composable (Modifier, ParchmentState, ParchmentPatternScope.() -> Unit) -> Unit,
     ) {
         val expectedIndex = if (direction == LayoutDirection.Ltr) 3 else 1
@@ -174,6 +195,7 @@ class NativeNavigationRestoreTest {
                 view = LocalView.current
                 val resize =
                     Modifier.layout { measurable, constraints ->
+                        if (width == 0) return@layout layout(0, 0) {}
                         val child = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
                         layout(child.width, child.height) { child.place(0, 0) }
                     }
@@ -191,11 +213,21 @@ class NativeNavigationRestoreTest {
         assertTile(102)
         compose.runOnIdle {
             // The new width first reaches the controller during the key's synchronous measurement.
-            width = 80
+            width = if (skip) 0 else 80
             assertTrue(view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PAGE_DOWN)))
-            assertEquals(expectedIndex * 80L, state.scrollOffsetPixels)
+            assertEquals(if (skip) 320L else expectedIndex * 80L, state.scrollOffsetPixels)
         }
-        assertTile(keys[expectedIndex])
+        if (skip) {
+            compose.runOnIdle {
+                // A key passed to Foundation can execute asynchronously at the earlier width.
+                assertEquals(320L, state.scrollOffsetPixels)
+                width = 80
+            }
+            assertTile(102)
+            compose.runOnIdle { assertEquals(160L, state.scrollOffsetPixels) }
+        } else {
+            assertTile(keys[expectedIndex])
+        }
     }
 
     @Test

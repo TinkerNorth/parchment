@@ -106,6 +106,27 @@ internal class NavigationActionsTest {
     }
 
     @Test
+    fun pageKeysRequireMeasurementAndLeaveAcceptedPixelsAlone() {
+        val host = Host(Kind.PAGER)
+        try {
+            host.load(ids)
+            host.jump(12, 7)
+            host.defer = true
+            assertEquals(24f, host.state.dispatchRawDelta(24f), 0f)
+            assertFalse(host.key(KeyboardNav.NAV_ACTION_PAGE_FORWARD))
+            assertEquals(12L * host.size + 31L, host.state.scrollOffsetPixels)
+            host.size = 144
+            host.defer = false
+            host.measure()
+            host.assertEdge(12, 31)
+            assertTrue(host.key(KeyboardNav.NAV_ACTION_PAGE_BACKWARD))
+            host.assertEdge(11, 31)
+        } finally {
+            host.close()
+        }
+    }
+
+    @Test
     fun rejectedActionsPreserveTheAnchorAndCommandGeneration() {
         for (kind in Kind.entries) {
             Host(kind).use { host ->

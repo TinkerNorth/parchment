@@ -269,7 +269,8 @@ internal class SpatialScrollEngine(
             private set
         private var deferredPixels = 0L
         private var deferredFraction = 0.0
-        private var deferredGeneration = 0
+        var skippedKeys = 0
+            private set
         var measureCount = 0
             private set
 
@@ -290,7 +291,7 @@ internal class SpatialScrollEngine(
                     applyWithoutLayout()
                 } else if (host === engine.host && generation == state.scrollCommandGeneration) {
                     attached.forceRemeasure()
-                    // A host may defer layout. Only the last measured geometry can take this step.
+                    // Pixel input can use the last layout. A page key requires a measured viewport.
                     if (request != 0f && engine.viewportAvailable && state.targetResolver?.needsRemeasure == false) {
                         applyWithoutLayout()
                     }
@@ -307,6 +308,7 @@ internal class SpatialScrollEngine(
 
         // Retain subpixel motion without forcing layout. At a bound a data edit can reopen travel.
         private fun staysWithinPixel(delta: Float): Boolean {
+            if (pageStep) return false
             val movement = engine.fraction + delta
             val blocked = if (movement > 0.0) engine.offset == engine.maximum else engine.offset == 0L
             return blocked || movement.roundToLong() == 0L
@@ -316,7 +318,7 @@ internal class SpatialScrollEngine(
             measureCount++
             if (engine.deferredPageInput === this) {
                 engine.deferredPageInput = null
-                if (engine.pageOriginChanged && deferredGeneration == state.scrollCommandGeneration) {
+                if (engine.pageOriginChanged) {
                     restoreDeferredMovement()
                 }
             }
@@ -345,14 +347,23 @@ internal class SpatialScrollEngine(
         // The caller and observers receive this movement now. The reading anchor still
         // describes the last layout, so only a change of origin needs compensation.
         private fun applyWithoutLayout() {
+            if (pageStep) {
+                skippedKeys++
+                return
+            }
             val movement = applyMovement()
             if (consumed == 0f) return
-            val continuing = engine.deferredPageInput === this && deferredGeneration == generation
+            val continuing = engine.deferredPageInput === this
             deferredPixels = if (continuing) deferredPixels + movement else movement
             deferredFraction = engine.fraction
-            deferredGeneration = generation
             engine.deferredPageInput = this
             engine.pageOriginChanged = false
+        }
+
+        // A request can be rejected before it moves anything. An accepted jump
+        // replaces movement that is still waiting for its first layout.
+        fun discardDeferredMovement() {
+            if (engine.deferredPageInput === this) engine.deferredPageInput = null
         }
 
         private fun restoreDeferredMovement() {

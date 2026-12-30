@@ -249,6 +249,52 @@ internal class NavigationRestoreTest {
     }
 
     @Test
+    fun rejectedCommandsKeepDeferredMotionThroughAResize() {
+        val host = Host(Kind.PAGER)
+        try {
+            host.load(ids)
+            host.jump(12, 7)
+            host.defer = true
+            assertEquals(24.25f, host.state.dispatchRawDelta(24.25f), 0f)
+            runBlocking {
+                val result = host.state.revealItem(-1L, animate = false)
+                assertEquals(ParchmentScrollOutcome.TARGET_REMOVED, result)
+                assertEquals(-8f, host.state.dispatchRawDelta(-8f), 0f)
+                host.state.scroll(MutatePriority.UserInput) {
+                    val blocked = launch { host.state.scrollToItem(5) }
+                    blocked.join()
+                    assertTrue(blocked.isCancelled)
+                }
+            }
+            host.size = 144
+            host.load(moved)
+            host.assertEdge(16, 23)
+            assertEquals(0.25, host.state.scrollEngine.fraction, 0.0)
+        } finally {
+            host.close()
+        }
+    }
+
+    @Test
+    fun queuedJumpDiscardsEarlierDeferredMotionOnResize() {
+        val host = Host(Kind.PAGER)
+        try {
+            host.load(ids)
+            host.jump(12, 7)
+            host.defer = true
+            assertEquals(24.25f, host.state.dispatchRawDelta(24.25f), 0f)
+            host.rows = moved
+            host.jump(5, 3)
+            host.size = 144
+            host.measure()
+            host.assertEdge(5, 3)
+            assertEquals(0.0, host.state.scrollEngine.fraction, 0.0)
+        } finally {
+            host.close()
+        }
+    }
+
+    @Test
     fun aJumpAndAnEmptyResetEachDiscardDeferredMotion() {
         val host = Host(Kind.PAGER)
         try {

@@ -194,6 +194,7 @@ public class ParchmentState(
         pendingJumpIndex = -1
         pendingTarget = null
         if (target == null) {
+            targetResolver?.pageInput?.discardDeferredMovement()
             anchor = null
             pendingTarget = PendingScrollTarget(index, scrollOffset)
             firstVisibleItemIndex = index
