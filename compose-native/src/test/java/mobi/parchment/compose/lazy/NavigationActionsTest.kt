@@ -90,6 +90,22 @@ internal class NavigationActionsTest {
     }
 
     @Test
+    fun pageKeysUseTheViewportMeasuredDuringTheAction() {
+        Host(Kind.PAGER).use { host ->
+            host.load(ids)
+            host.jump(12, 7)
+            val initial = host.requests
+            host.size = 144
+            assertTrue(host.key(KeyboardNav.NAV_ACTION_PAGE_FORWARD))
+            host.assertEdge(13, 7)
+            host.size = 288
+            assertTrue(host.key(KeyboardNav.NAV_ACTION_PAGE_BACKWARD))
+            host.assertEdge(12, 7)
+            assertEquals(initial + 2, host.requests)
+        }
+    }
+
+    @Test
     fun rejectedActionsPreserveTheAnchorAndCommandGeneration() {
         for (kind in Kind.entries) {
             Host(kind).use { host ->

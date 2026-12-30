@@ -3,8 +3,11 @@
 
 package mobi.parchment.compose.lazy
 
+import android.view.KeyEvent
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -18,13 +21,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -34,6 +42,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -129,6 +138,64 @@ class NativeNavigationRestoreTest {
         assertTile(103, x = -120)
         move(keys, delta = 80f, expectedX = -40)
         assertTile(103, x = 120)
+    }
+
+    @Test
+    fun pagerUsesTheResizedWidthForPageDown() {
+        checkPageDown(LayoutDirection.Ltr) { modifier, state, pages ->
+            LazyParchmentPager(modifier = modifier, state = state, overscrollEffect = null, content = pages)
+        }
+    }
+
+    @Test
+    fun carouselUsesTheResizedWidthForPageDownInRtl() {
+        checkPageDown(LayoutDirection.Rtl) { modifier, state, cards ->
+            LazyParchmentCarousel(
+                modifier = modifier,
+                state = state,
+                preset = ParchmentCarouselPreset.FULL_SCREEN,
+                overscrollEffect = null,
+                content = cards,
+            )
+        }
+    }
+
+    private fun checkPageDown(
+        direction: LayoutDirection,
+        surface: @Composable (Modifier, ParchmentState, ParchmentPatternScope.() -> Unit) -> Unit,
+    ) {
+        val expectedIndex = if (direction == LayoutDirection.Ltr) 3 else 1
+        val state = ParchmentState(2)
+        val focus = FocusRequester()
+        var width by mutableIntStateOf(160)
+        lateinit var view: View
+        compose.setContent {
+            Viewport {
+                view = LocalView.current
+                val resize =
+                    Modifier.layout { measurable, constraints ->
+                        val child = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
+                        layout(child.width, child.height) { child.place(0, 0) }
+                    }
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    surface(resize, state) {
+                        items(keys, key = { it }) { key ->
+                            val target = if (key == 102L) Modifier.focusRequester(focus) else Modifier
+                            Tile(key, target.focusable())
+                        }
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { assertTrue(focus.requestFocus()) }
+        assertTile(102)
+        compose.runOnIdle {
+            // The new width first reaches the controller during the key's synchronous measurement.
+            width = 80
+            assertTrue(view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PAGE_DOWN)))
+            assertEquals(expectedIndex * 80L, state.scrollOffsetPixels)
+        }
+        assertTile(keys[expectedIndex])
     }
 
     @Test

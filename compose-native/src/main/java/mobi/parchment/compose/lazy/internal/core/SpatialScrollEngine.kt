@@ -19,6 +19,7 @@ import kotlinx.coroutines.Job
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
 import kotlin.math.roundToLong
+import kotlin.math.withSign
 
 private const val MIN_VELOCITY_DT_NANOS = 1_000_000L
 private const val NANOS_PER_SECOND = 1_000_000_000f
@@ -258,6 +259,7 @@ internal class SpatialScrollEngine(
     ) {
         private val engine = state.scrollEngine
         private var request = 0f
+        private var pageStep = false
         private var consumed = 0f
         private var generation = 0
         private var host: Remeasurement? = null
@@ -269,10 +271,12 @@ internal class SpatialScrollEngine(
         fun measure(
             attached: Remeasurement?,
             delta: Float,
+            byPage: Boolean,
         ): Float {
             if (attached == null || host != null || state.targetResolver?.viewportExtent == 0) return 0f
             host = attached
             request = delta
+            pageStep = byPage
             consumed = 0f
             pixels = 0L
             generation = state.scrollCommandGeneration
@@ -309,9 +313,11 @@ internal class SpatialScrollEngine(
         }
 
         private fun applyMovement(): Long {
-            val owner = host != null && host === engine.host && state.targetResolver?.pageInput === this
+            val resolver = state.targetResolver
+            val owner = host != null && host === engine.host && resolver?.pageInput === this
             if (!owner || generation != state.scrollCommandGeneration || request == 0f) return 0L
-            val delta = request
+            // A layout modifier can resize a page during this very measurement.
+            val delta = if (pageStep) resolver.viewportExtent.toFloat().withSign(request) else request
             request = 0f
             consumed =
                 engine.resolveMovement(delta) { next, movement, remainder, amount ->
@@ -399,10 +405,15 @@ internal class SpatialScrollEngine(
 
     @JvmField internal var observers: List<ScrollDeltaObserver> = emptyList()
 
-    fun consume(delta: Float): Float {
+    fun consume(delta: Float): Float = consume(delta, byPage = false)
+
+    fun consume(
+        delta: Float,
+        byPage: Boolean,
+    ): Float {
         val attached = if (viewportAvailable && delta.isFinite()) host else null
         val input = if (delta == 0f) null else state?.targetResolver?.pageInput
-        if (attached == null || input != null) return input?.measure(attached, delta) ?: 0f
+        if (attached == null || input != null) return input?.measure(attached, delta, byPage) ?: 0f
         // A layout callback can enter another scroll before this one returns.
         measurePublishedMotion()
         finishMotion { lastConsumedPixels = it }

@@ -136,12 +136,16 @@ internal val ParchmentSemantics.acceptsInput: Boolean
         scrollHostState.scrollMutations.interruptible &&
             (this !is ScrollTargetResolver || scrollHostState.targetResolver === this)
 
-internal fun ParchmentSemantics.scrollFromInput(delta: Float): Float {
+internal fun ParchmentSemantics.scrollFromInput(
+    delta: Float,
+    byPage: Boolean,
+): Float {
     val state = scrollHostState
-    val ready = acceptsInput && state.refreshForInput()
+    // Page keys already refreshed the surface before checking its directional bounds.
+    val ready = acceptsInput && (byPage || state.refreshForInput())
     val possible = if (delta > 0f) state.canScrollForward else state.canScrollBackward
     if (!ready || !possible || !acceptsInput) return 0f
-    return if (state.interruptForInput(jump = false) && acceptsInput) state.dispatchRawDelta(delta) else 0f
+    return if (state.interruptForInput(jump = false) && acceptsInput) state.scrollEngine.consume(delta, byPage) else 0f
 }
 
 internal object SemanticsCore {
@@ -213,7 +217,7 @@ internal object SemanticsCore {
                 layoutDirection,
             )
         val signed = if (effectiveReverse) -raw else raw
-        val consumed = surface.scrollFromInput(signed)
+        val consumed = surface.scrollFromInput(signed, byPage = false)
         return consumed != 0f
     }
 

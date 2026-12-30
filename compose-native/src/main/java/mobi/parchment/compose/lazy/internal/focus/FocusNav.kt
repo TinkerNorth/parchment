@@ -440,7 +440,7 @@ internal object KeyboardNav {
         val state = surface.scrollHostState
         val possible = if (signed > 0f) state.canScrollForward else state.canScrollBackward
         return if (possible) {
-            surface.scrollFromInput(signed) != 0f
+            surface.scrollFromInput(signed, byPage = true) != 0f
         } else {
             surface.maxScrollOffset > 0L && (state.canScrollForward || state.canScrollBackward)
         }
