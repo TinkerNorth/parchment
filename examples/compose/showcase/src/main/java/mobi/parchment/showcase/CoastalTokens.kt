@@ -297,12 +297,33 @@ private fun rememberCoastalColors(): CoastalColors {
             red = colorResource(R.color.coastal_atlas_red),
             legend = colorResource(R.color.coastal_atlas_legend),
         )
-    return remember(surfaces, ink, atlas) {
+    val semantic =
+        CoastalSemanticColors(
+            errorSurface = colorResource(R.color.coastal_error_surface),
+            errorInk = colorResource(R.color.coastal_error_ink),
+            likeSurface = colorResource(R.color.coastal_like_surface),
+            likeInk = colorResource(R.color.coastal_like_ink),
+            nopeSurface = colorResource(R.color.coastal_nope_surface),
+            nopeInk = colorResource(R.color.coastal_nope_ink),
+            superLikeSurface = colorResource(R.color.coastal_super_surface),
+            superLikeInk = colorResource(R.color.coastal_super_ink),
+            scrimBrush =
+                Brush.verticalGradient(
+                    colors =
+                        listOf(
+                            colorResource(R.color.coastal_scrim_top),
+                            colorResource(R.color.coastal_scrim_mid),
+                            colorResource(R.color.coastal_scrim_bottom),
+                        ),
+                ),
+            placeholderBrush = Brush.verticalGradient(colors = listOf(surfaces.outline, atlas.ink)),
+        )
+    return remember(surfaces, ink, atlas, semantic) {
         CoastalColors(
             surfaces = surfaces,
             ink = ink,
             atlas = atlas,
-            semantic = buildCoastalSemanticColors(surfaces.outline, atlas.ink),
+            semantic = semantic,
         )
     }
 }

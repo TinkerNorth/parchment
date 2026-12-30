@@ -20,8 +20,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.graphics.drawable.toDrawable
+import kotlin.math.roundToInt
 
-private const val VIEW_FOCUS_STROKE_DP: Int = 3
 private const val VIEW_FOCUS_SCALE: Float = 1.04f
 private const val VIEW_FOCUS_ANIM_MS: Long = 140L
 private const val VIEW_FOCUS_ELEVATION_DP: Int = 6
@@ -63,13 +63,16 @@ internal fun createCoastalFocusRingDrawable(
     context: Context,
     cornerDp: Int,
 ): StateListDrawable {
+    val resources = context.resources
+    val density = resources.displayMetrics.density
+    val strokeDp = (resources.getDimension(R.dimen.coastal_tv_focus_stroke) / density).roundToInt()
     val focused =
         createCoastalRoundedBackground(
             context = context,
             fillColor = COASTAL_FOCUS_HEX.toInt(),
             strokeColor = COASTAL_ACCENT_HEX.toInt(),
             cornerDp = cornerDp,
-            strokeDp = VIEW_FOCUS_STROKE_DP,
+            strokeDp = strokeDp,
         )
     val pressed =
         createCoastalRoundedBackground(
@@ -77,7 +80,7 @@ internal fun createCoastalFocusRingDrawable(
             fillColor = COASTAL_FOCUS_HEX.toInt(),
             strokeColor = COASTAL_GOLD_HEX.toInt(),
             cornerDp = cornerDp,
-            strokeDp = VIEW_FOCUS_STROKE_DP,
+            strokeDp = strokeDp,
         )
     return StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_pressed), pressed)
