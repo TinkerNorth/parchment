@@ -55,6 +55,22 @@ require both test methods to be active in their respective suites.
 | Paging and cancellation | [ScrollAwaitTest](../../coroutines/src/test/java/test/parchment/coroutines/ScrollAwaitTest.kt) checks how waits finish. [BoundedPagingLifecycleTest](../../checks/paging/src/test/java/test/parchment/paging/BoundedPagingLifecycleTest.kt) checks collection lifetime. | [PagingAnchorAndPlaybackIntegrationTest](../../checks/paging/src/test/java/test/parchment/paging/PagingAnchorAndPlaybackIntegrationTest.kt) runs the consumer and its adapter together on the JVM. |
 | Cost and telemetry | [AllocationWorkloadsTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/AllocationWorkloadsTest.kt) and [ReleaseSuiteTelemetryTest](../../benchmark/src/test/java/mobi/parchment/benchmark/ReleaseSuiteTelemetryTest.java) check the workloads and measurements. | Follow the [benchmark protocol](../../benchmark/README.md) for matched device captures. Preserve input order, hardware and compilation settings when comparing revisions. |
 
+## Check a one-frame jump
+
+First separate scrolling from the resize that follows it.
+[GridScrollEndTest](../../benchmark/src/phase14Test/java/mobi/parchment/benchmark/GridScrollEndTest.java)
+captures the last wide frame on Views.
+[BenchmarkSceneTest](../../examples/compose/benchmark-compose/src/test/java/mobi/parchment/benchmark/compose/BenchmarkSceneTest.kt)
+also checks the painted edge columns during the centered Compose resize.
+[NativeGalleryReflowTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeGalleryReflowTest.kt)
+compares individual tile bounds on Android before and after the append.
+
+For a jump requested while resolving a photo’s aspect ratio, follow
+[SpatialNestedScrollTest](../../library/src/test/java/mobi/parchment/widget/adapterview/SpatialNestedScrollTest.java)
+and [SpatialNavigationTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/SpatialNavigationTest.kt).
+For a page key received while a child has no measured width, start with
+[NativeNavigationRestoreTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeNavigationRestoreTest.kt).
+
 ## Extend the map
 
 - When a regression crosses layers, keep the smallest deterministic failing
