@@ -6,6 +6,7 @@ package mobi.parchment.compose
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Adapter
+import android.widget.AdapterView
 import android.widget.FrameLayout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ComposeViewContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.children
 import androidx.core.view.isNotEmpty
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -30,6 +32,7 @@ import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mobi.parchment.widget.adapterview.IncrementalAdapter
+import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.WorkingRangeSpec
@@ -293,6 +296,7 @@ class ComposeLifecycleHardeningTest {
             awaitCondition { pooledGrid.isNotEmpty() && !pooledGrid.isLayoutRequested }
             assertEquals(customSpec, pooledGrid.workingRangeSpec)
             assertEquals(120, pooledGrid.getChildAt(0).width)
+            assertGridSnapFromStart(pooledGrid, configured, expectedTop = 120)
 
             activeController.value = fresh
             reuseKey.intValue = 1
@@ -302,20 +306,35 @@ class ComposeLifecycleHardeningTest {
             assertEquals(120, pooledGrid.getChildAt(0).width)
             assertEquals(120, pooledGrid.getChildAt(1).left)
             assertEquals(0, pooledGrid.getChildAt(1).top)
+            assertGridSnapFromStart(pooledGrid, fresh, expectedTop = 240)
 
             activeController.value = configured
             reuseKey.intValue = 2
             awaitGridLanes(configured, pooledGrid, expectedLanes = 4)
+            assertSame(pooledGrid, screen.findFirstHostView<GridView<*>>())
             assertEquals(customSpec, pooledGrid.workingRangeSpec)
             assertEquals(120, pooledGrid.getChildAt(0).width)
+            assertGridSnapFromStart(pooledGrid, configured, expectedTop = 120)
             screen.setContentView(View(screen))
         }
+
+    private suspend fun assertGridSnapFromStart(
+        grid: GridView<*>,
+        controller: ParchmentGridController,
+        expectedTop: Int,
+    ) {
+        // From the first page, onScreen reveals the target at the bottom edge.
+        val itemId = grid.getItemIdAtPosition(12)
+        assertTrue(controller.lastVisiblePosition < 12)
+        assertEquals(Outcome.COMPLETED, controller.smoothScrollToItemId(itemId))
+        assertEquals(expectedTop, grid.rowForId(itemId).top)
+    }
 
     private fun configuredGridController(spec: WorkingRangeSpec): ParchmentGridController =
         ParchmentGridController(ShelfStateStore()).apply {
             minLaneSizePx = 60
             spanSizeLookup = TwoSpanLookup()
-            snapAlignment = SnapAlignment(0.5, 0.5)
+            snapAlignment = SnapAlignment.CENTER
             prefetchConfig = ParchmentHostPrefetchConfig(itemPrefetchCount = 1, workingRangeSpec = spec)
         }
 
@@ -354,13 +373,13 @@ class ComposeLifecycleHardeningTest {
     }
 
     @Test
-    fun listControllerPersistsFollowTailAcrossReattachAndOnResetClearsView() =
+    fun listControllerPersistsFollowTailAndSnapAcrossDetachAndOnResetClearsView() =
         onMainScreen { screen ->
             val rows = AppendableRows(initialCount = 10)
             val customSpec = WorkingRangeSpec.Builder().preloadLeadingScreens(1.5f).build()
             val configured = ParchmentListController(ShelfStateStore())
             configured.followTailThresholdPx = 48
-            configured.snapAlignment = SnapAlignment(0.5, 0.5)
+            configured.snapAlignment = SnapAlignment.CENTER
             configured.prefetchConfig =
                 ParchmentHostPrefetchConfig(itemPrefetchCount = 1, workingRangeSpec = customSpec)
             val fresh = ParchmentListController(ShelfStateStore())
@@ -386,11 +405,11 @@ class ComposeLifecycleHardeningTest {
             awaitCondition { configured.lastVisiblePosition == 9 }
             rows.append(2)
             awaitCondition { configured.lastVisiblePosition == 11 }
+            assertSnapFromTail(pooledList, configured, expectedTop = 120)
 
             activeController.value = fresh
             reuseKey.intValue = 1
-            awaitCondition { fresh.isAttached && pooledList.isNotEmpty() && !pooledList.isLayoutRequested }
-            assertSame(pooledList, screen.findFirstHostView<ListView<*>>())
+            assertSame(pooledList, awaitReadyList(screen, fresh))
             assertEquals(WorkingRangeSpec.DEFAULT, pooledList.workingRangeSpec)
             assertTrue(fresh.scrollByPixels(10_000) >= 0)
             awaitCondition { fresh.lastVisiblePosition == 11 }
@@ -398,16 +417,37 @@ class ComposeLifecycleHardeningTest {
             awaitFrame()
             awaitCondition { !pooledList.isLayoutRequested }
             assertEquals("onReset must clear followTailThreshold on pooled list", 11, fresh.lastVisiblePosition)
+            assertSnapFromTail(pooledList, fresh, expectedTop = 0)
 
             activeController.value = configured
             reuseKey.intValue = 2
-            awaitCondition { configured.isAttached && pooledList.isNotEmpty() && !pooledList.isLayoutRequested }
+            assertSame(pooledList, awaitReadyList(screen, configured))
             assertEquals(customSpec, pooledList.workingRangeSpec)
             assertTrue(configured.scrollByPixels(10_000) >= 0)
             awaitCondition { configured.lastVisiblePosition == 13 }
             rows.append(2)
             awaitCondition { configured.lastVisiblePosition == 15 }
+            assertSnapFromTail(pooledList, configured, expectedTop = 120)
             screen.setContentView(View(screen))
+        }
+
+    private suspend fun assertSnapFromTail(
+        list: ListView<*>,
+        controller: ParchmentListController,
+        expectedTop: Int,
+    ) {
+        // From the tail, onScreen reveals the target at the top edge.
+        // CENTER puts the 80 px row in the middle of the 320 px viewport.
+        val itemId = list.getItemIdAtPosition(5)
+        assertTrue(controller.firstVisiblePosition > 5)
+        assertEquals(Outcome.COMPLETED, controller.smoothScrollToItemId(itemId))
+        assertEquals(expectedTop, list.rowForId(itemId).top)
+    }
+
+    private fun AdapterView<*>.rowForId(itemId: Long): View =
+        children.single { child ->
+            val position = getPositionForView(child)
+            getItemIdAtPosition(position) == itemId
         }
 
     private suspend fun awaitReadyList(
@@ -461,9 +501,9 @@ class ComposeLifecycleHardeningTest {
 
         override fun hasStableIds(): Boolean = true
 
-        override fun getItem(position: Int): Long = position.toLong()
+        override fun getItem(position: Int): Long = getItemId(position)
 
-        override fun getItemId(position: Int): Long = position.toLong()
+        override fun getItemId(position: Int): Long = 1_000L + position
 
         override fun getView(
             position: Int,
