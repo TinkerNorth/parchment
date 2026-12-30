@@ -12,8 +12,8 @@ python3 -Bu checks/upgrade/check.py --serial emulator-5554
 Use a disposable test emulator. Pass `--serial` once per target. The check installs
 each APK, runs the activity and removes its own fixture. It refuses to replace an
 existing fixture. Omitting `--serial` builds all 34 APKs and runs the host tests only.
-`--offline` selects cached Gradle dependencies. Robolectric also needs its three
-Android runtime images available locally when disconnected. Online Gradle invocations
+`--offline` selects cached Gradle dependencies. Robolectric also needs its
+API 24, 35, 36 and 37 runtime images available locally when disconnected. Online Gradle invocations
 retry boundedly (up to five attempts with bounded 30 s / 60 s backoff) when Maven Central
 returns HTTP 429.
 
@@ -48,6 +48,12 @@ and `3.1.0`
 `parchment-layout-compiler` `db3d69dc10845539ae70d92be639e46a24ab32758a0ae250850dfd0d262af5ae`).
 Keep these baselines fixed when changing a release version. Add a separate baseline
 intentionally if the supported upgrade policy changes.
+
+Each control runs the [frame delivery and cache tests](../../benchmark/README.md#when-a-frame-report-is-complete)
+on API 36 against its verified core AAR. The Android host build runs the same ten
+cases with the current library. Historical results go to
+`benchmark/build/upgrade/<track>` to preserve the full host reports. Each control
+requires a fresh report from both suites with every expected case passing.
 
 The candidate comes from all four modules' local Maven tasks in an isolated temporary
 repository. It uses POM resolution and the exact publication candidate from
