@@ -14,6 +14,20 @@ import time
 
 from scroll_benchmark import Device, PACKAGE, check_motion
 
+FAILURES = ("missing FrameMetrics for draw", "missing actual presentation for token",
+            "missing display frame for hold classification", "frame reports", "independent move count",
+            "post-slop movement", "unattributed geometry", "dense final offset", "missing presented final offset",
+            "final offset predates the last changing MOVE", "final offset presented after pointer up",
+            "missing changing MotionEvent", "jump ordinals or labels",
+            "layout cache accounting", "layout cache capacity", "updates or displacement",
+            "payload bind", "independent gesture")
+
+
+def phase_failure(detail):
+    """Keep only known categories from live errors or archived failure descriptions."""
+    return next((failure for failure in FAILURES if detail == failure or
+                 detail.startswith((failure + " ", failure + ": "))), "trial error")
+
 
 def presentations(text):
     buffers = {}
@@ -321,7 +335,7 @@ def main():
                             captured = directory / "trial.json"
                             if captured.is_file():
                                 row = json.loads(captured.read_text())
-                            reasons.append(f"{build}/{engine}: {exc}")
+                            reasons.append(f"{build}/{engine}: {phase_failure(str(exc))}")
                     row.update(engine=engine, workload=workload, build=build, iteration=iteration,
                                order=order, apk_sha256=hashes[build], fingerprint=fingerprint,
                                producer_gap_ms=args.gap_ms if workload == "systemDrag" else None)

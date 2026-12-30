@@ -11,7 +11,7 @@ import subprocess
 import time
 import uuid
 
-from scroll_benchmark import Device, PACKAGE, check_motion
+from scroll_benchmark import Device, PACKAGE, TrialError, check_motion, check_trial_failure, trial_error
 
 DISPLAY_DELAY_SECONDS = 0.85
 
@@ -47,40 +47,51 @@ def sample(device, scene, engine, trial_id):
     row = {'scene': scene, 'engine': engine, 'trial_id': trial_id}
     try:
         device.run('shell', 'am', 'force-stop', PACKAGE)
-        row['launch'] = device.run('shell', 'am', 'start', '-W', '-n', PACKAGE + '/.BenchmarkActivity',
-                                   '--es', 'engine', engine, '--es', 'workload', 'steady', '--es',
-                                   'token', trial_id, '--ez', 'pattern', str(scene == 'carousel').lower())
+        launch = device.run('shell', 'am', 'start', '-W', '-n', PACKAGE + '/.BenchmarkActivity',
+                            '--es', 'engine', engine, '--es', 'workload', 'steady', '--es',
+                            'token', trial_id, '--ez', 'pattern', str(scene == 'carousel').lower())
         launch_return = time.monotonic()
         time.sleep(DISPLAY_DELAY_SECONDS)
         row['dump_start_after_launch_ms'] = round((time.monotonic() - launch_return) * 1000)
-        row['meminfo'] = device.run('shell', 'dumpsys', 'meminfo', '--local', '-s', PACKAGE)
+        meminfo = device.run('shell', 'dumpsys', 'meminfo', '--local', '-s', PACKAGE)
         row['dump_end_after_launch_ms'] = round((time.monotonic() - launch_return) * 1000)
-        row.update(parse_meminfo(row['meminfo']))
-        if 'Status: ok' not in row['launch'] or 'LaunchState: COLD' not in row['launch']:
-            raise ValueError('Expected a cold activity launch')
+        # Failed captures are saved too. Validate each report before adding its raw output.
+        row.update(parse_meminfo(meminfo))
+        row['meminfo'] = meminfo
+        lines = launch.splitlines()
+        statuses = [line for line in lines if line.startswith('Status:')]
+        states = [line for line in lines if line.startswith('LaunchState:')]
+        if statuses != ['Status: ok'] or states != ['LaunchState: COLD']:
+            raise TrialError('Expected a cold activity launch')
+        row['launch'] = launch
         marker = 'RESULT ' + trial_id + ' '
         deadline = time.monotonic() + 30
         first_log = True
         while time.monotonic() < deadline:
-            log = device.run('logcat', '-d', '--pid', str(row['pid']), '-s', 'ParchmentBench')
-            if 'FAILED ' + trial_id in log:
-                raise ValueError(log[log.index('FAILED ' + trial_id):])
-            if marker in log:
-                row['trial'] = json.loads(log.split(marker, 1)[1].splitlines()[0])
-                if first_log:
-                    raise ValueError('Activity already finished when snapshot was checked')
-                trial = row['trial']
+            log = device.run('logcat', '-d', '-v', 'raw', '--pid', str(row['pid']), '-s', 'ParchmentBench')
+            lines = log.splitlines()
+            for line in lines:
+                check_trial_failure(line, trial_id)
+            result = next((line for line in lines if line.startswith(marker)), None)
+            if result is not None:
+                trial = json.loads(result[len(marker):])
                 if (trial['scene'], trial['engine'], trial['workload']) != (scene, engine, 'steady'):
-                    raise ValueError('Wrong workload reported')
+                    raise TrialError('Wrong workload reported')
+                row['trial'] = trial
+                if first_log:
+                    raise TrialError('Activity already finished when snapshot was checked')
                 failures = check_motion(trial)
                 if failures:
-                    raise ValueError('Unexpected motion: ' + ', '.join(failures))
+                    raise TrialError('Unexpected motion: ' + ', '.join(failures))
                 return row
             first_log = False
             time.sleep(.15)
-        raise ValueError('Timed out waiting for the captured process to finish its workload')
-    except (ValueError, KeyError, subprocess.SubprocessError) as failure:
-        row['error'] = str(failure)
+        raise TrialError('Timed out waiting for the captured process to finish its workload')
+    except (ValueError, TypeError, KeyError):
+        row['error'] = 'Invalid benchmark result or memory report'
+        return row
+    except (RuntimeError, subprocess.SubprocessError) as failure:
+        row['error'] = trial_error(failure)
         return row
 
 
@@ -149,7 +160,7 @@ def main():
         device.run('install', '-r', str(args.apk))
         compilation = device.run('shell', 'cmd', 'package', 'compile', '-f', '-m', 'speed', PACKAGE)
         if compilation != 'Success':
-            raise RuntimeError('Precompilation failed: ' + compilation)
+            raise RuntimeError('Precompilation failed')
         metadata = dict(label=args.label, serial=args.serial,
                         apk_sha256=hashlib.sha256(args.apk.read_bytes()).hexdigest(),
                         fingerprint=device.run('shell', 'getprop', 'ro.build.fingerprint'),

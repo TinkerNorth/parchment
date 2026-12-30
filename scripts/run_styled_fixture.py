@@ -4,6 +4,7 @@
 import importlib.util
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 
 
@@ -22,8 +23,16 @@ def main():
 
     if Path(original.__file__).resolve() != runner.with_name("scroll_benchmark.py"):
         raise SystemExit("The original styled comparison module must accompany its runner")
-    # Preserve the fixture's check_motion, compare, validation, arm order and retries.
-    original.Device = live.Device
+    # The old runners write exception messages and adb stderr into their results.
+    # Keep their comparison, validation, arm order and retries intact.
+    class FixtureDevice(live.Device):
+        def trial(self, *args, **kwargs):
+            try:
+                return super().trial(*args, **kwargs)
+            except (RuntimeError, subprocess.SubprocessError) as failure:
+                raise live.TrialError(live.trial_error(failure)) from None
+
+    original.Device = FixtureDevice
     sys.argv = [str(runner), *sys.argv[2:]]
     if runner == Path(original.__file__).resolve():
         return original.main()

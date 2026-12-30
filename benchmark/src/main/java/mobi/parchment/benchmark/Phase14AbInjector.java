@@ -6,7 +6,6 @@ package mobi.parchment.benchmark;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.os.Bundle;
-import android.util.Log;
 
 public final class Phase14AbInjector extends Instrumentation {
     private Bundle mArguments;
@@ -25,9 +24,10 @@ public final class Phase14AbInjector extends Instrumentation {
             Phase14AbBridge.runInstrumentation(this, mArguments);
             finish(Activity.RESULT_OK, result);
         } catch (final RuntimeException failure) {
-            final String token = mArguments == null ? "" : mArguments.getString("token", "");
-            Log.e("ParchmentBench", "FAILED " + token, failure);
-            result.putString("error", failure.toString());
+            TrialLog.failed(
+                    mArguments == null ? null : mArguments.getString("token"),
+                    TrialLog.Stage.INJECT);
+            result.putString("error", "Phase 14 instrumentation failed");
             finish(Activity.RESULT_CANCELED, result);
         }
     }

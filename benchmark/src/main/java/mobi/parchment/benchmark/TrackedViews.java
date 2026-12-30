@@ -23,6 +23,7 @@ import mobi.parchment.widget.adapterview.ChildTouchGestureListener;
 import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroup;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+import mobi.parchment.widget.adapterview.gridview.GridLayoutManager;
 import mobi.parchment.widget.adapterview.gridview.GridView;
 import mobi.parchment.widget.adapterview.gridview.Group;
 import mobi.parchment.widget.adapterview.listview.ListView;
@@ -84,6 +85,7 @@ public final class TrackedViews {
     }
 
     public static final class TrackedGridView extends GridView<BaseAdapter> {
+        GridLayoutManager mGridLayout;
         AdapterViewManager mRecycler;
         ChildTouchGestureListener mController;
         private SuiteCounters mCounters;
@@ -118,6 +120,7 @@ public final class TrackedViews {
                 final Drawable divider,
                 final int size) {
             mRecycler = views;
+            mGridLayout = (GridLayoutManager) manager;
             final AdapterViewInitializer<Group> initializer =
                     super.createAdapterViewInitializer(
                             context, pager, views, manager, vertical, divider, size);

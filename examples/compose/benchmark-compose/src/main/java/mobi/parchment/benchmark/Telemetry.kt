@@ -33,7 +33,7 @@ internal fun telemetry(
     json.put("scenario", trial.workload.id)
     json.put("arm", trial.arm)
     json.put("engine", "compose-native")
-    json.put("trialId", trial.token)
+    json.put("trialId", trial.trialId)
     json.put("artifactTrack", "candidate")
     json.put("block", trial.block)
     json.put("orderIndex", trial.orderIndex)
@@ -76,7 +76,7 @@ internal class Telemetry(
     }
 
     fun start(timestamp: Long) {
-        Log.i(TAG, "BENCH32_ACTIVE ${trial.token}")
+        Log.i(TAG, "BENCH32_ACTIVE ${trial.trialId}")
         start = timestamp
         allocatedBefore = BenchmarkTelemetry.currentAllocatedBytes(environment)
     }
@@ -96,7 +96,7 @@ internal class Telemetry(
             collector.writeIntervalMetrics(result, window.name, window.starts, window.ends, window.count)
         }
         driver.report(result)
-        Log.i(TAG, "BENCH32_RESULT ${trial.token} $result")
+        Log.i(TAG, "BENCH32_RESULT ${trial.trialId} $result")
     }
 
     private fun appendEnvironment(json: JSONObject) {

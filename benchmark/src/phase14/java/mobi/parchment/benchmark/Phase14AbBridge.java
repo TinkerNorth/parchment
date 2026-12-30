@@ -24,7 +24,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 final class Phase14AbBridge {
-    static final String TAG = "ParchmentBench";
+    static final String TAG = TrialLog.TAG;
     static final String RESULT_PREFIX = "PHASE14_RESULT ";
     static final String ACTIVE_PREFIX = "PHASE14_ACTIVE ";
     static final int SCHEMA_VERSION = 1;
@@ -80,7 +80,7 @@ final class Phase14AbBridge {
         final String mArm;
         final boolean mTreatment;
         final boolean mViewsTrial;
-        final String mToken;
+        final String mTrialId;
         final int mBlock;
         final int mOrderIndex;
         final boolean mWarmup;
@@ -88,21 +88,18 @@ final class Phase14AbBridge {
         TrialSpec(
                 final String scenario,
                 final String arm,
-                final String token,
+                final String trialId,
                 final int block,
                 final int orderIndex,
                 final boolean warmup) {
             mViewsTrial = ViewsWorkload.supports(scenario);
             if (mViewsTrial) {
-                ViewsWorkload.validate(scenario, arm, token, block);
+                ViewsWorkload.validate(scenario, arm, block);
             } else if (scenario == null || !SUPPORTED_SCENARIOS.contains(scenario)) {
                 throw new IllegalArgumentException("Unsupported Phase 14 scenario: " + scenario);
             } else if (!ARM_CONTROL.equals(arm) && !ARM_TREATMENT.equals(arm)) {
                 throw new IllegalArgumentException(
                         "Unsupported Phase 14 arm (expected control|treatment): " + arm);
-            }
-            if (token == null || token.isEmpty()) {
-                throw new IllegalArgumentException("Phase 14 trial token is required");
             }
             if (orderIndex < 0) {
                 throw new IllegalArgumentException(
@@ -111,7 +108,7 @@ final class Phase14AbBridge {
             mScenario = scenario;
             mArm = arm;
             mTreatment = ARM_TREATMENT.equals(arm);
-            mToken = token;
+            mTrialId = TrialLog.requireTrialId(trialId);
             mBlock = block;
             mOrderIndex = orderIndex;
             mWarmup = warmup;
@@ -123,7 +120,7 @@ final class Phase14AbBridge {
             }
             final String scenario = intent.getStringExtra("scenario");
             final String arm = intent.getStringExtra("arm");
-            final String token = intent.getStringExtra("token");
+            final String trialId = intent.getStringExtra("token");
             if (ViewsWorkload.supports(scenario)) {
                 final int block = intent.hasExtra("block") ? intent.getIntExtra("block", -1) : 0;
                 final int order =
@@ -132,12 +129,12 @@ final class Phase14AbBridge {
                 if (intent.hasExtra("warmup") && warmup != intent.getBooleanExtra("warmup", true)) {
                     throw new IllegalArgumentException("Invalid warmup flag");
                 }
-                return new TrialSpec(scenario, arm, token, block, order, warmup);
+                return new TrialSpec(scenario, arm, trialId, block, order, warmup);
             }
             final int block = readIntExtra(intent, "block", 0);
             final int orderIndex = readIntExtra(intent, "order_index", 0);
             final boolean warmup = readBooleanExtra(intent, "warmup", false);
-            return new TrialSpec(scenario, arm, token, block, orderIndex, warmup);
+            return new TrialSpec(scenario, arm, trialId, block, orderIndex, warmup);
         }
 
         static TrialSpec fromBundle(final Bundle args) {
@@ -146,11 +143,11 @@ final class Phase14AbBridge {
             }
             final String scenario = args.getString("scenario");
             final String arm = args.getString("arm");
-            final String token = args.getString("token");
+            final String trialId = args.getString("token");
             final int block = parseIntArg(args.getString("block", "0"), "block");
             final int orderIndex = parseIntArg(args.getString("order_index", "0"), "order_index");
             final boolean warmup = Boolean.parseBoolean(args.getString("warmup", "false"));
-            return new TrialSpec(scenario, arm, token, block, orderIndex, warmup);
+            return new TrialSpec(scenario, arm, trialId, block, orderIndex, warmup);
         }
 
         private static int readIntExtra(
@@ -186,13 +183,8 @@ final class Phase14AbBridge {
         }
     }
 
-    static Object onCreate(final Phase14AbActivity activity, final Bundle savedInstanceState) {
+    static Object onCreate(final Phase14AbActivity activity) {
         final Intent intent = activity.getIntent();
-        final String rawToken = intent == null ? "" : intent.getStringExtra("token");
-        final String safeToken =
-                rawToken == null || rawToken.indexOf('\n') >= 0 || rawToken.indexOf('\r') >= 0
-                        ? ""
-                        : rawToken;
         try {
             final TrialSpec spec = TrialSpec.fromIntent(intent);
             final Scenario scenario = createScenario(spec);
@@ -205,7 +197,8 @@ final class Phase14AbBridge {
                 throw failure;
             }
         } catch (final RuntimeException failure) {
-            Log.e(TAG, "FAILED " + safeToken + " " + failure, failure);
+            TrialLog.failed(
+                    intent == null ? null : intent.getStringExtra("token"), TrialLog.Stage.SETUP);
             if (!activity.isFinishing() && !activity.isDestroyed()) {
                 activity.finish();
             }
@@ -213,7 +206,7 @@ final class Phase14AbBridge {
         }
     }
 
-    static void onDestroy(final Phase14AbActivity activity, final Object rawSession) {
+    static void onDestroy(final Object rawSession) {
         if (rawSession instanceof Session) {
             ((Session) rawSession).destroy();
         }
@@ -234,7 +227,7 @@ final class Phase14AbBridge {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         intent.putExtra("scenario", spec.mScenario);
         intent.putExtra("arm", spec.mArm);
-        intent.putExtra("token", spec.mToken);
+        intent.putExtra("token", spec.mTrialId);
         intent.putExtra("block", spec.mBlock);
         intent.putExtra("order_index", spec.mOrderIndex);
         intent.putExtra("warmup", spec.mWarmup);
@@ -413,7 +406,7 @@ final class Phase14AbBridge {
         }
 
         void emitActiveMarker() {
-            Log.i(TAG, (mSpec.mViewsTrial ? "BENCH32_ACTIVE " : ACTIVE_PREFIX) + mSpec.mToken);
+            Log.i(TAG, (mSpec.mViewsTrial ? "BENCH32_ACTIVE " : ACTIVE_PREFIX) + mSpec.mTrialId);
         }
 
         void completeMeasurement(final long endVsyncNanos, final ScenarioOutcome outcome) {
@@ -450,7 +443,7 @@ final class Phase14AbBridge {
             mFailure = error;
             stopFrameLoop();
             mFrameCollector.detach(mActivity.getWindow());
-            Log.e(TAG, "FAILED " + mSpec.mToken + " " + error, error);
+            TrialLog.failed(mSpec.mTrialId, TrialLog.Stage.FRAME);
             mInputReadyLatch.countDown();
             mDoneLatch.countDown();
             if (!mActivity.isFinishing() && !mActivity.isDestroyed()) {
@@ -484,7 +477,7 @@ final class Phase14AbBridge {
                 final JSONObject json = buildResultJson(allocatedDelta, outcome);
                 outcome.cleanup();
                 final String prefix = mSpec.mViewsTrial ? "BENCH32_RESULT " : RESULT_PREFIX;
-                Log.i(TAG, prefix + mSpec.mToken + " " + json);
+                Log.i(TAG, prefix + mSpec.mTrialId + " " + json);
                 mDoneLatch.countDown();
                 if (!mActivity.isFinishing() && !mActivity.isDestroyed()) {
                     mActivity.finish();
@@ -492,7 +485,7 @@ final class Phase14AbBridge {
             } catch (final JSONException | RuntimeException failure) {
                 outcome.cleanup();
                 mFailure = failure;
-                Log.e(TAG, "FAILED " + mSpec.mToken + " " + failure, failure);
+                TrialLog.failed(mSpec.mTrialId, TrialLog.Stage.REPORT);
                 mDoneLatch.countDown();
                 if (!mActivity.isFinishing() && !mActivity.isDestroyed()) {
                     mActivity.finish();
@@ -513,7 +506,7 @@ final class Phase14AbBridge {
             json.put("schemaVersion", mSpec.mViewsTrial ? 2 : SCHEMA_VERSION);
             json.put("scenario", mSpec.mScenario);
             json.put("arm", mSpec.mArm);
-            json.put("trialId", mSpec.mToken);
+            json.put("trialId", mSpec.mTrialId);
             json.put("block", mSpec.mBlock);
             json.put("orderIndex", mSpec.mOrderIndex);
             json.put("warmup", mSpec.mWarmup);
@@ -550,8 +543,7 @@ final class Phase14AbBridge {
             if (!mFinished && mFailure == null) {
                 mFailure =
                         new IllegalStateException(
-                                "Phase14AbActivity destroyed before completing trial "
-                                        + mSpec.mToken);
+                                "Phase14AbActivity destroyed before completing trial");
             }
             mInputReadyLatch.countDown();
             mDoneLatch.countDown();

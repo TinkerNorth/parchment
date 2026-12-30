@@ -8,7 +8,7 @@ interface SuiteSession {
 
     boolean isMeasuring();
 
-    boolean step(long frameTimeNanos);
+    boolean step();
 
     SuiteFixtures.WorkloadOutcome finish();
 }

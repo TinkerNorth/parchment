@@ -69,7 +69,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     private int mPrefetchCount;
     private String mCase;
     private String mEngine;
-    private String mToken;
+    private String mTrialId;
     private int mStep;
     private long mStart;
     private long mEnd;
@@ -86,14 +86,27 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     @Override
     protected void onCreate(final Bundle saved) {
         super.onCreate(saved);
-        if (getIntent().getBooleanExtra("suite_mode", false)) {
-            startSuiteMode();
-            return;
+        try {
+            mTrialId = TrialLog.requireTrialId(getIntent().getStringExtra("token"));
+            if (getIntent().getBooleanExtra("suite_mode", false)) {
+                startSuiteMode();
+            } else {
+                startScrollMode();
+            }
+        } catch (final RuntimeException failure) {
+            mSuiteSession = null;
+            TrialLog.failed(mTrialId, TrialLog.Stage.SETUP);
+            finish();
         }
+    }
+
+    private void startScrollMode() {
         final boolean pattern = getIntent().getBooleanExtra("pattern", false);
         mCase = getIntent().getStringExtra("workload");
         mEngine = getIntent().getStringExtra("engine");
-        mToken = getIntent().getStringExtra("token");
+        if (mCase == null || mEngine == null) {
+            throw new IllegalArgumentException("Missing workload or engine");
+        }
         mFlingVelocity = getMatchedFlingVelocity();
         final Cards cards = new Cards(pattern);
         mCacheSize = getIntent().getIntExtra("cache_size", BenchmarkAdapter.DEFAULT_CACHE_SIZE);
@@ -166,8 +179,10 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                 return new PageSurface(this, cards);
             case "recycler":
                 return new Surface.AndroidX(this, cards);
-            default:
+            case "parchment":
                 return new Surface.Parchment(this, cards, mCacheSize, mPrefetchCount);
+            default:
+                throw new IllegalArgumentException("Unknown engine");
         }
     }
 
@@ -275,7 +290,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
             mStep++;
             next();
         } catch (final RuntimeException failure) {
-            Log.e(TAG, "FAILED " + mToken, failure);
+            TrialLog.failed(mTrialId, TrialLog.Stage.FRAME);
             finish();
         }
     }
@@ -343,7 +358,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                 }
                 return MOVE_FRAMES;
             default:
-                throw new IllegalArgumentException("Unknown workload " + mCase);
+                throw new IllegalArgumentException("Unknown workload");
         }
     }
 
@@ -383,8 +398,8 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         try {
             mFrames.report(result, mStart, mEnd);
             if (mProbe != null) {
-                mProbe.log(mToken);
-                mFrames.logPhases(mToken, mStart, mEnd);
+                mProbe.log(mTrialId);
+                mFrames.logPhases(mTrialId, mStart, mEnd);
                 final long before = System.nanoTime();
                 final long boot = SystemClock.elapsedRealtimeNanos();
                 final long after = System.nanoTime();
@@ -436,9 +451,9 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
             result.put("refresh_hz", mSurface.view().getDisplay().getRefreshRate());
             result.put("elapsed_ms", (mEnd - mStart) / 1000000.0);
             result.put("updates", mChanges);
-            Log.i(TAG, "RESULT " + mToken + " " + result);
+            Log.i(TAG, "RESULT " + mTrialId + " " + result);
         } catch (final JSONException | RuntimeException failure) {
-            Log.e(TAG, "FAILED " + mToken, failure);
+            TrialLog.failed(mTrialId, TrialLog.Stage.REPORT);
         }
         mInputDone.countDown();
         finish();
@@ -503,63 +518,60 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     }
 
     private void startSuiteMode() {
-        mToken = getIntent().getStringExtra("token");
-        try {
-            final String engineId = getIntent().getStringExtra("engine");
-            final String workloadId = getIntent().getStringExtra("workload");
-            final String profileId = getIntent().getStringExtra("content_profile");
-            final String directionId = getIntent().getStringExtra("layout_direction");
-            final float fontScale =
-                    getIntent().getFloatExtra("font_scale", ReleaseSuiteConfig.DEFAULT_FONT_SCALE);
-            final String runKindId = getIntent().getStringExtra("run_kind");
-            final int iteration = getIntent().getIntExtra("iteration", 0);
-            final int orderIndex = getIntent().getIntExtra("order_index", 0);
-            final int cacheSize =
-                    getIntent().getIntExtra("cache_size", ReleaseSuiteConfig.DEFAULT_CACHE_SIZE);
-            final int prefetchCount =
-                    getIntent()
-                            .getIntExtra(
-                                    "prefetch_count", ReleaseSuiteConfig.DEFAULT_PREFETCH_COUNT);
-            final String motionMode = getIntent().getStringExtra("motion_mode");
-            final ReleaseSuiteConfig.Builder builder =
-                    ReleaseSuiteConfig.builder(
-                                    ReleaseSuiteConfig.Workload.fromId(workloadId),
-                                    ReleaseSuiteConfig.Engine.fromId(engineId))
-                            .contentProfile(ReleaseSuiteConfig.ContentProfile.fromId(profileId))
-                            .direction(ReleaseSuiteConfig.Direction.fromId(directionId))
-                            .fontScale(fontScale)
-                            .runKind(ReleaseSuiteConfig.RunKind.fromId(runKindId))
-                            .iteration(iteration)
-                            .orderIndex(orderIndex)
-                            .cacheSize(cacheSize)
-                            .prefetchCount(prefetchCount);
-            if (motionMode != null && !motionMode.isEmpty()) {
-                builder.motionMode(motionMode);
+        final String engineId = getIntent().getStringExtra("engine");
+        final String workloadId = getIntent().getStringExtra("workload");
+        final String profileId = getIntent().getStringExtra("content_profile");
+        final String directionId = getIntent().getStringExtra("layout_direction");
+        final float fontScale =
+                getIntent().getFloatExtra("font_scale", ReleaseSuiteConfig.DEFAULT_FONT_SCALE);
+        final String runKindId = getIntent().getStringExtra("run_kind");
+        final int iteration = getIntent().getIntExtra("iteration", 0);
+        final int orderIndex = getIntent().getIntExtra("order_index", 0);
+        final int cacheSize =
+                getIntent().getIntExtra("cache_size", ReleaseSuiteConfig.DEFAULT_CACHE_SIZE);
+        final int prefetchCount =
+                getIntent()
+                        .getIntExtra("prefetch_count", ReleaseSuiteConfig.DEFAULT_PREFETCH_COUNT);
+        final String motionMode = getIntent().getStringExtra("motion_mode");
+        final ReleaseSuiteConfig.Builder builder =
+                ReleaseSuiteConfig.builder(
+                                ReleaseSuiteConfig.Workload.fromId(workloadId),
+                                ReleaseSuiteConfig.Engine.fromId(engineId))
+                        .contentProfile(ReleaseSuiteConfig.ContentProfile.fromId(profileId))
+                        .direction(ReleaseSuiteConfig.Direction.fromId(directionId))
+                        .fontScale(fontScale)
+                        .runKind(ReleaseSuiteConfig.RunKind.fromId(runKindId))
+                        .iteration(iteration)
+                        .orderIndex(orderIndex)
+                        .cacheSize(cacheSize)
+                        .prefetchCount(prefetchCount);
+        if (getIntent().hasExtra("motion_mode")) {
+            if (!"ci-deterministic".equals(motionMode)
+                    && !"real-motion".equals(motionMode)
+                    && !"host-jvm-deterministic".equals(motionMode)) {
+                throw new IllegalArgumentException("Unknown motion mode");
             }
-            mSuiteConfig = builder.build();
-            mSuiteContainer = new FrameLayout(this);
-            mSuiteCounters = new SuiteCounters();
-            mSuiteStepTimer = new BenchmarkTelemetry.StepTimer();
-            mSuiteEnvironment = BenchmarkTelemetry.detectEnvironment();
-            final Context themedContext =
-                    SuiteFixtures.configuredContext(
-                            this, mSuiteConfig.mDirection, mSuiteConfig.mFontScale);
-            setContentView(mSuiteContainer);
-            mSuiteSession =
-                    ReleaseSuiteRunner.createSession(
-                            themedContext, mSuiteContainer, mSuiteConfig, mSuiteCounters);
-            mSuiteSession.prepare();
-            mMetricsThread.start();
-            getWindow()
-                    .addOnFrameMetricsAvailableListener(
-                            mFrames, new Handler(mMetricsThread.getLooper()));
-            mMetricsRegistered = true;
-            Choreographer.getInstance().postFrameCallback(this);
-        } catch (final RuntimeException failure) {
-            mSuiteSession = null;
-            Log.e(TAG, "FAILED " + mToken, failure);
-            finish();
+            builder.motionMode(motionMode);
         }
+        mSuiteConfig = builder.build();
+        mSuiteContainer = new FrameLayout(this);
+        mSuiteCounters = new SuiteCounters();
+        mSuiteStepTimer = new BenchmarkTelemetry.StepTimer();
+        mSuiteEnvironment = BenchmarkTelemetry.detectEnvironment();
+        final Context themedContext =
+                SuiteFixtures.configuredContext(
+                        this, mSuiteConfig.mDirection, mSuiteConfig.mFontScale);
+        setContentView(mSuiteContainer);
+        mSuiteSession =
+                ReleaseSuiteRunner.createSession(
+                        themedContext, mSuiteContainer, mSuiteConfig, mSuiteCounters);
+        mSuiteSession.prepare();
+        mMetricsThread.start();
+        getWindow()
+                .addOnFrameMetricsAvailableListener(
+                        mFrames, new Handler(mMetricsThread.getLooper()));
+        mMetricsRegistered = true;
+        Choreographer.getInstance().postFrameCallback(this);
     }
 
     private void doSuiteFrame(final long frameTime) {
@@ -574,7 +586,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                             ? null
                             : BenchmarkTelemetry.currentAllocatedBytes(mSuiteEnvironment);
             final long stepStartNs = System.nanoTime();
-            final boolean more = mSuiteSession.step(frameTime);
+            final boolean more = mSuiteSession.step();
             final long stepEndNs = System.nanoTime();
             final boolean nowMeasuring = mSuiteSession.isMeasuring();
             if (!wasMeasuring && nowMeasuring) {
@@ -604,7 +616,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                     SUITE_REPORT_DELAY_MS);
         } catch (final RuntimeException failure) {
             mSuiteSession = null;
-            Log.e(TAG, "FAILED " + mToken, failure);
+            TrialLog.failed(mTrialId, TrialLog.Stage.FRAME);
             finish();
         }
     }
@@ -633,9 +645,9 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                             mFrames,
                             mStart,
                             mEnd);
-            Log.i(TAG, "SUITE_RESULT " + mToken + " " + record.toJson());
+            Log.i(TAG, "SUITE_RESULT " + mTrialId + " " + record.toJson());
         } catch (final JSONException | RuntimeException failure) {
-            Log.e(TAG, "FAILED " + mToken, failure);
+            TrialLog.failed(mTrialId, TrialLog.Stage.REPORT);
         }
         mInputDone.countDown();
         finish();

@@ -136,17 +136,21 @@ class ComposeMetricsCheckResult:
     restartable_public_composables: tuple[ComposableMetric, ...]
     skippable_restartable_public_composables: tuple[ComposableMetric, ...]
     violations: tuple[str, ...]
+    include_non_public: bool = False
 
     def summary(self) -> str:
+        scope = "All named declarations" if self.include_non_public else "Public declarations"
+        skippable = len(self.skippable_restartable_public_composables)
         restartable_total = len(self.restartable_public_composables)
         if restartable_total == 0:
-            pct_str = "100%"
+            pct_str = "n/a"
         else:
-            pct = 100.0 * len(self.skippable_restartable_public_composables) / restartable_total
+            pct = 100.0 * skippable / restartable_total
             pct_str = f"{pct:.0f}%" if abs(pct - round(pct)) < 1e-9 else f"{pct:.1f}%"
         return (
-            f"{len(self.public_classes)} public classes ({len(self.unstable_classes)} unstable), "
-            f"{len(self.public_composables)} public composables ({pct_str} skippable)"
+            f"{scope} | classes {len(self.public_classes)} ({len(self.unstable_classes)} unstable) "
+            f"| composables {len(self.public_composables)} "
+            f"| skippable among restartable {skippable}/{restartable_total} ({pct_str})"
         )
 
 
@@ -616,6 +620,7 @@ def check_metrics(
         restartable_public_composables=restartable_checked,
         skippable_restartable_public_composables=skippable_restartable,
         violations=tuple(violations),
+        include_non_public=include_non_public,
     )
 
 

@@ -150,6 +150,7 @@ final class NestedAndVariableWorkloads {
         private int mLastShelfSixOffset;
         private int mLastOuterOffset;
         private int mShelfSixReachedOffsetPx = -1;
+        private boolean mReleasedExpectedShelves = true;
         private int mTotalTravelPx;
         private boolean mMeasuring;
         private long mMeasureStartNs;
@@ -184,7 +185,7 @@ final class NestedAndVariableWorkloads {
         }
 
         @Override
-        public boolean step(final long frameTimeNanos) {
+        public boolean step() {
             if (mStage == STAGE_MOUNT_SETTLE) {
                 mRig.syncLayout();
                 if (mConfig.mRunKind == ReleaseSuiteConfig.RunKind.WARM) {
@@ -246,7 +247,7 @@ final class NestedAndVariableWorkloads {
         }
 
         private boolean stepAfterShelfZero() {
-            mRig.releaseShelf(SHELF_ZERO_INDEX);
+            mReleasedExpectedShelves &= mRig.releaseShelf(SHELF_ZERO_INDEX);
             final int shelfZeroNow = mRig.shelfHorizontalOffset(SHELF_ZERO_INDEX);
             if (shelfZeroNow >= 0) {
                 mTotalTravelPx += Math.abs(shelfZeroNow - mLastShelfZeroOffset);
@@ -259,7 +260,7 @@ final class NestedAndVariableWorkloads {
         }
 
         private boolean stepAfterShelfOne() {
-            mRig.releaseShelf(SHELF_ONE_INDEX);
+            mReleasedExpectedShelves &= mRig.releaseShelf(SHELF_ONE_INDEX);
             final int shelfOneNow = mRig.shelfHorizontalOffset(SHELF_ONE_INDEX);
             if (shelfOneNow >= 0) {
                 mTotalTravelPx += Math.abs(shelfOneNow - mLastShelfOneOffset);
@@ -294,7 +295,7 @@ final class NestedAndVariableWorkloads {
         }
 
         private boolean stepAfterShelfSix() {
-            mRig.releaseShelf(SHELF_SIX_INDEX);
+            mReleasedExpectedShelves &= mRig.releaseShelf(SHELF_SIX_INDEX);
             mShelfSixReachedOffsetPx = mRig.shelfHorizontalOffset(SHELF_SIX_INDEX);
             if (mShelfSixReachedOffsetPx >= 0) {
                 mTotalTravelPx += Math.abs(mShelfSixReachedOffsetPx - mLastShelfSixOffset);
@@ -339,7 +340,8 @@ final class NestedAndVariableWorkloads {
             final boolean shelfSixReached = mShelfSixReachedOffsetPx == SHELF_SIX_TARGET_PX;
             final ViewGroup shelfZeroView = mRig.visibleShelfView(SHELF_ZERO_INDEX);
             final boolean shelfGeometryOk =
-                    retainedZero
+                    mReleasedExpectedShelves
+                            && retainedZero
                             && retainedOne
                             && shelfSixReached
                             && shelfZeroView != null
@@ -456,7 +458,7 @@ final class NestedAndVariableWorkloads {
         }
 
         @Override
-        public boolean step(final long frameTimeNanos) {
+        public boolean step() {
             if (mStage == STAGE_WARMUP) {
                 return stepWarmup();
             }
@@ -586,7 +588,7 @@ final class NestedAndVariableWorkloads {
 
         void scrollShelfHorizontal(int shelfIndex, int deltaPx);
 
-        void releaseShelf(int shelfIndex);
+        boolean releaseShelf(int shelfIndex);
 
         int outerVerticalOffset();
 
@@ -684,15 +686,13 @@ final class NestedAndVariableWorkloads {
         }
 
         @Override
-        public void releaseShelf(final int shelfIndex) {
+        public boolean releaseShelf(final int shelfIndex) {
             if (mActiveShelfDrag != null) {
                 mActiveShelfDrag.release();
                 mActiveShelfDrag = null;
             }
             final TrackedViews.TrackedListView shelf = findShelf(shelfIndex);
-            if (shelf != null) {
-                mShelfBridge.onShelfDetaching(shelfIndex, shelf);
-            }
+            return shelf != null && mShelfBridge.release(shelfIndex, shelf);
         }
 
         @Override
@@ -880,15 +880,13 @@ final class NestedAndVariableWorkloads {
         }
 
         @Override
-        public void releaseShelf(final int shelfIndex) {
+        public boolean releaseShelf(final int shelfIndex) {
             final TrackedViews.TrackedRecyclerView shelf = findShelf(shelfIndex);
-            if (shelf == null) {
-                return;
-            }
+            if (shelf == null || shelf.getAdapter() != mShelfAdapters.get(shelfIndex)) return false;
             final RecyclerView.LayoutManager layout = shelf.getLayoutManager();
-            if (layout != null) {
-                mSavedStates.put(shelfIndex, layout.onSaveInstanceState());
-            }
+            if (layout == null) return false;
+            mSavedStates.put(shelfIndex, layout.onSaveInstanceState());
+            return true;
         }
 
         @Override

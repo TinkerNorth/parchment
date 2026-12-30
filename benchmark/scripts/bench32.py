@@ -100,14 +100,16 @@ def read_result(process, reader, token, deadline):
             continue
         line = pending.rstrip(b"\r\n").decode("utf-8", errors="replace")
         pending = b""
-        if line == "FAILED " + token or line.startswith("FAILED " + token + " "):
-            raise RuntimeError(line)
+        suite.check_trial_failure(line, token)
         if line == "BENCH32_ACTIVE " + token:
             gate.require(not active, f"Duplicate ACTIVE for {token}")
             active = True
         if line.startswith(marker):
             gate.require(active, f"RESULT before ACTIVE for {token}")
-            row = gate.parse(line[len(marker):])
+            try:
+                row = gate.parse(line[len(marker):])
+            except ValueError:
+                raise ValueError(f"Invalid BENCH32_RESULT for {token}") from None
             gate.require(isinstance(row, dict), f"Expected a JSON object for {token}")
             return row
     raise RuntimeError(f"Trial {token} timed out waiting for BENCH32_{'RESULT' if active else 'ACTIVE'}")
@@ -135,19 +137,18 @@ def run_trial(device, step, token, timeout):
                 "--es", "token", token, "--ei", "block", str(step["block"]),
                 "--ei", "order_index", str(step["orderIndex"]), "--ez", "warmup", "false",
             )
-            gate.require("Status: ok" in started.splitlines(), f"Cannot start {component}: {started}")
+            gate.require("Status: ok" in started.splitlines(), f"Cannot start {component}")
             return read_result(process, reader, token, deadline)
     except (KeyboardInterrupt, OSError, subprocess.SubprocessError, RuntimeError, ValueError):
         try:
             device.run("shell", "am", "force-stop", package, timeout=5)
-        except (OSError, subprocess.SubprocessError) as cleanup_error:
-            print(f"Could not stop {package}: {cleanup_error}", file=sys.stderr)
+        except (OSError, subprocess.SubprocessError):
+            print(f"Could not stop {package}", file=sys.stderr)
         raise
 
 
 def validate(row, step, token, identity, refresh):
-    gate.require(row.get("scenarioValid") is True,
-                 f"Trial {token} failed: {row.get('validationDetail', 'no validation detail')}")
+    gate.require(row.get("scenarioValid") is True, f"Trial {token} failed scenario validation")
     expect_fields(row, **step, **identity, trialId=token)
     trial_metrics(row, 2)
     observed = gate.number(row, "refreshRateHz", minimum=1)
@@ -217,7 +218,10 @@ def main(argv=None):
             gate.require(args.input_mode != "dpad" or args.refresh_rate in (None, 60), "TV requires 60 Hz")
             return capture(args, steps)
         return 0
-    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError, OverflowError) as error:
+    except subprocess.SubprocessError:
+        print("Cannot capture Android benchmark: adb command failed", file=sys.stderr)
+        return 2
+    except (ValueError, RuntimeError, OSError, OverflowError) as error:
         print(f"Cannot capture Android benchmark: {error}", file=sys.stderr)
         return 2
 

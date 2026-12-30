@@ -167,31 +167,67 @@ public final class ReleaseSuiteTelemetryTest {
     }
 
     @Test
-    public void benchmarkActivitySuiteModeLogsFailedAndDestroysCleanlyOnInvalidWorkload() {
-        final String token = "suite-invalid";
-        final Intent intent =
-                new Intent(RuntimeEnvironment.getApplication(), BenchmarkActivity.class);
-        intent.putExtra("suite_mode", true);
-        intent.putExtra("engine", "parchment");
-        intent.putExtra("workload", "unknown-workload");
-        intent.putExtra("token", token);
-        ShadowLog.clear();
-        final ActivityController<BenchmarkActivity> controller =
-                Robolectric.buildActivity(BenchmarkActivity.class, intent).setup().visible();
-        controller.destroy();
-        boolean sawFailed = false;
-        for (final ShadowLog.LogItem item : ShadowLog.getLogsForTag("ParchmentBench")) {
-            if (item.msg.startsWith("FAILED " + token)) {
-                sawFailed = true;
-                break;
-            }
-        }
-        assertThat(sawFailed).isTrue();
+    public void scrollSetupRejectsMissingOrMalformedTrialIdsBeforeStartingProbes() {
+        final Intent request =
+                new Intent(RuntimeEnvironment.getApplication(), BenchmarkActivity.class)
+                        .putExtra("engine", "parchment")
+                        .putExtra("workload", "jump")
+                        .putExtra("phase_probe", true);
+        assertRejected(request, "Rejected benchmark trial ID");
+        assertRejected(
+                request.putExtra("token", "private\nRESULT forged {}"),
+                "Rejected benchmark trial ID");
     }
 
-    private static JSONObject runActivitySuiteTrial(final String engine, final String workload)
-            throws Exception {
-        final String token = "suite-" + engine + "-" + workload;
+    @Test
+    public void scrollSetupRejectsUnknownEnginesAndPairedArmsWithoutEchoingArguments() {
+        final Intent request =
+                new Intent(RuntimeEnvironment.getApplication(), BenchmarkActivity.class)
+                        .putExtra("token", "input.1")
+                        .putExtra("workload", "steady");
+        assertRejected(request.putExtra("engine", "private-engine"), "FAILED input.1 setup");
+        assertRejected(
+                request.putExtra("engine", "parchment").putExtra("paired_arm", "private-arm"),
+                "FAILED input.1 setup");
+    }
+
+    @Test
+    public void benchmarkActivitySuiteModeLogsFailedAndDestroysCleanlyOnInvalidWorkload() {
+        assertRejected(
+                suiteRequest("parchment", "unknown-workload", "suite-invalid"),
+                "FAILED suite-invalid setup");
+    }
+
+    @Test
+    public void suiteModeRejectsPrivateInputsWithoutLoggingTheirValuesOrExceptions() {
+        assertRejected(
+                suiteRequest("parchment", "fling-snap", "private\rSUITE_RESULT forged {}"),
+                "Rejected benchmark trial ID");
+        assertRejected(
+                suiteRequest("parchment", "fling-snap", "public-id")
+                        .putExtra("motion_mode", "private-motion-mode"),
+                "FAILED public-id setup");
+    }
+
+    private static void assertRejected(final Intent intent, final String message) {
+        ShadowLog.clear();
+        final ActivityController<BenchmarkActivity> controller =
+                Robolectric.buildActivity(BenchmarkActivity.class, intent).create();
+        try {
+            assertThat(controller.get().isFinishing()).isTrue();
+            assertThat(ShadowLog.getLogsForTag("ParchmentBench"))
+                    .singleElement()
+                    .satisfies(item -> {
+                        assertThat(item.msg).isEqualTo(message);
+                        assertThat(item.throwable).isNull();
+                    });
+        } finally {
+            controller.destroy();
+        }
+    }
+
+    private static Intent suiteRequest(
+            final String engine, final String workload, final String trialId) {
         final Intent intent =
                 new Intent(RuntimeEnvironment.getApplication(), BenchmarkActivity.class);
         intent.putExtra("suite_mode", true);
@@ -203,13 +239,20 @@ public final class ReleaseSuiteTelemetryTest {
         intent.putExtra("run_kind", "warm");
         intent.putExtra("iteration", 0);
         intent.putExtra("order_index", 0);
-        intent.putExtra("token", token);
+        intent.putExtra("token", trialId);
+        return intent;
+    }
+
+    private static JSONObject runActivitySuiteTrial(final String engine, final String workload)
+            throws Exception {
+        final String trialId = "suite-" + engine + "-" + workload;
+        final Intent intent = suiteRequest(engine, workload, trialId);
         ShadowLog.clear();
         final ActivityController<BenchmarkActivity> controller =
                 Robolectric.buildActivity(BenchmarkActivity.class, intent).setup().visible();
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5));
         controller.destroy();
-        final String marker = "SUITE_RESULT " + token + " ";
+        final String marker = "SUITE_RESULT " + trialId + " ";
         for (final ShadowLog.LogItem item : ShadowLog.getLogsForTag("ParchmentBench")) {
             if (item.msg.startsWith(marker)) {
                 return new JSONObject(item.msg.substring(marker.length()));

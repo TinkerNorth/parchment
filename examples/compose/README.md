@@ -119,11 +119,15 @@ adb shell am start -W -n mobi.parchment.showcase/.ShowcaseActivity
 
 For production performance profiling, build the R8-minified APK with bundled
 ART baseline and startup profiles using
-`./gradlew -p examples/compose :showcase:assembleRelease`, and verify zero
-unstable classes and 100% skippable composables with
+`./gradlew -p examples/compose :showcase:assembleRelease`.
+To check all named declarations, including private helpers, run
 `./gradlew -p examples/compose :showcase:compileReleaseKotlin -PparchmentComposeMetrics=true --rerun-tasks`
 followed by
 `python3 -B scripts/check_compose_metrics.py examples/compose/showcase/build/compose-metrics --include-non-public`.
+
+Expect zero unstable named classes. Every named restartable composable
+should be skippable. The percentage excludes non-restartable functions
+and unnamed lambdas.
 
 The [showcase build](showcase/build.gradle.kts) compiles against the local
 core, [Parchment Compose](../../compose/README.md), and

@@ -3,6 +3,7 @@
 
 package mobi.parchment.benchmark;
 
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Adapter;
@@ -37,10 +38,6 @@ final class ReleaseSuiteCompat {
     static void configureAdaptiveGrid(
             final TrackedViews.TrackedGridView grid, final int minLanePx) {
         grid.setMinLaneSize(minLanePx);
-    }
-
-    static int resolvedLaneCount(final TrackedViews.TrackedGridView grid, final int fallbackLanes) {
-        return grid.getResolvedLaneCount();
     }
 
     static boolean supportsPinnedSectionHeaders() {
@@ -89,7 +86,8 @@ final class ReleaseSuiteCompat {
         @Override
         public EdgeEffect createEdgeEffect(
                 final AbstractAdapterView<?, ?> view, final int direction) {
-            return mTracker.createEffect(view.getContext());
+            final int start = Gravity.getAbsoluteGravity(Gravity.START, view.getLayoutDirection());
+            return mTracker.createEffect(view.getContext(), direction == start);
         }
     }
 
@@ -118,8 +116,17 @@ final class ReleaseSuiteCompat {
         }
 
         @Override
-        public void onShelfDetaching(
-                final long shelfKey, final TrackedViews.TrackedListView shelf) {}
+        public boolean release(final long shelfKey, final TrackedViews.TrackedListView shelf) {
+            // ShelfStateStore saves on actual detach. Check the outer adapter independently of
+            // the tag used to locate the visible shelf when the drag ends.
+            if (!(shelf.getParent() instanceof TrackedViews.TrackedListView)) return false;
+            final TrackedViews.TrackedListView outer =
+                    (TrackedViews.TrackedListView) shelf.getParent();
+            final int position = outer.getPositionForView(shelf);
+            return position >= 0
+                    && position < outer.getCount()
+                    && outer.getItemIdAtPosition(position) == shelfKey;
+        }
     }
 
     private static final class CandidateVariableAdapter extends IncrementalAdapter

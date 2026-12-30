@@ -69,7 +69,7 @@ class TrialRequestTest {
     fun retainsTrialMetadataAndAcceptsTypedShellExtras() {
         val extras = intent().putExtra("block", 5).putExtra("order_index", 2).putExtra("warmup", true)
         val request = TrialRequest.from(extras)
-        assertEquals("block-5.A_1", request.token)
+        assertEquals("block-5.A_1", request.trialId)
         assertEquals(5, request.block)
         assertEquals(2, request.orderIndex)
         assertTrue(request.warmup)

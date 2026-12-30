@@ -252,25 +252,55 @@ public final class Phase14AbHarnessTest {
     }
 
     @Test
+    public void trialIdsUseTheSamePublicGrammarForLegacyViewsAndInstrumentation() {
+        final Intent intent = new Intent();
+        intent.putExtra("arm", "control");
+        intent.putExtra("scenario", Phase14AbBridge.SCENARIO_TOUCH_PREDICTION);
+        for (final String invalid :
+                new String[] {null, "", " ", "a:b", "a\tb", "a\rb", "a\nb", "é", "A".repeat(81)}) {
+            intent.putExtra("token", invalid);
+            assertThatThrownBy(() -> Phase14AbBridge.TrialSpec.fromIntent(intent))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("token");
+            assertThatThrownBy(() -> Phase14AbBridge.TrialSpec.fromBundle(intent.getExtras()))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("token");
+        }
+    }
+
+    @Test
+    public void malformedTrialIdsNeverAppearInFailureOutput() {
+        final Intent intent =
+                new Intent(RuntimeEnvironment.getApplication(), Phase14AbActivity.class);
+        intent.putExtra("scenario", "untrusted-input");
+        intent.putExtra("token", "private detail");
+        assertLaunchRejected(intent, "Rejected benchmark trial ID");
+    }
+
+    @Test
     public void invalidLaunchIntentLogsFailedAndFinishesCleanly() {
-        ShadowLog.clear();
         final String token = "tok-invalid-intent";
         final Intent intent =
                 new Intent(RuntimeEnvironment.getApplication(), Phase14AbActivity.class);
         intent.putExtra("scenario", "nonexistent-scenario");
         intent.putExtra("arm", "control");
         intent.putExtra("token", token);
+        assertLaunchRejected(intent, "FAILED " + token + " setup");
+    }
 
+    private static void assertLaunchRejected(final Intent intent, final String expected) {
+        ShadowLog.clear();
         final ActivityController<Phase14AbActivity> controller =
                 Robolectric.buildActivity(Phase14AbActivity.class, intent).create();
         try {
             assertThat(controller.get().isFinishing()).isTrue();
             assertThat(controller.get().session()).isNull();
-            final boolean sawFailed =
-                    ShadowLog.getLogsForTag(Phase14AbBridge.TAG).stream()
-                            .anyMatch(item ->
-                                    item.msg != null && item.msg.startsWith("FAILED " + token));
-            assertThat(sawFailed).isTrue();
+            assertThat(ShadowLog.getLogsForTag(Phase14AbBridge.TAG))
+                    .singleElement()
+                    .satisfies(item -> {
+                        assertThat(item.msg).isEqualTo(expected);
+                        assertThat(item.throwable).isNull();
+                    });
         } finally {
             controller.destroy();
         }

@@ -94,7 +94,7 @@ class ComposeMetricsTest(unittest.TestCase):
         self.assertEqual(len(result.restartable_public_composables), 2)
         self.assertEqual(
             result.summary(),
-            "2 public classes (0 unstable), 3 public composables (100% skippable)",
+            "Public declarations | classes 2 (0 unstable) | composables 3 | skippable among restartable 2/2 (100%)",
         )
         with self.assertRaises(FrozenInstanceError):
             result.violations = ()  # type: ignore[misc]
@@ -111,12 +111,25 @@ class ComposeMetricsTest(unittest.TestCase):
         report_dir = self._write_reports()
         report = discover_reports(report_dir)
         result = check_metrics(report, include_non_public=True)
+        self.assertEqual(
+            result.summary(),
+            "All named declarations | classes 4 (2 unstable) | composables 5 | skippable among restartable 2/4 (50%)",
+        )
         self.assertGreaterEqual(len(result.violations), 4)
         joined = "\n".join(result.violations)
         self.assertIn("InternalBridgeHolder", joined)
         self.assertIn("PrivateScratchCache", joined)
         self.assertIn("InternalUnoptimizedPreview", joined)
         self.assertIn("PrivatePreviewHelper", joined)
+
+    def test_no_restartable_composables_has_no_percentage(self):
+        report = discover_reports(self._write_reports(composables_text="fun rememberState(): ShelfState\n"))
+        result = check_metrics(report)
+        self.assertEqual(result.violations, ())
+        self.assertEqual(
+            result.summary(),
+            "Public declarations | classes 2 (0 unstable) | composables 1 | skippable among restartable 0/0 (n/a)",
+        )
 
     def test_empty_or_incomplete_report_directory_fails_closed(self):
         empty_dir = self.root / "empty"
@@ -158,7 +171,7 @@ class ComposeMetricsTest(unittest.TestCase):
         self.assertIn("unstable val items", result.violations[0])
         self.assertEqual(
             result.summary(),
-            "3 public classes (1 unstable), 3 public composables (100% skippable)",
+            "Public declarations | classes 3 (1 unstable) | composables 3 | skippable among restartable 2/2 (100%)",
         )
 
         allowlist_file = self.root / "allowlist.txt"
@@ -179,7 +192,7 @@ class ComposeMetricsTest(unittest.TestCase):
         self.assertEqual(len(result.violations), 1)
         self.assertIn("ParchmentBrokenRow", result.violations[0])
         self.assertIn("non-skippable", result.violations[0])
-        self.assertIn("66.7% skippable", result.summary())
+        self.assertIn("skippable among restartable 2/3 (66.7%)", result.summary())
 
     def test_unstable_parameter_on_public_composable_fails_even_when_strong_skipping_marks_skippable(self):
         composables = CLEAN_COMPOSABLES_TXT + (
@@ -234,7 +247,7 @@ class ComposeMetricsTest(unittest.TestCase):
         self.assertEqual(ok_proc.returncode, 0, ok_proc.stderr)
         self.assertEqual(
             ok_proc.stdout.strip(),
-            "2 public classes (0 unstable), 3 public composables (100% skippable)",
+            "Public declarations | classes 2 (0 unstable) | composables 3 | skippable among restartable 2/2 (100%)",
         )
 
         bad_dir = self._write_reports(
@@ -291,7 +304,7 @@ class ComposeMetricsTest(unittest.TestCase):
         self.assertEqual(result.violations, ())
         self.assertEqual(
             result.summary(),
-            "2 public classes (0 unstable), 3 public composables (100% skippable)",
+            "Public declarations | classes 2 (0 unstable) | composables 3 | skippable among restartable 3/3 (100%)",
         )
 
     def _minimal_classfile(self, internal_name: str, access_flags: int) -> bytes:
@@ -335,7 +348,7 @@ class ComposeMetricsTest(unittest.TestCase):
         self.assertEqual(filtered.violations, ())
         self.assertEqual(
             filtered.summary(),
-            "1 public classes (0 unstable), 3 public composables (100% skippable)",
+            "Public declarations | classes 1 (0 unstable) | composables 3 | skippable among restartable 2/2 (100%)",
         )
 
         # Empty or missing public-classes file fails closed.
@@ -381,7 +394,7 @@ class ComposeMetricsTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertEqual(
                 proc.stdout.strip(),
-                "1 public classes (0 unstable), 3 public composables (100% skippable)",
+                "Public declarations | classes 1 (0 unstable) | composables 3 | skippable among restartable 2/2 (100%)",
             )
 
     def test_strong_skipping_unqualified_runtime_param_fails_unless_allowlisted(self):

@@ -4,7 +4,7 @@
 """Expanded release benchmark runner, validator, and comparative analyzer."""
 
 import argparse
-from collections import defaultdict, deque
+from collections import defaultdict
 from contextlib import contextmanager
 import hashlib
 import json
@@ -1371,11 +1371,8 @@ def _live_suite_log(command):
                     "raw",
                     "-b",
                     "main",
-                    "-b",
-                    "crash",
                     "-s",
                     "ParchmentBench:I",
-                    "AndroidRuntime:E",
                 ],
                 stdout=writer,
                 stderr=subprocess.STDOUT,
@@ -1392,16 +1389,24 @@ def _live_suite_log(command):
                         process.wait(timeout=2)
 
 
+def check_trial_failure(line, token):
+    """Only export known stages. Older APKs appended arbitrary exception messages."""
+    marker = "FAILED " + token
+    if line == marker or line.startswith(marker + " "):
+        for stage in ("setup", "frame", "report", "inject"):
+            if line == marker + " " + stage:
+                raise RuntimeError(f"{marker} {stage}")
+        raise RuntimeError(marker)
+
+
 def _await_suite_log(process, reader, token, deadline, *, ready=False):
-    diagnostic = deque(maxlen=12)
+    stage = "starting logcat" if ready else "waiting for SUITE_RESULT"
     fragment = b""
     while time.monotonic() < deadline:
         chunk = reader.readline()
         if not chunk:
             if process.poll() is not None:
-                raise RuntimeError(
-                    f"logcat exited ({process.returncode}) for {token}: " + "\n".join(diagnostic)
-                )
+                raise RuntimeError(f"logcat exited ({process.returncode}) for {token} while {stage}")
             time.sleep(min(0.025, max(0.0, deadline - time.monotonic())))
             continue
         fragment += chunk
@@ -1409,16 +1414,13 @@ def _await_suite_log(process, reader, token, deadline, *, ready=False):
             continue
         line = fragment.decode("utf-8", errors="replace").rstrip("\r\n")
         fragment = b""
-        diagnostic.append(line[-500:])
         if ready and line == "READY-" + token:
             return None
-        if line == "FAILED " + token or line.startswith("FAILED " + token + " "):
-            raise RuntimeError(line)
+        check_trial_failure(line, token)
         marker = "SUITE_RESULT " + token + " "
         if not ready and line.startswith(marker):
             return json.loads(line[len(marker) :])
-    stage = "starting logcat" if ready else "waiting for SUITE_RESULT"
-    raise RuntimeError(f"Suite trial {token} timed out {stage}: " + "\n".join(diagnostic))
+    raise RuntimeError(f"Suite trial {token} timed out {stage}")
 
 
 def _run_android_trial(device, step, *, motion_mode, timeout=45):

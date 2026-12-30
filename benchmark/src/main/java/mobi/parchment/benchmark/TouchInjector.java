@@ -32,14 +32,18 @@ public final class TouchInjector extends Instrumentation {
     @Override
     public void onStart() {
         final Bundle result = new Bundle();
+        String trialId = null;
         try {
+            trialId =
+                    TrialLog.requireTrialId(
+                            mArguments == null ? null : mArguments.getString("token"));
             mAutomation = getUiAutomation();
             if (mAutomation == null)
                 throw new IllegalStateException("am instrument -w is required");
             final Intent intent = new Intent(getTargetContext(), BenchmarkActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             intent.putExtra("engine", mArguments.getString("engine"));
-            intent.putExtra("token", mArguments.getString("token"));
+            intent.putExtra("token", trialId);
             intent.putExtra("workload", "systemDrag");
             if (mArguments.containsKey("paired_arm")) {
                 intent.putExtra("paired_arm", mArguments.getString("paired_arm"));
@@ -51,7 +55,7 @@ public final class TouchInjector extends Instrumentation {
                     "prefetch_count",
                     Integer.parseInt(mArguments.getString("prefetch_count", "1")));
             final BenchmarkActivity activity = (BenchmarkActivity) startActivitySync(intent);
-            if (!activity.mInputReady.await(10, TimeUnit.SECONDS))
+            if (activity.isFinishing() || !activity.mInputReady.await(10, TimeUnit.SECONDS))
                 throw new IllegalStateException("Input not ready");
             final int gap = Integer.parseInt(mArguments.getString("gap_ms", "47"));
             final int slop = ViewConfiguration.get(activity).getScaledTouchSlop();
@@ -74,9 +78,9 @@ public final class TouchInjector extends Instrumentation {
                 throw new IllegalStateException("Missing result");
             finish(Activity.RESULT_OK, result);
         } catch (final InterruptedException | RuntimeException failure) {
-            android.util.Log.e(
-                    "ParchmentBench", "FAILED " + mArguments.getString("token"), failure);
-            result.putString("error", failure.toString());
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            TrialLog.failed(trialId, TrialLog.Stage.INJECT);
+            result.putString("error", "Touch injection failed");
             finish(Activity.RESULT_CANCELED, result);
         }
     }

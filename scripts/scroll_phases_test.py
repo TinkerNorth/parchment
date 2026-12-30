@@ -1,10 +1,53 @@
 # SPDX-License-Identifier: Apache-2.0
+import io
+import json
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 
-from scroll_phases import presentations, attribute
+from paired_parallax_benchmark import input_trials
+from scroll_phases import presentations, attribute, main
 
 
 class PhaseTest(unittest.TestCase):
+    def test_pair_rejections_keep_categories_without_commands_or_exception_details(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "results.jsonl"
+            args = ["scroll_phases", "--serial", "test", "--apk", __file__, "--output", str(output),
+                    "--warmups", "0", "--repetitions", "1", "--workload", "systemDrag"]
+            failures = [subprocess.CalledProcessError(1, ["adb", "-s", "private"], stderr="private"),
+                        ValueError("missing FrameMetrics for draw private")]
+            with (patch("sys.argv", args), patch("scroll_phases.Device") as device,
+                  patch("scroll_phases.decoder"), patch("scroll_phases.capture", side_effect=failures),
+                  patch("sys.stdout", new_callable=io.StringIO) as log):
+                device.return_value.run.return_value = "Success"
+                self.assertEqual(main(), 1)
+            rows = [json.loads(line) for line in output.read_text().splitlines()]
+            self.assertEqual(len(rows), 2)
+            for row in rows:
+                self.assertEqual(row["comparison_failures"], ["base/parchment: trial error",
+                                                              "base/recycler: missing FrameMetrics for draw"])
+            self.assertNotIn("private", log.getvalue())
+
+    def test_parallax_export_drops_unknown_exception_text_and_keeps_validation_failures(self):
+        def capture(device, parse, directory, *args, paired_arm):
+            row = dict(paired_arm=paired_arm, workload="systemDrag", frames=0)
+            if paired_arm == "foreground":
+                (directory / "trial.json").write_text(json.dumps(row))
+                raise ValueError("private capture error")
+            return dict(row, background_first=0, background_first_start=0)
+
+        output = io.StringIO()
+        with (patch("paired_parallax_benchmark.ARMS", ("foreground", "static")),
+              patch("paired_parallax_benchmark.decoder"), patch("paired_parallax_benchmark.capture", capture),
+              patch("sys.stdout", new_callable=io.StringIO) as log):
+            input_trials(None, output, {"logical_display_size": "1080x1920"}, 1, 47)
+        rows = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual([row["comparison_failures"] for row in rows], [["trial error"], ["frame reports"]])
+        self.assertNotIn("private", log.getvalue())
+
     def test_dropped_tokens_and_unrelated_display_ends_are_excluded(self):
         raw = """a 4 1 100 1 11 51 1
 a 4 2 101 1 12 52 4

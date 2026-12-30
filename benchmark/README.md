@@ -18,20 +18,48 @@ Keep raw observations, hashes and reports together outside the checkout.
 The [results index](results/README.md) links to earlier measurements. Those
 figures describe the revisions and devices named in each report.
 
+### Trial IDs and diagnostics
+
+The runners generate a random public ID for each launch. The Android
+extra named `token` carries this ID to the two benchmark apps. Logcat and
+the result records can contain the ID. Never supply credentials or personal
+data. For a manual launch, use 1 to 80 ASCII letters, digits, underscores,
+periods or hyphens.
+
+For recognized IDs, failure markers use `FAILED <id> <stage>`. The stage
+indicates setup, input injection (`inject`), frame processing or reporting.
+An invalid ID produces a fixed diagnostic without a trial marker. A completed
+run can still yield an invalid measurement. Check `scenarioValid` and
+`validationDetail` on results that include them.
+When investigating a failure, inspect the affected stage on the dedicated
+test device. Keep unrelated device logs out of shared reports.
+
 ## Earlier scrolling experiments
 
 The [entering-shelf experiment](results/shelf-entry/README.md) measures when native and RecyclerView horizontal shelves bind their first cards as a common parent scrolls them into view.
 
 The [input, window reuse and styled-layout comparison](results/pixel-8/input-and-window/README.md) reports matched Pixel 8 release workloads, independently injected gestures and actual compositor presentation. It includes the baseline, candidate and RecyclerView controls with replayable samples. A dedicated 60 Hz emulator exercised the subsequent fractional-input fixes with the same two engines. [Emulator release verification](results/emulator-input-and-window/README.md)
 
-The [reuse and preparation comparison](results/pixel-8/recycler-and-input/README.md) records before-and-after Pixel 8 frame times, touch dispatch, prepared text and the cost of long pixel scrolls through variable rows and finite grids. The [earlier runs](results/pixel-8/recycler-and-input/earlier-runs.md) include the emulator controls for those experiments. The [physical Pixel 8 measurements](results/pixel-8/README.md) cover 120 Hz scrolling, heavy text cards, display presentation and foreground memory. The [tile virtualization results](results/visible-tiles/README.md) compare the earlier tile changes with their preceding main branch and two RecyclerView controls. The [earlier API 35 results](results/README.md) include all measured pairs and warmups for the ordinary list and circular carousel. To reproduce the 2.3.0 input, build `:library:assembleRelease` from commit `7cd0772` in a separate checkout and use its `library/build/outputs/aar/library-release.aar`.
+The [reuse and preparation comparison](results/pixel-8/recycler-and-input/README.md) records before-and-after Pixel 8 frame times, touch dispatch, prepared text and the cost of long pixel scrolls through variable rows and finite grids. The [earlier runs](results/pixel-8/recycler-and-input/earlier-runs.md) include the emulator controls for those experiments. The [physical Pixel 8 measurements](results/pixel-8/README.md) cover 120 Hz scrolling, heavy text cards, display presentation and foreground memory. The [tile virtualization results](results/visible-tiles/README.md) compare the earlier tile changes with their preceding main branch and two RecyclerView controls.
 
-For a comparison against Parchment 2.3.0, build the two APKs in the same checkout as shown below. The `-PbenchmarkBaseline` flag selects the legacy adapter compatible with that older public API. Use the 2.3.0 input only with `scroll_benchmark.py` because the expanded release suite labels this flag `baseline-2.4.0`. The published `7261291` comparisons use the granular adapter in both APKs. [Build and run commands for that matrix](results/emulator-input-and-window/scroll.md#reproduce)
+The [API 35 results](results/README.md#build-and-device) include the measured
+pairs and warmups for the ordinary list and circular carousel. To replay the
+2.3.0 comparison, build `:library:assembleRelease` at `7cd0772` in a separate
+checkout. Use its `library/build/outputs/aar/library-release.aar` as the
+baseline for the [historical build and run commands](https://github.com/TinkerNorth/parchment/blob/92cfb7a5afcb567c55c534e391060b3a3a56205b/benchmark/README.md).
+Run those commands at the recorded candidate `1b6e369` for the original
+runner. The merged revision `92cfb7a5` has the same benchmark app, 2.3.0
+baseline adapter and library sources. Its Python runner adds motion checks.
 
-Supply the release AAR from the 2.3.0 revision for the first build. The second build defaults to the library sources in this checkout. Supply `-PbenchmarkAar=/absolute/path/to/candidate.aar` to use a packaged candidate instead.
+The [published `7261291` comparisons](results/emulator-input-and-window/scroll.md#reproduce)
+use the granular adapter in both APKs.
+
+In the current checkout, `-PbenchmarkBaseline` selects `baseline-2.4.0`.
+Supply the 2.4.0 release AAR for the first build. The second build uses the
+current library sources unless you supply `-PbenchmarkAar=/absolute/path/to/candidate.aar`.
 
 ```sh
-./gradlew -PbenchmarkBaseline -PbenchmarkAar=/absolute/path/to/baseline.aar :benchmark:assembleRelease
+./gradlew -PbenchmarkBaseline -PbenchmarkAar=/absolute/path/to/parchment-2.4.0.aar :benchmark:assembleRelease
 cp benchmark/build/outputs/apk/release/benchmark-release.apk /tmp/parchment-benchmark-baseline.apk
 ./gradlew :benchmark:assembleRelease
 cp benchmark/build/outputs/apk/release/benchmark-release.apk /tmp/parchment-benchmark-candidate.apk
@@ -170,7 +198,7 @@ The historical `baseline-3.0.0` and `baseline-2.4.0` tracks remain available.
 | --- | --- |
 | `drag-reversal` | Real `MotionEvent` touchscreen drag forward (`96 px`) and rapid reversal back to origin (`192 px` total travel). |
 | `fling-snap` | Matched fling velocity across platform scrollers settling cleanly onto an exact item boundary. |
-| `edge-stretch` | Outward leading-edge overscroll pull at offset `0` (`OVER_SCROLL_ALWAYS`) with stretch engagement, release, and pinned geometry. |
+| `edge-stretch` | Outward leading-edge overscroll pull at offset `0` (`OVER_SCROLL_ALWAYS`) with stretch engagement, release, and pinned geometry. `edgePullCount` counts nonzero requests, including when animations are disabled. Older runs could count a request twice when Android delegated between pull methods. |
 | `paged-release` | Horizontal full-viewport paging (`240 px` pages): drag past threshold, release to page `1`, and return cleanly to page `0`. |
 | `parallax-continuous` | Paired foreground list (`64 px` cards) over continuous background strip (`96 px` scenes) across forward and reverse travel. |
 | `scene-handoff` | Paired foreground list over isolated single-scene background (`Presentation.ONE_SCENE`, `handoff=0.5`) across scene boundaries. |
@@ -180,6 +208,14 @@ The historical `baseline-3.0.0` and `baseline-2.4.0` tracks remain available.
 | `variable-height-jump` | `4,096` variable-height rows with `48,013 px` forward/reverse jumps, `+13 px` stale-extent contradiction injected at the dynamically computed destination row per `(contentProfile, fontScale)`, and generation repair verified against an exact pixel oracle (`RecyclerView` ignores Parchment metadata phases and records `metadataReads=0`). |
 
 Content, locale, and accessibility variants exercise identical fixtures with `variable-text` descriptions (mixed Latin and Arabic), `LAYOUT_DIRECTION_RTL` mirroring, and `fontScale = 1.5f` / `2.0f` (with real `TypedValue.COMPLEX_UNIT_SP` scaling and host-level `CollectionInfo` / scroll-action checks).
+
+For `variable-height-jump`, compare the first jump with stale metadata,
+the return trip and the jump after repair separately. Parchment 2.4.0
+rebuilt many rows in both directions before repair. Version 3.0.0 bounded
+the return trip, so it reports `boundedExtentRecoverySupported=true`.
+Version 3.1.0 also bounded the first jump. The host tests require 1 to 20
+binds for each bounded jump and more than 100 for each historical linear
+replay. Every track must recover within 20 binds after repair.
 
 ### Environment separation and telemetry schema
 

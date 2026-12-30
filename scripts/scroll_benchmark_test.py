@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scroll_benchmark import compare, main
+from scroll_benchmark import TrialError, compare, main
 
 
 class GeometryComparisonTest(unittest.TestCase):
@@ -126,10 +126,16 @@ class GeometryComparisonTest(unittest.TestCase):
         self.assertFalse(any(trial["comparable"] for trial in trials))
 
     def test_device_failure_preserves_both_rows_and_fails_without_retry(self):
-        status, trials = self.run_pairs([RuntimeError("Invalid card rectangle"), {}])
+        status, trials = self.run_pairs([TrialError("Invalid card rectangle"), {}])
         self.assertEqual(1, status)
         self.assertEqual("Invalid card rectangle", trials[0]["trial_error"])
         self.assertEqual(["trial_error"], trials[1]["comparison_failures"])
+
+    def test_raw_exception_command_and_stderr_are_not_exported(self):
+        error = subprocess.CalledProcessError(7, ["adb", "private-command"], stderr="private-stderr")
+        status, trials = self.run_pairs([RuntimeError("private-message"), error])
+        self.assertEqual(1, status)
+        self.assertEqual(["Trial failed", "adb exited (7)"], [row["trial_error"] for row in trials])
 
     def test_adb_disconnect_and_timeout_preserve_both_raw_trials(self):
         disconnect = subprocess.CalledProcessError(1, ["adb", "shell"], stderr="device offline")
