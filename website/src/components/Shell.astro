@@ -1,7 +1,8 @@
 ---
 import "../styles/site.css";
+import nextTrackStyles from "../styles/next-track.css?url";
 import { fontStyles } from "../lib/fonts.mjs";
-import { pages, descriptionFor } from "../lib/content.mjs";
+import { otherTrackPath, descriptionFor } from "../lib/content.mjs";
 import { repo, to, trackLabel, trackName } from "../lib/paths.mjs";
 import Icon from "./Icon.astro";
 
@@ -21,9 +22,7 @@ const socialHeight = demoCard ? "540" : "630";
 const socialAlt = demoCard
     ? page.demo.title + " — " + page.title + " scrolling demo in Parchment"
     : "Parchment — scrolling layouts for Android featuring coastal mosaic artwork";
-const other =
-    pages.find((p) => p.next !== next && p.kind === kind && p.id === page.id) ??
-    pages.find((p) => p.next !== next && p.kind === kind && !p.id);
+const other = otherTrackPath(page);
 const nav = [
     ["guides", "Guides"],
     ["api", "API reference"],
@@ -42,6 +41,7 @@ const nav = [
         <meta name="color-scheme" content="light dark" />
         <title>{title}</title>
         <meta name="description" content={description} />
+        {next && <link rel="stylesheet" href={nextTrackStyles} />}
         {next && <meta name="robots" content="noindex, follow" />}
         <link rel="canonical" href={canonical} />
         <meta property="og:title" content={title} />
@@ -76,14 +76,14 @@ const nav = [
                     <img src={to("mark.svg")} alt="" width="36" height="36" />
                     Parchment
                 </a>
-                {other && (
+                {other !== undefined && (
                     <details class="version">
                         <summary aria-label={trackName(next) + " · Choose documentation version"}>
                             {trackName(next)} <Icon name="down" />
                         </summary>
                         <div>
                             <strong>{trackLabel(next)}</strong>
-                            <a href={to(other.path)}>{trackLabel(!next)}</a>
+                            <a href={to(other)}>{trackLabel(!next)}</a>
                         </div>
                     </details>
                 )}

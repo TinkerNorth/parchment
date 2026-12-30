@@ -60,7 +60,9 @@ class NextGridTest {
             render(activity) { screen ->
                 val rail = screen.findViewById<ListView<*>>(R.id.prints)
                 assertEquals(activity.simpleName, 8, rail.count)
-                assertNotNull(activity.simpleName, findLabel(rail, "Spatial 3D gallery"))
+                val first = checkNotNull(findLabel(rail, "Spatial 3D gallery"))
+                assertTrue(activity.simpleName, first.isFocusable)
+                assertTrue(activity.simpleName, first.requestFocus())
                 assertTrue(activity.simpleName, rail.paddingStart > 0)
                 assertTrue(activity.simpleName, rail.scrollByPixels(180) > 0)
             }

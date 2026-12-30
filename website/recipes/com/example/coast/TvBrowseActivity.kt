@@ -58,7 +58,7 @@ class TvBrowseActivity : Activity() {
         context: Context,
         items: Array<String>,
         private val pool: SharedRowPool,
-    ) : ArrayAdapter<String>(context, R.layout.motion_card, items),
+    ) : ArrayAdapter<String>(context, R.layout.motion_tv_card, items),
         SharedRowPoolProvider {
         override fun getSharedRowPool(viewType: Int): SharedRowPool = pool
     }

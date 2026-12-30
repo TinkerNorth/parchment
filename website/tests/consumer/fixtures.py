@@ -26,11 +26,28 @@ VERIFY_COMPANIONS = f"python3 -B {COMPANION_VERIFIER}"
 COMPOSE_SHOWCASE = """./gradlew -p examples/compose :showcase:assembleDebug
 adb install -r examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk
 adb shell am start -W -n mobi.parchment.showcase/.ShowcaseActivity"""
+NATIVE_SAMPLES = {
+    "compose_native_pattern": "NativePatternSample",
+    "compose_native_rows": "NativeUniformRows",
+    "compose_native_chapters": "NativeChapters",
+    "compose_native_tv": "NativeTvShelf",
+}
+COROUTINE_SAMPLES = {
+    "coroutines_viewport": "CoroutinesGuideViewport",
+    "coroutines_lifecycle": "CoroutinesGuideLifecycle",
+    "coroutines_scroll": "CoroutinesGuideScroll",
+    "coroutines_adapter": "CoroutinesGuideAdapter",
+    "coroutines_working_range": "CoroutinesGuideWorkingRange",
+    "coroutines_playback": "CoroutinesGuidePlayback",
+}
+COROUTINES_ASSEMBLE = "./gradlew -p examples/compose :parchment-coroutines:assembleRelease"
 COMPOSE_NATIVE_ASSEMBLE = "./gradlew -p examples/compose :parchment-compose-native:assembleRelease"
 VERIFY_COMPOSE_NATIVE = "python3 -B scripts/verify_compose_native_consumer.py --offline"
 COMPOSE_NATIVE_METRICS = r"""./gradlew -p examples/compose :parchment-compose-native:compileReleaseKotlin \
-  -PparchmentComposeMetrics=true --rerun-tasks
-python3 -B scripts/check_compose_metrics.py compose-native/build/compose-metrics"""
+  :parchment-compose-native:assembleRelease -PparchmentComposeMetrics=true --rerun-tasks
+python3 -B scripts/check_compose_metrics.py compose-native/build/compose-metrics \
+  --archive compose-native/build/outputs/aar/parchment-compose-native-release.aar \
+  --allowlist checks/compose-metrics/allowlist.txt"""
 CAROUSEL_HOST = r"""adb shell am instrument -w -e class mobi.parchment.compose.CarouselHostTest \
   mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner"""
 SCROLLED_MASONRY = r"""adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \
@@ -41,6 +58,7 @@ PINNED_COMMANDS = {
     "verify_companions": (VERIFY_COMPANIONS, COMPANION_VERIFIER),
     "compose_showcase": (COMPOSE_SHOWCASE, "examples/compose/README.md"),
     "tutorial_compose_native_showcase": (COMPOSE_SHOWCASE, "examples/compose/README.md"),
+    "coroutines_assemble": (COROUTINES_ASSEMBLE, "coroutines/build.gradle.kts"),
     "compose_native_assemble": (COMPOSE_NATIVE_ASSEMBLE, "compose-native/build.gradle.kts"),
     "verify_compose_native": (VERIFY_COMPOSE_NATIVE, "scripts/verify_compose_native_consumer.py"),
     "compose_native_metrics": (COMPOSE_NATIVE_METRICS, "scripts/check_compose_metrics.py"),
@@ -212,6 +230,19 @@ def preview_bridge_coordinate(preview_version, artifacts=None):
     return f"{bridge_coord}:{preview_version}"
 
 
+def _declares_gradle_property(ref, build, name):
+    script = git_show(ref, build)
+    declaration = f'gradleProperty("{name}")'
+    if declaration in script:
+        return True
+    if name != "parchmentComposeMetrics" or 'id("parchment.compose-library")' not in script:
+        return False
+    # Newer revisions configure metrics in the applied convention plugin.
+    path = "build-logic/src/main/kotlin/mobi/parchment/buildlogic/ParchmentKotlinAndroidPlugin.kt"
+    convention = git_show(ref, path)
+    return declaration in convention.partition("class ParchmentComposeLibraryPlugin ")[2]
+
+
 def _verify_gradle_command(key, tokens, ref):
     project_dir = None
     properties = []
@@ -278,11 +309,19 @@ def _verify_gradle_command(key, tokens, ref):
         candidates.append(prefix + "build.gradle.kts")
     for prop_name in properties:
         if prop_name == "VERSION_NAME":
+            if key == "jetpack_stage" and project_dir == "examples/compose":
+                # The standalone build reads publication properties from the
+                # root and consumes the -P override in each staged project.
+                for build in candidates:
+                    script = git_show(ref, build)
+                    if 'property("VERSION_NAME")' not in script or 'id("parchment.maven-publish")' not in script:
+                        raise ValueError(f"{key}: VERSION_NAME publication missing from {ref}:{build}")
+                continue
             gradle_props = git_show(ref, prefix + "gradle.properties")
             if not re.search(r"^VERSION_NAME=", gradle_props, re.M):
                 raise ValueError(f"{key}: VERSION_NAME missing from {ref}:{prefix}gradle.properties")
         else:
-            if not any(f'gradleProperty("{prop_name}")' in git_show(ref, path) for path in candidates):
+            if not any(_declares_gradle_property(ref, path, prop_name) for path in candidates):
                 raise ValueError(
                     f"{key}: Gradle property {prop_name!r} not declared in {candidates} at {ref}"
                 )
@@ -355,6 +394,13 @@ def validate_shell_command(key, script, ref, expected_commands=None):
         if script != command:
             raise ValueError(f"Review the shell commands for {key}")
         require_git_object(f"{ref}:{source}", "blob", key)
+    if key == "compose_native_metrics":
+        require_git_object(f"{ref}:checks/compose-metrics/allowlist.txt", "blob", key)
+    if key == "jetpack_stage":
+        source = "docs/guides/jetpack.md"
+        require_git_object(f"{ref}:{source}", "blob", key)
+        if f"```sh\n{script}\n```" not in git_show(ref, source):
+            raise ValueError(f"Review the shell commands for {key} against {ref}:{source}")
 
     assembled = []
     installed = None
@@ -419,6 +465,7 @@ def shell_commands(blocks, preview, meta):
                 "compose_showcase": COMPOSE_SHOWCASE.splitlines(),
                 "tutorial_compose_native_showcase": COMPOSE_SHOWCASE.splitlines(),
                 "compose_native_assemble": [COMPOSE_NATIVE_ASSEMBLE],
+                "coroutines_assemble": [COROUTINES_ASSEMBLE],
                 "verify_compose_native": [VERIFY_COMPOSE_NATIVE],
                 "compose_native_metrics": COMPOSE_NATIVE_METRICS.replace("\\\n", " ").splitlines(),
                 "carousel_host": [CAROUSEL_HOST.replace("\\\n", " ")],
@@ -433,6 +480,14 @@ def shell_commands(blocks, preview, meta):
                 "stage": [
                     f"./gradlew -PVERSION_NAME={version} -Dmaven.repo.local=$PWD/build/dev-maven "
                     ":library:publishToMavenLocal :recyclerview:publishToMavenLocal",
+                ],
+                "jetpack_stage": [
+                    f"./gradlew -PVERSION_NAME={version} -Dmaven.repo.local=$PWD/build/dev-maven "
+                    ":library:publishToMavenLocal :bom:publishToMavenLocal",
+                    f"./gradlew -p examples/compose -PVERSION_NAME={version} "
+                    "-Dmaven.repo.local=$PWD/build/dev-maven "
+                    ":parchment-compose:publishToMavenLocal :parchment-compose-native:publishToMavenLocal "
+                    ":parchment-coroutines:publishToMavenLocal",
                 ],
             }
         )
@@ -550,20 +605,6 @@ def _core_dependency_block(blocks):
         if "\ndependencies {" in core_decl
         else core_decl
     )
-
-
-def _split_kotlin_imports(source):
-    lines = source.splitlines()
-    imports = []
-    index = 0
-    while index < len(lines) and (lines[index].startswith("import ") or not lines[index].strip()):
-        if lines[index].startswith("import "):
-            imports.append(lines[index])
-        index += 1
-    body = "\n".join(lines[index:]).strip()
-    if not body:
-        raise ValueError("Empty Kotlin snippet body after imports")
-    return "\n".join(imports), body
 
 
 def validate_tv_manifest(source):
@@ -747,17 +788,7 @@ public final class NextFeatureFragments {{
 }}"""
 
 
-def _has_card_deck_save_state(ref):
-    if not ref:
-        return False
-    source = git_show(
-        ref,
-        "library/src/main/java/mobi/parchment/widget/adapterview/CardDeckTouchController.java",
-    )
-    return "public Bundle saveState()" in source and "public void restoreState(" in source
-
-
-def next_tutorial_fragments(blocks, ref=None):
+def next_tutorial_fragments(blocks):
     snippets = {
         key: indent(blocks.fragment(key, "java"), "        ")
         for key in (
@@ -769,19 +800,6 @@ def next_tutorial_fragments(blocks, ref=None):
             "tutorial_tv_views_browse",
         )
     }
-    has_save_state = _has_card_deck_save_state(ref)
-    deck_state_type = "CardDeckTouchController" if has_save_state else "DeckStateController"
-    deck_state_compat = (
-        ""
-        if has_save_state
-        else """
-    interface DeckStateController {
-        Bundle saveState();
-
-        void restoreState(Bundle state);
-    }
-"""
-    )
     return f"""// SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
@@ -805,7 +823,7 @@ import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.SpatialMotionPolicy;
 import mobi.parchment.widget.adapterview.listview.ListView;
 
-public final class NextTutorialFragments {{{deck_state_compat}
+public final class NextTutorialFragments {{
     private NextTutorialFragments() {{}}
 
     public static void spatialPresets(final ListView<?> gallery, final int presetIndex) {{
@@ -831,7 +849,7 @@ public final class NextTutorialFragments {{{deck_state_compat}
     }}
 
     public static long[] deckStateRoundTrip(
-            final {deck_state_type} deck,
+            final CardDeckTouchController deck,
             final Bundle outState,
             final Bundle savedInstanceState,
             long[] deckOrderIds) {{
@@ -860,6 +878,19 @@ public final class NextTutorialFragments {{{deck_state_compat}
 }}"""
 
 
+def write_kotlin_examples(pkg, package_name, blocks, names):
+    for key, name in names.items():
+        put(
+            pkg / (name + ".kt"),
+            f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package {package_name}
+
+{blocks.example(key, "kotlin")}""",
+        )
+
+
 def compose_native(root, blocks, ref, core_deps):
     module = root / "compose-native"
     for full_path in git_list_tree(ref, "compose-native/src/main"):
@@ -867,36 +898,11 @@ def compose_native(root, blocks, ref, core_deps):
         put(module / rel_path, git_show(ref, full_path))
     if not (module / "src/main/AndroidManifest.xml").exists():
         put(module / "src/main/AndroidManifest.xml", "<manifest/>")
-    pattern_body = indent(blocks.fragment("compose_native_pattern", "kotlin"), "    ")
-    put(
-        module / "src/main/java/com/example/coast/lazy/NativePatternSample.kt",
-        f"""// SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
-
-package com.example.coast.lazy
-
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import mobi.parchment.compose.lazy.LazyParchmentPattern
-import mobi.parchment.compose.lazy.items
-import mobi.parchment.compose.lazy.parchmentPattern
-import mobi.parchment.compose.lazy.rememberParchmentState
-import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
-
-internal data class PrintItem(val id: Long)
-
-@Composable
-internal fun PrintTile(print: PrintItem, modifier: Modifier) {{
-    check(print.toString().isNotEmpty() && modifier.toString().isNotEmpty())
-}}
-
-@Composable
-internal fun NativePatternSample(prints: List<PrintItem>) {{
-{pattern_body}
-}}""",
+    write_kotlin_examples(
+        module / "src/main/java/com/example/coast/lazy",
+        "com.example.coast.lazy",
+        blocks,
+        NATIVE_SAMPLES,
     )
     spatial_body = indent(blocks.fragment("tutorial_spatial_compose", "kotlin"), "    ")
     deck_body = indent(blocks.fragment("tutorial_deck_compose", "kotlin"), "    ")
@@ -936,32 +942,33 @@ import mobi.parchment.compose.lazy.LazyParchmentList
 import mobi.parchment.compose.lazy.LazyParchmentShelf
 import mobi.parchment.compose.lazy.ParchmentAutoPlayLoopMode
 import mobi.parchment.compose.lazy.ParchmentCardSwipeDirection
+import mobi.parchment.compose.lazy.ParchmentCardSwipeDirections
 import mobi.parchment.compose.lazy.ParchmentCarouselOptions
+import mobi.parchment.compose.lazy.ParchmentCarouselPreset
 import mobi.parchment.compose.lazy.ParchmentGridCells
 import mobi.parchment.compose.lazy.ParchmentHapticDetentConfig
 import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
 import mobi.parchment.compose.lazy.ParchmentMotionPresets
 import mobi.parchment.compose.lazy.ParchmentPageIndicator
+import mobi.parchment.compose.lazy.ParchmentPinchColumnTiers
 import mobi.parchment.compose.lazy.ParchmentPivotBringIntoViewSpec
 import mobi.parchment.compose.lazy.ParchmentPlaybackFocusConfig
 import mobi.parchment.compose.lazy.items
 import mobi.parchment.compose.lazy.itemsIndexed
 import mobi.parchment.compose.lazy.maskClipFade
 import mobi.parchment.compose.lazy.parchmentAutoPlayFocusPause
-import mobi.parchment.compose.lazy.parchmentFocusToAlign
 import mobi.parchment.compose.lazy.parchmentHapticDetents
 import mobi.parchment.compose.lazy.parchmentPinchToZoom
 import mobi.parchment.compose.lazy.parchmentPlaybackFocusTarget
 import mobi.parchment.compose.lazy.parchmentSpatialMotion
-import mobi.parchment.compose.lazy.parchmentTvFocusGroup
 import mobi.parchment.compose.lazy.rememberParchmentAutoPlayController
 import mobi.parchment.compose.lazy.rememberParchmentCardDeckState
 import mobi.parchment.compose.lazy.rememberParchmentPinchZoomState
 import mobi.parchment.compose.lazy.rememberParchmentPlaybackFocusState
 import mobi.parchment.compose.lazy.rememberParchmentSnapFlingBehavior
 import mobi.parchment.compose.lazy.rememberParchmentState
-import mobi.parchment.widget.adapterview.MaskedCarouselView
-import mobi.parchment.widget.adapterview.SnapAlignment
+
+internal data class PrintItem(val id: Long)
 
 @Composable
 internal fun ChapterBanner(pinProgress: Float) {{
@@ -970,6 +977,11 @@ internal fun ChapterBanner(pinProgress: Float) {{
 
 @Composable
 internal fun PrintRow(print: PrintItem, modifier: Modifier) {{
+    check(print.toString().isNotEmpty() && modifier.toString().isNotEmpty())
+}}
+
+@Composable
+internal fun PrintTile(print: PrintItem, modifier: Modifier) {{
     check(print.toString().isNotEmpty() && modifier.toString().isNotEmpty())
 }}
 
@@ -1100,236 +1112,8 @@ def coroutines(root, blocks, ref, core_deps):
 
     pkg = module / "src/main/java/com/example/coast/coroutines"
 
-    vp_imports, vp_body = _split_kotlin_imports(blocks.fragment("coroutines_viewport", "kotlin"))
-    put(
-        pkg / "CoroutinesGuideViewport.kt",
-        f"""// SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
-
-package com.example.coast.coroutines
-
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import mobi.parchment.widget.adapterview.AbstractAdapterView
-import mobi.parchment.widget.adapterview.ViewportState
-{vp_imports}
-
-private fun showRange(state: ViewportState) {{
-    check(state.toString().isNotEmpty())
-}}
-
-internal fun coroutinesViewport(
-    screenScope: CoroutineScope,
-    gallery: AbstractAdapterView<*, *>,
-): Job {{
-{indent(vp_body, "    ")}
-    return reading
-}}""",
-    )
-
-    lc_imports, lc_body = _split_kotlin_imports(blocks.fragment("coroutines_lifecycle", "kotlin"))
-    put(
-        pkg / "CoroutinesGuideLifecycle.kt",
-        f"""// SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
-
-package com.example.coast.coroutines
-
-import androidx.lifecycle.LifecycleOwner
-import kotlinx.coroutines.Job
-import mobi.parchment.widget.adapterview.AbstractAdapterView
-import mobi.parchment.widget.adapterview.ViewportState
-{lc_imports}
-
-private fun showRange(state: ViewportState) {{
-    check(state.toString().isNotEmpty())
-}}
-
-internal fun coroutinesLifecycle(
-    viewLifecycleOwner: LifecycleOwner,
-    gallery: AbstractAdapterView<*, *>,
-): Job {{
-{indent(lc_body, "    ")}
-    return watching
-}}""",
-    )
-
-    sc_imports, sc_body = _split_kotlin_imports(blocks.fragment("coroutines_scroll", "kotlin"))
-    put(
-        pkg / "CoroutinesGuideScroll.kt",
-        f"""// SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
-
-package com.example.coast.coroutines
-
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import mobi.parchment.widget.adapterview.AbstractAdapterView
-import mobi.parchment.widget.adapterview.ScrollCompletion
-import mobi.parchment.widget.adapterview.listview.ListView
-{sc_imports}
-
-private fun showResult(
-    outcome: ScrollCompletion.Outcome?,
-    byId: ScrollCompletion.Outcome?,
-) {{
-    check(outcome?.name != "" || byId?.name != "")
-}}
-
-internal fun coroutinesScroll(
-    screenScope: CoroutineScope,
-    gallery: AbstractAdapterView<*, *>,
-    listView: ListView<*>,
-    position: Int,
-    itemId: Long,
-): Job {{
-{indent(sc_body, "    ")}
-    return waiting
-}}""",
-    )
-
-    ad_imports, ad_body = _split_kotlin_imports(blocks.fragment("coroutines_adapter", "kotlin"))
-    put(
-        pkg / "CoroutinesGuideAdapter.kt",
-        f"""// SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
-
-package com.example.coast.coroutines
-
-import java.util.concurrent.Executor
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import mobi.parchment.widget.adapterview.AsyncListAdapter
-{ad_imports}
-
-internal fun coroutinesAdapter(
-    screenScope: CoroutineScope,
-    adapter: AsyncListAdapter<String>,
-    updatedItems: List<String>,
-    onPublished: () -> Unit,
-): Pair<Executor, Job> {{
-{indent(ad_body, "    ")}
-    return diffExecutor to publishing
-}}""",
-    )
-
-    ck_imports, ck_body = _split_kotlin_imports(blocks.fragment("coroutines_checked", "kotlin"))
-    put(
-        pkg / "CoroutinesGuideChecked.kt",
-        f"""// SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
-
-package com.example.coast.coroutines
-
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import mobi.parchment.widget.adapterview.AbstractAdapterView
-{ck_imports}
-
-private fun renderSelection(ids: List<Long>) {{
-    check(ids.toString().isNotEmpty())
-}}
-
-internal fun coroutinesChecked(
-    screenScope: CoroutineScope,
-    gallery: AbstractAdapterView<*, *>,
-): Job {{
-{indent(ck_body, "    ")}
-    return selection
-}}""",
-    )
-
-    wr_imports, wr_body = _split_kotlin_imports(
-        blocks.fragment("coroutines_working_range", "kotlin")
-    )
-    put(
-        pkg / "CoroutinesGuideWorkingRange.kt",
-        f"""// SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
-
-package com.example.coast.coroutines
-
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import mobi.parchment.widget.adapterview.AbstractAdapterView
-import mobi.parchment.widget.adapterview.WorkingRangeSnapshot
-import mobi.parchment.widget.adapterview.WorkingRangeTier
-{wr_imports}
-
-private fun updateBounds(snapshot: WorkingRangeSnapshot) {{
-    check(snapshot.toString().isNotEmpty())
-}}
-
-private fun startPrep(position: Int, tier: WorkingRangeTier) {{
-    check(position >= -1 && tier.name.isNotEmpty())
-}}
-
-private fun cancelPrep(position: Int, tier: WorkingRangeTier) {{
-    check(position >= -1 && tier.name.isNotEmpty())
-}}
-
-private fun cancelAllPendingPrep() = Unit
-
-private fun renderWorkingRange(snapshot: WorkingRangeSnapshot) {{
-    check(snapshot.toString().isNotEmpty())
-}}
-
-internal fun coroutinesWorkingRange(
-    screenScope: CoroutineScope,
-    gallery: AbstractAdapterView<*, *>,
-): Pair<Job, Job> {{
-{indent(wr_body, "    ")}
-    return ranges to snapshots
-}}""",
-    )
-
-    um_imports, um_body = _split_kotlin_imports(
-        blocks.fragment("coroutines_upcoming_media", "kotlin")
-    )
-    put(
-        pkg / "CoroutinesGuideUpcomingMedia.kt",
-        f"""// SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
-
-package com.example.coast.coroutines
-
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import mobi.parchment.widget.adapterview.AbstractAdapterView
-import mobi.parchment.widget.adapterview.OnUpcomingMediaListener
-{um_imports}
-
-internal fun coroutinesUpcomingMedia(
-    screenScope: CoroutineScope,
-    gallery: AbstractAdapterView<*, *>,
-    media: OnUpcomingMediaListener,
-): Job {{
-{indent(um_body, "    ")}
-    return loading
-}}""",
-    )
-
-    ss_imports, ss_body = _split_kotlin_imports(
-        blocks.fragment("coroutines_saved_state", "kotlin")
-    )
-    ss_unreg = blocks.fragment("coroutines_unregister_saved_state", "kotlin")
-    put(
-        pkg / "CoroutinesGuideSavedState.kt",
-        f"""// SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
-
-package com.example.coast.coroutines
-
-import androidx.savedstate.SavedStateRegistryOwner
-{ss_imports}
-
-internal fun coroutinesSavedState(owner: SavedStateRegistryOwner): ShelfStateStore {{
-{indent(ss_body, "    ")}
-{indent(ss_unreg, "    ")}
-    return shelves
-}}""",
-    )
-
+    write_kotlin_examples(pkg, "com.example.coast.coroutines", blocks, COROUTINE_SAMPLES)
+    # The lifecycle example needs Lifecycle. Keep this plain Android consumer free of Compose.
     put(
         module / "build.gradle.kts",
         f"""plugins {{
@@ -1353,8 +1137,7 @@ kotlin {{
 dependencies {{
     implementation(ui.coroutines.core)
     implementation(ui.coroutines.android)
-    implementation(platform(ui.compose.bom))
-    implementation(ui.compose.ui)
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
 }}""",
     )
 
@@ -1363,7 +1146,10 @@ def compose(root, blocks, ref):
     module = root / "compose"
     source = "examples/compose/"
     share = "src/main/java/mobi/parchment/compose/ParchmentShelf.kt"
-    compose_catalog = git_show(ref, source + "gradle/libs.versions.toml")
+    catalog = "gradle/libs.versions.toml"
+    if git_object_type(f"{ref}:{source}{catalog}") == "blob":
+        catalog = source + catalog
+    compose_catalog = git_show(ref, catalog)
     put(root / "gradle/compose.versions.toml", compose_catalog)
     layout = "src/main/res/layout/compose_shelf.xml"
     library = git_object_type(f"{ref}:compose/{share}") == "blob"
@@ -1461,7 +1247,7 @@ def fragments(root, blocks, preview, meta):
     )
     if preview:
         put(app / "NextFeatureFragments.java", next_feature_fragments(blocks))
-        put(app / "NextTutorialFragments.java", next_tutorial_fragments(blocks, ref))
+        put(app / "NextTutorialFragments.java", next_tutorial_fragments(blocks))
     bridge = root / "bridge"
     put(
         bridge / "src/main/res/values/ids.xml",

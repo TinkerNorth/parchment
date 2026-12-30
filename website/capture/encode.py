@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Any
+from typing import Any, NamedTuple
 import zipfile
 
 CAPTURE_DIR = Path(__file__).resolve().parent
@@ -68,7 +68,7 @@ def load_manifest(path: Path = DEFAULT_MANIFEST) -> dict[str, Any]:
         if not isinstance(clip, dict):
             raise ValueError(f"Invalid clip entry at index {idx} in {path}: expected object")
         cid = clip.get("id")
-        if not isinstance(cid, str) or not _CLIP_ID_RE.match(cid):
+        if not isinstance(cid, str) or not _CLIP_ID_RE.fullmatch(cid):
             raise ValueError(f"Invalid clip id {cid!r} in {path}: must match ^[a-z0-9-]+$")
         if cid in seen:
             raise ValueError(f"Duplicate clip id {cid!r} in {path}")
@@ -117,25 +117,134 @@ def _gesture_shell_script(swipes: list[dict[str, Any]]) -> str:
         if not isinstance(action, dict):
             raise ValueError(f"gestureSwipes[{idx}] must be an object")
         kind = action.get("type")
+        count = 1
         if kind == "swipe":
             x1 = _require_nonneg_int(action.get("x1"), f"gestureSwipes[{idx}].x1")
             y1 = _require_nonneg_int(action.get("y1"), f"gestureSwipes[{idx}].y1")
             x2 = _require_nonneg_int(action.get("x2"), f"gestureSwipes[{idx}].x2")
             y2 = _require_nonneg_int(action.get("y2"), f"gestureSwipes[{idx}].y2")
             dur = _require_pos_int(action.get("durationMs"), f"gestureSwipes[{idx}].durationMs")
-            steps.append(f"input swipe {x1} {y1} {x2} {y2} {dur}")
+            command = f"input swipe {x1} {y1} {x2} {y2} {dur}"
         elif kind == "tap":
             x = _require_nonneg_int(action.get("x"), f"gestureSwipes[{idx}].x")
             y = _require_nonneg_int(action.get("y"), f"gestureSwipes[{idx}].y")
-            steps.append(f"input tap {x} {y}")
+            command = f"input tap {x} {y}"
+        elif kind == "key":
+            key = action.get("keycode")
+            if key not in ("KEYCODE_DPAD_LEFT", "KEYCODE_DPAD_RIGHT", "KEYCODE_DPAD_UP", "KEYCODE_DPAD_DOWN"):
+                raise ValueError(f"Unsupported D-pad keycode: {key!r}")
+            count = _require_pos_int(action.get("count", 1), f"gestureSwipes[{idx}].count")
+            if count > 64:
+                raise ValueError(f"gestureSwipes[{idx}].count exceeds 64")
+            command = f"input keyevent {key}"
         else:
             raise ValueError(f"Unsupported gesture action type: {kind!r}")
-        pause_raw = action.get("pauseAfterSec")
-        if pause_raw is not None:
-            pause = _require_nonneg_float(pause_raw, f"gestureSwipes[{idx}].pauseAfterSec")
-            if pause > 0:
-                steps.append(f"sleep {pause:g}")
-    return "; ".join(steps)
+        pause = _require_nonneg_float(action.get("pauseAfterSec", 0), f"gestureSwipes[{idx}].pauseAfterSec")
+        if pause:
+            command += f" && sleep {pause:g}"
+        steps.extend([command] * count)
+    return " && ".join(steps)
+
+
+class _Recording(NamedTuple):
+    start: list[str]
+    actions: list[str]
+    remove: list[str]
+    touches_on: list[str] | None
+    touches_off: list[str] | None
+
+
+class _CapturePlan(NamedTuple):
+    setup: list[list[str]]
+    transfer: list[str]
+    recording: _Recording | None = None
+
+
+def _launch_command(adb: list[str], clip: dict[str, Any], package: str) -> list[str]:
+    cid = clip["id"]
+    scene = clip["scene"]
+    component = f"{package}/{scene['activity']}"
+    launch = [*adb, "shell", "am", "start", "-W", "-S", "-n", component]
+    if "category" in scene:
+        launch.extend(["-a", scene["action"], "-c", scene["category"]])
+    else:
+        launch.extend(["--es", scene["extraKey"], scene["extraValue"]])
+    for key, value in scene.get("extraArgs", {}).items():
+        if isinstance(value, bool):
+            launch.extend(["--ez", key, str(value).lower()])
+        elif isinstance(value, str):
+            launch.extend(["--es", key, value])
+        else:
+            raise ValueError(f"Unsupported activity extra {key!r}: {value!r}")
+    if scene.get("shortLoop"):
+        launch.extend(["--ez", "shortLoop", "true"])
+
+    kind = clip["captureKind"]
+    if kind in {"scripted-reverse-loop", "scripted-loop"}:
+        positions = ",".join(str(p) for p in clip["scrollPositions"])
+        timing = clip["scrollTiming"]
+        launch.extend([
+            "--es", "capture", cid,
+            "--es", "positions", positions,
+            "--ei", "steps", str(_require_pos_int(timing["steps"], "steps")),
+            "--ei", "hold", str(_require_nonneg_int(timing["holdFrames"], "holdFrames")),
+        ])
+    elif kind != "released-gesture":
+        raise ValueError(f"Unsupported captureKind: {kind!r}")
+    elif "category" not in scene:
+        launch.extend(["--es", "capture", f"live{cid}"])
+
+    # adb shell joins arguments into a remote shell command. Restrict scene
+    # and component values to the simple Android identifiers used here.
+    if not all(isinstance(arg, str) and re.fullmatch(r"[a-zA-Z0-9_.,/-]+", arg) for arg in launch[len(adb):]):
+        raise ValueError(f"Invalid Android launch arguments for {cid}")
+    return launch
+
+
+def _capture_plan(
+    manifest: dict[str, Any], clip: dict[str, Any], work_dir: Path, serial: str | None, app_id: str | None
+) -> _CapturePlan:
+    """Resolve and validate the same commands for inspection and device execution."""
+    adb = _adb_prefix(serial)
+    cid = clip["id"]
+    device = clip["device"]
+    package = app_id or clip["scene"].get("appId", manifest.get("appId", DEFAULT_APP_ID))
+    launch = _launch_command(adb, clip, package)
+    if not re.fullmatch(r"[1-9][0-9]*x[1-9][0-9]*", device["displayPx"]):
+        raise ValueError(f"Invalid display size for {cid}")
+    setup = [
+        [*adb, "shell", "wm", "size", device["displayPx"]],
+        [*adb, "shell", "wm", "density", str(_require_pos_int(device["densityDpi"], "densityDpi"))],
+    ]
+    if clip["captureKind"] != "released-gesture":
+        setup.extend([[*adb, "logcat", "-c"], launch])
+        return _CapturePlan(setup, [*adb, "exec-out", "run-as", package, "tar", "-cf", "-", "-C", "files", cid])
+
+    sr = clip["screenrecord"]
+    setup.append(launch)
+    launch_wait = _require_nonneg_float(sr.get("launchWaitSec", 1.5), "launchWaitSec")
+    setup.append([*adb, "shell", "sleep", f"{launch_wait:g}"])
+    if sr.get("warmup"):
+        setup.append([*adb, "shell", _gesture_shell_script(sr["warmup"])])
+        settle = _require_nonneg_float(sr["settleSec"], "settleSec")
+        setup.append([*adb, "shell", "sleep", f"{settle:g}"])
+    lead = _require_nonneg_float(sr.get("leadInSec", 1), "leadInSec")
+    script = _gesture_shell_script(clip["gestureSwipes"])
+    touches = [*adb, "shell", "settings", "put", "system", "show_touches"]
+    remote = f"/sdcard/{cid}.mp4"
+    recording = _Recording(
+        start=[
+            *adb, "shell", "screenrecord",
+            "--time-limit", str(_require_pos_int(sr["timeLimitSec"], "timeLimitSec")),
+            "--bit-rate", str(_require_pos_int(sr["bitRateBps"], "bitRateBps")),
+            remote,
+        ],
+        actions=[*adb, "shell", f"sleep {lead:g} && {script}"],
+        remove=[*adb, "shell", "rm", "-f", remote],
+        touches_on=[*touches, "1"] if sr.get("showTouches") else None,
+        touches_off=[*touches, "0"] if sr.get("showTouches") else None,
+    )
+    return _CapturePlan(setup, [*adb, "pull", remote, str(work_dir / f"{cid}.mp4")], recording)
 
 
 def build_capture_commands(
@@ -144,108 +253,14 @@ def build_capture_commands(
     work_dir: Path,
     *,
     serial: str | None = None,
-    app_id: str = DEFAULT_APP_ID,
+    app_id: str | None = None,
 ) -> list[list[str]]:
-    adb = _adb_prefix(serial)
-    cid = clip["id"]
-    scene = clip["scene"]
-    device = clip["device"]
-    component = f"{app_id}/{scene['activity']}"
-    extra_key = scene["extraKey"]
-    extra_val = scene["extraValue"]
-    commands: list[list[str]] = [
-        [*adb, "shell", "wm", "size", str(device["displayPx"])],
-        [*adb, "shell", "wm", "density", str(device["densityDpi"])],
-    ]
-
-    kind = clip["captureKind"]
-    if kind in {"scripted-reverse-loop", "scripted-loop"}:
-        positions = ",".join(str(p) for p in clip["scrollPositions"])
-        timing = clip["scrollTiming"]
-        commands.append([*adb, "logcat", "-c"])
-        commands.append(
-            [
-                *adb,
-                "shell",
-                "am",
-                "start",
-                "-S",
-                "-n",
-                component,
-                "--es",
-                extra_key,
-                extra_val,
-                "--es",
-                "capture",
-                cid,
-                "--es",
-                "positions",
-                positions,
-                "--ei",
-                "steps",
-                str(timing["steps"]),
-                "--ei",
-                "hold",
-                str(timing["holdFrames"]),
-            ]
-        )
-        commands.append(
-            [
-                *adb,
-                "exec-out",
-                "run-as",
-                app_id,
-                "tar",
-                "-cf",
-                "-",
-                "-C",
-                "files",
-                cid,
-            ]
-        )
-    elif kind == "released-gesture":
-        sr = clip["screenrecord"]
-        remote_mp4 = f"/sdcard/{cid}.mp4"
-        commands.append(
-            [
-                *adb,
-                "shell",
-                "am",
-                "start",
-                "-S",
-                "-n",
-                component,
-                "--es",
-                extra_key,
-                extra_val,
-                "--es",
-                "capture",
-                f"live{cid}",
-            ]
-        )
-        if sr.get("showTouches"):
-            commands.append([*adb, "shell", "settings", "put", "system", "show_touches", "1"])
-        commands.append(
-            [
-                *adb,
-                "shell",
-                "screenrecord",
-                "--time-limit",
-                str(sr["timeLimitSec"]),
-                "--bit-rate",
-                str(sr["bitRateBps"]),
-                remote_mp4,
-            ]
-        )
-        commands.append([*adb, "shell", _gesture_shell_script(clip["gestureSwipes"])])
-        if sr.get("showTouches"):
-            commands.append([*adb, "shell", "settings", "put", "system", "show_touches", "0"])
-        commands.append([*adb, "pull", remote_mp4, str(work_dir / f"{cid}.mp4")])
-        commands.append([*adb, "shell", "rm", "-f", remote_mp4])
-    else:
-        raise ValueError(f"Unsupported captureKind: {kind!r}")
-
-    return commands
+    plan = _capture_plan(manifest, clip, work_dir, serial, app_id)
+    rec = plan.recording
+    if rec is None:
+        return [*plan.setup, plan.transfer]
+    steps = [*plan.setup, rec.touches_on, rec.start, rec.actions, rec.touches_off, plan.transfer, rec.remove]
+    return [command for command in steps if command is not None]
 
 
 def stage_held_frames(source_dir: Path, stage_dir: Path, period: int, lead: int) -> int:
@@ -290,8 +305,6 @@ def build_encode_commands(
     cid = clip["id"]
     enc = clip["encode"]
     output_cfg = manifest["output"]
-    poster_cfg = output_cfg["poster"]
-    thumb_cfg = output_cfg["thumb"]
 
     mode = enc["mode"]
     fps = int(enc["fps"])
@@ -304,6 +317,7 @@ def build_encode_commands(
     poster_out = output_dir / f"{cid}.webp"
     thumb_out = output_dir / f"{cid}-thumb.webp"
 
+    video_options = ["-s", f"{width}x{height}", "-sws_flags", "lanczos"]
     if mode == "return":
         src_dir = staged_source if staged_source is not None else (input_dir / cid)
         input_args = ["-framerate", str(fps), "-i", str(src_dir / "%04d.jpg")]
@@ -322,7 +336,30 @@ def build_encode_commands(
             vf = f"format={pix_fmt}"
     elif mode == "live":
         input_args = ["-i", str(input_dir / f"{cid}.mp4")]
-        vf = f"crop={clip['crop']},fps={fps},format={pix_fmt}"
+        vf = f"crop={clip['crop']},fps={fps}"
+        if "trimStartFrame" in enc:
+            start = _require_nonneg_int(enc["trimStartFrame"], "trimStartFrame")
+            end = _require_pos_int(enc["trimEndFrame"], "trimEndFrame")
+            if end <= start:
+                raise ValueError("trimEndFrame must follow trimStartFrame")
+            vf += f",trim=start_frame={start}:end_frame={end},setpts=PTS-STARTPTS"
+        if clip["device"].get("formFactor") == "tv":
+            # Preserve the full 16:9 display inside the 3:2 player.
+            content = _require_pos_int(enc["contentHeight"], "contentHeight")
+            inset = (height - content) // 2
+            if inset < 1 or inset * 2 + content != height:
+                raise ValueError("TV contentHeight must leave equal bands above and below")
+            vf += (
+                f",scale={width}:{content}:flags=lanczos,pad={width}:{height}:0:{inset}:color=0x2e3440"
+                f",drawbox=x=0:y={inset - 1}:w={width}:h=1:color=0x4c566a@0.75:t=fill"
+                f",drawbox=x=0:y={height - inset}:w={width}:h=1:color=0x4c566a@0.75:t=fill"
+            )
+            video_options = [
+                "-profile:v", "high", "-level", "4.0", "-pix_fmt", pix_fmt,
+                "-keyint_min", str(enc["gop"]), "-sc_threshold", "0", "-r", str(fps),
+            ]
+        else:
+            vf += f",format={pix_fmt}"
     else:
         raise ValueError(f"Unsupported encode.mode {mode!r} for clip {cid!r}")
 
@@ -333,17 +370,15 @@ def build_encode_commands(
         "error",
         "-y",
         *input_args,
-        "-filter_complex",
+        # Simple filtering retains the original live recording's stream tags.
+        "-vf" if mode == "live" and clip["device"].get("formFactor") == "tv" else "-filter_complex",
         vf,
         "-an",
         "-c:v",
         str(enc["codec"]),
         "-preset",
         str(enc["preset"]),
-        "-s",
-        f"{width}x{height}",
-        "-sws_flags",
-        "lanczos",
+        *video_options,
         "-crf",
         str(enc["crf"]),
         "-g",
@@ -352,47 +387,19 @@ def build_encode_commands(
         str(enc["movflags"]),
         str(mp4_out),
     ]
-    encode_poster = [
-        "ffmpeg",
-        "-nostdin",
-        "-v",
-        "error",
-        "-y",
-        "-ss",
-        poster_ts,
-        "-i",
-        str(mp4_out),
-        "-frames:v",
-        "1",
-        "-vf",
-        f"scale={poster_cfg['width']}:{poster_cfg['height']}:flags=lanczos",
-        "-c:v",
-        str(poster_cfg["codec"]),
-        "-quality",
-        str(poster_cfg["quality"]),
-        str(poster_out),
-    ]
-    encode_thumb = [
-        "ffmpeg",
-        "-nostdin",
-        "-v",
-        "error",
-        "-y",
-        "-ss",
-        poster_ts,
-        "-i",
-        str(mp4_out),
-        "-frames:v",
-        "1",
-        "-vf",
-        f"scale={thumb_cfg['width']}:{thumb_cfg['height']}:flags=lanczos",
-        "-c:v",
-        str(thumb_cfg["codec"]),
-        "-quality",
-        str(thumb_cfg["quality"]),
-        str(thumb_out),
-    ]
-    return [encode_mp4, encode_poster, encode_thumb]
+
+    def webp(kind: str, destination: Path) -> list[str]:
+        cfg = output_cfg[kind]
+        size = f"scale={cfg['width']}:{cfg['height']}:flags=lanczos"
+        quality = enc.get(f"{kind}Quality", cfg["quality"])
+        compression = ["-compression_level", str(enc["webpCompression"])] if "webpCompression" in enc else []
+        return [
+            "ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", poster_ts, "-i", str(mp4_out),
+            "-frames:v", "1", "-vf", size, "-c:v", str(cfg["codec"]), "-quality", str(quality),
+            *compression, str(destination),
+        ]
+
+    return [encode_mp4, webp("poster", poster_out), webp("thumb", thumb_out)]
 
 
 def _run_cmd(cmd: list[str]) -> None:
@@ -433,6 +440,7 @@ def bundle_gifs(
             {
                 "id": cid,
                 "archiveName": f"parchment-{cid}.gif",
+                "sampleRef": clip["sampleRef"],
                 "captureKind": clip["captureKind"],
                 "captureLabel": clip["captureLabel"],
                 "bytes": len(raw),
@@ -454,6 +462,7 @@ def bundle_gifs(
             {
                 "id": e["id"],
                 "file": e["archiveName"],
+                "sampleRef": e["sampleRef"],
                 "captureKind": e["captureKind"],
                 "captureLabel": e["captureLabel"],
                 "bytes": e["bytes"],
@@ -492,56 +501,22 @@ def _run_live_capture(
     work_dir: Path,
     *,
     serial: str | None,
-    app_id: str,
+    app_id: str | None,
 ) -> None:
+    plan = _capture_plan(manifest, clip, work_dir, serial, app_id)
     adb = _adb_prefix(serial)
     cid = clip["id"]
-    device = clip["device"]
-    scene = clip["scene"]
-    component = f"{app_id}/{scene['activity']}"
-    _run_cmd([*adb, "shell", "wm", "size", str(device["displayPx"])])
-    _run_cmd([*adb, "shell", "wm", "density", str(device["densityDpi"])])
-
     work_dir.mkdir(parents=True, exist_ok=True)
-    if clip["captureKind"] == "released-gesture":
-        sr = clip["screenrecord"]
-        remote_mp4 = f"/sdcard/{cid}.mp4"
-        _run_cmd(
-            [
-                *adb,
-                "shell",
-                "am",
-                "start",
-                "-S",
-                "-n",
-                component,
-                "--es",
-                scene["extraKey"],
-                scene["extraValue"],
-                "--es",
-                "capture",
-                f"live{cid}",
-            ]
-        )
-        time.sleep(1.5)
-        if sr.get("showTouches"):
-            _run_cmd([*adb, "shell", "settings", "put", "system", "show_touches", "1"])
+    for command in plan.setup:
+        _run_cmd(command)
+    recording = plan.recording
+    if recording is not None:
+        if recording.touches_on:
+            _run_cmd(recording.touches_on)
         rec: subprocess.Popen[bytes] | None = None
         try:
-            rec = subprocess.Popen(
-                [
-                    *adb,
-                    "shell",
-                    "screenrecord",
-                    "--time-limit",
-                    str(sr["timeLimitSec"]),
-                    "--bit-rate",
-                    str(sr["bitRateBps"]),
-                    remote_mp4,
-                ]
-            )
-            time.sleep(1.0)
-            _run_cmd([*adb, "shell", _gesture_shell_script(clip["gestureSwipes"])])
+            rec = subprocess.Popen(recording.start)
+            _run_cmd(recording.actions)
             if rec.wait() != 0:
                 raise RuntimeError(f"adb screenrecord failed for clip {cid}")
         finally:
@@ -552,40 +527,11 @@ def _run_live_capture(
                 except subprocess.TimeoutExpired:
                     rec.kill()
                     rec.wait()
-            if sr.get("showTouches"):
-                _run_cmd([*adb, "shell", "settings", "put", "system", "show_touches", "0"])
-        _run_cmd([*adb, "pull", remote_mp4, str(work_dir / f"{cid}.mp4")])
-        _run_cmd([*adb, "shell", "rm", "-f", remote_mp4])
+            if recording.touches_off:
+                _run_cmd(recording.touches_off)
+        _run_cmd(plan.transfer)
+        _run_cmd(recording.remove)
     else:
-        positions = ",".join(str(p) for p in clip["scrollPositions"])
-        timing = clip["scrollTiming"]
-        _run_cmd([*adb, "logcat", "-c"])
-        _run_cmd(
-            [
-                *adb,
-                "shell",
-                "am",
-                "start",
-                "-S",
-                "-n",
-                component,
-                "--es",
-                scene["extraKey"],
-                scene["extraValue"],
-                "--es",
-                "capture",
-                cid,
-                "--es",
-                "positions",
-                positions,
-                "--ei",
-                "steps",
-                str(timing["steps"]),
-                "--ei",
-                "hold",
-                str(timing["holdFrames"]),
-            ]
-        )
         deadline = time.monotonic() + 60.0
         while time.monotonic() < deadline:
             log = subprocess.run(
@@ -600,7 +546,7 @@ def _run_live_capture(
         else:
             raise TimeoutError(f"Timed out waiting for PixelCopy capture DONE {cid}")
         tar_proc = subprocess.run(
-            [*adb, "exec-out", "run-as", app_id, "tar", "-cf", "-", "-C", "files", cid],
+            plan.transfer,
             capture_output=True,
             check=False,
         )
@@ -633,7 +579,7 @@ def main(argv: list[str] | None = None) -> int:
         default=os.environ.get("ANDROID_SERIAL") or None,
         help="Optional ADB device serial (defaults to ANDROID_SERIAL or sole connected device).",
     )
-    parser.add_argument("--app-id", default=DEFAULT_APP_ID, help="Temporary capture sample application ID.")
+    parser.add_argument("--app-id", help="Override the application ID specified by each capture scene.")
     parser.add_argument(
         "--input-dir",
         type=Path,
@@ -659,7 +605,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         manifest = load_manifest(args.manifest)
         clips = select_clips(manifest, args.clips)
-    except (OSError, ValueError) as exc:
+        # Validate the entire selection before changing the first device setting.
+        if args.capture:
+            for clip in clips:
+                _capture_plan(manifest, clip, Path("."), args.serial, args.app_id)
+                build_encode_commands(manifest, clip, Path("."), args.output_dir)
+    except (OSError, KeyError, TypeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 

@@ -1,0 +1,100 @@
+---
+import { PRINTS } from "../../lib/lab.mjs";
+import { to } from "../../lib/paths.mjs";
+import Icon from "../Icon.astro";
+import TwinCodeTabs from "../TwinCodeTabs.astro";
+
+const prefix = "next/";
+const initialDispatches = Array.from({ length: 18 }, (_, idx) => {
+    const p = PRINTS[idx % PRINTS.length];
+    return {
+        id: idx + 1,
+        title: `Dispatch #${idx + 1} · ${p.title}`,
+        detail: p.subtitle,
+    };
+});
+---
+
+<article class="modern-subcard" id="lab-prepend-anchor" aria-labelledby="heading-prepend-anchor">
+    <div class="modern-subcard-head">
+        <h3 id="heading-prepend-anchor">4. Zero-Jump Prepend Anchor</h3>
+        <span class="lab-badge model">Stable anchor</span>
+    </div>
+    <p class="lab-summary">
+        Scroll midway into the dispatches feed, then prepend five new items. With{" "}
+        <code>MAINTAIN_VIEWPORT_ANCHOR</code>, the row you are reading stays motionless while the
+        floating <code>↑ N new</code> pill announces incoming dispatches.
+    </p>
+    <div class="lab-controls next-controls" data-lab-interactive hidden>
+        <div class="next-btn-group" role="group" aria-label="Prepend anchor policy">
+            <button
+                type="button"
+                class="lab-btn"
+                data-prepend-policy="maintain"
+                aria-pressed="true"
+            >
+                MAINTAIN_VIEWPORT_ANCHOR
+            </button>
+            <button type="button" class="lab-btn" data-prepend-policy="pinTop" aria-pressed="false">
+                PIN_TOP_IF_AT_TOP
+            </button>
+        </div>
+        <div class="next-btn-group" role="group" aria-label="Feed prepend actions">
+            <button type="button" class="lab-btn" data-prepend-add>
+                +5 new dispatches
+            </button>
+            <button type="button" class="lab-btn" data-prepend-scroll-mid>
+                Scroll to Dispatch #10
+            </button>
+            <button type="button" class="lab-btn" data-prepend-reset>
+                Reset feed
+            </button>
+        </div>
+    </div>
+    <div class="prepend-stage-shell">
+        <button type="button" class="prepend-pill" data-prepend-pill hidden>
+            ↑ 0 new
+        </button>
+        <div
+            class="prepend-viewport"
+            data-prepend-viewport
+            tabindex="0"
+            role="region"
+            aria-label="Coastal dispatches feed with prepend anchoring"
+        >
+            {initialDispatches.map((row) => (
+                <div class="prepend-row" data-dispatch-id={String(row.id)}>
+                    <strong>{row.title}</strong>
+                    <small>{row.detail}</small>
+                </div>
+            ))}
+        </div>
+    </div>
+    <div class="lab-metrics">
+        <span data-prepend-metric="policy">Policy: MAINTAIN_VIEWPORT_ANCHOR</span>
+        <span data-prepend-metric="anchor">Top visible: Dispatch #1 · Δ jump: 0 px</span>
+        <span data-prepend-metric="total">Total dispatches: 18</span>
+    </div>
+    <p class="lab-status" data-prepend-status role="status" aria-live="polite">
+        Scroll down into the dispatches feed and prepend five rows to test zero-jump anchoring.
+    </p>
+    <div class="lab-footer">
+        <div class="lab-links">
+            <a href={to(prefix + "guides/zero-jump-prepend-anchoring/")}>
+                Prepend anchoring guide <Icon name="arrow" />
+            </a>
+            <a href={to(prefix + "samples/coastal-dispatches/")}>
+                Coastal dispatches sample <Icon name="phone" />
+            </a>
+            <a href={to(prefix + "api/PrependAnchorPolicy/")}>
+                <Icon name="code" /> PrependAnchorPolicy
+            </a>
+        </div>
+        <TwinCodeTabs
+            id="prepend-anchor"
+            summary="Compare Views & Compose prepend anchor code"
+            viewsFile="PrependAnchorSetup.java"
+            composeFile="PrependAnchorScreen.kt"
+        />
+    </div>
+</article>

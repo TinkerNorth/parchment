@@ -1,4 +1,4 @@
-/* Preview-track interactive labs: Spatial 3D, Material 3 Carousel, Modern Interactions & Twin Showcases.
+/* Preview-track interactive labs: Spatial 3D, Material 3 Carousel, Modern Interactions, TV & Twin Showcases.
  * Imported ONLY by NextMotionLabs.astro -> /next/demos/ (strict bundle isolation).
  */
 
@@ -40,6 +40,8 @@
     border-top: 1px solid var(--rule);
 }
 .next-deck-actions[hidden],
+[data-spatial-peek][hidden],
+[data-carousel-focus][hidden],
 .twin-tab-bar[hidden],
 .twin-panel[hidden],
 .prepend-pill[hidden],
@@ -109,6 +111,16 @@
 .twin-panel .block {
     margin: 10px 0 0;
 }
+.twin-panel .block > div {
+    gap: 10px;
+}
+.twin-panel .block span {
+    overflow-wrap: anywhere;
+}
+.twin-panel .copy {
+    min-height: 32px;
+    flex: none;
+}
 
 /* Section 1: Spatial 3D Stage & Swipe Card Deck */
 .spatial-stage-shell {
@@ -153,10 +165,25 @@
         transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
         opacity 0.2s ease;
 }
-.spatial-card[tabindex="0"]:focus-visible {
+/* Keep the pin and the control that promotes a background card separate. */
+[data-spatial-peek],
+[data-carousel-focus] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 5;
+    border-radius: 14px;
+    background: transparent;
+    touch-action: inherit;
+}
+[data-spatial-peek]:focus-visible,
+[data-carousel-focus]:focus-visible,
+.spatial-stage:focus-visible,
+.m3-carousel-stage:focus-visible {
     outline: 3px solid var(--overlay-accent);
-    outline-offset: 4px;
-    border-radius: 16px;
+    outline-offset: -4px;
+    box-shadow: inset 0 0 0 6px var(--stage-bg);
 }
 .spatial-stage.is-dragging .spatial-card,
 .spatial-stage[data-hydrated="true"] .spatial-card {
@@ -564,6 +591,9 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .pinch-tile {
+    display: block;
+    text-align: start;
+    touch-action: pan-y;
     border-radius: 8px;
     overflow: hidden;
     background: var(--sheet);
@@ -582,6 +612,8 @@
 }
 .pinch-tile span {
     display: flex;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
     justify-content: space-between;
     gap: 4px;
     padding: 5px 7px;
@@ -1124,7 +1156,72 @@
     color: #cfe4df;
 }
 
-/* Section 4: Twin Coastal Editorial Showcase Apps */
+/* TV shelves */
+.tv-shelves {
+    padding: 16px 0 4px;
+    border-radius: 12px;
+    background: var(--stage-bg);
+    color: var(--stage-ink);
+}
+.tv-shelves h3 {
+    margin: 0;
+    padding: 0 18px;
+    font-size: 16px;
+    color: inherit;
+}
+.tv-rail {
+    position: relative;
+    display: flex;
+    gap: 14px;
+    padding: 12px 18px 18px;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-padding-inline: 18px;
+    scrollbar-color: var(--stage-muted) transparent;
+    scrollbar-width: thin;
+}
+.tv-rail + h3 {
+    margin-top: 12px;
+}
+[data-tv-card] {
+    flex: 0 0 clamp(142px, 45%, 206px);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    border: 2px solid var(--stage-rule);
+    border-radius: 10px;
+    background: var(--stage-surface);
+    color: var(--stage-ink);
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 600;
+}
+[data-tv-card] img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    height: auto;
+    object-fit: cover;
+}
+[data-tv-card] span {
+    padding: 7px 10px;
+    text-align: start;
+}
+[data-tv-card]:hover {
+    border-color: var(--overlay-accent);
+    color: var(--stage-ink);
+}
+[data-tv-card][aria-current="true"] {
+    border-color: #ffd37a;
+    background: #ffd37a;
+    color: var(--stage-bg);
+    box-shadow: 0 0 12px #ffd37a73;
+}
+[data-tv-card]:focus-visible {
+    outline: 3px solid var(--stage-ink);
+    outline-offset: 3px;
+}
+
+/* Twin Coastal Editorial Showcase Apps */
 .twin-showcase-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

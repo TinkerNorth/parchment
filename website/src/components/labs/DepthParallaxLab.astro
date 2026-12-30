@@ -1,0 +1,114 @@
+---
+import { artwork } from "../../lib/artwork.mjs";
+import { PRINTS } from "../../lib/lab.mjs";
+import { to } from "../../lib/paths.mjs";
+import Icon from "../Icon.astro";
+import TwinCodeTabs from "../TwinCodeTabs.astro";
+
+const prefix = "next/";
+---
+
+<article class="modern-subcard" id="lab-depth-parallax" aria-labelledby="heading-depth-parallax">
+    <div class="modern-subcard-head">
+        <h3 id="heading-depth-parallax">7. 3-Layer Paired Parallax Depth</h3>
+        <span class="lab-badge model">Reduced-motion aware</span>
+    </div>
+    <p class="lab-summary">
+        Scrub across three synchronized depth planes — <code>far 0.25×</code>,{" "}
+        <code>mid 0.55×</code>, and <code>fore 1.00×</code>. Activate{" "}
+        <strong>Simulate reduced motion</strong> in the toolbar above to lock backdrop planes at{" "}
+        <code>0 px</code> while keeping foreground reading smooth.
+    </p>
+    <div class="lab-controls next-controls" data-lab-interactive hidden>
+        <div class="lab-slider-row">
+            <div class="lab-slider-head">
+                <label for="depth-parallax-slider">Three-layer parallax scroll position</label>
+                <output id="depth-parallax-out" for="depth-parallax-slider">
+                    35% · far 0.25× · mid 0.55× · fore 1.00×
+                </output>
+            </div>
+            <input id="depth-parallax-slider" type="range" min="0" max="100" step="1" value="35" />
+        </div>
+    </div>
+    <div
+        class="depth-stage"
+        data-depth-stage
+        role="region"
+        aria-label="Three-layer paired parallax depth stage"
+    >
+        <div class="lab-overlay top-left" id="depth-overlay" data-depth-overlay aria-hidden="true">
+            far −35px (0.25×) · mid −77px (0.55×) · fore −140px (1.00×)
+        </div>
+        <div
+            class="depth-layer depth-far"
+            data-depth-layer="far"
+            data-speed="0.25"
+            style="transform: translate3d(-35px, 0, 0);"
+        >
+            {PRINTS.slice(0, 4).map((p) => (
+                <img {...artwork(p.print, "landscape")} alt="" loading="lazy" />
+            ))}
+        </div>
+        <div
+            class="depth-layer depth-mid"
+            data-depth-layer="mid"
+            data-speed="0.55"
+            style="transform: translate3d(-77px, 0, 0);"
+        >
+            {PRINTS.slice(2, 6).map((p) => (
+                <div class="depth-mid-card">
+                    <img {...artwork(p.print, "landscape")} alt="" loading="lazy" />
+                    <span>Mid · {p.title}</span>
+                </div>
+            ))}
+        </div>
+        <div
+            class="depth-layer depth-fore"
+            data-depth-layer="fore"
+            data-speed="1.0"
+            style="transform: translate3d(-140px, 0, 0);"
+        >
+            {PRINTS.slice(0, 5).map((p) => (
+                <div class="depth-fore-card">
+                    <strong>{p.title}</strong>
+                    <span>{p.subtitle}</span>
+                </div>
+            ))}
+        </div>
+    </div>
+    <div class="lab-metrics">
+        <span data-depth-metric="far">Far (0.25×): −35 px</span>
+        <span data-depth-metric="mid">Mid (0.55×): −77 px</span>
+        <span data-depth-metric="fore">Fore (1.00×): −140 px</span>
+        <span data-depth-metric="motion">Motion: Active</span>
+    </div>
+    <p class="lab-status" data-depth-status role="status" aria-live="polite">
+        Scrub the depth slider or toggle Simulate reduced motion to compare active parallax with
+        locked backdrops.
+    </p>
+    <div class="lab-footer">
+        <div class="lab-links">
+            <a href={to(prefix + "guides/crop-parallax-and-depth-backdrops/")}>
+                Crop parallax &amp; depth guide <Icon name="arrow" />
+            </a>
+            <a href={to(prefix + "guides/paired-parallax/")}>
+                Paired parallax guide <Icon name="arrow" />
+            </a>
+            <a href={to(prefix + "samples/headland-passage/")}>
+                Headland passage sample <Icon name="phone" />
+            </a>
+            <a href={to(prefix + "api/ImageCropParallax/")}>
+                <Icon name="code" /> ImageCropParallax
+            </a>
+            <a href={to(prefix + "api/ParallaxView/")}>
+                <Icon name="code" /> ParallaxView
+            </a>
+        </div>
+        <TwinCodeTabs
+            id="depth-parallax"
+            summary="Compare Views & Compose 3-layer parallax code"
+            viewsFile="DepthParallaxSetup.java"
+            composeFile="DepthParallaxScreen.kt"
+        />
+    </div>
+</article>

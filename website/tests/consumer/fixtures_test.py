@@ -26,11 +26,14 @@ MOSAIC_SCHEDULE = "python3 -B scripts/mosaic_schedule.py --session d01-pilot --s
 COMPOSE_SHOWCASE = """./gradlew -p examples/compose :showcase:assembleDebug
 adb install -r examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk
 adb shell am start -W -n mobi.parchment.showcase/.ShowcaseActivity"""
+COROUTINES_ASSEMBLE = "./gradlew -p examples/compose :parchment-coroutines:assembleRelease"
 COMPOSE_NATIVE_ASSEMBLE = "./gradlew -p examples/compose :parchment-compose-native:assembleRelease"
 VERIFY_COMPOSE_NATIVE = "python3 -B scripts/verify_compose_native_consumer.py --offline"
 COMPOSE_NATIVE_METRICS = r"""./gradlew -p examples/compose :parchment-compose-native:compileReleaseKotlin \
-  -PparchmentComposeMetrics=true --rerun-tasks
-python3 -B scripts/check_compose_metrics.py compose-native/build/compose-metrics"""
+  :parchment-compose-native:assembleRelease -PparchmentComposeMetrics=true --rerun-tasks
+python3 -B scripts/check_compose_metrics.py compose-native/build/compose-metrics \
+  --archive compose-native/build/outputs/aar/parchment-compose-native-release.aar \
+  --allowlist checks/compose-metrics/allowlist.txt"""
 SAMPLE_LAUNCH = """./gradlew -PparchmentUsbArtwork=true :sample:assembleDebug
 adb install -r sample/build/outputs/apk/debug/sample-debug.apk
 adb shell am start -n mobi.parchment.sample/mobi.parchment.MenuActivity"""
@@ -55,6 +58,10 @@ class ComposeConsumerTest(unittest.TestCase):
             with self.subTest(ref=ref), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 objects = {}
+                catalog = "gradle/libs.versions.toml"
+                if ref != "library":
+                    catalog = "examples/compose/" + catalog
+                    objects[f"{ref}:{catalog}"] = "blob"
                 if ref != "single-file":
                     objects[f"{ref}:compose"] = "tree"
                 if ref == "library":
@@ -69,6 +76,10 @@ class ComposeConsumerTest(unittest.TestCase):
                     with patch.object(fixtures, "git_list_tree", return_value=tree_files):
                         with patch.object(fixtures, "git_show", side_effect=self.source_at):
                             fixtures.compose(root, blocks, ref)
+                self.assertEqual(
+                    (root / "gradle/compose.versions.toml").read_text(encoding="utf-8"),
+                    f"{ref}:{catalog}\n",
+                )
                 origin = "compose" if ref == "library" else "examples/compose"
                 module = root / "compose"
                 for path in (wrapper, layout):
@@ -92,6 +103,18 @@ class ComposeConsumerTest(unittest.TestCase):
                     )
                 else:
                     self.assertFalse((module / host_helper).exists())
+
+    def test_companion_examples_keep_imports_and_declarations_verbatim(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pkg = Path(directory)
+            snippet = "import kotlin.Unit\n\ninternal fun watch() = Unit"
+            blocks = fixtures.Cases({"watch": {"kind": "example", "language": "kotlin", "source": snippet}})
+            fixtures.write_kotlin_examples(pkg, "com.example.test", blocks, {"watch": "Watch"})
+            text = (pkg / "Watch.kt").read_text(encoding="utf-8")
+            self.assertTrue(text.endswith("package com.example.test\n\n" + snippet + "\n"))
+            self.assertEqual({"watch"}, blocks.used)
+            with self.assertRaisesRegex(KeyError, "missing"):
+                fixtures.write_kotlin_examples(pkg, "com.example.test", blocks, {"missing": "Lost"})
 
     @staticmethod
     def source_at(ref, path):
@@ -135,12 +158,18 @@ class CasesKindEnforcementTest(unittest.TestCase):
     def test_inventory_loads_exact_block_counts_for_both_tracks(self):
         stable, preview, meta = fixtures.guide_cases()
         viewport = {"viewport_kotlin", "viewport_java"}
-        for cases, count in ((stable, 62), (preview, 106)):
+        for cases, count in ((stable, 62), (preview, 108)):
             self.assertIn(cases.blocks.keys() & viewport, (set(), viewport))
             self.assertEqual(count, len(cases.blocks.keys() - viewport))
-        self.assertEqual(108, len(preview.blocks))
+        self.assertEqual(110, len(preview.blocks))
         self.assertEqual(3, len(stable.keys_of_kind("command")))
-        self.assertEqual(14, len(preview.keys_of_kind("command")))
+        self.assertEqual(16, len(preview.keys_of_kind("command")))
+        self.assertNotIn("jetpack_stage", stable.blocks)
+        self.assertEqual(2, preview.command("jetpack_stage").count("./gradlew "))
+        self.assertNotIn("coroutines_assemble", stable.blocks)
+        self.assertEqual(COROUTINES_ASSEMBLE, preview.command("coroutines_assemble"))
+        for key in (*fixtures.NATIVE_SAMPLES, *fixtures.COROUTINE_SAMPLES):
+            self.assertTrue(preview.example(key, "kotlin").startswith("import "), key)
         self.assertNotIn("mosaic_schedule", stable.blocks)
         self.assertEqual(MOSAIC_SCHEDULE, preview.command("mosaic_schedule"))
         self.assertNotIn("compose_showcase", stable.blocks)
@@ -325,7 +354,7 @@ class ShellCommandValidationTest(unittest.TestCase):
         lookup = fixtures.git_object_type
 
         def without_activity(spec):
-            if spec == f"{ref}:{path}.kt":
+            if spec in {f"{ref}:{path}.kt", f"{ref}:{path}.java"}:
                 return None
             return lookup(spec)
 
@@ -372,9 +401,33 @@ class ShellCommandValidationTest(unittest.TestCase):
             with self.subTest(script=script), self.assertRaisesRegex(ValueError, error):
                 fixtures.validate_shell_command("launcher", script, ref)
 
+    def test_jetpack_staging_uses_the_pinned_commands_and_shared_publication_version(self):
+        ref = self.meta["next"]["ref"]
+        command = self.preview.command("jetpack_stage")
+        for changed in (
+            command.replace(":bom:", ":library:"),
+            command.replace(self.meta["next"]["version"], "other"),
+            command.replace(":parchment-compose:", ":parchment-coroutines:"),
+            command + "\necho extra",
+        ):
+            with self.subTest(command=changed), self.assertRaisesRegex(ValueError, "jetpack_stage"):
+                fixtures.validate_shell_command("jetpack_stage", changed, ref)
+        original = fixtures.git_show
+
+        def without_property(revision, path):
+            content = original(revision, path)
+            if path == "coroutines/build.gradle.kts":
+                return content.replace('property("VERSION_NAME")', 'property("OTHER")')
+            return content
+
+        with patch.object(fixtures, "git_show", side_effect=without_property):
+            with self.assertRaisesRegex(ValueError, "VERSION_NAME"):
+                fixtures.validate_shell_command("jetpack_stage", command, ref)
+
     def test_preview_commands_require_files_at_the_pinned_revision(self):
         ref = self.meta["next"]["ref"]
         for key, source in (
+            ("jetpack_stage", "docs/guides/jetpack.md"),
             ("verify_companions", "scripts/verify_compose_consumer.py"),
             ("mosaic_schedule", "scripts/mosaic_schedule.py"),
             ("compose_showcase", "examples/compose/README.md"),
@@ -390,12 +443,38 @@ class ShellCommandValidationTest(unittest.TestCase):
                             fixtures.validate_shell_command(key, command, ref)
                         lookup.assert_called_once_with(f"{ref}:{source}")
 
+    def test_metrics_flag_on_compose_convention_is_checked_at_the_requested_revision(self):
+        fixtures.validate_shell_command("compose_native_metrics", COMPOSE_NATIVE_METRICS, "HEAD")
+        original = fixtures.git_show
+
+        def without_flag(ref, path):
+            content = original(ref, path)
+            if path.endswith("ParchmentKotlinAndroidPlugin.kt"):
+                return content.replace('gradleProperty("parchmentComposeMetrics")', 'gradleProperty("other")')
+            return content
+
+        with patch.object(fixtures, "git_show", side_effect=without_flag):
+            with self.assertRaisesRegex(ValueError, "parchmentComposeMetrics"):
+                fixtures.validate_shell_command("compose_native_metrics", COMPOSE_NATIVE_METRICS, "HEAD")
+
+    def test_coroutines_command_rejects_extra_flags_and_wrong_targets(self):
+        fixtures.validate_shell_command("coroutines_assemble", COROUTINES_ASSEMBLE, "HEAD")
+        for command in (
+            COROUTINES_ASSEMBLE + " --stacktrace",
+            COROUTINES_ASSEMBLE.replace(":parchment-coroutines:", ":parchment-compose:"),
+            COROUTINES_ASSEMBLE.replace("assembleRelease", "assembleDebug"),
+        ):
+            with self.subTest(command=command), self.assertRaisesRegex(ValueError, "coroutines_assemble"):
+                fixtures.validate_shell_command("coroutines_assemble", command, "HEAD")
+
     def test_compose_native_commands_reject_altered_arguments_and_unknown_properties(self):
         ref = self.meta["next"]["ref"]
         for key, script in (
             ("compose_native_assemble", COMPOSE_NATIVE_ASSEMBLE.replace("assembleRelease", "assembleDebug")),
             ("verify_compose_native", VERIFY_COMPOSE_NATIVE.replace(" --offline", "")),
             ("compose_native_metrics", COMPOSE_NATIVE_METRICS.replace("--rerun-tasks", "")),
+            ("compose_native_metrics", COMPOSE_NATIVE_METRICS.replace("--archive", "--input")),
+            ("compose_native_metrics", COMPOSE_NATIVE_METRICS.replace("allowlist.txt", "other.txt")),
         ):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
                 fixtures.validate_shell_command(key, script, ref)
@@ -646,9 +725,8 @@ class TemplatesCoordinatesAndR8Test(unittest.TestCase):
             "preferFocusedItem(true)",
         ):
             self.assertIn(token, tutorial_java)
-        head_tutorial_java = fixtures.next_tutorial_fragments(preview, "HEAD")
-        self.assertIn("final CardDeckTouchController deck,", head_tutorial_java)
-        self.assertNotIn("interface DeckStateController", head_tutorial_java)
+        self.assertIn("final CardDeckTouchController deck,", tutorial_java)
+        self.assertNotIn("interface DeckStateController", tutorial_java)
 
     def test_full_consumer_staging_consumes_every_block_for_both_tracks(self):
         for is_preview in (False, True):
@@ -696,26 +774,29 @@ class TemplatesCoordinatesAndR8Test(unittest.TestCase):
                     self.assertTrue(
                         (root / "compose-native/src/main/java/com/example/coast/lazy/NativePatternSample.kt").is_file()
                     )
-                    self.assertTrue(
-                        (root / "compose-native/src/main/java/com/example/coast/lazy/NativeTutorialSamples.kt").is_file()
-                    )
+                    tutorials = (
+                        root / "compose-native/src/main/java/com/example/coast/lazy/NativeTutorialSamples.kt"
+                    ).read_text(encoding="utf-8")
+                    self.assertEqual(tutorials.count("fun PrintTile(print: PrintItem, modifier: Modifier)"), 1)
+                    for name in (
+                        "ParchmentCardSwipeDirections", "ParchmentCarouselPreset",
+                        "ParchmentPinchColumnTiers",
+                    ):
+                        self.assertIn(f"import mobi.parchment.compose.lazy.{name}\n", tutorials)
+                    for obsolete in ("MaskedCarouselView", "parchmentTvFocusGroup", "parchmentFocusToAlign"):
+                        self.assertNotIn(obsolete, tutorials)
                     self.assertTrue(
                         (root / "compose-native/src/main/java/mobi/parchment/compose/lazy/LazyParchmentPattern.kt").is_file()
                     )
-                    for name in (
-                        "CoroutinesGuideViewport.kt",
-                        "CoroutinesGuideLifecycle.kt",
-                        "CoroutinesGuideScroll.kt",
-                        "CoroutinesGuideAdapter.kt",
-                        "CoroutinesGuideChecked.kt",
-                        "CoroutinesGuideWorkingRange.kt",
-                        "CoroutinesGuideUpcomingMedia.kt",
-                        "CoroutinesGuideSavedState.kt",
-                    ):
-                        self.assertTrue(
-                            (root / "coroutines/src/main/java/com/example/coast/coroutines" / name).is_file(),
-                            name,
-                        )
+                    for key, name in fixtures.NATIVE_SAMPLES.items():
+                        sample = root / "compose-native/src/main/java/com/example/coast/lazy" / (name + ".kt")
+                        self.assertIn(active.example(key, "kotlin"), sample.read_text(encoding="utf-8"))
+                    for key, name in fixtures.COROUTINE_SAMPLES.items():
+                        sample = root / "coroutines/src/main/java/com/example/coast/coroutines" / (name + ".kt")
+                        self.assertIn(active.example(key, "kotlin"), sample.read_text(encoding="utf-8"))
+                    dependencies = (root / "coroutines/build.gradle.kts").read_text(encoding="utf-8")
+                    self.assertNotIn("ui.compose", dependencies)
+                    self.assertIn("androidx.lifecycle:lifecycle-runtime", dependencies)
                     self.assertTrue(
                         (root / "coroutines/src/main/java/mobi/parchment/coroutines/ViewportFlow.kt").is_file()
                     )

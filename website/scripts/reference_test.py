@@ -109,6 +109,19 @@ public class test.View
         with self.assertRaises(ValueError):
             declarations("unexpected javap output")
 
+    def test_a_cataloged_type_losing_public_visibility_is_an_error(self):
+        output = """Classfile jar:file:/fixtures/test.jar!/mobi/parchment/widget/adapterview/CheckedItems.class
+final class mobi.parchment.widget.adapterview.CheckedItems
+  flags: (0x0030) ACC_FINAL, ACC_SUPER
+{
+  public int getCheckedCount();
+    descriptor: ()I
+    flags: (0x0001) ACC_PUBLIC
+}
+"""
+        with self.assertRaisesRegex(ValueError, "Expected a public class or interface"):
+            declarations(output)
+
     def test_ambiguous_signatures_are_rejected(self):
         member = "public void setMinLaneSize(int)"
         with self.assertRaises(ValueError):
@@ -387,7 +400,7 @@ public class mobi.parchment.Empty extends java.lang.Object
             root = Path(folder)
             jar_buf = io.BytesIO()
             with ZipFile(jar_buf, "w") as jar:
-                jar.writestr("mobi/parchment/widget/adapterview/CheckedItems.class", b"")
+                jar.writestr("mobi/parchment/widget/adapterview/DragRangeSelectController.class", b"")
                 jar.writestr("mobi/parchment/widget/adapterview/ScrollAnimator.class", b"")
             aar = root / "library-3.1.0.aar"
             with ZipFile(aar, "w") as archive:
@@ -891,7 +904,10 @@ class PublishedDataTest(unittest.TestCase):
                     ["IncrementalAdapter", "StableIdLookup", "FixedItemExtentProvider", "ItemExtentProvider"],
                 )
                 self.assertEqual(types["PooledRowLayout"]["supertypes"], ["RowLifecycle"])
-                self.assertEqual(types["AndroidXNestedFling"]["supertypes"], ["NestedFlingConnection"])
+                connections = ["NestedFlingConnection"]
+                if channel == "next":
+                    connections.append("NestedTouchConnection")
+                self.assertEqual(types["AndroidXNestedFling"]["supertypes"], connections)
                 self.assertEqual(types["MasonryItemAspectRatios"]["members"], [])
                 self.assertEqual(types["MasonryItemAspectRatios"]["supertypes"], ["ItemAspectRatios"])
                 for view in (
@@ -1077,6 +1093,13 @@ class PublishedDataTest(unittest.TestCase):
                 carousel_docs = types["MaskedCarouselView"]["methodDescriptions"]
                 self.assertIn("IllegalArgumentException", carousel_docs["public void setCardCornerRadius(float)"])
                 self.assertIn("API 33+", carousel_docs["public boolean isHardwareShaderMaskingActive()"])
+                shader = carousel_docs["public boolean isHardwareShaderMaskingEnabled()"]
+                if channel == "stable":
+                    self.assertIn("Defaults to true", shader)
+                else:
+                    self.assertNotIn("Defaults to true", shader)
+                    for term in ("outlines", "TVs", "low-RAM", "thermal throttling", "setHardwareShaderMaskingEnabled"):
+                        self.assertIn(term, shader)
 
                 recycler_parallax_docs = types["RecyclerParallaxView"]["methodDescriptions"]
                 for signature in (
@@ -1125,6 +1148,70 @@ class PublishedDataTest(unittest.TestCase):
                     ["WorkloadHintSink"],
                 )
 
+    def test_next_gesture_controllers_use_the_collection_host(self):
+        types = {entry["name"]: entry for entry in self.api["next"]}
+        self.assertNotIn("CheckedItems", types)
+        self.assertNotIn("CheckedItems", CATALOG)
+        self.assertNotIn("public final CheckedItems getCheckedItems()", types["AbstractAdapterView"]["members"])
+        self.assertNotIn("public static final float BASE_CAMERA_DISTANCE_DP", types["MotionTransform3D"]["members"])
+        for name, extra, listener, requirement in (
+            ("DragRangeSelectController", "", "OnRangeSelectListener", "stable IDs"),
+            ("GridPinchZoomController", "int[], ", "OnColumnTierChangedListener", "adjustable lanes"),
+        ):
+            with self.subTest(name=name):
+                callback = f"{name}.{listener}"
+                signature = f"public static {name} attach(AbstractAdapterView<?, ?>, {extra}{callback})"
+                controller = types[name]
+                self.assertEqual([m for m in controller["members"] if " attach(" in m], [signature])
+                self.assertEqual(controller["memberTypes"][signature], ["AbstractAdapterView", callback])
+                doc = controller["methodDescriptions"][signature]
+                for phrase in (requirement, "optional", "NullPointerException", "IllegalArgumentException"):
+                    self.assertIn(phrase, doc)
+                self.assertNotIn("CheckedItems", doc)
+        for name in ("CardDeckTouchController", "CarouselAutoPlayController"):
+            self.assertIn("detach()", types[name]["methodDescriptions"]["public void close()"])
+        self.assertIn("OnCardDismissedListener", types["CardDeckTouchController"]["methodDescriptions"][
+            "public void cancelActiveInteraction()"
+        ])
+
+    def test_next_programmatic_view_constructors_link_their_exact_enum_values(self):
+        types = {entry["name"]: entry for entry in self.api["next"]}
+        for name, values in (("Orientation", ("horizontal", "vertical")),
+                             ("SnapPosition", ("center", "start", "end", "onScreen"))):
+            self.assertEqual(types[name]["members"], [f"public static final {name} {v}" for v in values])
+        for view in ("ListView", "GridView", "GridPatternView"):
+            signature = f"public {view}(Context, Orientation, SnapPosition)"
+            self.assertEqual(types[view]["memberTypes"][signature], ["Orientation", "SnapPosition"])
+            self.assertIn("NullPointerException", types[view]["methodDescriptions"][signature])
+
+    def test_next_touch_scroll_and_overload_contracts(self):
+        types = {entry["name"]: entry for entry in self.api["next"]}
+        self.assertEqual(types["NestedTouchConnection"]["members"], [
+            "public abstract boolean dispatchNestedTouchScroll(int, int, int, int, int[], int[])"
+        ])
+        self.assertEqual(types["AbstractAdapterView"]["memberTypes"][
+            "public void setNestedTouchConnection(NestedTouchConnection)"
+        ], ["NestedTouchConnection"])
+        self.assertIn("touch", types["AndroidXNestedFling"]["methodDescriptions"][
+            "public static void install(AbstractAdapterView<?, ?>)"
+        ])
+        section = types["SectionAdapter"]["methodDescriptions"]
+        self.assertIn("1024", section["public static final int DEFAULT_MAX_SAVED_COLLAPSED_KEYS"])
+        self.assertIn("DEFAULT_MAX_SAVED_COLLAPSED_KEYS", section["public Bundle saveExpandedState()"])
+        self.assertIn("IllegalArgumentException", section["public Bundle saveExpandedState(int)"])
+        for owner, prefix, args in (
+            ("AbstractAdapterView", "public void", "long"),
+            ("WorkloadHintSink", "public default void", "boolean, long"),
+        ):
+            docs = types[owner]["methodDescriptions"]
+            short = docs[f"{prefix} notifyGpuWorkloadIncrease()"]
+            self.assertIn("unspecified", short)
+            self.assertNotIn("IllegalArgumentException", short)
+            self.assertIn("IllegalArgumentException", docs[f"{prefix} notifyGpuWorkloadIncrease({args})"])
+        adpf = types["AdpfWorkloadHintSink"]["methodDescriptions"]
+        self.assertIn("EPERM", adpf["public static final int RESULT_PERMISSION_DENIED"])
+        self.assertIn("CPU", adpf["public static final int RESULT_NOT_SUPPORTED"])
+
     def test_shipped_3_1_0_features_and_unreleased_channel_boundary(self):
         def index(channel):
             return {item["name"]: item for item in self.api[channel]}
@@ -1134,9 +1221,12 @@ class PublishedDataTest(unittest.TestCase):
         self.assertRegex(STABLE, r"^\d+\.\d+\.\d+$")
         self.assertEqual(len(self.api["stable"]), 84)
         self.assertEqual(sum(len(item["members"]) for item in self.api["stable"]), 457)
-        self.assertEqual(len(self.api["next"]), 132)
-        self.assertEqual(sum(len(item["members"]) for item in self.api["next"]), 882)
+        self.assertEqual(len(self.api["next"]), 134)
+        self.assertEqual(sum(len(item["members"]) for item in self.api["next"]), 894)
         expected_next_only_types = {
+            "Orientation",
+            "SnapPosition",
+            "NestedTouchConnection",
             "ItemMotionPolicy",
             "ItemMotionPose",
             "SpatialMotionPolicy",
@@ -1166,7 +1256,6 @@ class PublishedDataTest(unittest.TestCase):
             "GridPinchZoomController.OnPinchProgressListener",
             "DragRangeSelectController",
             "DragRangeSelectController.OnRangeSelectListener",
-            "CheckedItems",
             "AsyncListAdapter.SubmitOutcome",
             "AsyncListAdapter.OnListSubmittedListener",
             "SectionAdapter.CollapseMode",
@@ -1186,11 +1275,16 @@ class PublishedDataTest(unittest.TestCase):
             "PlaybackEligibilityPredicate",
             "ActivePlaybackFocusController",
         }
-        self.assertEqual(len(expected_next_only_types), 48)
+        self.assertEqual(len(expected_next_only_types), 50)
         self.assertEqual(set(candidate) - set(stable), expected_next_only_types)
         self.assertEqual(set(stable) - set(candidate), set())
 
         next_only_members = (
+            ("ListView", "public ListView(Context, Orientation, SnapPosition)"),
+            ("GridView", "public GridView(Context, Orientation, SnapPosition)"),
+            ("GridPatternView", "public GridPatternView(Context, Orientation, SnapPosition)"),
+            ("AbstractAdapterView", "public void clearRecycledViews()"),
+            ("AbstractAdapterView", "public void setNestedTouchConnection(NestedTouchConnection)"),
             ("AbstractAdapterView", "public void setItemMotionPolicy(ItemMotionPolicy)"),
             ("AbstractAdapterView", "public ItemMotionPolicy getItemMotionPolicy()"),
             ("AbstractAdapterView", "public void refreshItemMotion()"),
@@ -1203,7 +1297,6 @@ class PublishedDataTest(unittest.TestCase):
             ("AbstractAdapterView", "public void setMaxSnapDurationMillis(int)"),
             ("AbstractAdapterView", "public int getMaxSnapDurationMillis()"),
             ("AbstractAdapterView", "public float getFlingFriction()"),
-            ("AbstractAdapterView", "public final CheckedItems getCheckedItems()"),
             (
                 "AbstractAdapterView",
                 "public void addOnCheckedItemsChangedListener(AbstractAdapterView.OnCheckedItemsChangedListener)",
@@ -1233,6 +1326,7 @@ class PublishedDataTest(unittest.TestCase):
             ),
             ("AbstractAdapterView", "public void setGpuWorkloadHintsEnabled(boolean)"),
             ("AbstractAdapterView", "public boolean isGpuWorkloadHintsEnabled()"),
+            ("AbstractAdapterView", "public void notifyGpuWorkloadIncrease()"),
             ("AbstractAdapterView", "public void notifyGpuWorkloadIncrease(long)"),
             ("MaskedCarouselView", "public boolean isVertical()"),
             ("MaskedCarouselView", "public void setVertical(boolean)"),
@@ -1255,7 +1349,9 @@ class PublishedDataTest(unittest.TestCase):
             ("SectionAdapter", "public boolean isSectionExpanded(int)"),
             ("SectionAdapter", "public void setSectionCollapseMode(int, SectionAdapter.CollapseMode)"),
             ("SectionAdapter", "public SectionAdapter.CollapseMode getSectionCollapseMode(int)"),
+            ("SectionAdapter", "public static final int DEFAULT_MAX_SAVED_COLLAPSED_KEYS"),
             ("SectionAdapter", "public Bundle saveExpandedState()"),
+            ("SectionAdapter", "public Bundle saveExpandedState(int)"),
             ("SectionAdapter", "public void restoreExpandedState(Bundle)"),
             ("SectionScrubber", "public void setHapticDetentConfig(HapticDetentConfig)"),
             ("SectionScrubber", "public HapticDetentConfig getHapticDetentConfig()"),
@@ -1271,7 +1367,9 @@ class PublishedDataTest(unittest.TestCase):
             ("SnapAlignment", "public double getViewportFraction()"),
             ("SnapAlignment", "public double getCellFraction()"),
             ("SnapAlignment", "public int getOffsetPx()"),
+            ("WorkloadHintSink", "public default void notifyGpuWorkloadIncrease()"),
             ("WorkloadHintSink", "public default void notifyGpuWorkloadIncrease(boolean, long)"),
+            ("AdpfWorkloadHintSink", "public static final int RESULT_PERMISSION_DENIED"),
             ("AdpfWorkloadHintSink", "public void notifyGpuWorkloadIncrease(boolean, long)"),
             ("AdpfWorkloadHintSink", "public int getGpuDispatchedHintCount()"),
             ("AdpfWorkloadHintSink", "public int getGpuAcceptedHintCount()"),

@@ -9,14 +9,16 @@ import { join, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import MarkdownIt from "markdown-it";
-import { guideLink, guides as buildGuides, pages } from "../src/lib/content.mjs";
+import { allPages, guideLink, guides as buildGuides } from "../src/lib/content.mjs";
 import { nextRef, repo, stable } from "../src/lib/paths.mjs";
+import { recipeFor } from "../src/lib/recipes.mjs";
 import versions from "../versions.json" with { type: "json" };
 import { classify, guides, meta, viewportFixtures } from "./consumer/guides.mjs";
 
+const pages = allPages();
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const checkout = buildGuides(true, "HEAD");
-const nextBlocksWithoutViewport = 106;
+const nextBlocksWithoutViewport = 108;
 const scheduleCommand = {
     language: "sh",
     source: "python3 -B scripts/mosaic_schedule.py --session d01-pilot --squares 1 --hz both plan.jsonl",
@@ -41,8 +43,10 @@ const composeNativeMetricsCommand = {
     language: "sh",
     source:
         "./gradlew -p examples/compose :parchment-compose-native:compileReleaseKotlin \\\n" +
-        "  -PparchmentComposeMetrics=true --rerun-tasks\n" +
-        "python3 -B scripts/check_compose_metrics.py compose-native/build/compose-metrics",
+        "  :parchment-compose-native:assembleRelease -PparchmentComposeMetrics=true --rerun-tasks\n" +
+        "python3 -B scripts/check_compose_metrics.py compose-native/build/compose-metrics \\\n" +
+        "  --archive compose-native/build/outputs/aar/parchment-compose-native-release.aar \\\n" +
+        "  --allowlist checks/compose-metrics/allowlist.txt",
 };
 const carouselHostCommand = {
     language: "sh",
@@ -181,7 +185,7 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
     assert.match(next.espresso.source, /androidTestImplementation/);
     assert.equal(next.composable.kind, "fragment");
     assert.equal(next.compose_test.kind, "command");
-    assert.equal(Object.values(next).filter(({ kind }) => kind === "command").length, 14);
+    assert.equal(Object.values(next).filter(({ kind }) => kind === "command").length, 16);
     assert.deepEqual(next.mosaic_schedule, {
         path: "next/guides/compose/",
         kind: "command",
@@ -216,8 +220,32 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
         kind: "command",
         ...composeNativeMetricsCommand,
     });
-    assert.equal(next.compose_native_pattern.kind, "fragment");
-    assert.equal(next.compose_native_pattern.language, "kotlin");
+    assert.deepEqual(next.coroutines_assemble, {
+        path: "next/guides/coroutines/",
+        kind: "command",
+        language: "sh",
+        source: "./gradlew -p examples/compose :parchment-coroutines:assembleRelease",
+    });
+    for (const [id, name] of [
+        ["compose_native_pattern", "PrintMosaic"],
+        ["compose_native_rows", "PrintIndex"],
+        ["compose_native_chapters", "Chapters"],
+        ["compose_native_tv", "VideoShelf"],
+        ["coroutines_viewport", "watchViewport"],
+        ["coroutines_lifecycle", "watchSelection"],
+        ["coroutines_scroll", "centerPhoto"],
+        ["coroutines_adapter", "publishRows"],
+        ["coroutines_working_range", "rangeTelemetry"],
+        ["coroutines_playback", "watchPlayback"],
+    ]) {
+        assert.equal(next[id].kind, "example", id);
+        assert.equal(next[id].language, "kotlin", id);
+        const guide = id.startsWith("compose_native_") ? "compose-native" : "coroutines";
+        assert.equal(next[id].path, "next/guides/" + guide + "/", id);
+        assert.ok(next[id].source.startsWith("import "), id);
+        assert.ok(next[id].source.includes(name + "("), id);
+        assert.ok(!Object.hasOwn(stable, id), id);
+    }
     for (const id of [
         "carousel_autoplay",
         "spatial_motion",
@@ -235,22 +263,6 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
     ]) {
         assert.equal(next[id].kind, "fragment", id);
         assert.equal(next[id].language, "java", id);
-        assert.ok(!Object.hasOwn(stable, id), id);
-    }
-    for (const id of [
-        "coroutines_viewport",
-        "coroutines_lifecycle",
-        "coroutines_scroll",
-        "coroutines_adapter",
-        "coroutines_checked",
-        "coroutines_working_range",
-        "coroutines_upcoming_media",
-        "coroutines_saved_state",
-        "coroutines_unregister_saved_state",
-    ]) {
-        assert.equal(next[id].kind, "fragment", id);
-        assert.equal(next[id].language, "kotlin", id);
-        assert.equal(next[id].path, "next/guides/coroutines/", id);
         assert.ok(!Object.hasOwn(stable, id), id);
     }
 });
@@ -326,12 +338,27 @@ for (const [prefix, ref, setup] of [
         assert.ok(compose.includes(`href="${sample.source}"`));
         const text = compose.replace(/<[^>]*>/g, "");
         assert.ok(text.includes(`Parchment ${stable} has no published Compose artifact`));
-        assert.match(text, /Native Compose.*internal/);
-        assert.ok(text.includes(`pinned ${versions.next.label} checkout`));
-        assert.doesNotMatch(
-            start + compose,
-            /mobi\.parchment:parchment-(compose|coroutines|paging)/,
+        if (prefix) {
+            assert.match(text, /Native Compose.*internal/);
+            assert.ok(text.includes(`pinned ${versions.next.label} checkout`));
+        } else {
+            assert.match(text, /ParchmentShelf.*example code/);
+            assert.doesNotMatch(text, /Native Compose|pinned .* checkout/);
+            assert.ok(!compose.includes(nextRef));
+        }
+        // Only the local BOM example may name a companion coordinate.
+        const companions = /mobi\.parchment:parchment-(?:compose|coroutines|paging)[\w.:-]*/g;
+        assert.deepEqual(
+            start.match(companions) || [],
+            prefix ? [versions.artifacts.group + ":parchment-compose-native"] : [],
         );
+        if (prefix)
+            assert.ok(
+                start.includes(
+                    versions.artifacts.group + ":parchment-bom:" + versions.next.localVersion,
+                ),
+            );
+        assert.doesNotMatch(compose, /mobi\.parchment:parchment-(compose|coroutines|paging)/);
     });
 }
 
@@ -358,11 +385,65 @@ test("Next opens the hosts, native gallery, coroutine recipes and Paging test at
     }
     assert.ok(!preview.includes(`href="${repo}"`));
     assert.match(preview, /awaitSmoothScrollToPosition/);
-    assert.match(published, /Native Compose.*internal.*examples\/compose.*main/);
-    assert.ok(
-        published.includes(`pinned ${versions.next.label} checkout also includes this example`),
-    );
-    assert.ok(published.includes(`href="${repo}"`));
+    assert.doesNotMatch(published, /Native Compose|internal mosaic|main branch|\/next\//);
+    const stableSources = [
+        ...published.matchAll(/href="(https:\/\/github.com\/TinkerNorth\/parchment[^"]*)"/g),
+    ];
+    assert.ok(stableSources.length >= 2);
+    for (const [, url] of stableSources) assert.ok(url.startsWith(`${repo}/blob/${stable}/`), url);
+});
+
+test("Next Jetpack and Paging links resolve to local sections with the pinned setup and fixtures", () => {
+    const page = (id) => guides.find(({ path }) => path === "next/guides/" + id + "/").html;
+    const setup = "/next/guides/start/#try-the-preview-in-another-app";
+    const paging = "/next/guides/compose/#";
+    const native = page("compose-native");
+    const coroutines = page("coroutines");
+    for (const source of [native, coroutines]) {
+        assert.ok(source.includes('href="' + setup + '"'));
+        assert.doesNotMatch(source, /\/docs\/guides\/[^"]+\.md/);
+    }
+    assert.ok(coroutines.includes('href="' + paging + 'paging-3"'));
+    assert.ok(native.includes('href="' + paging + 'native-compose"'));
+    for (const [doc, anchor, expected] of [
+        ["jetpack", "try-the-preview-in-another-app", setup],
+        ["jetpack", "move-a-screen-in-stages", paging + "move-a-screen-in-stages"],
+        ["paging3", "android-view", paging + "android-view"],
+        ["paging3", "adapter-hosted-in-compose", paging + "adapter-hosted-in-compose"],
+        ["paging3", "native-compose", paging + "native-compose"],
+        [
+            "paging3",
+            "check-updates-and-scroll-position",
+            paging + "check-updates-and-scroll-position",
+        ],
+    ]) {
+        const link = (fragment) =>
+            guideLink(
+                "../docs/guides/" + doc + ".md#" + fragment,
+                "compose-native/README.md",
+                nextRef,
+            );
+        assert.equal(link(anchor), expected);
+        assert.ok(page(expected === setup ? "start" : "compose").includes('id="' + anchor + '"'));
+        assert.throws(() => link("unknown"), /section/);
+    }
+    for (const file of [
+        "ParchmentPagingPresenter",
+        "PhotoRows",
+        "Gallery",
+        "ComposeNativeLazyPagingItemsTest",
+    ]) {
+        const path = "/checks/paging/src/test/java/test/parchment/paging/" + file + ".kt";
+        assert.ok(page("compose").includes(repo + "/blob/" + nextRef + path), file);
+    }
+    const { stable, next } = classify(guides);
+    const source = execFileSync("git", ["show", nextRef + ":docs/guides/jetpack.md"], {
+        encoding: "utf8",
+    });
+    assert.equal(next.jetpack_stage.kind, "command");
+    assert.equal(next.jetpack_stage.path, "next/guides/start/");
+    assert.equal(next.jetpack_stage.source, source.split("```sh\n")[1].split("\n```")[0]);
+    assert.ok(!Object.hasOwn(stable, "jetpack_stage"));
 });
 
 test("Next lists the six isolated builds against the pinned Kotlin and Android toolchains", () => {
@@ -373,7 +454,9 @@ test("Next lists the six isolated builds against the pinned Kotlin and Android t
             encoding: "utf8",
         });
     const core = catalog("");
-    const example = catalog("examples/compose/");
+    // Older pins use a separate example catalog. The consolidated catalog
+    // supplies all three values after the Gradle migration.
+    const example = /^kotlin = /m.test(core) ? core : catalog("examples/compose/");
     const [, agp] = core.match(/^agp = "([\d.]+)"$/m);
     const [, kotlin] = example.match(/^kotlin = "([\d.]+)"$/m);
     const [, stdlib] = example.match(/^coroutinesStdlib = "([\d.]+)"$/m);
@@ -429,12 +512,30 @@ test("Next launches the pinned Compose Showcase before the gallery exercises", (
         .split("<h2");
     assert.match(following, /^ id="use-an-android-carousel-in-compose"/);
     const showcase = `${repo}/blob/${nextRef}/examples/compose/showcase`;
+    const sources = "src/main/java/mobi/parchment/showcase";
+    const tree = execFileSync(
+        "git",
+        [
+            "ls-tree",
+            "-r",
+            "--full-tree",
+            "--name-only",
+            nextRef,
+            `examples/compose/showcase/${sources}`,
+        ],
+        { encoding: "utf8" },
+    ).split("\n");
+    const activities = tree.filter((path) => /\/ShowcaseActivity\.(?:java|kt)$/.test(path));
+    const homes = tree.filter((path) => path.endsWith("/CoastalHomeScreen.kt"));
+    assert.equal(activities.length, 1);
+    assert.equal(homes.length, 1);
     for (const link of [
         "/next/guides/start/#run-the-matching-app",
         `${repo}/tree/${nextRef}/examples/compose#run-the-showcase`,
         `${repo}/tree/${nextRef}/examples/compose/showcase`,
         `${showcase}/build.gradle.kts`,
-        `${showcase}/src/main/java/mobi/parchment/showcase/ShowcaseActivity.kt`,
+        `${repo}/blob/${nextRef}/${activities[0]}`,
+        `${repo}/blob/${nextRef}/${homes[0]}`,
         `${showcase}/src/androidTest/java/mobi/parchment/showcase/ShowcaseScreensTest.kt`,
         `${showcase}/src/androidTest/java/mobi/parchment/showcase/ShowcaseEditorialParityTest.kt`,
         `${repo}/tree/${nextRef}/compose`,
@@ -452,11 +553,11 @@ test("Next launches the pinned Compose Showcase before the gallery exercises", (
     assert.match(text, /JDK 21.*Android SDK platforms 37 and 37\.1.*adb.*API 24/);
     assert.match(
         text,
-        /Nord Coastal.*G1–G6.*Custom Studio.*CoverFlow.*Card Deck.*3-engine switcher/,
+        /Nord Coastal.*G1–G6.*Custom Studio.*CoverFlow.*Card Deck.*engine switcher.*:parchment-compose-native.*:parchment-compose.*Compose Foundation/,
     );
     assert.match(
         text,
-        /:parchment-compose-native.*:showcase:assembleRelease.*check_compose_metrics\.py.*:showcase:connectedDebugAndroidTest/,
+        /:parchment-compose-native.*:showcase:assembleRelease.*:showcase:compileReleaseKotlin.*-PparchmentComposeMetrics=true.*check_compose_metrics\.py.*:showcase:connectedDebugAndroidTest/,
     );
     for (const path of ["guides/start/", "guides/compose/"]) {
         const published = guides.find((page) => page.path === path).html;
@@ -480,7 +581,7 @@ test("Next publishes dedicated Parchment Native Compose and Coroutines guides", 
     const composeNative = guides.find((page) => page.path === "next/guides/compose-native/");
     assert.ok(composeNative, "Missing /next/guides/compose-native/");
     assert.equal(composeNative.title, "Parchment Native Compose");
-    assert.equal(composeNative.snippets.length, 4);
+    assert.equal(composeNative.snippets.length, 7);
     assert.ok(composeNative.html.includes('id="verification-and-compose-stability-metrics"'));
     const nativeText = composeNative.html.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
     for (const token of [
@@ -497,8 +598,8 @@ test("Next publishes dedicated Parchment Native Compose and Coroutines guides", 
 
     const coroutinesGuide = guides.find((page) => page.path === "next/guides/coroutines/");
     assert.ok(coroutinesGuide, "Missing /next/guides/coroutines/");
-    assert.equal(coroutinesGuide.title, "Coroutines for native collections");
-    assert.equal(coroutinesGuide.snippets.length, 9);
+    assert.equal(coroutinesGuide.title, "Coroutines for Parchment Views");
+    assert.equal(coroutinesGuide.snippets.length, 7);
     assert.ok(coroutinesGuide.html.includes('id="compile-a-plain-android-consumer"'));
     const coroutinesText = coroutinesGuide.html.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
     for (const token of [
@@ -538,6 +639,24 @@ function assertGalleryScreen(section, screen, digest) {
     assert.equal(createHash("sha256").update(bytes).digest("hex"), digest);
 }
 
+test("Next carousel guide and recipe distinguish the shader preference from active masking", () => {
+    const guide = guides.find((page) => page.path === "next/guides/m3-carousel/");
+    const setup = guide.html.split("<pre")[0].replace(/<[^>]*>/g, "");
+    const recipe = recipeFor("carousel-m3", "coastal-carousel", nextRef, true);
+    for (const copy of [setup, recipe.check]) {
+        assert.match(copy, /AGSL/);
+        assert.match(copy, /API 33/);
+        assert.match(copy, /positive .*radius/i);
+        assert.match(copy, /hardware acceleration/);
+        assert.match(copy, /software layer.*ancestor/i);
+        assert.match(copy, /shader compilation/i);
+        assert.match(copy, /outlines.*TVs.*low-RAM.*thermal throttling/i);
+        assert.match(copy, /setHardwareShaderMaskingEnabled/);
+        assert.match(copy, /isHardwareShaderMaskingActive\(\)/);
+        assert.match(copy, /path clipping/);
+    }
+});
+
 test("Next links the Android carousel host and its checks before the Compose keyboard exercise", () => {
     const preview = guides.find((page) => page.path === "next/guides/compose/").html;
     const published = guides.find((page) => page.path === "guides/compose/").html;
@@ -552,6 +671,7 @@ test("Next links the Android carousel host and its checks before the Compose key
     for (const link of [
         `${repo}/tree/${nextRef}/examples/compose#run-the-gallery`,
         `${repo}/tree/${nextRef}/compose#masked-carousels`,
+        `${repo}/tree/${nextRef}/compose#controllers-item-callbacks-and-prefetch`,
         `${gallery}/GalleryActivity.kt`,
         `${gallery}/CarouselHostTest.kt`,
         "/next/guides/row-resources/",
@@ -568,7 +688,14 @@ test("Next links the Android carousel host and its checks before the Compose key
     assert.match(text, /rememberShelfStateStore/);
     assert.match(text, /onRowUnbound.*onRowReleased/);
     assert.match(text, /SharedRowPoolProvider/);
-    assert.match(text, /controller\.prefetchConfig.*ParchmentPrefetchConfig/);
+    assert.match(
+        text,
+        /controller\.prefetchConfig.*ParchmentHostPrefetchConfig\(itemPrefetchCount = 1\)/,
+    );
+    assert.match(text, /null.*ParchmentHostPrefetchConfig\.Disabled/);
+    assert.doesNotMatch(text, /\bParchmentPrefetchConfig\b/);
+    const native = guides.find((page) => page.path === "next/guides/compose-native/");
+    assert.match(native.html, /ParchmentPrefetchConfig\(lookaheadCount = 2/);
     assert.doesNotMatch(text, /The Compose host has no prefetch setting/);
     assert.match(text, /HERO.*MULTI_BROWSE/);
     assert.match(text, /96 px.*64 px.*32 px.*36 px.*24 px/);
@@ -880,6 +1007,27 @@ test("Next links each preflight and display step to the matching recording instr
         );
         assert.match(text, /Review display history separately.*sleep and wake.*slow frames/);
     }
+});
+
+test("Next links adapter packaging to the archive checks from its own revision", () => {
+    const id = "adapter-updates-and-reuse";
+    const anchor = "archive-checks-in-the-source-preview";
+    for (const [items, ref] of [
+        [guides.filter((page) => page.next), nextRef],
+        [checkout, "HEAD"],
+    ]) {
+        const html = items.find((page) => page.id === id).html;
+        assert.ok(html.includes(`href="/next/guides/${id}/#${anchor}">archive checks</a>`));
+        assert.doesNotMatch(html, /COMPATIBILITY_MATRIX\.md/);
+        const parts = html.split(`<h2 id="${anchor}">`);
+        assert.equal(parts.length, 2);
+        assert.match(parts[1], /baseline-prof\.txt.*lint\.jar.*proguard\.txt/s);
+        for (const script of ["check_aar_extras.py", "check_maven_archives.py"])
+            assert.ok(parts[1].includes(`href="${repo}/blob/${ref}/scripts/${script}"`), script);
+        assert.doesNotMatch(parts[1], /manual accessibility protocol|Release promotion boundary/);
+    }
+    const published = guides.find((page) => page.path === `guides/${id}/`);
+    assert.ok(!published.html.includes(anchor));
 });
 
 test("Next connects scrolling to selection before the first draw and after recreation", () => {

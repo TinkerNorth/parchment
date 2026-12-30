@@ -1,0 +1,122 @@
+---
+import { artwork } from "../../lib/artwork.mjs";
+import { localVersion, to, trackLabel } from "../../lib/paths.mjs";
+import Icon from "../Icon.astro";
+import samples from "../../data/samples.json";
+
+const previewTrack = trackLabel(true);
+const prefix = "next/";
+const galleryCount = samples.next.length;
+---
+
+<section
+    class="lab-card next-lab-card twin-showcase-section"
+    id="twin-showcase-apps"
+    aria-labelledby="heading-twin-showcase"
+>
+    <div class="lab-card-head">
+        <h2 id="heading-twin-showcase">Twin Coastal Editorial Showcase Apps</h2>
+        <div class="lab-badges">
+            <span class="lab-badge preview">{previewTrack}</span>
+            <span class="lab-badge">{localVersion}</span>
+        </div>
+    </div>
+    <p class="lab-summary">
+        Parchment ships two matched coastal editorial apps powered by the same pure-Java layout
+        solvers, 64-bit scroll math, and coastal artwork — one built with Android Views and one
+        built natively in Jetpack Compose.
+    </p>
+
+    <div class="twin-showcase-grid">
+        <article class="showcase-app-card" aria-labelledby="heading-app-views">
+            <div class="showcase-app-art">
+                <img
+                    {...artwork("light", "landscape")}
+                    alt="Signal Point coastal print featured in the Android Views sample app"
+                    loading="lazy"
+                />
+                <span class="showcase-app-pill">Pure Java · Android Views</span>
+            </div>
+            <div class="showcase-app-body">
+                <h3 id="heading-app-views">
+                    Android Views Sample App (<code>:sample</code>)
+                </h3>
+                <p>
+                    Try snapping lists, adaptive grids, mosaics, masonry, justified photo rows,
+                    Material 3 carousels, 3D spatial presets, a 1,000,000-row survey, foldable
+                    hinges, and paired parallax on API 21+.
+                </p>
+                <ul class="showcase-app-stats">
+                    <li>
+                        The Java core (<code>:library</code>) has no runtime dependencies.
+                    </li>
+                    <li>
+                        The sample app uses Glide, the RecyclerView bridge, and the ADPF companion.
+                    </li>
+                </ul>
+                <div class="block">
+                    <div>
+                        <span>Shell · Install Views sample</span>
+                        <button type="button" class="copy" hidden>
+                            Copy
+                        </button>
+                    </div>
+                    <pre tabindex="0"><code>./gradlew :sample:installDebug</code></pre>
+                </div>
+                <div class="lab-links">
+                    <a href={to(prefix + "samples/")}>
+                        Browse all {galleryCount} samples and code guides <Icon name="phone" />
+                    </a>
+                    <a href={to(prefix + "guides/exploring-the-sample-app/")}>
+                        Sample app walkthrough <Icon name="arrow" />
+                    </a>
+                </div>
+            </div>
+        </article>
+
+        <article class="showcase-app-card" aria-labelledby="heading-app-compose">
+            <div class="showcase-app-art">
+                <img
+                    {...artwork("wharf", "landscape")}
+                    alt="Red Wharf coastal print featured in the Jetpack Compose Native showcase app"
+                    loading="lazy"
+                />
+                <span class="showcase-app-pill">Kotlin · Jetpack Compose Native</span>
+            </div>
+            <div class="showcase-app-body">
+                <h3 id="heading-app-compose">
+                    Compose Editorial Showcase (<code>examples/compose:showcase</code>)
+                </h3>
+                <p>
+                    Explore <strong>7 editorial stages</strong> plus a live{" "}
+                    <strong>3-engine switcher</strong> comparing{" "}
+                    <code>:parchment-compose-native</code>, View interop, and standard Lazy layouts
+                    side by side.
+                </p>
+                <ul class="showcase-app-stats">
+                    <li>G1–G6 and Custom Studio</li>
+                    <li>
+                        Kotlin <code>:parchment-compose-native</code> · API 24+
+                    </li>
+                </ul>
+                <div class="block">
+                    <div>
+                        <span>Shell · Build Compose showcase</span>
+                        <button type="button" class="copy" hidden>
+                            Copy
+                        </button>
+                    </div>
+                    <pre tabindex="0"><code>./gradlew -p examples/compose :showcase:assembleDebug</code></pre>
+                </div>
+                <div class="lab-links">
+                    <a href={to(prefix + "guides/compose/#run-the-compose-showcase")}>
+                        Run the Compose showcase <Icon name="arrow" />
+                    </a>
+                    <a href={to(prefix + "guides/compose-native/")}>
+                        Compose Native guide <Icon name="code" />
+                    </a>
+                </div>
+            </div>
+        </article>
+    </div>
+</section>

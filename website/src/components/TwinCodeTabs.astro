@@ -2,18 +2,44 @@
 const {
     id,
     summary,
+    layoutFile,
     viewsFile,
-    viewsCode,
     composeFile,
-    composeCode,
     viewsLabel = "Views / XML",
     composeLabel = "Jetpack Compose",
 } = Astro.props;
 
-const viewsTabId = `twin-tab-${id}-views`;
-const composeTabId = `twin-tab-${id}-compose`;
-const viewsPanelId = `twin-panel-${id}-views`;
-const composePanelId = `twin-panel-${id}-compose`;
+// Import the same files that the preview consumer compiles. Each file gets its own Copy button.
+const sources = import.meta.glob<string>("../data/lab-snippets/**/*.{java,kt,xml}", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+});
+function example(path: string) {
+    const code = sources["../data/lab-snippets/" + path];
+    if (!code) throw new Error(`Missing ${id} lab example ${path}`);
+    return { name: path.split("/").pop(), code: code.trimEnd() };
+}
+
+const tabs = [
+    {
+        key: "views",
+        label: viewsLabel,
+        examples: [
+            ...(layoutFile ? [example("res/layout/" + layoutFile)] : []),
+            example("java/" + viewsFile),
+        ],
+    },
+    {
+        key: "compose",
+        label: composeLabel,
+        examples: [example("kotlin/" + composeFile)],
+    },
+].map((tab) => ({
+    ...tab,
+    tabId: `twin-tab-${id}-${tab.key}`,
+    panelId: `twin-panel-${id}-${tab.key}`,
+}));
 ---
 
 <details class="lab-snippet twin-snippet">
@@ -26,56 +52,37 @@ const composePanelId = `twin-panel-${id}-compose`;
             aria-label={`${summary} tabs`}
             hidden
         >
-            <button
-                type="button"
-                class="twin-tab"
-                role="tab"
-                id={viewsTabId}
-                data-twin-tab="views"
-                aria-controls={viewsPanelId}
-                aria-selected="true"
-                tabindex="0"
-            >
-                {viewsLabel}
-            </button>
-            <button
-                type="button"
-                class="twin-tab"
-                role="tab"
-                id={composeTabId}
-                data-twin-tab="compose"
-                aria-controls={composePanelId}
-                aria-selected="false"
-                tabindex="-1"
-            >
-                {composeLabel}
-            </button>
+            {tabs.map(({ tabId, panelId, key, label }, i) => (
+                <button
+                    type="button"
+                    class="twin-tab"
+                    role="tab"
+                    id={tabId}
+                    data-twin-tab={key}
+                    aria-controls={panelId}
+                    aria-selected={i === 0 ? "true" : "false"}
+                    tabindex={i === 0 ? "0" : "-1"}
+                >
+                    {label}
+                </button>
+            ))}
         </div>
-        <div class="twin-panel" id={viewsPanelId} data-twin-panel="views">
-            <div class="block">
-                <div>
-                    <span>
-                        {viewsLabel} · {viewsFile}
-                    </span>
-                    <button type="button" class="copy" hidden>
-                        Copy
-                    </button>
-                </div>
-                <pre tabindex="0"><code>{viewsCode}</code></pre>
+        {tabs.map(({ panelId, key, label, examples }) => (
+            <div class="twin-panel" id={panelId} data-twin-panel={key}>
+                {examples.map(({ name, code }) => (
+                    <div class="block">
+                        <div>
+                            <span>
+                                {label} · {name}
+                            </span>
+                            <button type="button" class="copy" aria-label={`Copy ${name}`} hidden>
+                                Copy
+                            </button>
+                        </div>
+                        <pre tabindex="0"><code>{code}</code></pre>
+                    </div>
+                ))}
             </div>
-        </div>
-        <div class="twin-panel" id={composePanelId} data-twin-panel="compose">
-            <div class="block">
-                <div>
-                    <span>
-                        {composeLabel} · {composeFile}
-                    </span>
-                    <button type="button" class="copy" hidden>
-                        Copy
-                    </button>
-                </div>
-                <pre tabindex="0"><code>{composeCode}</code></pre>
-            </div>
-        </div>
+        ))}
     </div>
 </details>

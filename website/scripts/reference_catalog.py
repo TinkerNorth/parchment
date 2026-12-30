@@ -56,6 +56,10 @@ LOOKUP = "Return the current position of a stable ID, or −1 when the ID is abs
 CHAPTERS = "Restart the pattern at strictly increasing adapter positions. Position zero is implicit."
 OBSERVE = "Report continuous visibility using a minimum visible fraction and dwell time in milliseconds. Close the subscription when finished."
 FORECAST = "Observe upcoming stable items and their target sizes. Close the subscription when the screen stops using it."
+PROGRAMMATIC_VIEW = (
+    "Choose the scroll axis and default snap rule without XML. "
+    "Passing null for the context, orientation or snap position throws NullPointerException."
+)
 
 CATALOG = {
     "ListView": Entry(
@@ -70,6 +74,10 @@ CATALOG = {
             "clearFollowTailThreshold": "Stop automatically following appended items.",
         },
         stable=True,
+        next_contracts={
+            "ListView(Context)": "Start with a vertical list. For a horizontal shelf, pass Orientation.horizontal to the three-argument constructor or set the XML orientation.",
+            "ListView(Context, Orientation, SnapPosition)": PROGRAMMATIC_VIEW,
+        },
     ),
     "GridView": Entry(
         LAYOUT, "Use a fixed or adaptive lane count and let individual items span multiple lanes.",
@@ -87,6 +95,7 @@ CATALOG = {
             "getResolvedLaneCount": "Read the most recently measured count. Adaptive grids report one before the first measurement.",
         },
         stable=True,
+        next_contracts={"GridView(Context, Orientation, SnapPosition)": PROGRAMMATIC_VIEW},
     ),
     "GridPatternView": Entry(
         LAYOUT, "Repeat groups of differently sized tiles across a collection.",
@@ -98,6 +107,23 @@ CATALOG = {
             "setSectionLayoutLookup": "Choose a layout per child of a SectionAdapter. Reapply the lookup when the rules change.",
             "clear": "Remove the pattern groups. The next layout uses one full-breadth item per row or column.",
         }, stable=True,
+        next_contracts={"GridPatternView(Context, Orientation, SnapPosition)": PROGRAMMATIC_VIEW},
+    ),
+    "Orientation": Entry(
+        LAYOUT, "Choose the scroll axis when constructing a list, grid or patterned grid.",
+        {
+            "horizontal": "Scroll along the horizontal axis.",
+            "vertical": "Scroll along the vertical axis.",
+        }, stable=False,
+    ),
+    "SnapPosition": Entry(
+        MOTION, "Choose the default resting position of a cell in the viewport.",
+        {
+            "center": "Center the cell in the viewport.",
+            "start": "Align the cell with the leading edge of the viewport.",
+            "end": "Align the cell with the trailing edge of the viewport.",
+            "onScreen": "Keep the cell in view without forcing it to a particular edge.",
+        }, stable=False,
     ),
     "AbstractAdapterView": Entry(
         LAYOUT, "Shared collection methods for binding an adapter, changing selection and controlling scroll position.",
@@ -130,8 +156,6 @@ CATALOG = {
             "smoothScrollToPosition(int)": "Animate to an adapter position using the collection’s positioning rules.",
             "smoothScrollToPosition(int, ScrollCompletion)": "Return true on acceptance. Each accepted request reports one outcome on the main thread.",
             "setMultiSelectEnabled": "Enable checked rows for an adapter with unique stable IDs. Activating a row toggles its checked state.",
-            "getCheckedItems":
-                "Return the active CheckedItems multi-selection store when multi-selection mode is enabled, or null when disabled.",
             "getCheckedItemIds": "Read a snapshot of checked IDs in selection order.",
             "isCheckedItemRestoreRequired":
                 "Check on the main thread whether hierarchy restoration exceeded the saved-state budget "
@@ -239,9 +263,6 @@ CATALOG = {
                 "Disabled by default so existing CPU-only hinting remains unchanged.",
             "isGpuWorkloadHintsEnabled":
                 "Return whether optional GPU workload-increase hints are enabled for this collection. Defaults to false.",
-            "notifyGpuWorkloadIncrease":
-                "Emit an optional GPU-only workload-increase burst hint to the installed WorkloadHintSink when GPU hints are enabled "
-                "and visibility, cooldown and thermal guards allow it. Negative durationNanos throws IllegalArgumentException.",
             "setOverScrollMode": "Choose Android edge feedback for always, only when scrollable or never.",
             "setItemViewCacheSize": "Limit detached rows retained with their bindings for immediate reuse after a reversal.",
             "setItemPrefetchEnabled": "Allow row preparation when the current frame has enough time left.",
@@ -263,6 +284,29 @@ CATALOG = {
             "setOnItemSelectedListener": None,
             "setOnItemLongClickListener": None,
         }, stable=True,
+        next_contracts={
+            "clearRecycledViews":
+                "On the main thread, release off-screen rows, scrap and container pools, prefetched rows and cached fling layers. "
+                "Visible children stay attached.",
+            "setMultiSelectEnabled":
+                "Enable checked rows for an adapter with unique stable IDs. Activating a row toggles its checked state. "
+                "Disabling multi-selection ends any active lasso and clears checked rows.",
+            "restoreCheckedItemIds":
+                "On the main thread, restore checked IDs in selection order and enable multi-selection. "
+                "Null IDs, an adapter without stable IDs or a repeated checked ID found during a scan throw IllegalArgumentException.",
+            "clearChoices":
+                "End any active keyboard range or lasso, clear checked IDs and cancel pending restoration.",
+            "notifyGpuWorkloadIncrease()":
+                "Request a GPU-only burst of unspecified duration (0 nanoseconds) when GPU hints are enabled. "
+                "The same visibility, cooldown and thermal limits apply as for a timed request.",
+            "notifyGpuWorkloadIncrease(long)":
+                "Request a GPU-only burst from the installed WorkloadHintSink when GPU hints are enabled and visibility, "
+                "cooldown and thermal limits allow it. Pass the expected duration in nanoseconds or 0 if unspecified. "
+                "Negative durations throw IllegalArgumentException.",
+            "setNestedTouchConnection":
+                "Install a bridge that reports how many pixels the parent consumes during touch drags. "
+                "Pass null to use a touch-capable fling connection if installed, otherwise Android’s nested scrolling.",
+        },
     ),
     "GridPatternItemDefinition": Entry(
         LAYOUT, "Specify a tile’s top, left, height and width in grid units.",
@@ -389,6 +433,10 @@ CATALOG = {
             "setPreferredCardWidth":
                 "Set a positive extent in pixels used to size large multi-browse or uncontained cards. "
                 "Values <= 0 throw IllegalArgumentException.",
+            "isHardwareShaderMaskingEnabled":
+                "Return whether the carousel prefers AGSL masking when supported. By default it prefers "
+                "outlines on TVs, on low-RAM devices and during moderate or severe thermal throttling. "
+                "Call setHardwareShaderMaskingEnabled(boolean) to override this preference.",
         },
     ),
     "MaskedCarouselView.Preset": Entry(
@@ -485,6 +533,7 @@ CATALOG = {
                 "Attach to a non-null AbstractAdapterView and begin auto-play whenever lifecycle, visibility, touch, reduced-motion "
                 "and TalkBack guards permit. Detaches any prior host; passing null throws NullPointerException.",
             "detach": "Detach from the current host and remove all scheduled callbacks and observers.",
+            "close": "Equivalent to detach(). Removes scheduled callbacks and observers, including on exit from try-with-resources.",
             "isAttached": "Return whether this controller is currently attached to a host collection.",
             "getIntervalMillis": "Read the dwell duration per slide in milliseconds.",
             "setIntervalMillis":
@@ -593,10 +642,15 @@ CATALOG = {
                 "emitting an exact range delta when already collapsed. Rejects null mode with NullPointerException and unknown sectionKey with IllegalArgumentException.",
             "getSectionCollapseMode":
                 "Read the active CollapseMode for an installed keyed section. Throws IllegalArgumentException if sectionKey is unknown.",
-            "saveExpandedState":
-                "Encode the currently collapsed keyed section keys into a Bundle for state restoration across configuration changes.",
+            "DEFAULT_MAX_SAVED_COLLAPSED_KEYS": "Save up to 1024 collapsed section keys by default to limit the Bundle size.",
+            "saveExpandedState()":
+                "Save up to DEFAULT_MAX_SAVED_COLLAPSED_KEYS collapsed section keys in section order in a new Bundle.",
+            "saveExpandedState(int)":
+                "Save at most the requested number of collapsed section keys in section order. "
+                "Zero saves no keys. A negative limit throws IllegalArgumentException.",
             "restoreExpandedState":
-                "Restore expanded and collapsed states for matching installed keyed sections from a Bundle saved by saveExpandedState(). Passing null is a no-op.",
+                "On the main thread, collapse installed keyed sections listed in the saved Bundle and expand the rest, "
+                "including keys omitted by the save limit. Passing null is a no-op.",
             "getCount": "Count items across all child adapters.",
             "getItem": "Resolve a global adapter position to an item in its child section.",
             "getItemId": "Read the composite row ID according to the configured stable ID mode.",
@@ -1177,7 +1231,6 @@ CATALOG = {
         MOTION,
         "Hold reusable 3D transform, pivot, Z-order, camera, dimming, sheen, and visibility fields populated by SpatialMotionPolicy.",
         {
-            "BASE_CAMERA_DISTANCE_DP": "Baseline Android perspective camera distance in dp (1280f).",
             "DEFAULT_CAMERA_DISTANCE_MULTIPLIER": "Default density-squared perspective camera-distance multiplier (8f).",
             "MotionTransform3D": "Create a transform container initialized to neutral identity defaults.",
             "reset": "Restore all transform, pivot, Z-order, camera, dimming, sheen and visibility fields to neutral identity defaults.",
@@ -1285,6 +1338,10 @@ CATALOG = {
                 "Attach to a non-null AbstractAdapterView deck host, intercepting 2D swipe-peel gestures and registering card-deck accessibility actions. "
                 "Passing null throws NullPointerException.",
             "detach": "Detach from the current host and cancel any active drag or settle animation.",
+            "close": "Equivalent to detach(). Use on the main thread, including with try-with-resources.",
+            "cancelActiveInteraction":
+                "Cancel an active drag, snap-back or dismissal on the main thread. Restore the cards and report neutral "
+                "swipe progress without calling OnCardDismissedListener.",
             "isAttached": "Return whether this controller is currently attached to a deck host.",
             "setDismissThresholdFraction":
                 "Set the normalized displacement threshold in (0, 1] required to commit a swipe. Out-of-range or non-finite values throw IllegalArgumentException.",
@@ -1398,12 +1455,10 @@ CATALOG = {
         MOTION,
         "Morph GridView or MasonryGridView between column tiers with two-finger pinch gestures, focal anchoring, and zoom actions.",
         {
-            "attach(GridView<?>, int[], GridPinchZoomController.OnColumnTierChangedListener)":
-                "Attach pinch-to-zoom column morphing to gridView with at least two distinct positive columnTiers (sorted and deduplicated). "
-                "Throws NullPointerException for null gridView and IllegalArgumentException for invalid columnTiers.",
-            "attach(MasonryGridView<?>, int[], GridPinchZoomController.OnColumnTierChangedListener)":
-                "Attach pinch-to-zoom column morphing to masonryGridView with at least two distinct positive columnTiers (sorted and deduplicated). "
-                "Throws NullPointerException for null masonryGridView and IllegalArgumentException for invalid columnTiers.",
+            "attach(AbstractAdapterView<?, ?>, int[], GridPinchZoomController.OnColumnTierChangedListener)":
+                "On the main thread, attach an optional tier listener to a host with adjustable lanes, such as GridView or MasonryGridView. "
+                "The controller sorts the tiers and removes duplicates. A null host throws NullPointerException. "
+                "An unsupported host, a null array, non-positive counts or fewer than two distinct tiers throw IllegalArgumentException.",
             "zoomIn": "Step one tier toward fewer, larger columns while anchoring the viewport center item. Returns false when closed or at minimum columns.",
             "zoomOut": "Step one tier toward more, smaller columns while anchoring the viewport center item. Returns false when closed or at maximum columns.",
             "setColumnCount":
@@ -1442,30 +1497,20 @@ CATALOG = {
         },
         stable=False,
     ),
-    "CheckedItems": Entry(
-        MOTION, "Inspect and mutate stable-ID multi-selection state owned by an AbstractAdapterView.",
-        {
-            "isChecked": "Return whether the item at adapter position is currently checked.",
-            "setChecked": "Update the checked state of an enabled item at adapter position.",
-            "getCheckedCount": "Read the number of currently checked items.",
-            "getCheckedIds": "Return a snapshot of checked stable item IDs in selection order.",
-            "clearChoices": "Clear all checked items and any active range anchor.",
-        },
-        stable=False,
-    ),
     "DragRangeSelectController": Entry(
         MOTION,
         "Enable 2D drag-to-range-select lasso gestures with pre-lasso snapshot restoration and proximity-ramped edge auto-scrolling.",
         {
-            "attach":
-                "Attach a 2D lasso controller to a non-null host and CheckedItems store with an optional OnRangeSelectListener. "
-                "Passing null host or checkedItems throws NullPointerException.",
+            "attach(AbstractAdapterView<?, ?>, DragRangeSelectController.OnRangeSelectListener)":
+                "On the main thread, attach a lasso with an optional range listener. The controller enables multi-selection "
+                "on the host if needed and closes any previous lasso. A null host throws NullPointerException. "
+                "An adapter without stable IDs causes IllegalArgumentException.",
             "startSelection":
-                "Begin a lasso selection at anchorPosition, capturing a pre-lasso snapshot and applying the inverted anchor state.",
+                "Save the checked items and toggle the anchor. An invalid or disabled anchor, disabled host or closed controller is ignored.",
             "updateSelection":
-                "Extend or contract an active lasso to currentPosition, applying the target state inside [min(anchor, current)..max(anchor, current)] "
-                "and restoring items outside to their pre-lasso snapshot.",
-            "endSelection": "End the active lasso selection, stop edge auto-scrolling and release touch ownership.",
+                "Apply the anchor’s new state to enabled items through the current position, inclusive. Restore items outside "
+                "the range to their original state. If the anchor moves, follow its stable ID. If it disappears, cancel the selection.",
+            "endSelection": "Commit the active lasso selection, stop edge auto-scrolling and release touch ownership.",
             "cancelSelection":
                 "Cancel the active lasso selection, restore the pre-lasso checked state filtered against live items, "
                 "stop edge auto-scrolling and release touch ownership.",
@@ -1599,6 +1644,15 @@ CATALOG = {
                     "detachment or disabling nested scrolling can end it early.",
         }, stable=True,
     ),
+    "NestedTouchConnection": Entry(
+        MOTION, "Report how much of a touch drag a nested scrolling parent consumes.",
+        {
+            "dispatchNestedTouchScroll":
+                "Dispatch the child’s consumed and remaining X and Y distances in pixels. Add the parent’s share to the "
+                "two-element consumed array and report window movement in the optional offset array. "
+                "Return true if dispatched, even when the parent consumed zero pixels.",
+        }, stable=False,
+    ),
     "OnScrollListener": Entry(
         MOTION, "Observe content movement and changes in the scroll state.",
         {
@@ -1670,13 +1724,15 @@ CATALOG = {
                 "Called on the UI thread for an upcoming transient workload increase with cpu and gpu flags and the "
                 "triggering WorkloadHintSink.Reason. Core Parchment dispatches CPU-only hints subject to cooldown, "
                 "visibility and thermal guards.",
-            "notifyGpuWorkloadIncrease":
-                "Optionally notify the sink of an upcoming GPU-heavy rendering burst with nonnegative durationNanos. "
-                "Default method delegates active GPU requests to notifyWorkloadIncrease(false, true, PROGRAMMATIC_JUMP); "
-                "negative durationNanos throws IllegalArgumentException.",
         },
         stable=True,
         next_contracts={
+            "notifyGpuWorkloadIncrease()":
+                "Request a GPU burst of unspecified duration by calling notifyGpuWorkloadIncrease(true, 0L).",
+            "notifyGpuWorkloadIncrease(boolean, long)":
+                "Pass the expected GPU burst duration in nanoseconds or 0 if unspecified. Negative durations throw "
+                "IllegalArgumentException. By default, true calls notifyWorkloadIncrease(false, true, PROGRAMMATIC_JUMP) "
+                "and false skips the hint.",
             "notifyWorkloadIncrease":
                 "Called on the UI thread for an upcoming transient workload increase with cpu and gpu flags and the "
                 "triggering WorkloadHintSink.Reason. Core Parchment dispatches CPU-only hints by default, or includes GPU hints "
@@ -2030,6 +2086,11 @@ CATALOG = {
         BRIDGE, "Connect a native Parchment collection to an AndroidX nested scrolling parent.",
         {"install": "Let the parent consume distance before and after each user fling frame. Use setNestedFlingConnection(null) to disconnect."},
         stable=True,
+        next_contracts={
+            "install":
+                "Connect fling frames and touch drags to an AndroidX nested scrolling parent. An explicit touch connection "
+                "takes precedence for drags. Use setNestedFlingConnection(null) to disconnect this bridge.",
+        },
     ),
     "PooledRowLayout": Entry(
         BRIDGE, "Host pooling-aware content such as a ComposeView in a recyclable row.",
@@ -2082,6 +2143,16 @@ CATALOG = {
                 "Subsequent close() and notifyWorkloadIncrease() calls are safe no-ops.",
         },
         stable=True,
+        next_contracts={
+            "RESULT_RATE_LIMITED": "The Power HAL rate-limited the hint (EBUSY, −3). The sink skips requests for 50 ms.",
+            "RESULT_NOT_SUPPORTED":
+                "The Power HAL rejected a hint as unsupported (ENOTSUP, −4). A rejected GPU hint switches the session to CPU-only. "
+                "An unsupported CPU-only hint closes it.",
+            "RESULT_PIPE": "Communication with the Power HAL failed (EPIPE, −5). The sink closes the session.",
+            "RESULT_PERMISSION_DENIED":
+                "The Power HAL denied the hint (EPERM, −8). The session stays active for later requests.",
+            "isActive": "Return true while the native session is open, including when only CPU hints remain available.",
+        },
     ),
 }
 

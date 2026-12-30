@@ -198,8 +198,18 @@ def source(ref, path):
     return f"{BLOB}/{ref}/{path}"
 
 
-def java(name):
-    return f"{APP}/java/mobi/parchment/{name}.java"
+@lru_cache(maxsize=None)
+def java_files(ref):
+    return git(
+        "ls-tree", "-r", "--name-only", ref, "--", f"{APP}/java/mobi/parchment/"
+    ).splitlines()
+
+
+def java(ref, name):
+    paths = [path for path in java_files(ref) if path.endswith(f"/{name}.java")]
+    if len(paths) != 1:
+        raise ValueError(f"Expected one {name}.java at {ref}, found {paths}")
+    return paths[0]
 
 
 def symbol_line(ref, file, pattern):
@@ -210,7 +220,7 @@ def symbol_line(ref, file, pattern):
 
 
 def declaration(ref, name, key):
-    file = java(name)
+    file = java(ref, name)
     for line, text in enumerate(read(ref, file).splitlines(), start=1):
         if text.startswith(f"    {key}("):
             return f"{file}#L{line}"
@@ -222,7 +232,7 @@ def definitions(ref, name):
         r"^    (\w+)\(\s*(?:Group\.(\w+),\s*)?"
         r"R\.string\.(\w+),\s*R\.string\.(\w+),\s*(?:R\.layout\.(\w+),)?"
     )
-    matches = re.findall(pattern, read(ref, java(name)), re.MULTILINE)
+    matches = re.findall(pattern, read(ref, java(ref, name)), re.MULTILINE)
     return {key: Definition(*fields) for key, *fields in matches}
 
 
@@ -231,6 +241,34 @@ def argument(spec, pattern):
     if not match:
         raise ValueError(f"Unrecognized catalog entry {spec}")
     return match[1]
+
+
+def catalog_activity(ref, spec):
+    """Follow the catalog's direct activity or its screen through the pinned navigator."""
+    direct = re.search(r"(\w+Activity)(?:\.intentFor|\.class)", spec)
+    if direct:
+        return direct[1], spec[direct.end():]
+    target = re.search(r"SampleDestination\.(\w+)", spec)
+    if not target:
+        raise ValueError(f"Unrecognized catalog destination {spec}")
+    definitions = read(ref, java(ref, "SampleDestination"))
+    screens = set(re.findall(
+        rf"public static (?:final )?SampleDestination {target[1]}"
+        r"(?:\s*=\s*|\([^)]*\)\s*\{\s*return\s+)"
+        r"(?:new SampleDestination|configured)\(\s*Screen\.(\w+),",
+        definitions,
+    ))
+    if len(screens) != 1:
+        raise ValueError(f"Expected one screen for {target[1]} at {ref}, found {screens}")
+    screen = screens.pop()
+    navigator = read(ref, java(ref, "SampleNavigator"))
+    cases = re.findall(
+        rf"\bcase {screen}:(.*?)(?=\b(?:case \w+|default):)", navigator, re.S
+    )
+    activities = set(re.findall(r"new Intent\(context,\s*(\w+Activity)\.class\)", " ".join(cases)))
+    if len(activities) != 1:
+        raise ValueError(f"Expected one activity for {screen} at {ref}, found {activities}")
+    return activities.pop(), spec[target.end():]
 
 
 class Gallery:
@@ -260,14 +298,17 @@ class Gallery:
     def demo(self, topic, key, terms):
         preset = self.presets[key]
         if key in DEMO_FILES:
-            path = java(DEMO_FILES[key])
+            path = java(self.ref, DEMO_FILES[key])
         else:
             path = declaration(self.ref, PRESET, key)
         self.add(topic, preset.title, self.labels[preset.detail], terms, path)
 
     def walk(self, topic, key, terms):
         walk = self.walks[key]
-        path = java("AtlasFieldLog") if key == "FIELD_LOG" else f"{APP}/res/layout/{walk.layout}.xml"
+        path = (
+            java(self.ref, "AtlasFieldLog")
+            if key == "FIELD_LOG" else f"{APP}/res/layout/{walk.layout}.xml"
+        )
         extra = NEXT_WALK_TERMS.get(key, "") if self.ref == NEXT else ""
         keywords = f"Tidal atlas ParallaxView {WALK_TERMS[key]} {terms}"
         if extra:
@@ -277,7 +318,7 @@ class Gallery:
     def catalog(self):
         topics = definitions(self.ref, "Topic")
         pages = definitions(self.ref, "SetupPage")
-        catalog = read(self.ref, java("Catalog"))
+        catalog = read(self.ref, java(self.ref, "Catalog"))
         for key, item in topics.items():
             topic = self.labels[item.title]
             if key == "GUIDES":
@@ -305,15 +346,15 @@ class Gallery:
                     self.walk(topic, argument(spec, r"AtlasWalk\.(\w+)"), self.terms(spec))
                 else:
                     title, detail = re.findall(r"R\.string\.(\w+)", spec)[:2]
-                    activity = argument(spec, r"(\w+Activity)(?:\.intentFor|\.class)")
+                    activity, actions = catalog_activity(self.ref, spec)
                     base_extra = ACTIVITY_TERMS.get(activity, "")
                     next_extra = NEXT_ACTIVITY_TERMS.get(activity, "") if self.ref == NEXT else ""
                     terms = " ".join(
                         part
-                        for part in (self.terms(spec[spec.index(activity):]), base_extra, next_extra)
+                        for part in (self.terms(actions), base_extra, next_extra)
                         if part
                     )
-                    self.add(topic, title, self.labels[detail], terms, java(activity))
+                    self.add(topic, title, self.labels[detail], terms, java(self.ref, activity))
         expected = NEXT_TOPIC_COUNTS if self.ref == NEXT else STABLE_TOPIC_COUNTS
         return self.checked(expected)
 
@@ -322,7 +363,7 @@ class Gallery:
             r"^    (\w+)\(\s*R\.string\.(\w+),\s*R\.string\.(\w+),"
             r'\s*R\.string\.\w+,\s*"([^"]+)"'
         )
-        guide = read(self.ref, java("Guide"))
+        guide = read(self.ref, java(self.ref, "Guide"))
         for name, title, detail, _ in re.findall(pattern, guide, re.MULTILINE):
             file, symbol = GUIDE_SOURCES[name]
             if name == "COMPOSE":

@@ -1,9 +1,9 @@
 ---
-import { pages } from "../../lib/content.mjs";
+import { pagesFor } from "../../lib/content.mjs";
 import Shell from "../../components/Shell.astro";
 import MotionLab from "../../components/MotionLab.astro";
 
-const page = pages.find((entry) => entry.path === "demos/");
+const page = pagesFor("stable").find((entry) => entry.path === "demos/");
 ---
 
 <Shell page={page}>

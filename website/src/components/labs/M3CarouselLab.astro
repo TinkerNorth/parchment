@@ -1,0 +1,203 @@
+---
+import { artwork } from "../../lib/artwork.mjs";
+import { CAROUSEL_PRESET_META, INDICATOR_STYLE_META } from "../../lib/carousel-math.mjs";
+import { PRINTS } from "../../lib/lab.mjs";
+import { to, trackLabel } from "../../lib/paths.mjs";
+import Icon from "../Icon.astro";
+import TwinCodeTabs from "../TwinCodeTabs.astro";
+
+const previewTrack = trackLabel(true);
+const prefix = "next/";
+const options = [
+    { id: "vertical", label: "Vertical" },
+    { id: "circular", label: "Circular loop" },
+    { id: "autoplay", label: "Auto-play" },
+    { id: "tapFocus", label: "Tap to focus" },
+    { id: "hundredItems", label: "100 items" },
+];
+---
+
+<section class="lab-card next-lab-card" id="lab-m3-carousel" aria-labelledby="heading-m3-carousel">
+    <div class="lab-card-head">
+        <h2 id="heading-m3-carousel">Material 3 Carousel Lab</h2>
+        <div class="lab-badges">
+            <span class="lab-badge preview">{previewTrack}</span>
+            <span class="lab-badge model">Interactive web model</span>
+        </div>
+    </div>
+    <p class="lab-summary">
+        Compare all five Material 3 carousel arrangements (<code>Hero</code>,{" "}
+        <code>Multi-Browse</code>, <code>Centered Hero</code>, <code>Uncontained</code>, and{" "}
+        <code>Full Screen</code>) across horizontal or vertical axes, circular looping, 100-item
+        scale, tap-to-focus, mask parallax, four live canvas page indicator styles, and
+        lifecycle-safe auto-play.
+    </p>
+
+    <div class="lab-controls next-controls" data-lab-interactive hidden>
+        <div class="next-btn-group" role="group" aria-label="Material 3 carousel presets">
+            {Object.values(CAROUSEL_PRESET_META).map(({ id, label }) => (
+                <button
+                    type="button"
+                    class="lab-btn"
+                    data-carousel-preset={id}
+                    aria-pressed={id === "hero" ? "true" : "false"}
+                >
+                    {label}
+                </button>
+            ))}
+        </div>
+
+        <div class="next-btn-group" role="group" aria-label="Carousel behavior options">
+            {options.map(({ id, label }) => (
+                <button
+                    type="button"
+                    class="lab-btn"
+                    data-carousel-toggle={id}
+                    aria-pressed={id === "tapFocus" ? "true" : "false"}
+                >
+                    {label}
+                </button>
+            ))}
+        </div>
+
+        <div class="next-btn-group" role="group" aria-label="Page indicator style">
+            {Object.values(INDICATOR_STYLE_META).map(({ id, label }) => (
+                <button
+                    type="button"
+                    class="lab-btn"
+                    data-indicator-style={id}
+                    aria-pressed={id === "pill" ? "true" : "false"}
+                >
+                    {label}
+                </button>
+            ))}
+        </div>
+
+        <div class="lab-slider-row">
+            <div class="lab-slider-head">
+                <label for="carousel-parallax">
+                    Mask parallax factor (image shift inside masked bounds)
+                </label>
+                <output id="carousel-parallax-out" for="carousel-parallax">
+                    0.50 (centered crop)
+                </output>
+            </div>
+            <input id="carousel-parallax" type="range" min="0" max="100" step="1" value="50" />
+        </div>
+
+        <div class="lab-slider-row">
+            <div class="lab-slider-head">
+                <label for="carousel-scrub">Carousel scroll position</label>
+                <output id="carousel-scrub-out" for="carousel-scrub">
+                    Item 1 / {PRINTS.length} (0.00)
+                </output>
+            </div>
+            <input
+                id="carousel-scrub"
+                type="range"
+                min="0"
+                max={(PRINTS.length - 1) * 100}
+                step="1"
+                value="0"
+            />
+        </div>
+    </div>
+
+    <div class="carousel-stage-shell">
+        <div
+            class="lab-overlay top-left"
+            id="carousel-overlay"
+            data-carousel-overlay
+            aria-hidden="true"
+        >
+            Hero · Horizontal · parallax 0.50 · Expanding Pill
+        </div>
+        <div
+            class="m3-carousel-stage"
+            data-carousel-stage
+            data-preset="hero"
+            data-axis="horizontal"
+            tabindex="0"
+            role="region"
+            aria-label="Material 3 carousel preview stage"
+        >
+            {PRINTS.map((print, i) => (
+                <figure
+                    class="m3-carousel-card"
+                    data-carousel-card
+                    data-card-index={String(i)}
+                    data-card-id={print.id}
+                    data-active={i === 0 ? "true" : "false"}
+                >
+                    <img {...artwork(print.print, "landscape")} alt={print.title} loading="lazy" />
+                    <button
+                        type="button"
+                        data-carousel-focus
+                        aria-label={`Center ${print.title}`}
+                        hidden
+                    ></button>
+                    <figcaption class="m3-carousel-caption">
+                        <strong>{print.title}</strong>
+                        <span>{print.subtitle}</span>
+                    </figcaption>
+                </figure>
+            ))}
+        </div>
+        <div class="m3-indicator-bar">
+            <canvas
+                class="m3-indicator-canvas"
+                data-carousel-indicator
+                width="320"
+                height="28"
+                role="img"
+                aria-label="Carousel page indicator"
+            ></canvas>
+        </div>
+    </div>
+
+    <div class="lab-metrics">
+        <span data-carousel-metric="preset">Preset: Hero · Horizontal</span>
+        <span data-carousel-metric="active">
+            Active: 1 / {PRINTS.length} · {PRINTS[0].title}
+        </span>
+        <span data-carousel-metric="mask">Mask parallax: 0.50 · Expanding Pill</span>
+        <span data-carousel-metric="autoplay">Auto-play: Off</span>
+    </div>
+    <p class="lab-status" data-carousel-status role="status" aria-live="polite">
+        Pick a Material 3 carousel preset, scrub across masked cards, or compare the four canvas
+        indicator styles.
+    </p>
+    <noscript>
+        <p class="next-noscript-note">
+            Enable JavaScript to compare all five Material 3 carousel presets, scrub mask parallax,
+            test 100-item scrolling, and render live canvas page indicators.
+        </p>
+    </noscript>
+
+    <div class="lab-footer">
+        <div class="lab-links">
+            <a href={to(prefix + "guides/masked-photo-carousels/")}>
+                Masked carousels guide <Icon name="arrow" />
+            </a>
+            <a href={to(prefix + "samples/coastal-carousel/")}>
+                Coastal carousel sample <Icon name="phone" />
+            </a>
+            <a href={to(prefix + "api/MaskedCarouselView/")}>
+                <Icon name="code" /> MaskedCarouselView
+            </a>
+            <a href={to(prefix + "api/CarouselIndicatorView/")}>
+                <Icon name="code" /> CarouselIndicatorView
+            </a>
+            <a href={to(prefix + "api/CarouselAutoPlayController/")}>
+                <Icon name="code" /> CarouselAutoPlayController
+            </a>
+        </div>
+        <TwinCodeTabs
+            id="m3-carousel"
+            summary="Compare Views & Compose Material 3 carousel, indicator, and auto-play code"
+            layoutFile="coastal_carousel.xml"
+            viewsFile="CoastalCarouselSetup.java"
+            composeFile="CoastalCarouselScreen.kt"
+        />
+    </div>
+</section>

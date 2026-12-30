@@ -1,0 +1,101 @@
+---
+import { artwork } from "../../lib/artwork.mjs";
+import { PRINTS } from "../../lib/lab.mjs";
+import { to } from "../../lib/paths.mjs";
+import Icon from "../Icon.astro";
+import TwinCodeTabs from "../TwinCodeTabs.astro";
+
+const prefix = "next/";
+const pinchTiles = [...PRINTS, ...PRINTS].map((p, idx) => ({
+    ...p,
+    tileIndex: idx,
+    label: idx < PRINTS.length ? p.title : `${p.title} II`,
+}));
+---
+
+<article class="modern-subcard" id="lab-pinch-zoom" aria-labelledby="heading-pinch-zoom">
+    <div class="modern-subcard-head">
+        <h3 id="heading-pinch-zoom">1. Pinch/Zoom Column Tier Morph</h3>
+        <span class="lab-badge model">Focal anchor</span>
+    </div>
+    <p class="lab-summary">
+        Step across 1 to 4 column tiers or drag the continuous pinch slider while keeping the focal
+        coastal print locked at <code>Δ focal Y: 0 px</code>.
+    </p>
+    <div class="lab-controls next-controls" data-lab-interactive hidden>
+        <div class="next-btn-group" role="group" aria-label="Column tier presets">
+            <button type="button" class="lab-btn" data-zoom-cols="1" aria-pressed="false">
+                1 col
+            </button>
+            <button type="button" class="lab-btn" data-zoom-cols="2" aria-pressed="false">
+                2 cols
+            </button>
+            <button type="button" class="lab-btn" data-zoom-cols="3" aria-pressed="true">
+                3 cols
+            </button>
+            <button type="button" class="lab-btn" data-zoom-cols="4" aria-pressed="false">
+                4 cols
+            </button>
+        </div>
+        <div class="next-btn-group" role="group" aria-label="Pinch step controls">
+            <button type="button" class="lab-btn" data-zoom-action="in">
+                Zoom in (− cols)
+            </button>
+            <button type="button" class="lab-btn" data-zoom-action="out">
+                Zoom out (+ cols)
+            </button>
+        </div>
+        <div class="lab-slider-row">
+            <div class="lab-slider-head">
+                <label for="pinch-zoom-slider">Continuous pinch tier morph</label>
+                <output id="pinch-zoom-out" for="pinch-zoom-slider">
+                    3 columns (1.00×)
+                </output>
+            </div>
+            <input id="pinch-zoom-slider" type="range" min="100" max="400" step="1" value="300" />
+        </div>
+    </div>
+    <div class="pinch-viewport">
+        <div class="pinch-grid" data-pinch-grid data-cols="3">
+            {pinchTiles.map((tile) => (
+                <button
+                    type="button"
+                    class="pinch-tile"
+                    data-pinch-tile={String(tile.tileIndex)}
+                    aria-pressed={tile.tileIndex === 4 ? "true" : "false"}
+                    data-focal={tile.tileIndex === 4 ? "true" : "false"}
+                >
+                    <img {...artwork(tile.print, "adaptive")} alt="" loading="lazy" />
+                    <span>
+                        {tile.label}
+                        <small>#{tile.tileIndex + 1}</small>
+                    </span>
+                </button>
+            ))}
+        </div>
+    </div>
+    <div class="lab-metrics">
+        <span data-pinch-metric="cols">Columns: 3</span>
+        <span data-pinch-metric="anchor">Focal anchor: Tide Pool (#5)</span>
+        <span data-pinch-metric="delta">Δ focal Y: 0 px</span>
+    </div>
+    <p class="lab-status" data-pinch-status role="status" aria-live="polite">
+        Switch column tiers or scrub the pinch slider to morph the grid around the focal print.
+    </p>
+    <div class="lab-footer">
+        <div class="lab-links">
+            <a href={to(prefix + "guides/pinch-to-zoom-grid-columns/")}>
+                Pinch-to-zoom guide <Icon name="arrow" />
+            </a>
+            <a href={to(prefix + "api/GridPinchZoomController/")}>
+                <Icon name="code" /> GridPinchZoomController
+            </a>
+        </div>
+        <TwinCodeTabs
+            id="pinch-zoom"
+            summary="Compare Views & Compose pinch-to-zoom code"
+            viewsFile="GridPinchSetup.java"
+            composeFile="GridPinchScreen.kt"
+        />
+    </div>
+</article>

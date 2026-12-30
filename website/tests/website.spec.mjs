@@ -3,6 +3,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import {
     bridgeArtifact,
     coreArtifact,
+    localVersion,
     nextRef,
     repo,
     stable,
@@ -224,6 +225,45 @@ function composeTestCommand(testClass) {
         "  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
     ].join("\n");
 }
+
+test("Next Compose stages Jetpack from either companion guide and copies both commands at 320px", async ({
+    page,
+    context,
+    browserName,
+}) => {
+    await enableClipboard(page, context, browserName);
+    await page.setViewportSize({ width: 320, height: 860 });
+    for (const guide of ["compose-native", "coroutines"]) {
+        await page.goto("/next/guides/" + guide + "/");
+        await page
+            .getByRole("link", { name: "Stage the preview in your app", exact: true })
+            .click();
+        await expect(page).toHaveURL(/\/next\/guides\/start\/#try-the-preview-in-another-app$/);
+        await expect(page.locator("h2:target")).toHaveText("Try the preview in another app");
+    }
+    await expectCommandCopy(
+        page,
+        [
+            "./gradlew -PVERSION_NAME=" +
+                localVersion +
+                ' -Dmaven.repo.local="$PWD/build/dev-maven" \\',
+            "    :library:publishToMavenLocal :bom:publishToMavenLocal",
+            "./gradlew -p examples/compose -PVERSION_NAME=" +
+                localVersion +
+                ' -Dmaven.repo.local="$PWD/build/dev-maven" \\',
+            "    :parchment-compose:publishToMavenLocal :parchment-compose-native:publishToMavenLocal \\",
+            "    :parchment-coroutines:publishToMavenLocal",
+        ].join("\n"),
+    );
+    expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThan(2);
+    await page.goto("/guides/start/");
+    await expect(page.locator("#try-the-preview-in-another-app")).toHaveCount(0);
+    await expect(page.locator(".prose")).not.toContainText(
+        ":parchment-compose:publishToMavenLocal",
+    );
+});
 
 test("Next Compose showcase opens from setup and copies the launch commands at 320px", async ({
     page,
@@ -487,6 +527,8 @@ test("Next Compose motion labs run spatial 3D, card deck pin, M3 carousel canvas
 
     // Material 3 Carousel: centeredHero + canvas indicator
     const carouselStage = page.locator("[data-carousel-stage]");
+    await carouselStage.scrollIntoViewIfNeeded();
+    await expect(page.locator("#lab-m3-carousel")).toHaveAttribute("data-lab-ready", "true");
     await expect(carouselStage).toHaveAttribute("data-hydrated", "true");
     await page.locator('[data-carousel-preset="centeredHero"]').click();
     await expect(carouselStage).toHaveAttribute("data-preset", "centeredHero");
@@ -533,7 +575,7 @@ test("Next Compose new 3D, card deck, M3 carousel, and quickstart tutorials pass
         ["/next/guides/spatial-3d/", "lab-spatial-3d"],
         ["/next/guides/card-deck/", "lab-spatial-3d"],
         ["/next/guides/m3-carousel/", "lab-m3-carousel"],
-        ["/next/guides/android-tv/", "lab-nested-shelves"],
+        ["/next/guides/android-tv/", "lab-tv-focus"],
         ["/next/guides/compose-native-start/", "twin-showcase-apps"],
     ];
 
@@ -559,7 +601,11 @@ test("Next Compose new 3D, card deck, M3 carousel, and quickstart tutorials pass
         await expect(labLink).toBeVisible();
         await labLink.click();
         await expect(page).toHaveURL(new RegExp(`/next/demos/#${expectedLab}$`));
-        await expect(page.locator(`#${expectedLab}`)).toBeVisible();
+        const target = page.locator(`#${expectedLab}`);
+        await expect(target).toBeVisible();
+        if (expectedLab !== "twin-showcase-apps") {
+            await expect(target).toHaveAttribute("data-lab-ready", "true");
+        }
     }
 });
 

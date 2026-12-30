@@ -1,0 +1,131 @@
+---
+import { artwork } from "../../lib/artwork.mjs";
+import { PRINTS } from "../../lib/lab.mjs";
+import { to } from "../../lib/paths.mjs";
+import Icon from "../Icon.astro";
+import TwinCodeTabs from "../TwinCodeTabs.astro";
+
+const prefix = "next/";
+const chromeSections = [
+    { key: 0, name: "Headland", rows: PRINTS.slice(0, 4) },
+    { key: 1, name: "Harbor", rows: PRINTS.slice(2, 6) },
+    { key: 2, name: "Basin", rows: [PRINTS[4], PRINTS[5], PRINTS[0], PRINTS[1]] },
+    { key: 3, name: "Shoal", rows: [PRINTS[3], PRINTS[1], PRINTS[5], PRINTS[2]] },
+];
+---
+
+<article
+    class="modern-subcard"
+    id="lab-collapsing-chrome"
+    aria-labelledby="heading-collapsing-chrome"
+>
+    <div class="modern-subcard-head">
+        <h3 id="heading-collapsing-chrome">
+            5. Scroll-Linked Collapsing Hero Chrome &amp; Section Scrubber
+        </h3>
+        <span class="lab-badge model">Hysteretic chrome</span>
+    </div>
+    <p class="lab-summary">
+        Scroll the coastal issue or jump via the section scrubber rail to watch the hero banner
+        collapse with <code>0.5×</code> parallax, optional nearest-edge snapping, and hysteretic
+        floating-action visibility.
+    </p>
+    <div class="lab-controls next-controls" data-lab-interactive hidden>
+        <button type="button" class="lab-btn" data-chrome-snap aria-pressed="true">
+            Snap hero to nearest edge
+        </button>
+        <button type="button" class="lab-btn" data-chrome-jump="0">
+            Top (Expanded)
+        </button>
+        <button type="button" class="lab-btn" data-chrome-jump="160">
+            Collapse hero
+        </button>
+        <button type="button" class="lab-btn" data-chrome-jump="480">
+            Deep scroll
+        </button>
+    </div>
+    <div class="chrome-shell">
+        <div class="chrome-viewport-wrap">
+            <div class="chrome-hero" data-chrome-hero>
+                <img {...artwork("arch", "landscape")} alt="" loading="lazy" />
+                <div class="chrome-hero-copy">
+                    <strong>North Coast Field Issue</strong>
+                    <span>Collapsing banner · 0.5× image parallax</span>
+                </div>
+            </div>
+            <div
+                class="chrome-viewport"
+                data-chrome-viewport
+                tabindex="0"
+                role="region"
+                aria-label="Collapsing hero coastal feed"
+            >
+                {chromeSections.map((sec) => (
+                    <div class="chrome-section" data-chrome-group={String(sec.key)}>
+                        <h4>{sec.name}</h4>
+                        {sec.rows.map((row, rIdx) => (
+                            <div class="chrome-row">
+                                <strong>{row.title}</strong>
+                                <small>
+                                    {sec.name} · #{rIdx + 1} · {row.subtitle}
+                                </small>
+                            </div>
+                        ))}
+                    </div>
+                ))}
+            </div>
+            <button
+                type="button"
+                class="chrome-fab"
+                data-chrome-fab
+                aria-label="Scroll to top of collapsing hero feed"
+            >
+                ↑ Top
+            </button>
+        </div>
+        <div
+            class="chrome-scrubber"
+            data-chrome-scrubber
+            role="group"
+            aria-label="Section scrubber rail"
+        >
+            {chromeSections.map((sec, idx) => (
+                <button
+                    type="button"
+                    data-chrome-section={String(sec.key)}
+                    aria-current={idx === 0 ? "true" : undefined}
+                >
+                    {sec.name}
+                </button>
+            ))}
+        </div>
+    </div>
+    <div class="lab-metrics">
+        <span data-chrome-metric="collapse">Collapse progress: 0%</span>
+        <span data-chrome-metric="fab">Floating chrome: Visible</span>
+        <span data-chrome-metric="section">Active section: Headland</span>
+    </div>
+    <p class="lab-status" data-chrome-status role="status" aria-live="polite">
+        Scroll the viewport or choose a chapter on the scrubber rail to inspect hero collapse and
+        FAB hysteresis.
+    </p>
+    <div class="lab-footer">
+        <div class="lab-links">
+            <a href={to(prefix + "guides/collapsing-headers-and-chrome/")}>
+                Collapsing chrome guide <Icon name="arrow" />
+            </a>
+            <a href={to(prefix + "api/CollapsingChromeTracker/")}>
+                <Icon name="code" /> CollapsingChromeTracker
+            </a>
+            <a href={to(prefix + "api/SectionScrubber/")}>
+                <Icon name="code" /> SectionScrubber
+            </a>
+        </div>
+        <TwinCodeTabs
+            id="collapsing-chrome"
+            summary="Compare Views & Compose collapsing chrome code"
+            viewsFile="CollapsingChromeSetup.java"
+            composeFile="CollapsingChromeScreen.kt"
+        />
+    </div>
+</article>

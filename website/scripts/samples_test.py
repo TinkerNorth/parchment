@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
@@ -23,6 +24,73 @@ from samples import (
     STABLE_TOPIC_COUNTS,
     WALK_TERMS,
 )
+
+
+class SampleSourceTest(unittest.TestCase):
+    def test_java_path_is_unique_within_the_selected_revision(self):
+        self.addCleanup(samples.java_files.cache_clear)
+        root = f"{samples.APP}/java/mobi/parchment"
+        old = f"{root}/AtlasWalk.java"
+        new = f"{root}/data/AtlasWalk.java"
+        with patch.object(samples, "git", side_effect=[old, new, "", f"{old}\n{new}"]):
+            self.assertEqual(samples.java("flat", "AtlasWalk"), old)
+            self.assertEqual(samples.java("split", "AtlasWalk"), new)
+            for ref in ("missing", "ambiguous"):
+                with self.assertRaisesRegex(ValueError, "AtlasWalk"):
+                    samples.java(ref, "AtlasWalk")
+
+    def test_catalog_resolves_both_legacy_and_named_destinations(self):
+        for direct in ("MapActivity.class", "MapActivity.intentFor(context)"):
+            activity, terms = samples.catalog_activity("old", f'R.string.detail, {direct}, "map"')
+            self.assertEqual(activity, "MapActivity")
+            self.assertIn('"map"', terms)
+            self.assertNotIn("R.string.detail", terms)
+        destinations = """
+            public static final SampleDestination LAND = new SampleDestination(Screen.MAP, null);
+            public static SampleDestination map(final Options options) {
+                return new SampleDestination(Screen.MAP, null, -1, options, null);
+            }
+            public static SampleDestination atlasSetup(final Options options) {
+                return configured(Screen.MAP, options);
+            }
+            public static SampleDestination route(final Options options) {
+                return new SampleDestination(
+                        Screen.MAP, null, -1, options, null);
+            }
+            public static SampleDestination route(final String name) {
+                return configured(Screen.OTHER, name);
+            }
+        """
+        navigator = """
+            case MAP:
+                return named(new Intent(context, MapActivity.class), "key", value);
+            case OTHER:
+                return new Intent(context, OtherActivity.class);
+            default:
+                throw new AssertionError();
+        """
+        with patch.object(samples, "java", side_effect=lambda ref, name: name), patch.object(
+            samples, "read", side_effect=lambda ref, name: (
+                destinations if name == "SampleDestination" else navigator
+            ),
+        ):
+            for entry in ("LAND", "map(options)", "atlasSetup(options)"):
+                spec = f'R.string.detail, SampleDestination.{entry}, "map"'
+                activity, terms = samples.catalog_activity("split", spec)
+                self.assertEqual(activity, "MapActivity")
+                self.assertIn('"map"', terms)
+                self.assertNotIn("R.string.detail", terms)
+            with self.assertRaisesRegex(ValueError, "Expected one screen for route"):
+                samples.catalog_activity("split", "SampleDestination.route(options)")
+            with self.assertRaisesRegex(ValueError, "UNKNOWN"):
+                samples.catalog_activity("split", "SampleDestination.UNKNOWN")
+            for body in (
+                "break;",
+                "new Intent(context, OtherActivity.class); new Intent(context, MapActivity.class);",
+            ):
+                navigator = f"case MAP: {body} default: break;"
+                with self.subTest(body=body), self.assertRaisesRegex(ValueError, "MAP"):
+                    samples.catalog_activity("split", "SampleDestination.LAND")
 
 
 class SamplesCatalogTest(unittest.TestCase):

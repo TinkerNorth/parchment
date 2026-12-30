@@ -1,5 +1,5 @@
 const examples = {
-    start: ["ListView"],
+    start: ["ListView", "Orientation"],
     "the-inherited-adapterview-surface": ["AbstractAdapterView"],
     "xml-attributes": ["GridSpanSizeLookup"],
     "masonry-photo-grids": ["MasonryGridView", "MasonryItemAspectRatios"],
@@ -89,7 +89,7 @@ const examples = {
     ],
     "row-resources": ["PooledRowLayout", "RowLifecycle"],
     "lists-with-known-variable-row-sizes": ["ItemExtentProvider", "FixedItemExtentProvider"],
-    snapping: ["SnapAlignment", "MagneticSnapPolicy", "ScrollAnimator"],
+    snapping: ["SnapPosition", "SnapAlignment", "MagneticSnapPolicy", "ScrollAnimator"],
     "haptic-detents": [
         "HapticDetentType",
         "HapticDetentConfig",
@@ -98,7 +98,6 @@ const examples = {
     ],
     "check-multiple-rows": [
         "AbstractAdapterView.OnCheckedItemsChangedListener",
-        "CheckedItems",
         "DragRangeSelectController",
         "DragRangeSelectController.OnRangeSelectListener",
     ],
@@ -141,6 +140,7 @@ const examples = {
         "PatternLayoutManager",
         "PatternSnapHelper",
         "NestedFlingConnection",
+        "NestedTouchConnection",
         "AndroidXNestedFling",
     ],
     "androidx-foreground": ["RecyclerParallaxView"],
@@ -168,6 +168,7 @@ export function guideForType(name, next) {
         AndroidXNestedFling: next
             ? "using-an-androidx-parent-with-a-parchment-child"
             : "share-a-fling-with-a-scrolling-parent",
+        NestedTouchConnection: "using-an-androidx-parent-with-a-parchment-child",
         NestedFlingConnection: next
             ? "using-an-androidx-parent-with-a-parchment-child"
             : "share-a-fling-with-a-scrolling-parent",

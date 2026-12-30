@@ -333,7 +333,7 @@ export const LAB_SECTIONS = [
         group: "Modern interactions",
         previewOnly: true,
         aliases: ["drag lasso lab", "2d lasso lab"],
-        terms: "DragRangeSelectController CheckedItems parchmentDragRangeSelect long-press range select multi-select coastal tiles",
+        terms: "DragRangeSelectController getCheckedItemIds parchmentDragRangeSelect long-press range select multi-select coastal tiles",
     },
     {
         id: "lab-foldable-hinge",
@@ -381,13 +381,22 @@ export const LAB_SECTIONS = [
         terms: "ImageCropParallax ParchmentDepthBackdrop ParchmentParallaxStage parchmentImageParallax multi-layer far mid fore speeds reduced motion",
     },
     {
+        id: "lab-tv-focus",
+        shortLabel: "TV Focus",
+        title: "D-pad focus across TV shelves",
+        group: "TV and gamepad navigation",
+        previewOnly: true,
+        aliases: ["tv focus lab", "d-pad focus lab", "tv shelf focus", "gamepad navigation lab"],
+        terms: "Android TV Google TV directional focus pivot alignment shelf restoration D-pad remote keyboard",
+    },
+    {
         id: "twin-showcase-apps",
         shortLabel: "Twin Showcases",
         title: "Twin coastal editorial showcase apps",
         group: "Sample applications",
         previewOnly: true,
         aliases: ["twin showcase", "twin showcase apps", "coastal editorial showcase"],
-        terms: "sample installDebug assembleDebug 48 screens 7 stages stable classes skippable composables pure Java Views Jetpack Native",
+        terms: "sample installDebug assembleDebug Android TV gallery Compose Showcase Java Views Jetpack Native",
     },
 ];
 
