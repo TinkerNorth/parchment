@@ -3,6 +3,8 @@
 
 package mobi.parchment.data;
 
+import androidx.annotation.Nullable;
+import java.util.Objects;
 import mobi.parchment.domain.spatial.SpatialMode;
 import mobi.parchment.playground.PlaygroundOptions;
 import mobi.parchment.playground.Preset;
@@ -46,21 +48,21 @@ public final class SampleDestination {
             new SampleDestination(Screen.PLAYGROUND, null);
 
     public final Screen mScreen;
-    public final String mName;
+    @Nullable public final String mName;
     public final int mPlace;
-    public final PlaygroundOptions mOptions;
-    public final AtlasPair mPair;
+    @Nullable public final AtlasPair mPair;
+    @Nullable private final PlaygroundOptions mOptions;
 
-    private SampleDestination(final Screen screen, final String name) {
+    private SampleDestination(final Screen screen, @Nullable final String name) {
         this(screen, name, -1, null, null);
     }
 
     private SampleDestination(
             final Screen screen,
-            final String name,
+            @Nullable final String name,
             final int place,
-            final PlaygroundOptions options,
-            final AtlasPair pair) {
+            @Nullable final PlaygroundOptions options,
+            @Nullable final AtlasPair pair) {
         mScreen = screen;
         mName = name;
         mPlace = place;
@@ -97,14 +99,29 @@ public final class SampleDestination {
     }
 
     public static SampleDestination atlasSetup(final PlaygroundOptions front) {
-        return new SampleDestination(Screen.ATLAS_SETUP, null, -1, front, null);
+        return configured(Screen.ATLAS_SETUP, front);
     }
 
     public static SampleDestination demo(final PlaygroundOptions options) {
-        return new SampleDestination(Screen.DEMO, null, -1, options, null);
+        return configured(Screen.DEMO, options);
+    }
+
+    private static SampleDestination configured(
+            final Screen screen, final PlaygroundOptions options) {
+        return new SampleDestination(
+                screen, null, -1, Objects.requireNonNull(options, "options"), null);
+    }
+
+    /** Only Atlas setup and custom demos carry a playground configuration. */
+    public PlaygroundOptions requireOptions() {
+        if (mOptions == null) {
+            throw new IllegalStateException("No playground options for " + mScreen);
+        }
+        return mOptions;
     }
 
     public static SampleDestination atlas(final AtlasPair pair) {
-        return new SampleDestination(Screen.ATLAS, null, -1, null, pair);
+        return new SampleDestination(
+                Screen.ATLAS, null, -1, null, Objects.requireNonNull(pair, "pair"));
     }
 }

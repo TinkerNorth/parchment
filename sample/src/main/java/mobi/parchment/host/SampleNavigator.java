@@ -6,6 +6,7 @@ package mobi.parchment.host;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import androidx.annotation.Nullable;
 import mobi.parchment.ArchivePrintsActivity;
 import mobi.parchment.AtlasSetupActivity;
 import mobi.parchment.CatalogActivity;
@@ -82,14 +83,17 @@ public final class SampleNavigator {
                         .putExtra(ParallaxGalleryActivity.WALK, destination.mName);
             case ATLAS_SETUP:
                 return new Intent(context, AtlasSetupActivity.class)
-                        .putExtra(AtlasSetupActivity.FRONT, destination.mOptions.toBundle());
+                        .putExtra(
+                                AtlasSetupActivity.FRONT, destination.requireOptions().toBundle());
             case DEMO:
-                if (destination.mOptions != null) {
+                if (destination.mName != null) {
                     return new Intent(context, DemoActivity.class)
-                            .putExtra(DemoActivity.EXTRA_OPTIONS, destination.mOptions.toBundle());
+                            .putExtra(DemoActivity.EXTRA_PRESET, destination.mName);
                 }
                 return new Intent(context, DemoActivity.class)
-                        .putExtra(DemoActivity.EXTRA_PRESET, destination.mName);
+                        .putExtra(
+                                DemoActivity.EXTRA_OPTIONS,
+                                destination.requireOptions().toBundle());
             case GUIDE:
                 return new Intent(context, GuideActivity.class)
                         .putExtra(GuideActivity.EXTRA_GUIDE, destination.mName);
@@ -101,7 +105,8 @@ public final class SampleNavigator {
         }
     }
 
-    private static Intent named(final Intent intent, final String key, final String selection) {
+    private static Intent named(
+            final Intent intent, final String key, @Nullable final String selection) {
         if (selection != null) {
             intent.putExtra(key, selection);
         }
