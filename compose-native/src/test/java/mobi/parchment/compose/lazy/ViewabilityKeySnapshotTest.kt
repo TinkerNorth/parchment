@@ -10,6 +10,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -48,6 +50,39 @@ internal class ViewabilityKeySnapshotTest {
             assertTrue(tracker.visibleKeys.isEmpty())
             assertEquals(expected, saved)
         }
+    }
+
+    @Test
+    fun independentSmallWindowsCompareAsUnorderedSetsWithoutBoxing() {
+        fun snapshot(keys: LongArray): Set<Long> {
+            val tracker = ParchmentViewabilityTracker()
+            tracker.evaluateLayoutInfo(frame(keys), 0L) {}
+            return tracker.visibleKeys
+        }
+
+        val keys = LongArray(24) { it + 10_000L }
+        val first = snapshot(keys)
+        val equivalent = snapshot(keys.reversedArray())
+        val replacement = snapshot(keys.copyOf().also { it[0] = Long.MIN_VALUE })
+        val subset = snapshot(keys.copyOf(keys.size - 1))
+        assertNotSame(first, equivalent)
+        assertEquals(first, equivalent)
+        assertEquals(equivalent, first)
+        assertEquals(keys.toSet().hashCode(), equivalent.hashCode())
+        assertNotEquals(first, replacement)
+        assertNotEquals(replacement, first)
+        assertNotEquals(first, subset)
+        assertNotEquals(subset, first)
+        assertTrue(first.containsAll(listOf(keys[0], keys[0])))
+        assertTrue(first.containsAll(subset))
+        assertFalse(subset.containsAll(first))
+
+        val bytes =
+            minimumAllocatedBytes(4_096) {
+                check(first == equivalent && first != replacement)
+                check(first.hashCode() == equivalent.hashCode())
+            }
+        assertEquals(0L, bytes)
     }
 
     @Test

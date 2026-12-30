@@ -160,9 +160,14 @@ private class VisibleKeys(
 
     override fun contains(element: Long): Boolean = element in keys
 
-    // Structural snapshot comparisons should not box keys on same-size window changes.
-    override fun containsAll(elements: Collection<Long>): Boolean =
-        if (elements is VisibleKeys) elements.keys.all { it in keys } else super.containsAll(elements)
+    // Compose compares successive snapshots structurally. Keep this comparison on primitive keys.
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is VisibleKeys) return super.equals(other)
+        return size == other.size && other.keys.all { it in keys }
+    }
+
+    override fun hashCode(): Int = keys.sumOf { it.hashCode() }
 }
 
 /**

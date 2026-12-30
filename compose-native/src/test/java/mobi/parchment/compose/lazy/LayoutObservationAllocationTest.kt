@@ -11,6 +11,7 @@ import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.coroutines.CoroutineContext
@@ -40,36 +41,41 @@ internal class LayoutObservationAllocationTest {
         val eligible = ParchmentPlaybackEligibility { _, _ -> true }
         var events = 0
         val emit: (ParchmentViewabilityEvent) -> Unit = { events++ }
-        var playbackSamples = 0
-        var viewabilitySamples = 0
+        val samplesPerLayout = if (observation == Observation.NONE) 0L else 1L
+        val playbackSamples = Samples("playback")
+        val viewabilitySamples = Samples("viewability")
         try {
             if (observation != Observation.NONE) {
                 scope.launch {
                     observation.collect(state) {
                         playback.evaluate(it, 0f, 1, 0L, eligible)
-                        playbackSamples++
+                        playbackSamples.record(it)
                     }
                 }
                 scope.launch {
                     observation.collect(state) {
                         viewability.evaluateLayoutInfo(it, 0L, emit)
-                        viewabilitySamples++
+                        viewabilitySamples.record(it)
                     }
                 }
                 queue.drain()
                 Snapshot.sendApplyNotifications()
                 assertEquals(5, events)
             }
+            // The initial layout and every subsequent measure must reach both observers exactly once.
+            var expectedSamples = samplesPerLayout
+            playbackSamples.verify(expectedSamples, layouts.last())
+            viewabilitySamples.verify(expectedSamples, layouts.last())
             val frames = 2048
             val bytes =
                 minimumAllocatedBytes(frames) { index ->
-                    val previous = playbackSamples
-                    state.applyMeasureResult(layouts[index and 1], 500, 0, null)
+                    val frame = layouts[index and 1]
+                    state.applyMeasureResult(frame, 500, 0, null)
                     Snapshot.sendApplyNotifications()
                     queue.drain()
-                    if (observation != Observation.NONE) {
-                        check(playbackSamples == previous + 1 && viewabilitySamples == playbackSamples)
-                    }
+                    expectedSamples += samplesPerLayout
+                    playbackSamples.verify(expectedSamples, frame)
+                    viewabilitySamples.verify(expectedSamples, frame)
                 }
             if (observation != Observation.NONE) {
                 assertEquals(5, events)
@@ -79,6 +85,26 @@ internal class LayoutObservationAllocationTest {
         } finally {
             scope.cancel()
             queue.drain()
+        }
+    }
+
+    private class Samples(
+        private val name: String,
+    ) {
+        private var total = 0L
+        private var last: ParchmentLayoutInfo? = null
+
+        fun record(layout: ParchmentLayoutInfo) {
+            total++
+            last = layout
+        }
+
+        fun verify(
+            expected: Long,
+            frame: ParchmentLayoutInfo,
+        ) {
+            assertEquals(name, expected, total)
+            assertSame(name, if (expected == 0L) null else frame, last)
         }
     }
 
