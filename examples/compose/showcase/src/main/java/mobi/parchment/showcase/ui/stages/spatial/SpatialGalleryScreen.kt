@@ -242,7 +242,7 @@ private fun SpatialStageColumn(
                 .focusGroup()
                 .semantics { testTag = "spatial_stage" },
         ) {
-            SpatialContent(chrome, stage, size, onRestore)
+            SpatialContent(chrome, stage, size, { contentFocused }, onRestore)
         }
         if (!chrome.stageOnly && mode == SpatialGalleryMode.CARD_DECK) {
             SpatialDeckActionBar({ deck.dismissedCount }, stage::dispatch)
@@ -295,6 +295,7 @@ private fun SpatialContent(
     chrome: ShowcaseStageChromeState,
     stage: SpatialStage,
     size: IntSize,
+    hasContentFocus: () -> Boolean,
     onRestore: () -> Unit,
 ) {
     val mode = stage.ui.mode
@@ -305,8 +306,15 @@ private fun SpatialContent(
             CoastalErrorState(message = "3D spatial catalog unavailable.", onRetry = onRestore)
         chrome.loadState == FeedLoadState.EMPTY || stage.artifacts.isEmpty() ->
             CoastalEmptyState(message = "No spatial cards loaded.", onRestore = onRestore)
-        mode == SpatialGalleryMode.CARD_DECK && deck.topIndex >= stage.artifacts.size ->
+        mode == SpatialGalleryMode.CARD_DECK && deck.topIndex >= stage.artifacts.size -> {
+            // Capture focus before the final card detaches so B still belongs to the deck.
+            val keepFocus = LocalShowcaseTvConfig.current.isTv && hasContentFocus() && !chrome.controlsOpen
+            val host = LocalShowcaseTvFocusHost.current
+            LaunchedEffect(Unit) {
+                if (keepFocus && !host.isModalActive) host.requestStageContentFocus()
+            }
             SpatialCardChrome.EmptyDeck(stage.artifacts.size, stage::reset)
+        }
         size.width > 0 && size.height > 0 ->
             states.SaveableStateProvider("${chrome.engine.code}:${mode.code}") {
                 val viewport = with(LocalDensity.current) { DpSize(size.width.toDp(), size.height.toDp()) }

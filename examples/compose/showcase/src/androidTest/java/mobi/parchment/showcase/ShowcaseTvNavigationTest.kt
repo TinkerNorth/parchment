@@ -21,6 +21,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import mobi.parchment.showcase.data.buildSpatialArtifacts
 import mobi.parchment.showcase.domain.ShowcaseScreen
 import mobi.parchment.showcase.domain.SpatialGalleryMode
 import mobi.parchment.showcase.ui.kit.LocalShowcaseTvConfig
@@ -135,6 +136,55 @@ class ShowcaseTvNavigationTest {
                 controlsRect.bottom <= railRect.bottom &&
                 foundationRect.bottom <= railRect.bottom,
         )
+    }
+
+    @Test
+    fun tvCarouselRightExpandsTheNextPhotoAndBackRestoresItsFocusAndWidth() {
+        launchTvShowcase(screen = "g2", engine = "native", photoMode = "carousel").use {
+            val first = "g2:photo_2001"
+            val second = "g2:photo_2002"
+            val heroWidth = awaitCarouselHero(first, second)
+            injectKey(KeyEvent.KEYCODE_DPAD_RIGHT, InputDevice.SOURCE_DPAD)
+            awaitCarouselHero(second, first, heroWidth)
+
+            injectKey(KeyEvent.KEYCODE_MENU, InputDevice.SOURCE_KEYBOARD)
+            awaitFocusedTag("stage:controls_close")
+            ui.awaitStatus("g2:status", "mode=carousel")
+            injectKey(KeyEvent.KEYCODE_BACK, InputDevice.SOURCE_DPAD)
+            ui.awaitTagGone("tv:controls_drawer")
+            awaitCarouselHero(second, first, heroWidth)
+        }
+    }
+
+    // Focus moves before the carousel finishes expanding the new hero.
+    private fun awaitCarouselHero(
+        hero: String,
+        preview: String,
+        expectedWidth: Int? = null,
+    ): Int {
+        awaitFocusedTag(hero)
+        val deadline = SystemClock.uptimeMillis() + FOCUS_POLL_TIMEOUT_MS
+        var previousWidth = 0
+        var lastBounds = "<none>"
+        while (SystemClock.uptimeMillis() < deadline) {
+            val root = ui.freshRoot()
+            val focused = root?.let { ui.findNode(it) { node -> node.isFocused && node.viewIdResourceName == hero } }
+            val neighbor = root?.let { ui.findNode(it) { node -> node.viewIdResourceName == preview } }
+            val heroBounds = Rect()
+            val previewBounds = Rect()
+            focused?.getBoundsInScreen(heroBounds)
+            neighbor?.getBoundsInScreen(previewBounds)
+            val width = heroBounds.width()
+            lastBounds = "$hero=$heroBounds, $preview=$previewBounds"
+            val expanded = previewBounds.width() in 1 until width
+            val matchesHero = expectedWidth == null || width == expectedWidth
+            if (expanded && matchesHero && width == previousWidth) {
+                return width
+            }
+            previousWidth = if (expanded) width else 0
+            SystemClock.sleep(FOCUS_POLL_INTERVAL_MS)
+        }
+        throw AssertionError("Expected focused hero '$hero' at width $expectedWidth, last bounds $lastBounds")
     }
 
     @Test
@@ -322,6 +372,26 @@ class ShowcaseTvNavigationTest {
         assertG6GamepadCycleAndDeckDismissUndo()
     }
 
+    @Test
+    fun tvGamepadBRestoresTheLastFocusedCardFromTheEmptyDeck() {
+        val cards = buildSpatialArtifacts().items
+        launchTvShowcase(screen = "g6", engine = "native", spatialMode = "deck").use {
+            for (card in cards) {
+                awaitFocusedTag("spatial_card_${card.id}")
+                injectKey(KeyEvent.KEYCODE_DPAD_RIGHT, InputDevice.SOURCE_DPAD)
+            }
+            awaitFocusedTag("spatial_deck_empty_reset")
+            val lastTag = "spatial_card_${cards.last().id}"
+            ui.awaitTagGone(lastTag)
+            injectKey(KeyEvent.KEYCODE_BUTTON_B, InputDevice.SOURCE_GAMEPAD)
+            awaitFocusedTag(lastTag)
+            ui.awaitTagGone("spatial_deck_empty_reset")
+            ui.openControls()
+            ui.awaitStatus("g6:status", "top=${cards.lastIndex} dismissed=${cards.lastIndex} action=undo")
+            ui.closeControls()
+        }
+    }
+
     private fun assertG2GamepadModeAndPresetCycling() {
         launchTvShowcase(screen = "g2", engine = "native").use {
             assertNotNull(ui.awaitNode("g2:photo_2001"))
@@ -434,6 +504,7 @@ class ShowcaseTvNavigationTest {
         screen: String? = null,
         engine: String? = null,
         spatialMode: String? = null,
+        photoMode: String? = null,
     ): ActivityScenario<ShowcaseActivity> {
         exitTouchMode()
         val intent =
@@ -442,6 +513,7 @@ class ShowcaseTvNavigationTest {
                 if (screen != null) putExtra(ShowcaseActivity.EXTRA_SCREEN, screen)
                 if (engine != null) putExtra(ShowcaseActivity.EXTRA_ENGINE, engine)
                 if (spatialMode != null) putExtra(ShowcaseActivity.EXTRA_SPATIAL_MODE, spatialMode)
+                if (photoMode != null) putExtra(ShowcaseActivity.EXTRA_PHOTO_MODE, photoMode)
             }
         val scenario = ActivityScenario.launch<ShowcaseActivity>(intent)
         exitTouchMode()

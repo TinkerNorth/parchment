@@ -63,6 +63,31 @@ internal class MediaBrowserReducerTest {
     }
 
     @Test
+    fun rapidScrubbingFlushesOnlyTheLastSeekAndAnOldClipCannotFlushTheNextOne() {
+        var seek = MediaSeekState()
+        repeat(50) { seek = seek.request(it * 100L) }
+        assertEquals(0, seek.appliedCount)
+        assertEquals(49, seek.droppedCount)
+        assertEquals(4_900L, seek.pendingPositionMs)
+        val settled = seek.flush()
+        assertEquals(1, settled.appliedCount)
+        assertEquals(4_900L, settled.appliedPositionMs)
+        assertNull(settled.pendingPositionMs)
+
+        val previous = MediaBrowserState(5001L, seek = settled.request(5_100L).request(5_200L))
+        val next = previous.select(5003L).applyAction(MediaToolbarAction.SEEK_EARLY)
+        assertEquals(51, next.seek.droppedCount)
+        assertEquals(0L, next.seek.appliedPositionMs)
+        assertEquals(15_000L, next.seek.pendingPositionMs)
+        assertEquals(next.seek, next.seek.flush(previous.seek.sourceGeneration))
+        val resumed = next.applyAction(MediaToolbarAction.FLUSH_SEEK)
+        assertEquals(2, resumed.seek.appliedCount)
+        assertEquals(15_000L, resumed.seek.appliedPositionMs)
+        assertNull(resumed.seek.pendingPositionMs)
+        assertEquals(resumed, resumed.applyAction(MediaToolbarAction.FLUSH_SEEK))
+    }
+
+    @Test
     fun transportActionsClampAtBothEndsAndRewindTheLastRequestedPosition() {
         val start = MediaBrowserState(5001L)
         assertEquals(0L, start.applyAction(MediaToolbarAction.REWIND).seek.appliedPositionMs)
