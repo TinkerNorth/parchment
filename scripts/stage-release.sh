@@ -23,7 +23,7 @@ fi
 
 options=("$@" --console=plain "-Dmaven.repo.local=$repository")
 scripts/gradle-with-maven-retry.sh "${options[@]}" "${root_tasks[@]}"
-scripts/gradle-with-maven-retry.sh -p examples/compose "${options[@]}" "${compose_tasks[@]}"
+scripts/gradle-with-maven-retry.sh -p examples/compose "${options[@]}" "${compose_tasks[@]}" :stageComposeBomPom
 
 version=$(sed -n 's/^VERSION_NAME=//p' gradle.properties)
 for option in "$@"; do

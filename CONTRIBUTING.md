@@ -501,8 +501,10 @@ Dokka links, version labels and search targets. Extract a documentation JAR
 and open `index.html` to browse offline. The RecyclerView docs include core
 types. A local HTTP server can serve Dokka search assets if your browser
 restricts local files. Offline consumers resolve the archives independently
-through Gradle module metadata and through Maven POMs. The POM path uses a
-checksum-pinned Compose BOM from the Gradle cache.
+through Gradle module metadata and through Maven POMs. During staging Gradle
+resolves the Compose BOM from the version catalog for the POM consumer.
+The verifier checks it against `checks/consumers/compose-bom.sha256` before
+copying it into the isolated repository. The BOM stays out of the release inputs.
 
 The release inventory check covers the AARs, compiler JAR, sources, documentation,
 POMs, Gradle `.module` files, marker POM, dependency inventories, checksums and

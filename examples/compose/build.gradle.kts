@@ -44,4 +44,18 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
 }
 
+// A cached compilation can skip resolution of the platform POM that a Maven consumer imports.
+val composeBom = libs.compose.bom.get()
+val consumerBomPom =
+    configurations
+        .detachedConfiguration(
+            dependencies.create("${composeBom.module}:${composeBom.version}@pom"),
+        ).apply { isTransitive = false }
+
+tasks.register<Copy>("stageComposeBomPom") {
+    description = "Stage the imported Compose platform for the offline POM consumer."
+    from(consumerBomPom)
+    into(providers.systemProperty("maven.repo.local").map { File(it, "consumer-inputs") })
+}
+
 apply(from = "gradle/quality.gradle.kts")

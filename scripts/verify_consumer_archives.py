@@ -1,5 +1,6 @@
 """Verify offline Gradle resolution of staged Maven sources and Javadoc archives."""
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -576,28 +577,31 @@ def _run_gradle_plugin_consumer(gradlew, repo_dir, version, consumer_dir):
     return consumer_dir / "build/generated/parchment/com/example/generated/SampleRowFactory.java"
 
 
-def copy_imported_bom(gradle_home: Path, destination: Path, version: str, digest: str) -> None:
+def copy_imported_bom(repo: Path, root: Path, destination: Path) -> None:
     """Expose only the exact platform POM imported by our published Kotlin POMs."""
-    cache = gradle_home / "caches/modules-2/files-2.1/androidx.compose/compose-bom" / version
+    version = read_kotlin_versions(root)["composeBom"]
     name = f"compose-bom-{version}.pom"
-    for candidate in sorted(cache.glob(f"*/{name}")):
-        if _sha256(candidate) == digest:
-            target = destination / "androidx/compose/compose-bom" / version / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(candidate, target)
-            return
-    raise ValueError(f"Missing verified androidx.compose:compose-bom:{version} POM in {cache}")
+    pin = (root / "checks/consumers/compose-bom.sha256").read_text(encoding="utf-8").split()
+    if len(pin) != 2 or pin[1] != name or not re.fullmatch(r"[0-9a-f]{64}", pin[0]):
+        raise ValueError(f"Review the offline POM pin for androidx.compose:compose-bom:{version}")
+
+    staged = repo / "consumer-inputs" / name
+    if not staged.is_file():
+        raise ValueError(f"Missing staged androidx.compose:compose-bom:{version} POM at {staged}")
+    data = staged.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != pin[0]:
+        raise ValueError(f"SHA-256 mismatch for {staged}, expected {pin[0]}, got {digest}")
+
+    target = destination / "androidx/compose/compose-bom" / version / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
 
 
 def prepare_pom_repository(repo: Path, version: str, root: Path, destination: Path) -> None:
     # Maven parses dependencyManagement imports even for non-transitive documentation
     # queries. Keep Gradle metadata and other cached Parchment versions out of this test.
-    bom_version = read_kotlin_versions(root)["composeBom"]
-    pin = (root / "checks/consumers/compose-bom.sha256").read_text(encoding="utf-8").split()
-    if len(pin) != 2 or pin[1] != f"compose-bom-{bom_version}.pom":
-        raise ValueError(f"Review the offline POM pin for androidx.compose:compose-bom:{bom_version}")
-    home = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle"))
-    copy_imported_bom(home, destination, bom_version, pin[0])
+    copy_imported_bom(repo, root, destination)
     for spec in BINARY_ARTIFACTS:
         prefix = spec.staged_prefix(repo, version)
         target = spec.staged_prefix(destination, version)
