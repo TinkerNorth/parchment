@@ -286,6 +286,11 @@ test("the checkout keeps preview commands separate from the original shelf and d
     assert.ok(shelf.html.includes(`href="${repo}/tree/HEAD/examples/compose#run-the-gallery"`));
     assert.ok(
         shelf.html.includes(
+            `href="${repo}/blob/HEAD/examples/compose/showcase/src/main/java/mobi/parchment/showcase/ShowcaseActivity.java"`,
+        ),
+    );
+    assert.ok(
+        shelf.html.includes(
             `href="${repo}/blob/HEAD/compose/src/main/java/mobi/parchment/compose/ParchmentShelf.kt"`,
         ),
     );
