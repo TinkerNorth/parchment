@@ -28,6 +28,8 @@ public class AdapterViewManager {
     private DataSetObserver mSharedObserverTarget;
     private SharedDataSetObserverHost mSharedObserverHost;
     private int mSceneBindingDepth;
+    private int mBindingGeneration;
+    private BindingGeneration mBindings = new BindingGeneration();
 
     /** Creates a view recycler using standard child layout-parameter measurement. */
     public AdapterViewManager() {
@@ -75,16 +77,7 @@ public class AdapterViewManager {
     }
 
     static final class BindingGeneration extends AdapterBindingStrategy.LookupGuard {
-        private final int mNumber;
         private boolean mCurrent = true;
-
-        BindingGeneration(final int number) {
-            mNumber = number;
-        }
-
-        int number() {
-            return mNumber;
-        }
 
         @Override
         boolean isCurrent() {
@@ -462,7 +455,7 @@ public class AdapterViewManager {
     }
 
     boolean hasStableIdAt(final int position) {
-        final BindingGeneration generation = mCache.mBindings;
+        final BindingGeneration generation = mBindings;
         return hasStableIds()
                 && generation.isCurrent()
                 && position >= 0
@@ -476,7 +469,7 @@ public class AdapterViewManager {
 
     Long stableIdAt(final int position) {
         if (!hasStableIdAt(position)) return null;
-        final BindingGeneration generation = mCache.mBindings;
+        final BindingGeneration generation = mBindings;
         final long id = mStrategy.itemId(position);
         return generation.isCurrent() ? id : null;
     }
@@ -667,7 +660,19 @@ public class AdapterViewManager {
     }
 
     int bindingGeneration() {
-        return mCache.bindingGeneration();
+        return mBindingGeneration;
+    }
+
+    final BindingGeneration bindingToken() {
+        return mBindings;
+    }
+
+    final BindingGeneration advanceBindingGeneration() {
+        mBindings.invalidate();
+        final BindingGeneration next = new BindingGeneration();
+        mBindingGeneration++;
+        mBindings = next;
+        return next;
     }
 
     int configGeneration() {
@@ -698,7 +703,7 @@ public class AdapterViewManager {
 
     void scrapForUpdate(final View view, final AdapterUpdate update) {
         final Entry entry = mCache.detachEntry(view);
-        if (entry != null) mCache.keepForUpdate(entry, update, mCache.mBindings, mStrategy);
+        if (entry != null) mCache.keepForUpdate(entry, update, mBindings, mStrategy);
     }
 
     void finishUpdateLayout() {
@@ -793,7 +798,7 @@ public class AdapterViewManager {
             final int heightMeasureSpec,
             final boolean measureOnAttach) {
         for (int attempt = 0; attempt < 8; attempt++) {
-            final BindingGeneration generation = mCache.mBindings;
+            final BindingGeneration generation = mBindings;
             if (attempt > 0) {
                 // A replacement can itself be replaced while reporting its size.
                 final int count = getAdapterCount();
@@ -962,10 +967,6 @@ public class AdapterViewManager {
 
     SparseArray<Entry> updateScrapSpareForTest() {
         return mCache.mUpdateScrapSpare;
-    }
-
-    BindingGeneration bindingGenerationTokenForTest() {
-        return mCache.mBindings;
     }
 
     int attachedCountForTest() {

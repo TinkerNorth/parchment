@@ -14,7 +14,7 @@ import java.util.Map;
 
 /**
  * Owns attached viewport entries, S3-FIFO off-screen bound views, update scrap, jump donor budgets,
- * binding/config generations, and measurement caching for {@link AdapterViewManager}.
+ * config generation, and measurement caching for {@link AdapterViewManager}.
  */
 final class BoundAndUpdateCache {
     static final int NO_BOUND_JUMP = -1;
@@ -43,7 +43,6 @@ final class BoundAndUpdateCache {
     boolean mRetainedPartialRow;
     int mCacheSize;
     int mPrefetchCount;
-    AdapterViewManager.BindingGeneration mBindings = new AdapterViewManager.BindingGeneration(0);
     int mAdapterSwapGeneration;
     int mConfigGeneration;
     long mNextBindGeneration;
@@ -90,18 +89,6 @@ final class BoundAndUpdateCache {
 
     int capacity() {
         return mPrefetchCount != 0 ? Math.max(1, mCacheSize) : mCacheSize;
-    }
-
-    int bindingGeneration() {
-        return mBindings.number();
-    }
-
-    AdapterViewManager.BindingGeneration advanceBindingGeneration() {
-        mBindings.invalidate();
-        final AdapterViewManager.BindingGeneration next =
-                new AdapterViewManager.BindingGeneration(mBindings.number() + 1);
-        mBindings = next;
-        return next;
     }
 
     int adapterSwapGeneration() {
@@ -439,7 +426,7 @@ final class BoundAndUpdateCache {
             entry.mRetireAfterMeasurement = true;
             return;
         }
-        final AdapterViewManager.BindingGeneration generation = mBindings;
+        final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
         entry.mFromDataUpdate = false;
         onTeardownParentBoundCache(entry.mView);
         final boolean keepTemporarilyDetached =
@@ -488,7 +475,7 @@ final class BoundAndUpdateCache {
     }
 
     void addUnboundToScrap(final AdapterViewManager.Entry entry) {
-        final AdapterViewManager.BindingGeneration generation = mBindings;
+        final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
         entry.mFromDataUpdate = false;
         finalizeDetached(entry.mView);
         entry.mPrefetchMeasured = false;
@@ -612,7 +599,7 @@ final class BoundAndUpdateCache {
     }
 
     void recycleOutgoingEntry(final AdapterViewManager.Entry entry) {
-        final AdapterViewManager.BindingGeneration generation = mBindings;
+        final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
         entry.mFromDataUpdate = false;
         if (mLayoutPassDepth == 0) {
             finalizeDetached(entry.mView);
@@ -704,7 +691,7 @@ final class BoundAndUpdateCache {
         if (mUpdateScrap == null) return;
         final SparseArray<AdapterViewManager.Entry> remaining = mUpdateScrap;
         mUpdateScrap = null;
-        final AdapterViewManager.BindingGeneration generation = mBindings;
+        final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
         try {
             for (int index = 0; index < remaining.size(); index++) {
                 final AdapterViewManager.Entry entry = remaining.valueAt(index);
@@ -766,7 +753,7 @@ final class BoundAndUpdateCache {
     }
 
     void trimBoundViews(final boolean recordGhost, final boolean useLiveCapacity) {
-        final AdapterViewManager.BindingGeneration generation = mBindings;
+        final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
         while (generation.isCurrent()) {
             final int target = useLiveCapacity ? capacity() : 0;
             if (mBound.size() <= target) return;
@@ -794,7 +781,7 @@ final class BoundAndUpdateCache {
             addToScrap(entry);
             return;
         }
-        final AdapterViewManager.BindingGeneration generation = mBindings;
+        final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
         while (generation.isCurrent() && !view.hasTransientState()) {
             final int baseLimit = capacity();
             if (baseLimit == 0) {
@@ -931,7 +918,7 @@ final class BoundAndUpdateCache {
     }
 
     int checkedViewType(final AdapterBindingStrategy strategy, final int position) {
-        final AdapterViewManager.BindingGeneration generation = mBindings;
+        final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
         if (position < 0 || position >= strategy.count() || !generation.isCurrent()) {
             return Adapter.IGNORE_ITEM_VIEW_TYPE;
         }
@@ -954,7 +941,7 @@ final class BoundAndUpdateCache {
 
     int findStableIdPrimitive(
             final AdapterBindingStrategy strategy, final long id, final int previous) {
-        final AdapterViewManager.BindingGeneration generation = mBindings;
+        final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
         if (!strategy.hasStableIds() || !generation.isCurrent()) {
             return LayoutManager.INVALID_POSITION;
         }
@@ -969,7 +956,7 @@ final class BoundAndUpdateCache {
     }
 
     boolean tryRecycleMeasuredToUpdateScrap(final View view, final int generation) {
-        if (mUpdateScrap == null || generation != bindingGeneration()) return false;
+        if (mUpdateScrap == null || generation != mEnv.bindingGeneration()) return false;
         final AdapterViewManager.Entry entry = mAttached.get(view);
         if (entry != null && entry.mFromUpdateScrap && canKeepBinding(entry)) {
             detachEntry(view);

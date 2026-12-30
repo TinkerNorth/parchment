@@ -333,7 +333,7 @@ final class AdapterViewObtainCoordinator {
             final int stableIdFallbackPos) {
         final AdapterViewManager.Entry entry = mCache.mAttached.get(row);
         if (entry == null) return LayoutManager.INVALID_POSITION;
-        final AdapterViewManager.BindingGeneration generation = mCache.mBindings;
+        final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
         if (update != null) {
             return mCache.remapUnchanged(entry, update, generation, strategy)
                     ? entry.mPosition
@@ -352,7 +352,9 @@ final class AdapterViewObtainCoordinator {
     }
 
     int updateBoundViews(final AdapterBindingStrategy strategy, final AdapterUpdate update) {
-        final AdapterViewManager.BindingGeneration generation = mCache.advanceBindingGeneration();
+        final AdapterViewManager.BindingGeneration generation = mEnv.advanceBindingGeneration();
+        // Return this update's generation even if a callback starts a newer one.
+        final int updateGeneration = mEnv.bindingGeneration();
         mCache.mBoundCache.remapGhost(update);
         final List<AdapterViewManager.Entry> previousBound =
                 mCache.mBound.isEmpty() ? null : new ArrayList<>(mCache.mBound);
@@ -362,7 +364,7 @@ final class AdapterViewObtainCoordinator {
         mJobs.cancelPreparedContent(true);
         if (!generation.isCurrent()) {
             mCache.retireEntriesBound(previousBound);
-            return generation.number();
+            return updateGeneration;
         }
         if (mCache.mJumpTarget != null) {
             final AdapterViewManager.Entry target = mCache.mJumpTarget;
@@ -371,7 +373,7 @@ final class AdapterViewObtainCoordinator {
             if (!generation.isCurrent()) {
                 mCache.retireBoundEntry(target);
                 mCache.retireEntriesBound(previousBound);
-                return generation.number();
+                return updateGeneration;
             }
             if (keep && mCache.mJumpTarget == null) mCache.mJumpTarget = target;
             else mCache.addToScrap(target);
@@ -407,7 +409,7 @@ final class AdapterViewObtainCoordinator {
                 }
             }
         }
-        if (!generation.isCurrent()) return generation.number();
+        if (!generation.isCurrent()) return updateGeneration;
         if (mCache.mUpdateScrap != null) {
             final SparseArray<AdapterViewManager.Entry> previous = mCache.mUpdateScrap;
             mCache.mUpdateScrap = null;
@@ -419,11 +421,11 @@ final class AdapterViewObtainCoordinator {
                 mCache.recycleUpdateScrap(previous);
             }
         }
-        return generation.number();
+        return updateGeneration;
     }
 
     void invalidateBoundViews() {
-        final AdapterViewManager.BindingGeneration generation = mCache.advanceBindingGeneration();
+        final AdapterViewManager.BindingGeneration generation = mEnv.advanceBindingGeneration();
         mCache.mBoundCache.clearGhost();
         final boolean hadJump =
                 mCache.mPriorBindingBudget != BoundAndUpdateCache.NO_BOUND_JUMP
@@ -448,7 +450,7 @@ final class AdapterViewObtainCoordinator {
         final int swapGeneration = mCache.adapterSwapGeneration();
         final boolean inLayoutPass = mCache.mLayoutPassDepth > 0;
         if (!inLayoutPass) {
-            mCache.advanceBindingGeneration();
+            mEnv.advanceBindingGeneration();
         }
         mCache.mBoundCache.clearGhost();
         mCache.resetJumpState();
@@ -471,7 +473,7 @@ final class AdapterViewObtainCoordinator {
 
     void onConfigurationChanged(final AdapterBindingStrategy strategy) {
         mCache.advanceConfigGeneration();
-        mCache.advanceBindingGeneration();
+        mEnv.advanceBindingGeneration();
         final int swapGeneration = mCache.adapterSwapGeneration();
         if (strategy.mSharedPoolProvider != null) {
             final int types = mScrap.typeCount();
@@ -550,7 +552,7 @@ final class AdapterViewObtainCoordinator {
         if (!mCache.isAdapterSwapCurrent(before)) return false;
 
         final int swapGeneration = mCache.advanceAdapterSwapGeneration();
-        final AdapterViewManager.BindingGeneration generation = mCache.advanceBindingGeneration();
+        final AdapterViewManager.BindingGeneration generation = mEnv.advanceBindingGeneration();
         mCache.mBoundCache.clearGhost();
         final PreparedJobPool.Cleanup pendingJobs = mJobs.extractAllPreparedJobs();
         final ItemPreparations<?, ?> oldPreparations = mJobs.swapPreparationsForAdapter(adapter);

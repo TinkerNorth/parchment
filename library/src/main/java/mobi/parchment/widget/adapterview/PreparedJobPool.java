@@ -148,7 +148,7 @@ final class PreparedJobPool {
         }
         if (mPreparedJobs != null) {
             final int swapGeneration = mCache.adapterSwapGeneration();
-            final AdapterViewManager.BindingGeneration generation = mCache.mBindings;
+            final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
             Cleanup cleanup = null;
             for (int index = mPreparedJobLimit; index < mPreparedJobs.length; index++) {
                 final PreparedRowJob job = mPreparedJobs[index];
@@ -165,7 +165,7 @@ final class PreparedJobPool {
     boolean hasPendingPreparedJob(
             final AdapterBindingStrategy strategy, final boolean allowDisplayListWarmup) {
         if (mPreparedJobs == null || strategy.mAdapter == null) return false;
-        final AdapterViewManager.BindingGeneration generation = mCache.mBindings;
+        final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
         final int swapGeneration = mCache.adapterSwapGeneration();
         for (int index = 0; index < mPreparedJobs.length; index++) {
             final PreparedRowJob job = mPreparedJobs[index];
@@ -190,7 +190,7 @@ final class PreparedJobPool {
             final AdapterBindingStrategy strategy, final boolean allowDisplayListWarmup) {
         final PreparedRowJob[] jobs = mPreparedJobs;
         if (jobs == null || strategy.mAdapter == null) return LayoutManager.INVALID_POSITION;
-        final AdapterViewManager.BindingGeneration generation = mCache.mBindings;
+        final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
         final int swapGeneration = mCache.adapterSwapGeneration();
         int fallbackS1 = LayoutManager.INVALID_POSITION;
         int fallbackS0 = LayoutManager.INVALID_POSITION;
@@ -222,7 +222,7 @@ final class PreparedJobPool {
     int nextPendingMeasurePosition(final AdapterBindingStrategy strategy) {
         final PreparedRowJob[] jobs = mPreparedJobs;
         if (jobs == null || strategy.mAdapter == null) return LayoutManager.INVALID_POSITION;
-        final AdapterViewManager.BindingGeneration generation = mCache.mBindings;
+        final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
         final int swapGeneration = mCache.adapterSwapGeneration();
         for (int index = 0; index < jobs.length; index++) {
             final PreparedRowJob job = jobs[index];
@@ -283,7 +283,7 @@ final class PreparedJobPool {
         if (mPreparedJobs == null || strategy.mAdapter == null || position < 0) return false;
         final PreparedRowJob job = findPreparedJob(position);
         if (job == null
-                || job.mGeneration != mCache.mBindings
+                || job.mGeneration != mEnv.bindingToken()
                 || !mCache.isAdapterSwapCurrent(job.mSwapGeneration)) {
             return false;
         }
@@ -301,7 +301,8 @@ final class PreparedJobPool {
         if (mPreparations != null) mPreparations.clear();
         final Cleanup cleanup = extractAllPreparedJobs();
         if (cleanup != null) {
-            cleanup.retire(mCache, returnToScrap, mCache.adapterSwapGeneration(), mCache.mBindings);
+            cleanup.retire(
+                    mCache, returnToScrap, mCache.adapterSwapGeneration(), mEnv.bindingToken());
         }
     }
 
@@ -318,7 +319,7 @@ final class PreparedJobPool {
         final Cleanup cleanup =
                 extractPreparedJobsOutside(tracker, keepFirst, keepLast, landingFirst, landingLast);
         if (cleanup != null) {
-            cleanup.retire(mCache, true, mCache.adapterSwapGeneration(), mCache.mBindings);
+            cleanup.retire(mCache, true, mCache.adapterSwapGeneration(), mEnv.bindingToken());
         }
     }
 
@@ -433,7 +434,7 @@ final class PreparedJobPool {
     PreparedRowJob findCurrentJob(final int position, final int type) {
         final PreparedRowJob job = findPreparedJob(position);
         if (job == null) return null;
-        if (job.mGeneration == mCache.mBindings
+        if (job.mGeneration == mEnv.bindingToken()
                 && mCache.isAdapterSwapCurrent(job.mSwapGeneration)
                 && job.mViewType == type) {
             return job;

@@ -427,8 +427,9 @@ public final class HotPathAllocationLawsTest {
     @Test
     public void reusingARowForStableIdsAndBothPreparationEstimatesAllocatesZeroBytes() {
         final ScrapPoolRegistry scrap = new ScrapPoolRegistry();
-        final BoundAndUpdateCache cache = new BoundAndUpdateCache(null, scrap);
-        final PreparedJobPool jobs = new PreparedJobPool(null, cache, null, scrap);
+        final AdapterViewManager recycler = new AdapterViewManager();
+        final BoundAndUpdateCache cache = new BoundAndUpdateCache(recycler, scrap);
+        final PreparedJobPool jobs = new PreparedJobPool(recycler, cache, null, scrap);
         final AdapterBindingStrategy rows = AdapterBindingStrategy.forAdapter(new StableRows());
         final AdapterViewManager.Entry reusable = new AdapterViewManager.Entry(null, 0);
         scrap.takeAllForSwap(1);
@@ -444,7 +445,10 @@ public final class HotPathAllocationLawsTest {
                         final AdapterViewManager.Entry entry =
                                 cache.populateFreshEntry(reusable, null, 0, null, null, position);
                         cache.recordStableId(
-                                rows, entry, cache.mBindings, cache.adapterSwapGeneration());
+                                rows,
+                                entry,
+                                recycler.bindingToken(),
+                                cache.adapterSwapGeneration());
                         sum += entry.mId;
                         sum += jobs.estimateRemainingPrepNanos(rows, position);
                         sum += jobs.estimateUiPrepNanos(rows, position);
