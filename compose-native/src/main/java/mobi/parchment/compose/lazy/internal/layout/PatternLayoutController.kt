@@ -276,6 +276,7 @@ internal class PatternLayoutController(
         val resolveResult: ExtentResolveResult
         val window =
             if (sameGeo && PrependAnchorCore.isSnapshotUnchanged(provider, boundary, previousAnchor)) {
+                boundary = boundary.refreshed(provider)
                 resolveResult = ExtentResolveResult(ExtentReuseMode.UNCHANGED)
                 checkNotNull(existing)
             } else {
@@ -283,7 +284,7 @@ internal class PatternLayoutController(
                     if (sameGeo && boundary.count > 0) {
                         classifyPatternMutation(provider, boundary, previousAnchor)
                     } else {
-                        ExtentResolveResult(ExtentReuseMode.REBUILT)
+                        boundary.afterRebuild(provider, previousAnchor)
                     }
                 val built =
                     PatternViewportEngine.forChapters(

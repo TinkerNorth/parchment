@@ -9,8 +9,11 @@ import mobi.parchment.compose.lazy.ParchmentAnchor
 import mobi.parchment.compose.lazy.ParchmentPrependAnchorPolicy
 import mobi.parchment.compose.lazy.ParchmentPrependEvent
 import mobi.parchment.compose.lazy.ParchmentSnapshot
+import mobi.parchment.compose.lazy.SegmentedSnapshot
+import mobi.parchment.compose.lazy.SnapshotItemProvider
 import mobi.parchment.compose.lazy.findStableIdNear
 
+private const val SMALL_SNAPSHOT = 256
 private const val MIN_COUNT_FOR_SECOND = 2
 private const val MIN_COUNT_FOR_THIRD = 3
 
@@ -38,12 +41,15 @@ internal class ExtentResolveResult(
 }
 
 /**
- * O(1) snapshot boundary fingerprint (8 primitive fields) supporting pure tail append, trailing
+ * Bounded snapshot fingerprint supporting pure tail append, trailing
  * LoadState-footer append, leading static-header/separator prepend, and rotation rejection.
  */
 internal class SnapshotBoundaryMeta(
     snapshot: ParchmentSnapshot?,
 ) {
+    private val source = if (snapshot is SnapshotItemProvider) snapshot.snapshot else snapshot
+    private val smallIds: LongArray?
+
     @JvmField val count: Int
 
     @JvmField val firstId: Long
@@ -61,6 +67,12 @@ internal class SnapshotBoundaryMeta(
     @JvmField val lastId: Long
 
     init {
+        smallIds =
+            if (source is SegmentedSnapshot && source.itemCount <= SMALL_SNAPSHOT) {
+                LongArray(source.itemCount) { source.idAt(it) }
+            } else {
+                null
+            }
         val size = snapshot?.itemCount ?: 0
         if (snapshot == null || size <= 0) {
             count = 0
@@ -80,6 +92,41 @@ internal class SnapshotBoundaryMeta(
             midId = snapshot.idAt(midIndex)
             penultimateId = if (size >= MIN_COUNT_FOR_SECOND) snapshot.idAt(size - 2) else firstId
             lastId = snapshot.idAt(size - 1)
+        }
+    }
+
+    fun refreshed(provider: SnapshotItemProvider): SnapshotBoundaryMeta =
+        if (provider.snapshot === source) this else PrependAnchorCore.capture(provider)
+
+    fun afterRebuild(
+        provider: ParchmentSnapshot,
+        anchor: ParchmentAnchor?,
+    ): ExtentResolveResult {
+        val packed = PrependAnchorCore.detectPrependPacked(provider, this, anchor)
+        return if (packed < 0L) {
+            ExtentResolveResult(ExtentReuseMode.REBUILT)
+        } else {
+            ExtentResolveResult(
+                mode = ExtentReuseMode.PREPENDED,
+                prependedCount = PrependAnchorCore.unpackDelta(packed),
+                oldFirstId = PrependAnchorCore.unpackAnchorFirstId(packed, this),
+                hasOldFirstId = true,
+                insertIndex = PrependAnchorCore.unpackInsertIndex(packed),
+            )
+        }
+    }
+
+    fun containsMovedKey(
+        next: ParchmentSnapshot,
+        start: Int,
+        delta: Int,
+    ): Boolean {
+        val stable = source?.takeUnless { it is SegmentedSnapshot }
+        if (stable == null && smallIds == null) return false
+        val probes = minOf(delta, SMALL_SNAPSHOT)
+        return (start until start + probes).any { index ->
+            val id = next.idAt(index)
+            (stable?.positionForStableId(id) ?: -1) >= 0 || smallIds?.contains(id) == true
         }
     }
 }
@@ -378,6 +425,13 @@ private object PrependBoundaryVerifier {
         insertIndex: Int,
         delta: Int,
     ): Boolean {
+        val count = provider.itemCount
+        val evictsTail = count - delta < prev.count
+        val tailRetained =
+            count >= MIN_COUNT_FOR_SECOND &&
+                provider.idAt(count - 1) == prev.lastId &&
+                provider.idAt(count - 2) == prev.penultimateId
+        if ((evictsTail && tailRetained) || prev.containsMovedKey(provider, insertIndex, delta)) return false
         val firstInserted = provider.idAt(insertIndex)
         val singleOk = firstInserted != prev.lastId
         val multiOk =

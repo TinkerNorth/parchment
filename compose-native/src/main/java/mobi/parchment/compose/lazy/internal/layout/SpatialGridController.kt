@@ -241,7 +241,8 @@ internal class SpatialGridController(
                     )
                 cached.engine
             } else {
-                resolveResult = ExtentResolveResult(ExtentReuseMode.REBUILT)
+                val previous = cached?.boundary ?: PrependAnchorCore.EMPTY_BOUNDARY
+                resolveResult = previous.afterRebuild(provider, state.anchor)
                 resetPrefetch = cached != null
                 val ratios = SpatialRatioCache(currentConfig.aspectRatios)
                 val created = buildSpatialEngine(currentConfig, breadth, ratios)
@@ -273,20 +274,9 @@ internal class SpatialGridController(
             val mode = if (firstChanged < limit) ExtentReuseMode.REBUILT else ExtentReuseMode.APPENDED
             return ExtentResolveResult(mode)
         }
-        val packed = PrependAnchorCore.detectPrependPacked(provider, cached.boundary, state.anchor)
         cached.ratios.clear()
         cached.engine.invalidateFrom(0)
-        return if (packed >= 0L) {
-            ExtentResolveResult(
-                mode = ExtentReuseMode.PREPENDED,
-                prependedCount = PrependAnchorCore.unpackDelta(packed),
-                oldFirstId = PrependAnchorCore.unpackAnchorFirstId(packed, cached.boundary),
-                hasOldFirstId = true,
-                insertIndex = PrependAnchorCore.unpackInsertIndex(packed),
-            )
-        } else {
-            ExtentResolveResult(ExtentReuseMode.REBUILT)
-        }
+        return cached.boundary.afterRebuild(provider, state.anchor)
     }
 
     private fun LazyLayoutMeasureScope.placeSpatialTiles(

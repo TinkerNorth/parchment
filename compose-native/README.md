@@ -140,12 +140,14 @@ across two active layouts throws `IllegalStateException`), and persists both its
   jumps, return an exact sum for the first `count` items from
   `getItemExtentPrefix(count, vertical)`, excluding spacing. For uniform
   rows, use `count.toLong() * rowHeightPx` to avoid integer overflow.
-  With exact prefixes, the engine stores only measured differences. Without
-  them it indexes runs of equal extents. Both paths avoid composing the
-  intermediate rows. [`ParchmentItemExtentProvider`](src/main/java/mobi/parchment/compose/lazy/ParchmentItemExtentProvider.kt)
+  With complete prefixes, a seek reads only logarithmically many sums.
+  If a requested sum is unavailable, the engine indexes per-item estimates
+  once for the current surface. Both paths retain measured sizes by key and
+  avoid composing intermediate rows. [`ParchmentItemExtentProvider`](src/main/java/mobi/parchment/compose/lazy/ParchmentItemExtentProvider.kt)
   takes no viewport argument. When migrating from the View interface
   `ItemExtentProvider`, move the density conversion into composition. Change
-  the provider or increment `getItemExtentGeneration` when estimates change.
+  the provider or increment `getItemExtentGeneration` when the estimate at
+  an existing position changes, including after a data edit.
 - **Critically-damped snap fling and tap-to-focus:** Configure snapping on any
   list, shelf, grid, pattern, or pager with
   `rememberParchmentSnapFlingBehavior(state, alignment = SnapAlignment(0.5, 0.5), maxCellsPerFling = 0, magneticPolicy = null)`
@@ -438,7 +440,9 @@ internal fun Chapters() {
   `MAINTAIN_VIEWPORT_ANCHOR`, or `NONE`) and `onPrepend: ((ParchmentPrependEvent) -> Unit)?`
   (`prependedCount`, `firstNewItemIndex`, `anchorKey`) on `LazyParchmentList`,
   `LazyParchmentShelf`, `LazyParchmentGrid`, `LazyParchmentMasonryGrid`,
-  `LazyParchmentJustifiedGrid` and both pattern orientations.
+  `LazyParchmentJustifiedGrid` and both pattern orientations. The policy
+  also applies when a prepend coincides with a change to the viewport width,
+  the size provider or its generation.
 - **Autoplay video and media focus:** Coordinate single-item feed playback with
   `ParchmentPlaybackFocusState` /
   `rememberParchmentPlaybackFocusState(state, config = ParchmentPlaybackFocusConfig.Default, isPlayable = { _, _ -> true })`

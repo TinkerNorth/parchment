@@ -29,8 +29,9 @@ public fun interface ParchmentItemExtentProvider {
      * Optional O(1) prefix sum of item extents (excluding spacing) for the first [count] items
      * (`0 until count`).
      *
-     * Return a negative value when exact prefix sums are not available; the layout will then index
-     * per-item extents in a run-length compressed `ExtentSumEngine`.
+     * Return a negative value for any unavailable sum. If the layout encounters one, it indexes
+     * per-item estimates in a run-length compressed `ExtentSumEngine`, retaining measured sizes.
+     * For logarithmic seeks without this initial scan, supply every prefix including zero.
      *
      * @param count exclusive prefix end in `0..itemCount`
      * @param vertical `true` for vertical lists, `false` for horizontal shelves
@@ -42,9 +43,9 @@ public fun interface ParchmentItemExtentProvider {
     ): Long = -1L
 
     /**
-     * Monotonic generation token incremented whenever extent estimates change for the same
-     * provider instance, prompting [LazyParchmentList] and [LazyParchmentShelf] to rebuild their
-     * cached extent surface.
+     * Monotonic token for estimates at existing positions. Increment it when any estimate at
+     * a given position changes, including after a data edit. [LazyParchmentList] and
+     * [LazyParchmentShelf] rebuild their cached extents when the token changes.
      *
      * @param vertical `true` for vertical lists, `false` for horizontal shelves
      * @return generation token

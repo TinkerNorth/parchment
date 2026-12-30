@@ -263,18 +263,7 @@ internal fun classifyPatternMutation(
     if (PrependAnchorCore.detectAppendFooterCount(provider, boundary, anchor) >= 0) {
         return ExtentResolveResult(ExtentReuseMode.APPENDED)
     }
-    val packed = PrependAnchorCore.detectPrependPacked(provider, boundary, anchor)
-    return if (packed >= 0L) {
-        ExtentResolveResult(
-            mode = ExtentReuseMode.PREPENDED,
-            prependedCount = PrependAnchorCore.unpackDelta(packed),
-            oldFirstId = PrependAnchorCore.unpackAnchorFirstId(packed, boundary),
-            hasOldFirstId = true,
-            insertIndex = PrependAnchorCore.unpackInsertIndex(packed),
-        )
-    } else {
-        ExtentResolveResult(ExtentReuseMode.REBUILT)
-    }
+    return boundary.afterRebuild(provider, anchor)
 }
 
 internal fun restorePatternOffset(

@@ -65,13 +65,21 @@ handles the masked item provider and focal fling behavior.
 must be stable across recreation. [`ParchmentItemExtentProvider`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentItemExtentProvider.kt) supplies a
 main-axis estimate or exact size without composing each intermediate item.
 Its optional prefix sum excludes spacing. A changed generation invalidates the
-cached estimates.
+cached estimates. On a missing prefix the list indexes individual estimates,
+retries the lookup and retains prior measurements. For position-dependent
+estimates, each contiguous measured range replaces the corresponding interval
+of the provider sum. A move needs two new prefix endpoints per affected range.
+A pure append only extends the estimate index. When the snapshot changes, the
+list checks the captured keys of cached measurements against their expected
+positions and discards mismatches.
 
-[`PrependAnchorCore`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/internal/core/PrependAnchorCore.kt) records `SnapshotBoundaryMeta` from a fixed number of keys,
+[`PrependAnchorCore`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/internal/core/PrependAnchorCore.kt) records `SnapshotBoundaryMeta` from a bounded set of keys,
 including a middle key. These checks help identify appends before a load-state
-footer and prepends behind a header or separator. A rotation that moves the
-sampled middle key invalidates reuse. The checks inspect only the sampled
-positions. An unrecognized edit can rebuild geometry. The spatial controller
+footer and prepends behind a header or separator. Prepend detection runs even
+when geometry must be rebuilt. To distinguish moves from inserts, it can
+also check inserted keys against an earlier immutable snapshot or captured
+keys of a small lazy collection. Sampling cannot prove arbitrary edits to
+a large lazy collection. An unrecognized edit can rebuild geometry. The spatial controller
 invalidates from the first changed position it can establish.
 
 [`ParchmentPrefetcher`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/internal/core/ParchmentPrefetcher.kt) manages lazy prefetch handles and cancels obsolete requests.

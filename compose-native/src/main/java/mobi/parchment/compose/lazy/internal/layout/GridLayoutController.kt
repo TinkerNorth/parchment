@@ -293,12 +293,16 @@ private class GridSurfaceCache {
                 existingBands != null &&
                 panes === nextPanes &&
                 matchesGeometry(existingSpans, existingBands, config, breadth)
-        if (sameGeo) {
-            val resolved = resolveAgainstExisting(config, provider, breadth, anchor)
-            if (resolved != null) return resolved
-        }
+        val result =
+            if (sameGeo) {
+                val resolved = resolveAgainstExisting(config, provider, breadth, anchor)
+                if (resolved != null) return resolved
+                ExtentResolveResult(ExtentReuseMode.REBUILT)
+            } else {
+                boundary.afterRebuild(provider, anchor)
+            }
         rebuild(config, provider, breadth, nextPanes)
-        return ExtentResolveResult(ExtentReuseMode.REBUILT)
+        return result
     }
 
     private fun resolveAgainstExisting(
