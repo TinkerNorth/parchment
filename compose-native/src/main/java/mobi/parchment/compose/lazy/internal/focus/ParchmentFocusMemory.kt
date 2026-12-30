@@ -132,7 +132,10 @@ internal class ParchmentFocusMemory {
     fun detach(node: ItemNode) {
         if (morphTarget === node) morphTarget = null
         if (target === node) target = null
-        if (focused === node) clearFocusedItem()
+        if (focused === node) {
+            node.onFocusedItemRemoved()
+            clearFocusedItem()
+        }
     }
 
     fun restore(): Boolean {

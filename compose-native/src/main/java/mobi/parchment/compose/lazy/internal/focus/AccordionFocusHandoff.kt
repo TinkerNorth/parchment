@@ -5,7 +5,7 @@ package mobi.parchment.compose.lazy.internal.focus
 
 import mobi.parchment.compose.lazy.ListItemProvider
 
-/** Compares measured lists only. Pins can belong to restoration or prefetch instead of focus. */
+/** Compare against the last measured list. Restoration and prefetch pins do not imply focus. */
 internal class AccordionFocusHandoff {
     private var previous: ListItemProvider? = null
 
@@ -13,14 +13,23 @@ internal class AccordionFocusHandoff {
         current: ListItemProvider,
         memory: ParchmentFocusMemory,
     ) {
-        val old = previous
-        if (old === current) return
-        val sections = current.sections
-        previous = if (sections == null) null else current
         val pending = memory.pendingHeader
-        if (pending != null && !sections.isCollapsed(pending)) memory.pendingHeader = null
+        if (pending != null && !current.sections.isCollapsed(pending)) memory.pendingHeader = null
+        captureCollapse(current, memory)
+        previous = if (current.sections == null) null else current
+    }
+
+    // A slot can reset or detach during recomposition before the next measure. Keep the
+    // measured provider until prepare so a later change can still cancel an unplaced handoff.
+    fun captureCollapse(
+        current: ListItemProvider,
+        memory: ParchmentFocusMemory,
+    ) {
+        val old = previous
+        if (old == null || old === current) return
+        val sections = current.sections
         val focused = memory.focusedKey
-        if (old == null || focused !is Long || current.positionForStableId(focused) >= 0) return
+        if (focused !is Long || current.positionForStableId(focused) >= 0) return
         val priorIndex = old.positionForStableId(focused)
         for ((key, range) in checkNotNull(old.sections)) {
             if (range != null && priorIndex in range && sections.isCollapsed(key)) {

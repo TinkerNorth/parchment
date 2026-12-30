@@ -85,6 +85,10 @@ internal class ItemNode(
         memory.onPlaced(item.key, this)
     }
 
+    override fun onReset() {
+        memory.detach(this)
+    }
+
     override fun onDetach() {
         memory.detach(this)
     }
@@ -96,6 +100,10 @@ internal class ItemNode(
     }
 
     override fun Density.modifyParentData(parentData: Any?): Any? = item.measure ?: parentData
+
+    fun onFocusedItemRemoved() {
+        item.surface.onFocusedItemRemoved()
+    }
 
     override fun onFocusEvent(focusState: FocusState) {
         memory.onFocusChanged(item.key, this, focusState.hasFocus)

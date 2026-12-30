@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -35,7 +36,9 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
 import mobi.parchment.compose.lazy.internal.focus.AccordionFocusHandoff
+import mobi.parchment.compose.lazy.internal.focus.ItemElement
 import mobi.parchment.compose.lazy.internal.focus.ParchmentFocusMemory
 import mobi.parchment.compose.lazy.internal.layout.StickyPinTracker
 import org.junit.Assert.assertEquals
@@ -92,6 +95,87 @@ public class NativeSectionControlsTest {
             val next = if (reopen) list(true) else ListItemProvider.collect(tracker) { item(key = 1L) {} }
             handoff.prepare(next, memory)
             assertNull(memory.pendingHeader)
+        }
+    }
+
+    @Test
+    public fun collapseStillFocusesHeaderWhenTheFocusedSlotDetachesBeforeMeasure() {
+        detachChildBeforeMeasure(relinquishFocus = false)
+    }
+
+    @Test
+    public fun collapseLeavesFocusAloneWhenTheSlotAlreadyLostFocus() {
+        detachChildBeforeMeasure(relinquishFocus = true)
+    }
+
+    @Test
+    public fun collapseStillFocusesHeaderWhenSlotResetClearsFocusBeforeDetach() {
+        detachChildBeforeMeasure(relinquishFocus = false, reset = true)
+    }
+
+    private fun detachChildBeforeMeasure(
+        relinquishFocus: Boolean,
+        reset: Boolean = false,
+    ) {
+        val state = ParchmentState()
+        val accordion = ParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(1L))
+        var headerFocused = false
+        withComposeNativeHost(200, 120, content = {
+            LazyParchmentList(state = state) {
+                expandableSection(
+                    1L,
+                    accordion,
+                    header = { _, modifier ->
+                        BasicText("Header", modifier.onFocusChanged { headerFocused = it.isFocused }.focusable())
+                    },
+                ) { item(key = 2L) { BasicText("Child") } }
+            }
+        }) { host ->
+            // Recomposition can dispose the focused slot before the list measures its new provider.
+            val child = ItemElement(state.targetResolver as ParchmentSemantics, 2L, 1, null).create()
+            state.focusMemory.onFocusChanged(2L, child, true)
+            if (relinquishFocus) state.focusMemory.onFocusChanged(2L, child, false)
+            accordion.collapse(1L)
+            if (reset) {
+                child.onReset()
+                state.focusMemory.onFocusChanged(2L, child, false)
+            }
+            child.onDetach()
+            host.stepFrames(5)
+            assertEquals(1, state.layoutInfo.totalItemsCount)
+            assertEquals(!relinquishFocus, headerFocused)
+            assertNull(state.focusMemory.pendingHeader)
+        }
+    }
+
+    @Test
+    public fun explicitFocusOutsideTheListAfterCollapseWinsOverHeaderRestoration() {
+        val accordion = ParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(1L))
+        val child = FocusRequester()
+        val outside = FocusRequester()
+        var outsideFocused = false
+        withComposeNativeHost(240, 160, content = {
+            Box(Modifier.fillMaxSize()) {
+                LazyParchmentList {
+                    expandableSection(
+                        1L,
+                        accordion,
+                        header = { _, modifier -> BasicText("Header", modifier.focusable()) },
+                    ) { item(key = 2L) { BasicText("Child", Modifier.focusRequester(child).focusable()) } }
+                }
+                BasicText(
+                    "Outside",
+                    Modifier.focusRequester(outside).onFocusChanged { outsideFocused = it.isFocused }.focusable(),
+                )
+            }
+        }) { host ->
+            assertTrue(child.requestFocus())
+            host.stepFrames(2)
+            accordion.collapse(1L)
+            assertTrue(outside.requestFocus())
+            assertTrue(outsideFocused)
+            host.stepFrames(5)
+            assertTrue(outsideFocused)
         }
     }
 

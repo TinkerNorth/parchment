@@ -112,6 +112,8 @@ internal interface ParchmentSemantics {
 
     fun isHeading(index: Int): Boolean = false
 
+    fun onFocusedItemRemoved() = Unit
+
     fun indexForKey(key: Any): Int
 
     fun scrollToIndex(position: Int): Boolean
