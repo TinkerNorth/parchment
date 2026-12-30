@@ -83,6 +83,37 @@ public final class AndroidXNestedFlingTest {
         assertThat(parent.mPre)
                 .isEqualTo(parent.mPreConsumed + parent.mChildConsumed + parent.mRemainder);
         assertThat(parent.mStops).isOne();
+
+        assertNextDownStopsTheNewFling(list, parent);
+    }
+
+    private static void assertNextDownStopsTheNewFling(final RowsView list, final Parent parent) {
+        final int previousPre = parent.mPre;
+        final int previousPost = parent.mPost;
+        list.mController.onFling(null, null, 0, -9000);
+        list.mController.onUp();
+        for (int frame = 0; frame < 12 && parent.mPost == previousPost; frame++) {
+            shadowOf(Looper.getMainLooper()).runOneTask();
+        }
+        assertThat(parent.mStarts).isEqualTo(2);
+        assertThat(parent.mAxis).isEqualTo(View.SCROLL_AXIS_VERTICAL);
+        assertThat(parent.mPre).isGreaterThan(previousPre);
+        assertThat(parent.mPost).isGreaterThan(previousPost);
+        assertThat(parent.mStops).isOne();
+
+        final int pre = parent.mPre;
+        final int post = parent.mPost;
+        parent.mExpectTouch = true;
+        dispatchTouch(list, MotionEvent.ACTION_DOWN, 0L, 100f, 100f);
+        assertThat(parent.mStops).isEqualTo(2);
+        assertThat(parent.mTouchActive).isTrue();
+        dispatchTouch(list, MotionEvent.ACTION_CANCEL, 16L, 100f, 100f);
+        shadowOf(Looper.getMainLooper()).idleFor(5, TimeUnit.SECONDS);
+        assertThat(parent.mTouchActive).isFalse();
+        assertThat(parent.mStarts).isEqualTo(2);
+        assertThat(parent.mStops).isEqualTo(2);
+        assertThat(parent.mPre).isEqualTo(pre);
+        assertThat(parent.mPost).isEqualTo(post);
     }
 
     @Test
@@ -248,6 +279,8 @@ public final class AndroidXNestedFlingTest {
     }
 
     private static final class Parent extends NestedScrollView {
+        private boolean mExpectTouch;
+        private boolean mTouchActive;
         private int mStarts;
         private int mStops;
         private int mAxis;
@@ -264,6 +297,12 @@ public final class AndroidXNestedFlingTest {
         @Override
         public boolean onStartNestedScroll(
                 final View child, final View target, final int axes, final int type) {
+            if (mExpectTouch && type == ViewCompat.TYPE_TOUCH) {
+                assertThat(mStops).isEqualTo(mStarts);
+                mExpectTouch = false;
+                mTouchActive = true;
+                return true;
+            }
             assertThat(type).isEqualTo(ViewCompat.TYPE_NON_TOUCH);
             mAxis = axes;
             mStarts++;
@@ -278,6 +317,7 @@ public final class AndroidXNestedFlingTest {
                 final int[] consumed,
                 final int type) {
             assertThat(type).isEqualTo(ViewCompat.TYPE_NON_TOUCH);
+            assertThat(mStarts).isEqualTo(mStops + 1);
             final boolean vertical = mAxis == View.SCROLL_AXIS_VERTICAL;
             assertThat(vertical ? dx : dy).isZero();
             mPre += vertical ? dy : dx;
@@ -295,6 +335,7 @@ public final class AndroidXNestedFlingTest {
                 final int type,
                 final int[] consumed) {
             assertThat(type).isEqualTo(ViewCompat.TYPE_NON_TOUCH);
+            assertThat(mStarts).isEqualTo(mStops + 1);
             final boolean vertical = mAxis == View.SCROLL_AXIS_VERTICAL;
             assertThat(vertical ? dx : dy).isZero();
             assertThat(vertical ? ux : uy).isZero();
@@ -306,8 +347,12 @@ public final class AndroidXNestedFlingTest {
 
         @Override
         public void onStopNestedScroll(final View target, final int type) {
-            assertThat(type).isEqualTo(ViewCompat.TYPE_NON_TOUCH);
-            mStops++;
+            if (mTouchActive && type == ViewCompat.TYPE_TOUCH) {
+                mTouchActive = false;
+            } else {
+                assertThat(type).isEqualTo(ViewCompat.TYPE_NON_TOUCH);
+                mStops++;
+            }
             super.onStopNestedScroll(target, type);
         }
     }
