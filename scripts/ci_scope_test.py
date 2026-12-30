@@ -535,6 +535,7 @@ class ChangeScopeTest(unittest.TestCase):
         upgrade = (workflows / "upgrade.yml").read_text(encoding="utf-8")
         host = android.split("  host:\n", 1)[1].split("  consumers:\n", 1)[0]
         clients = upgrade.split("  clients:\n", 1)[1].split("  coexist:\n", 1)[0]
+        coexist = upgrade.split("  coexist:\n", 1)[1].split("  installed:\n", 1)[0]
         lock = (REPO_ROOT / "checks/paging/gradle.lockfile").read_text(encoding="utf-8")
         (version,) = (
             line.split("=")[0].split(":")[2]
@@ -554,6 +555,7 @@ class ChangeScopeTest(unittest.TestCase):
                 "scripts/android-gates.sh build",
             ),
             (clients, "actions/cache/restore@", "github.event_name == 'pull_request'", "checks/upgrade/check.py"),
+            (coexist, "actions/cache/restore@", "github.event_name == 'pull_request'", "checks/upgrade/coexist.py"),
         ):
             steps = [step for step in job.split("\n      - ") if "nativeruntime-dist-compat/" in step]
             self.assertEqual(1, len(steps))
