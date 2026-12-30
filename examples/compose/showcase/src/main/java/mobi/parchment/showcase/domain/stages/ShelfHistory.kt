@@ -3,28 +3,21 @@
 
 package mobi.parchment.showcase.domain.stages
 
-internal data class ShelfPosition<T : Any>(
-    val id: Long,
-    val state: T,
-)
-
-internal class ShelfHistory<T : Any> private constructor(
+/** Orders shelf IDs from least to most recently used, independently of the host's scroll states. */
+internal class ShelfHistory(
     private val capacity: Int,
-    val entries: List<ShelfPosition<T>>,
 ) {
-    constructor(capacity: Int) : this(capacity, emptyList())
-
-    val latest: T
-        get() = entries.last().state
-
-    fun access(
-        id: Long,
-        create: () -> T,
-    ): ShelfHistory<T> {
-        val position = entries.firstOrNull { it.id == id } ?: ShelfPosition(id, create())
-        val recent = entries.filterNot { it.id == id }.takeLast(capacity - 1)
-        return ShelfHistory(capacity, recent + position)
+    init {
+        require(capacity > 0) { "Shelf history capacity must be positive" }
     }
 
-    fun forget(id: Long): ShelfHistory<T> = ShelfHistory(capacity, entries.filterNot { it.id == id })
+    fun access(
+        order: List<Long>,
+        id: Long,
+    ): List<Long> = forget(order, id).takeLast(capacity - 1) + id
+
+    fun forget(
+        order: List<Long>,
+        id: Long,
+    ): List<Long> = order.filterNot { it == id }
 }

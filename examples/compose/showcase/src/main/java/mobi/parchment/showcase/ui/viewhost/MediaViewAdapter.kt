@@ -86,8 +86,16 @@ internal fun MediaViewCatalog(
 internal data class MediaRowStatus(
     val selected: Long,
     val paused: Boolean,
-    val focus: MediaFocusSnapshot,
-)
+    val activeKey: Long,
+    val upcomingKey: Long,
+) {
+    // Scroll speed affects the poster, but never changes a row's badge or selection.
+    constructor(
+        selected: Long,
+        paused: Boolean,
+        focus: MediaFocusSnapshot,
+    ) : this(selected, paused, focus.activeKey, focus.upcomingKey)
+}
 
 internal interface MediaCatalogAdapter : Adapter {
     fun updateStatus(next: MediaRowStatus)
@@ -106,7 +114,7 @@ private class MediaViewAdapter(
 ) : BaseAdapter(),
     MediaCatalogAdapter {
     private val bindings = WeakHashMap<CoastalRowViewHolder, MediaClip>()
-    private var status = MediaRowStatus(0L, false, MediaFocusSnapshot())
+    private var status = MediaRowStatus(selected = 0L, paused = false, activeKey = 0L, upcomingKey = 0L)
 
     override fun getCount(): Int = clips.size
 
@@ -146,7 +154,7 @@ private class MediaViewAdapter(
     }
 }
 
-private fun MediaRowStatus.badge(clip: MediaClip): MediaRowBadgeKind = mediaBadge(clip, focus, paused)
+private fun MediaRowStatus.badge(clip: MediaClip): MediaRowBadgeKind = mediaBadge(clip, activeKey, upcomingKey, paused)
 
 private fun mediaSpec(
     context: Context,

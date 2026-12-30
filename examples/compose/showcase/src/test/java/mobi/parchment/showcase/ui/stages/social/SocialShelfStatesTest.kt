@@ -11,6 +11,8 @@ import mobi.parchment.showcase.data.buildSocialShelves
 import mobi.parchment.showcase.data.incrementShelfReactions
 import mobi.parchment.showcase.data.moveShelfToTop
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -19,6 +21,48 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 internal class SocialShelfStatesTest {
+    @Test
+    fun eachEngineRestoresItsOwnEvictionOrderAndReleasesEvictedRows() {
+        val states = SocialShelfStates()
+        val first = states.nativeRow(1L) { ParchmentState(1, 11) }
+        states.nativeRow(2L) { ParchmentState(2, 12) }
+        states.foundationRow(1L) { LazyListState(3, 13) }
+        val second = states.foundationRow(2L) { LazyListState(4, 14) }
+        for (id in 3L..64L) {
+            states.nativeRow(id)
+            states.foundationRow(id)
+        }
+        assertSame(first, states.nativeRow(1L) { error("Recreated a retained native row") })
+        assertSame(second, states.foundationRow(2L) { error("Recreated a retained Foundation row") })
+
+        val saved = states.save(SaverScope { true })
+        states.restore(saved)
+        states.nativeRow(65L)
+        states.foundationRow(65L)
+        val restoredFirst = states.nativeRow(1L)
+        val restoredSecond = states.foundationRow(2L)
+        assertNotSame(first, restoredFirst)
+        assertNotSame(second, restoredSecond)
+        assertEquals(11, restoredFirst.firstVisibleItemScrollOffset)
+        assertEquals(14, restoredSecond.firstVisibleItemScrollOffset)
+        assertEquals(0, states.nativeRow(2L).firstVisibleItemScrollOffset)
+        assertEquals(0, states.foundationRow(1L).firstVisibleItemScrollOffset)
+    }
+
+    @Test
+    fun forgettingAShelfDropsBothHostsWithoutReplacingOtherRows() {
+        val states = SocialShelfStates()
+        val native = states.nativeRow(1L)
+        val foundation = states.foundationRow(1L)
+        val retainedNative = states.nativeRow(2L)
+        val retainedFoundation = states.foundationRow(2L)
+        states.forget(1L)
+        assertNotSame(native, states.nativeRow(1L))
+        assertNotSame(foundation, states.foundationRow(1L))
+        assertSame(retainedNative, states.nativeRow(2L))
+        assertSame(retainedFoundation, states.foundationRow(2L))
+    }
+
     @Test
     fun twoEnginesCanRestoreDifferentPositionsOnTheSameShelfAfterParceling() {
         val feed = SocialFeedUiState(buildSocialShelves())

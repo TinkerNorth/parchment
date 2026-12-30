@@ -73,17 +73,21 @@ internal class MediaSession(
         state = state.scrollStarted()
     }
 
-    fun badge(clip: MediaClip): MediaRowBadgeKind = mediaBadge(clip, focus, state.playbackPaused)
+    fun badge(clip: MediaClip): MediaRowBadgeKind {
+        val snapshot = focus
+        return mediaBadge(clip, snapshot.activeKey, snapshot.upcomingKey, state.playbackPaused)
+    }
 }
 
 internal fun mediaBadge(
     clip: MediaClip,
-    focus: MediaFocusSnapshot,
+    activeKey: Long,
+    upcomingKey: Long,
     paused: Boolean,
 ): MediaRowBadgeKind =
     when {
         !clip.isVideo -> MediaRowBadgeKind.STILL
-        clip.id == focus.activeKey -> if (paused) MediaRowBadgeKind.PAUSED else MediaRowBadgeKind.PLAYING
-        clip.id == focus.upcomingKey -> MediaRowBadgeKind.NEXT
+        clip.id == activeKey -> if (paused) MediaRowBadgeKind.PAUSED else MediaRowBadgeKind.PLAYING
+        clip.id == upcomingKey -> MediaRowBadgeKind.NEXT
         else -> MediaRowBadgeKind.READY
     }

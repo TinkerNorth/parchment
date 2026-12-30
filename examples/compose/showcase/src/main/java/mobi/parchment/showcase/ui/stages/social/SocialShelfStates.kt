@@ -6,6 +6,7 @@ package mobi.parchment.showcase.ui.stages.social
 import android.os.Bundle
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.setValue
@@ -15,45 +16,73 @@ import mobi.parchment.showcase.domain.stages.ShelfHistory
 private const val SHELF_HISTORY_LIMIT = 64
 private const val NATIVE_IDS = "native"
 private const val FOUNDATION_IDS = "foundation"
+private val shelfHistory = ShelfHistory(SHELF_HISTORY_LIMIT)
+
+private class ShelfRows<T : Any> {
+    private var order by mutableStateOf(emptyList<Long>())
+    private val rows = mutableStateMapOf<Long, T>()
+
+    fun access(
+        id: Long,
+        create: () -> T,
+    ): T {
+        val state = rows.getOrPut(id, create)
+        val oldest = order.firstOrNull()
+        order = shelfHistory.access(order, id)
+        if (oldest != null && oldest !in order) rows.remove(oldest)
+        return state
+    }
+
+    fun forget(id: Long) {
+        order = shelfHistory.forget(order, id)
+        rows.remove(id)
+    }
+
+    fun clear() {
+        order = emptyList()
+        rows.clear()
+    }
+
+    fun save(
+        bundle: Bundle,
+        key: String,
+        saveRow: (Long, T) -> Unit,
+    ) {
+        bundle.putLongArray(key, order.toLongArray())
+        for (id in order) saveRow(id, rows.getValue(id))
+    }
+}
 
 internal class SocialShelfStates {
-    private var native by mutableStateOf(ShelfHistory<ParchmentState>(SHELF_HISTORY_LIMIT))
-    private var foundation by mutableStateOf(ShelfHistory<LazyListState>(SHELF_HISTORY_LIMIT))
+    private val native = ShelfRows<ParchmentState>()
+    private val foundation = ShelfRows<LazyListState>()
 
     fun nativeRow(
         id: Long,
         create: () -> ParchmentState = { ParchmentState() },
-    ): ParchmentState {
-        native = native.access(id, create)
-        return native.latest
-    }
+    ): ParchmentState = native.access(id, create)
 
     fun foundationRow(
         id: Long,
         create: () -> LazyListState = { LazyListState() },
-    ): LazyListState {
-        foundation = foundation.access(id, create)
-        return foundation.latest
-    }
+    ): LazyListState = foundation.access(id, create)
 
     fun forget(id: Long) {
-        native = native.forget(id)
-        foundation = foundation.forget(id)
+        native.forget(id)
+        foundation.forget(id)
     }
 
     fun clear() {
-        native = ShelfHistory(SHELF_HISTORY_LIMIT)
-        foundation = ShelfHistory(SHELF_HISTORY_LIMIT)
+        native.clear()
+        foundation.clear()
     }
 
     fun save(scope: SaverScope): Bundle =
         Bundle().apply {
-            putLongArray(NATIVE_IDS, native.entries.map { it.id }.toLongArray())
-            for ((id, state) in native.entries) {
+            native.save(this, NATIVE_IDS) { id, state ->
                 putBundle("native_$id", with(ParchmentState.Saver) { scope.save(state) })
             }
-            putLongArray(FOUNDATION_IDS, foundation.entries.map { it.id }.toLongArray())
-            for ((id, state) in foundation.entries) {
+            foundation.save(this, FOUNDATION_IDS) { id, state ->
                 val position = intArrayOf(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
                 putIntArray("foundation_$id", position)
             }
