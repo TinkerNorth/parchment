@@ -2,6 +2,7 @@ import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { demosForTrack } from "../src/lib/motion.mjs";
+import { expectPlaybackAdvances, expectPlaybackDeferred } from "./media-assertions.mjs";
 
 const stableDemos = demosForTrack(false);
 
@@ -234,11 +235,16 @@ test.describe("cold phone visits", () => {
         await page.goto("/next/demos/");
         await expect(page.locator("h1")).toHaveText("Interactive motion lab");
         await expect(page.locator("[data-spatial-stage]")).toHaveAttribute("data-hydrated", "true");
+        await expect(page.locator("#lab-spatial-3d")).toHaveAttribute("data-lab-ready", "true");
         await expect(page.locator("#lab-m3-carousel")).toBeAttached();
         await expect(page.locator("#lab-modern-interactions")).toBeAttached();
+        await expect(page.locator("#lab-tv-focus")).toBeAttached();
         await expect(page.locator("#twin-showcase-apps")).toBeAttached();
         await page.evaluate(() => document.fonts.ready);
         await page.waitForLoadState("networkidle");
+        await expect(
+            page.locator(".next-lab-card [data-lab-ready], .next-lab-card[data-lab-ready]"),
+        ).toHaveCount(1);
         const { entries, paths, bytes } = await tracker.finish();
 
         expectHealthyResponses(entries, "/next/demos/");
@@ -262,15 +268,15 @@ test("desktop 1536x1080 cold homepage fetches zero MP4 when player is less than 
     page,
 }) => {
     await page.setViewportSize({ width: 1536, height: 1080 });
+    await page.clock.install();
     const videos = [];
     page.on("request", (request) => {
         if (request.url().endsWith(".mp4")) videos.push(new URL(request.url()).pathname);
     });
     await page.goto("/");
-    await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(350);
 
     const film = page.locator("#film");
+    await expectPlaybackDeferred(film);
     const visibleRatio = await film.evaluate((el) => {
         const header = document.querySelector("header");
         const headerBottom = header
@@ -872,9 +878,14 @@ test.describe("throttled hydration layout stability", () => {
                 });
                 await expect.poll(() => heldFonts.length).toBeGreaterThanOrEqual(2);
                 await expect.poll(() => heldJs.length).toBeGreaterThan(0);
-                // Exceed the ~100 ms font-display: optional block period so first paint uses the
-                // metric-matched local fallback face before releasing delayed WOFF2 responses.
-                await page.waitForTimeout(200);
+                // Observe the fallback face while the primary fonts are still held.
+                // Waiting for document.fonts.ready here would deadlock the requests.
+                await page.waitForFunction(() =>
+                    [...document.fonts].some(
+                        (font) =>
+                            font.family.includes("Inter Fallback") && font.status === "loaded",
+                    ),
+                );
                 await page.evaluate(
                     () =>
                         new Promise((resolve) =>
@@ -1248,6 +1259,7 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                     ...(mode === "reduced motion" ? { reducedMotion: "reduce" } : {}),
                 });
                 const page = await context.newPage();
+                await page.clock.install();
                 if (mode === "save data") {
                     await page.addInitScript(() => {
                         Object.defineProperty(navigator, "connection", {
@@ -1265,13 +1277,12 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                         media.length = 0;
                         await page.goto("about:blank");
                         await page.goto(route);
-                        await page.evaluate(() => document.fonts.ready);
-                        await page.waitForTimeout(300);
                         const video = page.locator("video");
                         await expect(
                             video,
                             `${route} ${viewport.width}x${viewport.height}`,
                         ).toHaveCount(1);
+                        await expectPlaybackDeferred(video);
                         await expect(
                             video.locator("source"),
                             `${route} lingering <source>`,
@@ -1339,6 +1350,7 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
         for (const item of cases) {
             const context = await browser.newContext({ baseURL, viewport: item.viewport });
             const page = await context.newPage();
+            await page.clock.install();
             const media = [];
             const errors = [];
             page.on("pageerror", (error) => errors.push(error.message));
@@ -1348,12 +1360,11 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
             });
             try {
                 await page.goto(item.route);
-                await page.evaluate(() => document.fonts.ready);
-                await page.waitForTimeout(300);
 
                 const video = page.locator(".sample-film video").first();
                 const play = page.locator(".sample-play").first();
                 await expect(play, item.label).toBeVisible();
+                await expectPlaybackDeferred(video);
                 await expect(video.locator("source"), `${item.label} <source>`).toHaveCount(0);
                 await expect(video, `${item.label} pre-play src`).not.toHaveAttribute("src", /.+/);
                 await expect(video, `${item.label} pre-play controls`).toHaveJSProperty(
@@ -1445,10 +1456,7 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                 await expect(video).toHaveAttribute("src", "/motion/depth.mp4");
                 await expect(video).toHaveJSProperty("paused", false);
                 await expect.poll(() => video.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
-                const t0 = await video.evaluate((v) => v.currentTime);
-                await page.waitForTimeout(250);
-                await expect(video).toHaveJSProperty("paused", false);
-                expect(await video.evaluate((v) => v.currentTime)).toBeGreaterThan(t0);
+                await expectPlaybackAdvances(video);
                 expect(errors).toEqual([]);
             } finally {
                 await context.close();
@@ -1462,6 +1470,7 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                 viewport: { width: 1440, height: 900 },
             });
             const page = await context.newPage();
+            await page.clock.install();
             const errors = [];
             page.on("pageerror", (error) => errors.push(error.message));
             await page.addInitScript(() => {
@@ -1482,7 +1491,7 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                 await expect(video).toHaveJSProperty("controls", true);
                 await expect(video).toHaveAttribute("src", "/motion/depth.mp4");
                 expect(await video.evaluate((v) => v.error)).toBeNull();
-                await page.waitForTimeout(100);
+                await expectPlaybackDeferred(video);
                 expect(await page.locator("#toast").textContent()).toBe("");
                 await video.evaluate((v) => v.play());
                 await expect(video).toHaveJSProperty("paused", false);
@@ -1561,6 +1570,7 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
             deviceScaleFactor: 2.75,
         });
         const phonePage = await phoneContext.newPage();
+        await phonePage.clock.install();
         const phoneErrors = [];
         const phoneDownloads = new Set();
         const phoneMp4Requests = [];
@@ -1590,12 +1600,11 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
             // Rotating portrait -> landscape and resizing across the compact/desktop breakpoint
             // preserves the latched currentSrc with zero extra MP4 requests
             await phonePage.setViewportSize({ width: 844, height: 390 });
+            await expectPlaybackDeferred(film);
             await expect(film).toHaveJSProperty("currentSrc", selected);
-            await expect(film).toHaveJSProperty("paused", true);
             await phonePage.setViewportSize({ width: 1280, height: 720 });
-            await phonePage.waitForTimeout(200);
+            await expectPlaybackDeferred(film);
             await expect(film).toHaveJSProperty("currentSrc", selected);
-            await expect(film).toHaveJSProperty("paused", true);
             expect(phoneMp4Requests.length).toBe(requestsBeforeResize);
 
             await phonePage.setViewportSize({ width: 390, height: 844 });
@@ -1690,6 +1699,7 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                     ...(quiet === "reduced motion" ? { reducedMotion: "reduce" } : {}),
                 });
                 const page = await context.newPage();
+                await page.clock.install();
                 if (quiet === "data saving") {
                     await page.addInitScript(() => {
                         Object.defineProperty(navigator, "connection", {
@@ -1708,7 +1718,8 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                     const film = page.locator("#film");
                     await expect(film).toHaveAttribute("poster", /\/motion\/carousel\.webp$/);
                     await expect(film.locator("source")).toHaveCount(0);
-                    await page.waitForTimeout(250);
+                    await expectPlaybackDeferred(film);
+                    await expect(film).not.toHaveAttribute("src", /.+/);
                     expect([...media], `${quiet} ${target.label} pre-play`).toEqual([]);
 
                     await page.getByRole("button", { name: "Play demo" }).click();
@@ -1728,7 +1739,8 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                     );
                     await expect(film).toHaveJSProperty("paused", true);
                     await expect(film).not.toHaveAttribute("src", /.+/);
-                    await page.waitForTimeout(250);
+                    await expectPlaybackDeferred(film);
+                    await expect(film).not.toHaveAttribute("src", /.+/);
                     expect([...media], `${quiet} ${target.label} after switch`).toHaveLength(1);
 
                     // Explicit Play starts the newly selected clip

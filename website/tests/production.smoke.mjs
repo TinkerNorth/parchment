@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { coreArtifact, stable } from "../src/lib/paths.mjs";
+import { expectPlaybackDeferred } from "./media-assertions.mjs";
 
 function tabKey(browserName) {
     return browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
@@ -149,15 +150,16 @@ test("compact phone sample delays MP4 fetch until Play, API anchors resolve, and
         if (/\.(mp4|gif)$/.test(pathname)) mediaRequests.push(pathname);
     });
     try {
+        await phonePage.clock.install();
         await phonePage.goto("/samples/tide-pool-descent/");
-        await phonePage.evaluate(() => document.fonts.ready);
-        await phonePage.waitForTimeout(300);
 
         const video = phonePage.locator(".sample-film video");
         const play = phonePage.locator(".sample-play");
         await expect(play).toBeVisible();
+        await expectPlaybackDeferred(video);
+        await expect(video.locator("source")).toHaveCount(0);
         await expect(video).not.toHaveAttribute("src", /.+/);
-        await expect(video).toHaveJSProperty("paused", true);
+        await expect(video).toHaveJSProperty("currentSrc", "");
         expect(mediaRequests).toEqual([]);
 
         await play.click();
