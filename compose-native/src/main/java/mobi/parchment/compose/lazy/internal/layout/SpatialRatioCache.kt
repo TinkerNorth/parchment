@@ -12,31 +12,42 @@ internal class SpatialRatioCache(
 ) : SpatialIndexEngine.AspectRatioLookup {
     private var values = FloatArray(INITIAL_CAPACITY)
     private var count = 0
+    private var revision = 0
 
     override fun getItemAspectRatio(position: Int): Float {
         if (position < count) return values[position]
+        val started = revision
         val value = source.getItemAspectRatio(position)
-        if (position >= values.size) values = values.copyOf(values.size * 2)
-        values[position] = value
-        count = position + 1
-        return value
+        // A callback may have filled a longer prefix or reset the cache. Never
+        // overwrite a committed ratio or skip a hole in the current prefix.
+        if (position == count && started == revision) {
+            if (position >= values.size) values = values.copyOf(values.size * 2)
+            values[position] = value
+            count = position + 1
+        }
+        return if (position < count) values[position] else value
     }
 
     fun clear() {
+        revision++
         count = 0
     }
 
     fun validatePrefix(limit: Int): Int {
+        val started = ++revision
+        var firstChanged = limit
         count = minOf(count, limit)
         for (index in 0 until count) {
             val ratio = source.getItemAspectRatio(index)
+            if (started != revision) return 0
             if (ratio != values[index]) {
                 values[index] = ratio
                 count = index + 1
-                return index
+                firstChanged = index
+                break
             }
         }
-        return limit
+        return firstChanged
     }
 
     private companion object {

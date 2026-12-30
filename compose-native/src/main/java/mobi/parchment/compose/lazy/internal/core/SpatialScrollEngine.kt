@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.Job
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
+import mobi.parchment.compose.lazy.interruptForInput
 import kotlin.math.roundToLong
 import kotlin.math.withSign
 
@@ -52,6 +53,8 @@ internal interface ScrollTargetResolver {
         get() = null
     val pageInput: SpatialScrollEngine.PageInput?
         get() = null
+    val deferredJumps: DeferredJumps?
+        get() = null
     val needsRemeasure: Boolean
         get() = false
     val isCircular: Boolean
@@ -73,6 +76,70 @@ internal class PendingScrollTarget(
     @JvmField val index: Int,
     @JvmField val scrollOffset: Int,
 )
+
+// An aspect ratio callback can replace a jump while the kernel is extending its packed prefix.
+// Finish the current lookup and resolve the latest command before entering the host again.
+internal class DeferredJumps(
+    private val state: ParchmentState,
+) {
+    private var pending: PendingScrollTarget? = null
+    private var interruption = 0
+    private var generation = 0
+    var resolving = false
+        private set
+
+    fun defer(
+        index: Int,
+        offset: Int,
+    ): Boolean {
+        if (!state.interruptForInput(jump = true)) return false
+        pending = PendingScrollTarget(index, offset)
+        interruption = state.scrollMutations.interruption
+        generation = state.scrollCommandGeneration
+        return true
+    }
+
+    private fun isCurrent(
+        owner: ScrollTargetResolver?,
+        host: Remeasurement?,
+    ): Boolean =
+        state.targetResolver === owner &&
+            state.scrollEngine.host === host &&
+            interruption == state.scrollMutations.interruption &&
+            generation == state.scrollCommandGeneration
+
+    inline fun resolve(
+        index: Int,
+        offset: Int,
+        lookup: (Int, Int) -> Long?,
+    ): Long? {
+        // Animated scroll and key reveal own their mutation. Allow one nested lookup
+        // and leave synchronous replacements for the outermost request.
+        if (resolving) return lookup(index, offset)
+        val owner = state.targetResolver
+        val host = state.scrollEngine.host
+        var next: PendingScrollTarget? = null
+        var destination: Long? = null
+        val result: Long?
+        resolving = true
+        try {
+            result = lookup(index, offset)
+            while (pending != null && isCurrent(owner, host)) {
+                next = checkNotNull(pending)
+                pending = null
+                destination = if (owner?.needsRemeasure == true) null else lookup(next.index, next.scrollOffset)
+            }
+        } finally {
+            resolving = false
+            pending = null
+        }
+        if (next != null && isCurrent(owner, host)) {
+            state.applyScrollRequest(next.index, next.scrollOffset, destination, animate = false)
+            if (destination == null) host?.forceRemeasure()
+        }
+        return result
+    }
+}
 
 internal class ScrollVelocityTracker {
     var velocityPxPerSec: Float = 0f
