@@ -195,7 +195,10 @@ export const guideGroups = [
         ],
     ],
     ["Reference", ["the-inherited-adapterview-surface", "xml-attributes"]],
-    ["Sample app", ["exploring-the-sample-app", "android-tv-and-google-tv", "serving-sample-artwork-over-usb"]],
+    [
+        "Sample app",
+        ["exploring-the-sample-app", "android-tv-and-google-tv", "serving-sample-artwork-over-usb"],
+    ],
 ];
 
 export const bridgeInstallPattern =
