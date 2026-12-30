@@ -27,9 +27,10 @@ final class FrameSamples implements Window.OnFrameMetricsAvailableListener {
         mPhases = new long[mVsync.length][];
     }
 
-    synchronized void logPhases(final String token, final long start, final long end) {
+    synchronized void logPhases(final String trialId, final long start, final long end) {
         for (int i = 0; i < mCount; i++) {
-            if (mVsync[i] >= start && mVsync[i] <= end) PhaseProbe.log(token, "frame", mPhases[i]);
+            if (mVsync[i] >= start && mVsync[i] <= end)
+                PhaseProbe.log(trialId, "frame", mPhases[i]);
         }
     }
 

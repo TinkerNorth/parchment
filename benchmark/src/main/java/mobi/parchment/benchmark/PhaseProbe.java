@@ -97,13 +97,13 @@ final class PhaseProbe {
         endOrdinal();
     }
 
-    void log(final String token) {
-        for (final long[] row : mActions) log(token, "action", row);
-        for (final long[] row : mDraws) log(token, "draw", row);
-        for (final long[] row : mOrdinals) log(token, "ordinal", row);
+    void log(final String trialId) {
+        for (final long[] row : mActions) log(trialId, "action", row);
+        for (final long[] row : mDraws) log(trialId, "draw", row);
+        for (final long[] row : mOrdinals) log(trialId, "ordinal", row);
     }
 
-    static void log(final String token, final String kind, final long... values) {
-        Log.i("ParchmentBench", "PHASE " + token + " " + kind + " " + Arrays.toString(values));
+    static void log(final String trialId, final String kind, final long... values) {
+        Log.i("ParchmentBench", "PHASE " + trialId + " " + kind + " " + Arrays.toString(values));
     }
 }

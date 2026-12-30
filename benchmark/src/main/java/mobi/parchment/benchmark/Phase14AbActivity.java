@@ -12,12 +12,12 @@ public final class Phase14AbActivity extends Activity {
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        mSession = Phase14AbBridge.onCreate(this, savedInstanceState);
+        mSession = Phase14AbBridge.onCreate(this);
     }
 
     @Override
     protected void onDestroy() {
-        Phase14AbBridge.onDestroy(this, mSession);
+        Phase14AbBridge.onDestroy(mSession);
         mSession = null;
         super.onDestroy();
     }

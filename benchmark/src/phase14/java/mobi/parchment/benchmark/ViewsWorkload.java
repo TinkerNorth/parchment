@@ -45,13 +45,12 @@ abstract class ViewsWorkload implements Phase14AbBridge.Scenario, Phase14AbBridg
         return scenario != null && ARMS.containsKey(scenario);
     }
 
-    static void validate(
-            final String scenario, final String arm, final String token, final int block) {
+    static void validate(final String scenario, final String arm, final int block) {
         if (arm == null || !ARMS.get(scenario).contains(arm)) {
             throw new IllegalArgumentException("Unsupported arm for " + scenario);
         }
-        if (token == null || !token.matches("[A-Za-z0-9_.-]{1,80}") || block < 0) {
-            throw new IllegalArgumentException("Invalid trial token or block");
+        if (block < 0) {
+            throw new IllegalArgumentException("Invalid trial block");
         }
     }
 
