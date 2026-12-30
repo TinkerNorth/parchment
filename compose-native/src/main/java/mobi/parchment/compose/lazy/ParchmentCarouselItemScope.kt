@@ -73,8 +73,8 @@ public class ParchmentCarouselItemInfo(
     }
 
     override fun hashCode(): Int {
-        var result = maskFraction.hashCode()
-        result = HASH_MULTIPLIER * result + focalFraction.hashCode()
+        var result = maskFraction.numericHash()
+        result = HASH_MULTIPLIER * result + focalFraction.numericHash()
         result = HASH_MULTIPLIER * result + exposedExtentPx
         return HASH_MULTIPLIER * result + fullExtentPx
     }
@@ -155,7 +155,7 @@ public class ParchmentCarouselOptions(
     override fun hashCode(): Int {
         var result = orientation.hashCode()
         result = HASH_MULTIPLIER * result + circular.hashCode()
-        result = HASH_MULTIPLIER * result + itemMaskParallaxFactor.hashCode()
+        result = HASH_MULTIPLIER * result + itemMaskParallaxFactor.numericHash()
         result = HASH_MULTIPLIER * result + tapToFocus.hashCode()
         return HASH_MULTIPLIER * result + focusToFocus.hashCode()
     }
@@ -353,8 +353,8 @@ private class MaskClipFadeElement(
 
     override fun hashCode(): Int {
         var result = explicitInfo?.hashCode() ?: 0
-        result = ELEMENT_HASH_MULTIPLIER * result + minAlpha.hashCode()
-        return ELEMENT_HASH_MULTIPLIER * result + startMaskFraction.hashCode()
+        result = ELEMENT_HASH_MULTIPLIER * result + minAlpha.numericHash()
+        return ELEMENT_HASH_MULTIPLIER * result + startMaskFraction.numericHash()
     }
 }
 

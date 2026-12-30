@@ -75,7 +75,7 @@ public class ParchmentParallaxLayer(
 
     override fun hashCode(): Int {
         var result = layerId
-        result = LAYER_HASH_MULTIPLIER * result + depthFactor.hashCode()
+        result = LAYER_HASH_MULTIPLIER * result + depthFactor.numericHash()
         result = LAYER_HASH_MULTIPLIER * result + scenes.hashCode()
         result = LAYER_HASH_MULTIPLIER * result + spacing.hashCode()
         result = LAYER_HASH_MULTIPLIER * result + content.hashCode()

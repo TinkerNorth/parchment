@@ -69,7 +69,7 @@ internal class ArcPathPolicy(
         this === other ||
             (other is ArcPathPolicy && arcRadiusPx == other.arcRadiusPx && maxRotationDeg == other.maxRotationDeg)
 
-    override fun hashCode(): Int = PRESET_HASH_MULTIPLIER * arcRadiusPx.hashCode() + maxRotationDeg.hashCode()
+    override fun hashCode(): Int = PRESET_HASH_MULTIPLIER * arcRadiusPx.numericHash() + maxRotationDeg.numericHash()
 }
 
 @Immutable
@@ -130,9 +130,9 @@ internal class CoverFlowPolicy(
             )
 
     override fun hashCode(): Int {
-        var result = maxRotationYDeg.hashCode()
-        result = PRESET_HASH_MULTIPLIER * result + minScale.hashCode()
-        result = PRESET_HASH_MULTIPLIER * result + minAlpha.hashCode()
+        var result = maxRotationYDeg.numericHash()
+        result = PRESET_HASH_MULTIPLIER * result + minScale.numericHash()
+        result = PRESET_HASH_MULTIPLIER * result + minAlpha.numericHash()
         result = PRESET_HASH_MULTIPLIER * result + cameraDistance.hashCode()
         return result
     }
@@ -217,8 +217,8 @@ internal class StackedCardsPolicy(
 
     override fun hashCode(): Int {
         var result = visibleDepth
-        result = PRESET_HASH_MULTIPLIER * result + scaleStep.hashCode()
-        result = PRESET_HASH_MULTIPLIER * result + offsetStepPx.hashCode()
+        result = PRESET_HASH_MULTIPLIER * result + scaleStep.numericHash()
+        result = PRESET_HASH_MULTIPLIER * result + offsetStepPx.numericHash()
         return result
     }
 }

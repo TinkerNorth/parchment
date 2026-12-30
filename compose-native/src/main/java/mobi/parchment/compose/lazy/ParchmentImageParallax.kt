@@ -111,8 +111,8 @@ private class ImageParallaxElement(
     override fun hashCode(): Int {
         var result = state.hashCode()
         result = ELEMENT_HASH_MULTIPLIER * result + itemIndex
-        result = ELEMENT_HASH_MULTIPLIER * result + speed.hashCode()
-        return ELEMENT_HASH_MULTIPLIER * result + maxTravelPx.hashCode()
+        result = ELEMENT_HASH_MULTIPLIER * result + speed.numericHash()
+        return ELEMENT_HASH_MULTIPLIER * result + maxTravelPx.numericHash()
     }
 }
 

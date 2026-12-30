@@ -117,7 +117,7 @@ public class ParchmentMagneticSnapPolicy(
 
     override fun hashCode(): Int {
         var result = captureRadiusPx.hashCode()
-        result = HASH_MULTIPLIER * result + escapeVelocityPxPerSec.hashCode()
+        result = HASH_MULTIPLIER * result + escapeVelocityPxPerSec.numericHash()
         return result
     }
 

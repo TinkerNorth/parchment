@@ -86,7 +86,7 @@ public class ParchmentViewabilityEvent(
         var result = type.hashCode()
         result = HASH_MULTIPLIER * result + index
         result = HASH_MULTIPLIER * result + key.hashCode()
-        result = HASH_MULTIPLIER * result + visibleFraction.hashCode()
+        result = HASH_MULTIPLIER * result + visibleFraction.numericHash()
         result = HASH_MULTIPLIER * result + dwellMillis.hashCode()
         return result
     }
