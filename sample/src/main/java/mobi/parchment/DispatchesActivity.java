@@ -4,35 +4,29 @@
 package mobi.parchment;
 
 import android.app.ActionBar;
-import android.app.Activity;
-import android.content.Context;
-import android.content.res.Resources;
 import android.database.DataSetObserver;
 import android.os.Bundle;
-import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
-import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import com.bumptech.glide.Glide;
+import androidx.annotation.StringRes;
 import java.util.ArrayList;
-import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
 import mobi.parchment.generated.DispatchReportFactory;
+import mobi.parchment.host.BaseSampleActivity;
 import mobi.parchment.sample.R;
-import mobi.parchment.widget.adapterview.AsyncListAdapter;
-import mobi.parchment.widget.adapterview.AsyncPoolWarmer;
+import mobi.parchment.ui.feature.dispatches.DispatchReportsAdapter;
 import mobi.parchment.widget.adapterview.OnPrependAnchorListener;
 import mobi.parchment.widget.adapterview.PrependAnchorPolicy;
-import mobi.parchment.widget.adapterview.TypedViewFactory;
 import mobi.parchment.widget.adapterview.listview.ListView;
 
-public final class DispatchesActivity extends Activity implements View.OnClickListener {
+public final class DispatchesActivity extends BaseSampleActivity implements View.OnClickListener {
     private static final int PAGE_SIZE = 10;
     private static final int FIRST_REPORT = 21;
     private static final int LAST_REPORT = 40;
@@ -46,9 +40,9 @@ public final class DispatchesActivity extends Activity implements View.OnClickLi
     private final ExecutorService mWorker = Executors.newSingleThreadExecutor();
     private final Publication mPublication = new Publication(this);
     private final PrependAnchorCallback mPrependAnchorCallback = new PrependAnchorCallback(this);
-    private ListView<Reports> mFeed;
+    private ListView<DispatchReportsAdapter> mFeed;
     private View mLatest;
-    private AsyncPoolWarmer mAsyncWarmer;
+    @Nullable private Button mTvAnchor;
     private AdpfWorkloadHintSink mAdpfSink;
     private PrependAnchorPolicy mAnchorPolicy = PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR;
     private int mFirst;
@@ -60,10 +54,6 @@ public final class DispatchesActivity extends Activity implements View.OnClickLi
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_dispatches);
-        final ActionBar bar = getActionBar();
-        if (bar != null) {
-            bar.setDisplayHomeAsUpEnabled(true);
-        }
         mFirst = state == null ? FIRST_REPORT : state.getInt(STATE_FIRST, FIRST_REPORT);
         mLast = state == null ? LAST_REPORT : state.getInt(STATE_LAST, LAST_REPORT);
         mAnchorPolicy =
@@ -74,7 +64,15 @@ public final class DispatchesActivity extends Activity implements View.OnClickLi
         mLatest.setOnClickListener(this);
         findViewById(R.id.dispatches_older).setOnClickListener(this);
         findViewById(R.id.dispatches_receive).setOnClickListener(this);
-        mFeed.setAdapter(new Reports(mWorker, getResources(), DispatchReportFactory.INSTANCE));
+        if (isTv()) {
+            mTvAnchor = findViewById(R.id.dispatches_tv_anchor);
+            mTvAnchor.setText(anchorActionTitle());
+            mTvAnchor.setOnClickListener(this);
+            mTvAnchor.setVisibility(View.VISIBLE);
+        }
+        mFeed.setAdapter(
+                new DispatchReportsAdapter(
+                        mWorker, getResources(), DispatchReportFactory.INSTANCE));
         mFeed.setFollowTailThreshold(
                 getResources().getDimensionPixelSize(R.dimen.dispatches_follow_distance));
         mFeed.setPrependAnchorPolicy(mAnchorPolicy);
@@ -84,13 +82,11 @@ public final class DispatchesActivity extends Activity implements View.OnClickLi
         mFeed.setTouchPredictionEnabled(true);
         mAdpfSink = AdpfWorkloadHintSink.create();
         mFeed.setWorkloadHintSink(mAdpfSink);
-        mAsyncWarmer = new AsyncPoolWarmer(this);
-        mAsyncWarmer.warm(mFeed, DispatchReportFactory.INSTANCE, 0, WARM_ROW_COUNT);
+        poolWarmer().warm(mFeed, DispatchReportFactory.INSTANCE, 0, WARM_ROW_COUNT);
         mFeed.getAdapter().registerDataSetObserver(mPublication);
         if (mLastPrependedCount > 0) {
             showPrependedSubtitle(mLastPrependedCount);
         }
-        TvMode.applyOverscanToActivityRoot(this);
         publish();
     }
 
@@ -101,6 +97,10 @@ public final class DispatchesActivity extends Activity implements View.OnClickLi
         }
         if (button == mLatest) {
             mFeed.scrollToPosition(mFeed.getCount() - 1);
+            return;
+        }
+        if (button == mTvAnchor) {
+            toggleAnchorPolicy();
             return;
         }
         if (button.getId() == R.id.dispatches_older) {
@@ -133,27 +133,7 @@ public final class DispatchesActivity extends Activity implements View.OnClickLi
     }
 
     @Override
-    public void onTrimMemory(final int level) {
-        super.onTrimMemory(level);
-        Glide.get(this).trimMemory(level);
-        if (level >= TRIM_MEMORY_UI_HIDDEN && mAsyncWarmer != null) {
-            mAsyncWarmer.close();
-            mAsyncWarmer = null;
-        }
-    }
-
-    @Override
-    public void onLowMemory() {
-        super.onLowMemory();
-        Glide.get(this).clearMemory();
-    }
-
-    @Override
     protected void onDestroy() {
-        if (mAsyncWarmer != null) {
-            mAsyncWarmer.close();
-            mAsyncWarmer = null;
-        }
         if (mFeed != null) {
             mFeed.setOnPrependAnchorListener(null);
             mFeed.setWorkloadHintSink(null);
@@ -186,15 +166,11 @@ public final class DispatchesActivity extends Activity implements View.OnClickLi
     @Override
     public boolean onOptionsItemSelected(final MenuItem item) {
         if (item.getItemId() == R.id.dispatches_anchor_mode) {
-            mAnchorPolicy =
-                    mAnchorPolicy == PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR
-                            ? PrependAnchorPolicy.PIN_TOP_IF_AT_TOP
-                            : PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR;
-            mFeed.setPrependAnchorPolicy(mAnchorPolicy);
+            toggleAnchorPolicy();
             updateAnchorMenuItem(item);
             return true;
         }
-        return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
+        return super.onOptionsItemSelected(item);
     }
 
     int lastPrependedCount() {
@@ -222,25 +198,46 @@ public final class DispatchesActivity extends Activity implements View.OnClickLi
     }
 
     private void showPrependedSubtitle(final int prependedCount) {
+        final String subtitle =
+                getResources()
+                        .getQuantityString(
+                                R.plurals.dispatches_prepended_subtitle,
+                                prependedCount,
+                                prependedCount);
+        if (isTv()) {
+            final TextView status = findViewById(R.id.dispatches_tv_prepended);
+            status.setText(subtitle);
+            status.setVisibility(View.VISIBLE);
+            return;
+        }
         final ActionBar bar = getActionBar();
         if (bar != null) {
-            bar.setSubtitle(
-                    getResources()
-                            .getQuantityString(
-                                    R.plurals.dispatches_prepended_subtitle,
-                                    prependedCount,
-                                    prependedCount));
+            bar.setSubtitle(subtitle);
         }
     }
 
-    private void updateAnchorMenuItem(final MenuItem item) {
-        if (item == null) {
-            return;
-        }
-        item.setTitle(
+    private void toggleAnchorPolicy() {
+        mAnchorPolicy =
                 mAnchorPolicy == PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR
-                        ? R.string.dispatches_anchor_pin_top
-                        : R.string.dispatches_anchor_maintain);
+                        ? PrependAnchorPolicy.PIN_TOP_IF_AT_TOP
+                        : PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR;
+        mFeed.setPrependAnchorPolicy(mAnchorPolicy);
+        if (mTvAnchor != null) {
+            mTvAnchor.setText(anchorActionTitle());
+        }
+    }
+
+    @StringRes
+    private int anchorActionTitle() {
+        return mAnchorPolicy == PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR
+                ? R.string.dispatches_anchor_pin_top
+                : R.string.dispatches_anchor_maintain;
+    }
+
+    private void updateAnchorMenuItem(final MenuItem item) {
+        if (item != null) {
+            item.setTitle(anchorActionTitle());
+        }
     }
 
     private static PrependAnchorPolicy parseAnchorPolicy(final String saved) {
@@ -273,60 +270,6 @@ public final class DispatchesActivity extends Activity implements View.OnClickLi
         @Override
         public void onItemsPrepended(final int prependedCount, final int firstNewItemPosition) {
             mActivity.onItemsPrepended(prependedCount, firstNewItemPosition);
-        }
-    }
-
-    static final class Reports extends AsyncListAdapter<Integer> implements TypedViewFactory {
-        private final String[] mPlaces;
-        private final String[] mReports;
-        @Nullable private final TypedViewFactory mViewFactory;
-
-        Reports(
-                final Executor worker,
-                final Resources resources,
-                @Nullable final TypedViewFactory viewFactory) {
-            super(worker);
-            mPlaces = resources.getStringArray(R.array.atlas_places);
-            mReports = resources.getStringArray(R.array.dispatches_reports);
-            mViewFactory = viewFactory;
-        }
-
-        @Override
-        protected long getStableId(final Integer id) {
-            return id;
-        }
-
-        @Override
-        protected boolean areContentsTheSame(final Integer previous, final Integer next) {
-            return previous.equals(next);
-        }
-
-        @Override
-        @NonNull
-        public View createView(
-                @NonNull final Context context, final ViewGroup parent, final int viewType) {
-            if (viewType != 0) {
-                throw new IllegalArgumentException("Unsupported viewType: " + viewType);
-            }
-            if (mViewFactory != null) {
-                return mViewFactory.createView(context, parent, viewType);
-            }
-            return LayoutInflater.from(context).inflate(R.layout.dispatch_report, parent, false);
-        }
-
-        @Override
-        public View getView(final int position, final View convert, final ViewGroup parent) {
-            final View row = convert == null ? createView(parent.getContext(), parent, 0) : convert;
-            final int id = getItem(position);
-            final int scene = (id - 1) % mPlaces.length;
-            final String station =
-                    parent.getResources()
-                            .getString(R.string.dispatches_station, id, mPlaces[scene]);
-            row.<CoastImage>findViewById(R.id.dispatches_photo).showScene(scene, 0);
-            row.<TextView>findViewById(R.id.dispatches_station).setText(station);
-            row.<TextView>findViewById(R.id.dispatches_report)
-                    .setText(mReports[(id - 1) % mReports.length]);
-            return row;
         }
     }
 }

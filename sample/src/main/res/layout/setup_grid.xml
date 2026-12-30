@@ -23,7 +23,7 @@
         android:layout_height="wrap_content"
         android:text="@string/configure_adaptive" />
 
-    <mobi.parchment.AdaptiveChoices
+    <mobi.parchment.ui.widget.AdaptiveChoices
         android:id="@+id/playground_views_per_cell"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -49,7 +49,7 @@
             android:layout_height="wrap_content"
             android:text="@string/playground_views_per_cell_four"
             style="@style/SetupChoice" />
-    </mobi.parchment.AdaptiveChoices>
+    </mobi.parchment.ui.widget.AdaptiveChoices>
 
     <TextView
         android:id="@+id/playground_count_hint"
@@ -64,7 +64,7 @@
         android:layout_height="wrap_content"
         android:text="@string/playground_gravity" />
 
-    <mobi.parchment.AdaptiveChoices
+    <mobi.parchment.ui.widget.AdaptiveChoices
         android:id="@+id/playground_gravity"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -97,7 +97,7 @@
             android:layout_height="wrap_content"
             android:text="@string/playground_gravity_right"
             style="@style/SetupChoice" />
-    </mobi.parchment.AdaptiveChoices>
+    </mobi.parchment.ui.widget.AdaptiveChoices>
 
     <TextView
         android:id="@+id/playground_gravity_hint"

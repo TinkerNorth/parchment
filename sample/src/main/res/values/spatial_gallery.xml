@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="spatial_badge_like_ink">#A3BE8C</color>
-    <color name="spatial_badge_nope_ink">#E06C75</color>
-    <color name="spatial_badge_super_ink">#88C0D0</color>
+    <color name="spatial_badge_like_ink">@color/coastal_like_ink</color>
+    <color name="spatial_badge_nope_ink">@color/coastal_nope_ink</color>
+    <color name="spatial_badge_super_ink">@color/coastal_super_ink</color>
 
     <string name="spatial_gallery_title">Spatial 3D gallery</string>
     <string name="spatial_gallery_description">Explore twelve coastal folio plates across Cover Flow 3D, Cylindrical Wheel, Card Cube, Book Flip, Accordion, Helix, and Card Deck.</string>

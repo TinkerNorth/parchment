@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import androidx.test.core.app.ApplicationProvider;
 import java.util.Arrays;
+import mobi.parchment.data.ArtworkSource;
 import mobi.parchment.sample.BuildConfig;
 import mobi.parchment.sample.R;
 import org.junit.Test;

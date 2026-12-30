@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mobi.parchment.ui.widget.TvControllerHintBar xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@id/tv_hint_bar"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/tv_hint_bar_background"
+    android:elevation="4dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="16dp"
+    android:paddingTop="4dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="4dp">
+
+    <TextView
+        android:id="@id/tv_hint_text"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="12dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:fontFamily="monospace"
+        android:maxLines="1"
+        android:textColor="@color/suite_muted"
+        android:textSize="14sp" />
+
+    <Button
+        android:id="@id/tv_sound_toggle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@drawable/suite_card"
+        android:contentDescription="@string/tv_sound_toggle_action"
+        android:focusable="true"
+        android:minHeight="36dp"
+        android:paddingStart="12dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="4dp"
+        android:textAllCaps="false"
+        android:textSize="14sp" />
+</mobi.parchment.ui.widget.TvControllerHintBar>

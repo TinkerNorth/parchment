@@ -3,31 +3,22 @@
 
 package mobi.parchment;
 
-import android.app.ActionBar;
-import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.MenuItem;
 import android.view.View;
 import android.widget.Spinner;
 import android.widget.TextView;
+import mobi.parchment.domain.load.CollectionLoadMachine;
+import mobi.parchment.domain.load.CollectionLoadMachine.Response;
+import mobi.parchment.domain.load.CollectionLoadMachine.Status;
+import mobi.parchment.host.BaseSampleActivity;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.widget.CoastAdapter;
 import mobi.parchment.widget.adapterview.listview.ListView;
 
-public final class CollectionLoadStatesActivity extends Activity implements View.OnClickListener {
-    private enum Status {
-        READY,
-        LOADING,
-        FAILED
-    }
-
-    private enum Response {
-        PRINTS,
-        EMPTY,
-        FAIL_ONCE
-    }
-
+public final class CollectionLoadStatesActivity extends BaseSampleActivity
+        implements View.OnClickListener {
     private static final String STATUS = "status";
     private static final String RESPONSE = "response";
     private static final String ATTEMPT = "attempt";
@@ -36,9 +27,7 @@ public final class CollectionLoadStatesActivity extends Activity implements View
 
     private final Handler mMain = new Handler(Looper.getMainLooper());
     private final CompleteRequest mComplete = new CompleteRequest(this);
-    private Status mStatus = Status.READY;
-    private Response mResponse = Response.PRINTS;
-    private int mAttempt;
+    private CollectionLoadMachine mLoad;
     private ListView<CoastAdapter> mList;
     private TextView mEmpty;
     private TextView mBanner;
@@ -51,10 +40,6 @@ public final class CollectionLoadStatesActivity extends Activity implements View
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_collection_load_states);
-        final ActionBar actionBar = getActionBar();
-        if (actionBar != null) {
-            actionBar.setDisplayHomeAsUpEnabled(true);
-        }
         mList = findViewById(R.id.parchment_view);
         mEmpty = findViewById(R.id.load_empty_status);
         mBanner = findViewById(R.id.load_banner);
@@ -65,39 +50,43 @@ public final class CollectionLoadStatesActivity extends Activity implements View
         mList.setEmptyView(mEmpty);
         mRequest.setOnClickListener(this);
         mRetry.setOnClickListener(this);
-        if (state != null) {
-            mStatus = Status.valueOf(state.getString(STATUS, Status.READY.name()));
-            mResponse = Response.valueOf(state.getString(RESPONSE, Response.PRINTS.name()));
-            mAttempt = state.getInt(ATTEMPT);
-            showPrints(state.getBoolean(HAS_PRINTS));
-        }
+        mLoad = restoreLoad(state);
+        showPrints(mLoad.hasPrints());
         render();
-        TvMode.applyOverscanToActivityRoot(this);
-        if (mStatus == Status.LOADING) mMain.postDelayed(mComplete, SIMULATED_DELAY_MS);
+        if (mLoad.status() == Status.LOADING) {
+            mMain.postDelayed(mComplete, SIMULATED_DELAY_MS);
+        }
+    }
+
+    private static CollectionLoadMachine restoreLoad(final Bundle state) {
+        if (state == null) {
+            return new CollectionLoadMachine();
+        }
+        final Status status = Status.valueOf(state.getString(STATUS, Status.READY.name()));
+        final Response response =
+                Response.valueOf(state.getString(RESPONSE, Response.PRINTS.name()));
+        return new CollectionLoadMachine(
+                status, response, state.getInt(ATTEMPT), state.getBoolean(HAS_PRINTS));
     }
 
     @Override
     public void onClick(final View view) {
-        if (mStatus == Status.LOADING) return;
+        final boolean requested;
         if (view == mRequest) {
-            mResponse = Response.values()[mChoices.getSelectedItemPosition()];
-            mAttempt = 0;
-        } else if (mStatus != Status.FAILED) {
-            return;
+            final int choice = mChoices.getSelectedItemPosition();
+            requested = mLoad.request(Response.values()[choice]);
+        } else {
+            requested = mLoad.retry();
         }
-        mAttempt++;
-        mStatus = Status.LOADING;
-        render();
-        mMain.postDelayed(mComplete, SIMULATED_DELAY_MS);
+        if (requested) {
+            render();
+            mMain.postDelayed(mComplete, SIMULATED_DELAY_MS);
+        }
     }
 
     private void complete() {
-        if (mResponse == Response.FAIL_ONCE && mAttempt == 1) {
-            mStatus = Status.FAILED;
-        } else {
-            mStatus = Status.READY;
-            showPrints(mResponse != Response.EMPTY);
-        }
+        mLoad.complete();
+        showPrints(mLoad.hasPrints());
         render();
     }
 
@@ -111,9 +100,9 @@ public final class CollectionLoadStatesActivity extends Activity implements View
     }
 
     private void render() {
-        final boolean loading = mStatus == Status.LOADING;
-        final boolean failed = mStatus == Status.FAILED;
-        final boolean hasPrints = mList.getCount() > 0;
+        final boolean loading = mLoad.status() == Status.LOADING;
+        final boolean failed = mLoad.status() == Status.FAILED;
+        final boolean hasPrints = mLoad.hasPrints();
         mRequest.setEnabled(!loading);
         mChoices.setEnabled(!loading);
         mRetry.setVisibility(failed ? View.VISIBLE : View.GONE);
@@ -133,21 +122,16 @@ public final class CollectionLoadStatesActivity extends Activity implements View
     @Override
     protected void onSaveInstanceState(final Bundle state) {
         super.onSaveInstanceState(state);
-        state.putString(STATUS, mStatus.name());
-        state.putString(RESPONSE, mResponse.name());
-        state.putInt(ATTEMPT, mAttempt);
-        state.putBoolean(HAS_PRINTS, mList.getCount() > 0);
+        state.putString(STATUS, mLoad.status().name());
+        state.putString(RESPONSE, mLoad.response().name());
+        state.putInt(ATTEMPT, mLoad.attempt());
+        state.putBoolean(HAS_PRINTS, mLoad.hasPrints());
     }
 
     @Override
     protected void onDestroy() {
         mMain.removeCallbacks(mComplete);
         super.onDestroy();
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(final MenuItem item) {
-        return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
     }
 
     private static final class CompleteRequest implements Runnable {

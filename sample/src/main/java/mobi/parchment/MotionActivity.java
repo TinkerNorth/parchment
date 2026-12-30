@@ -3,11 +3,8 @@
 
 package mobi.parchment;
 
-import android.app.ActionBar;
-import android.app.Activity;
 import android.content.res.Resources;
 import android.os.Bundle;
-import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewTreeObserver;
@@ -17,15 +14,18 @@ import android.widget.RadioGroup;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
+import mobi.parchment.host.BaseSampleActivity;
+import mobi.parchment.host.PreDrawTelemetryThrottle;
 import mobi.parchment.recyclerview.AndroidXNestedFling;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.widget.CoastAdapter;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.OnScrollListener;
 import mobi.parchment.widget.adapterview.ScrollState;
 import mobi.parchment.widget.adapterview.WorkloadHintSink;
 import mobi.parchment.widget.adapterview.gridview.GridView;
 
-public final class MotionActivity extends Activity
+public final class MotionActivity extends BaseSampleActivity
         implements RadioGroup.OnCheckedChangeListener,
                 CompoundButton.OnCheckedChangeListener,
                 View.OnClickListener,
@@ -52,18 +52,13 @@ public final class MotionActivity extends Activity
     private int mAdpfBurstCount;
     private int mAdpfAcceptedBase;
     private WorkloadHintSink.Reason mLastAdpfReason;
-    private boolean mAdpfStatusPending;
     private final WorkloadHintSink mAdpfTelemetrySink = new AdpfTelemetrySink(this);
-    private final Runnable mAdpfStatusRunnable = new AdpfStatusRunnable(this);
+    private final PreDrawTelemetryThrottle mAdpfStatusRunnable = new AdpfStatusRunnable(this);
 
     @Override
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_motion);
-        final ActionBar actionBar = getActionBar();
-        if (actionBar != null) {
-            actionBar.setDisplayHomeAsUpEnabled(true);
-        }
         if (state != null) {
             final float savedPeak = state.getFloat(STATE_PEAK_PREDICTION_PX, 0f);
             mPeakPredictionPx = Float.isFinite(savedPeak) && savedPeak > 0f ? savedPeak : 0f;
@@ -96,7 +91,6 @@ public final class MotionActivity extends Activity
         } else {
             renderAdpfStatus();
         }
-        TvMode.applyOverscanToActivityRoot(this);
     }
 
     @Override
@@ -141,11 +135,6 @@ public final class MotionActivity extends Activity
             }
         }
         super.onDestroy();
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(final MenuItem item) {
-        return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
     }
 
     @Override
@@ -302,28 +291,20 @@ public final class MotionActivity extends Activity
     }
 
     private void scheduleAdpfStatusUpdate() {
-        if (mAdpfStatus == null || mAdpfStatusPending) {
-            return;
-        }
-        mAdpfStatusPending = true;
-        if (!mAdpfStatus.post(mAdpfStatusRunnable)) {
-            mAdpfStatusPending = false;
+        if (mAdpfStatus != null) {
+            mAdpfStatusRunnable.schedule(mAdpfStatus, false);
         }
     }
 
     boolean isAdpfStatusPending() {
-        return mAdpfStatusPending;
+        return mAdpfStatusRunnable.isPending();
     }
 
     private void cancelPendingAdpfStatus() {
-        mAdpfStatusPending = false;
-        if (mAdpfStatus != null) {
-            mAdpfStatus.removeCallbacks(mAdpfStatusRunnable);
-        }
+        mAdpfStatusRunnable.cancel();
     }
 
     void runPendingAdpfStatus() {
-        mAdpfStatusPending = false;
         if (isFinishing() || isDestroyed()) {
             return;
         }
@@ -384,7 +365,7 @@ public final class MotionActivity extends Activity
         }
     }
 
-    private static final class AdpfStatusRunnable implements Runnable {
+    private static final class AdpfStatusRunnable extends PreDrawTelemetryThrottle {
         private final MotionActivity mActivity;
 
         AdpfStatusRunnable(final MotionActivity activity) {
@@ -392,7 +373,7 @@ public final class MotionActivity extends Activity
         }
 
         @Override
-        public void run() {
+        protected void render(final boolean force) {
             mActivity.runPendingAdpfStatus();
         }
     }

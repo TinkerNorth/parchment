@@ -12,7 +12,7 @@
         android:text="@string/coastal_note"
         android:labelFor="@+id/field_note_text" />
 
-    <mobi.parchment.FieldNoteEditor
+    <mobi.parchment.ui.feature.demo.FieldNoteEditor
         android:id="@id/field_note_text"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

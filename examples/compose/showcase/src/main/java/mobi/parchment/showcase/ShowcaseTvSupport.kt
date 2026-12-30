@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 internal const val TV_OVERSCAN_HORIZONTAL_DP: Int = 48
 internal const val TV_OVERSCAN_VERTICAL_DP: Int = 27
@@ -95,6 +96,15 @@ internal data class ShowcaseTvConfig(
                 overscanVerticalDp = TV_OVERSCAN_VERTICAL_DP,
                 textScale = TV_TEXT_SCALE,
             )
+
+        fun television(context: Context): ShowcaseTvConfig {
+            val resources = context.resources
+            val density = resources.displayMetrics.density
+            return Tv.copy(
+                overscanHorizontalDp = (resources.getDimension(R.dimen.coastal_tv_overscan_h) / density).roundToInt(),
+                overscanVerticalDp = (resources.getDimension(R.dimen.coastal_tv_overscan_v) / density).roundToInt(),
+            )
+        }
     }
 }
 
@@ -175,12 +185,12 @@ internal fun resolveShowcaseTvConfig(
     tvModeOverride: Boolean? = null,
 ): ShowcaseTvConfig {
     if (tvModeOverride != null) {
-        return if (tvModeOverride) ShowcaseTvConfig.Tv else ShowcaseTvConfig.Phone
+        return if (tvModeOverride) ShowcaseTvConfig.television(context) else ShowcaseTvConfig.Phone
     }
     val uiModeType = context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
     val isTelevisionUi = uiModeType == Configuration.UI_MODE_TYPE_TELEVISION
     val hasLeanback = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-    return if (isTelevisionUi || hasLeanback) ShowcaseTvConfig.Tv else ShowcaseTvConfig.Phone
+    return if (isTelevisionUi || hasLeanback) ShowcaseTvConfig.television(context) else ShowcaseTvConfig.Phone
 }
 
 @Immutable

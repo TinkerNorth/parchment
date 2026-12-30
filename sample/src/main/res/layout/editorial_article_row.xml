@@ -9,7 +9,7 @@
     android:orientation="horizontal"
     android:padding="@dimen/suite_space_sm">
 
-    <mobi.parchment.CoastImage
+    <mobi.parchment.ui.widget.CoastImage
         android:id="@+id/editorial_article_art"
         android:layout_width="56dp"
         android:layout_height="56dp"

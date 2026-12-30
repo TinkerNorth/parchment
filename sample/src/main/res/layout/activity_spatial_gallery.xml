@@ -4,7 +4,6 @@
     android:id="@+id/spatial_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true"
     android:orientation="vertical">
 
     <TextView
@@ -151,6 +150,7 @@
                 android:alpha="0"
                 android:rotation="-12"
                 android:text="@string/spatial_badge_like"
+                android:backgroundTint="@color/coastal_like_surface"
                 android:textColor="@color/spatial_badge_like_ink"
                 tools:ignore="RtlHardcoded" />
 
@@ -161,6 +161,7 @@
                 android:alpha="0"
                 android:rotation="12"
                 android:text="@string/spatial_badge_nope"
+                android:backgroundTint="@color/coastal_nope_surface"
                 android:textColor="@color/spatial_badge_nope_ink"
                 tools:ignore="RtlHardcoded" />
 
@@ -170,6 +171,7 @@
                 android:layout_gravity="bottom|center_horizontal"
                 android:alpha="0"
                 android:text="@string/spatial_badge_super"
+                android:backgroundTint="@color/coastal_super_surface"
                 android:textColor="@color/spatial_badge_super_ink" />
         </FrameLayout>
 

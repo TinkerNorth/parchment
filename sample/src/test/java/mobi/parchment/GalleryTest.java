@@ -28,10 +28,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import mobi.parchment.data.AtlasWalk;
+import mobi.parchment.data.Guide;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.data.Topic;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.playground.PlaygroundOptions;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.sample.BuildConfig;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.widget.CoastImage;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -354,7 +360,8 @@ public final class GalleryTest {
     public void guideWithCommitRevisionPinsLinksAndShowsShortCommitLabel() {
         final Application application = RuntimeEnvironment.getApplication();
         final Intent request =
-                GuideActivity.intentFor(application, Guide.COMPOSE, SAMPLE_COMMIT_REVISION);
+                SampleNavigator.intent(application, SampleDestination.guide(Guide.COMPOSE))
+                        .putExtra("revision", SAMPLE_COMMIT_REVISION);
         final GuideActivity page =
                 Robolectric.buildActivity(GuideActivity.class, request).setup().get();
         final TextView device = page.findViewById(R.id.guide_device);
@@ -379,7 +386,8 @@ public final class GalleryTest {
     public void guideWithReleaseTagPinsLinksAndShowsFullReleaseTag() {
         final Application application = RuntimeEnvironment.getApplication();
         final Intent request =
-                GuideActivity.intentFor(application, Guide.PAGING, SAMPLE_RELEASE_TAG);
+                SampleNavigator.intent(application, SampleDestination.guide(Guide.PAGING))
+                        .putExtra("revision", SAMPLE_RELEASE_TAG);
         final GuideActivity page =
                 Robolectric.buildActivity(GuideActivity.class, request).setup().get();
         final TextView device = page.findViewById(R.id.guide_device);
@@ -399,7 +407,9 @@ public final class GalleryTest {
     @Test
     public void guideWithEmptyOrInvalidRevisionHidesRepositoryLinkAndShowsLocalCaption() {
         final Application application = RuntimeEnvironment.getApplication();
-        final Intent emptyRequest = GuideActivity.intentFor(application, Guide.FRAGMENTS, "");
+        final Intent emptyRequest =
+                SampleNavigator.intent(application, SampleDestination.guide(Guide.FRAGMENTS))
+                        .putExtra("revision", "");
         final GuideActivity localPage =
                 Robolectric.buildActivity(GuideActivity.class, emptyRequest).setup().get();
         final TextView device = localPage.findViewById(R.id.guide_device);
@@ -417,7 +427,9 @@ public final class GalleryTest {
 
         assertThat(GuideActivity.formatRevisionLabel(null)).isEmpty();
         assertThat(GuideActivity.resolveRevision(null)).isEmpty();
-        final Intent nullRevisionRequest = GuideActivity.intentFor(application, Guide.BUILD, null);
+        final Intent nullRevisionRequest =
+                SampleNavigator.intent(application, SampleDestination.guide(Guide.BUILD))
+                        .putExtra("revision", (String) null);
         assertThat(GuideActivity.resolveRevision(nullRevisionRequest)).isEmpty();
 
         final String[] rejectedRevisions = {
@@ -433,12 +445,15 @@ public final class GalleryTest {
         };
         for (final String rejectedRevision : rejectedRevisions) {
             final Intent rejectedRequest =
-                    GuideActivity.intentFor(application, Guide.BUILD, rejectedRevision);
+                    SampleNavigator.intent(application, SampleDestination.guide(Guide.BUILD))
+                            .putExtra("revision", rejectedRevision);
             assertThat(GuideActivity.resolveRevision(rejectedRequest))
                     .as("Rejected revision %s", rejectedRevision)
                     .isEmpty();
         }
-        final Intent branchRequest = GuideActivity.intentFor(application, Guide.BUILD, "main");
+        final Intent branchRequest =
+                SampleNavigator.intent(application, SampleDestination.guide(Guide.BUILD))
+                        .putExtra("revision", "main");
         final GuideActivity sanitizedPage =
                 Robolectric.buildActivity(GuideActivity.class, branchRequest).setup().get();
         assertThat(sanitizedPage.findViewById(R.id.guide_open).isShown()).isFalse();
@@ -483,7 +498,8 @@ public final class GalleryTest {
     public void guideActivityOnlyFinishesOnUpNavigation() {
         final Application application = RuntimeEnvironment.getApplication();
         final Intent request =
-                GuideActivity.intentFor(application, Guide.TESTS, SAMPLE_RELEASE_TAG);
+                SampleNavigator.intent(application, SampleDestination.guide(Guide.TESTS))
+                        .putExtra("revision", SAMPLE_RELEASE_TAG);
         final GuideActivity page =
                 Robolectric.buildActivity(GuideActivity.class, request).setup().get();
         final RoboMenuItem otherAction = new RoboMenuItem(android.R.id.copy);
@@ -526,7 +542,9 @@ public final class GalleryTest {
     private static void assertOfflineFallbackSurvivesRotation(
             final Guide guide, final String revision) {
         final Application application = RuntimeEnvironment.getApplication();
-        final Intent request = GuideActivity.intentFor(application, guide, revision);
+        final Intent request =
+                SampleNavigator.intent(application, SampleDestination.guide(guide))
+                        .putExtra("revision", revision);
         final ActivityController<GuideActivity> controller =
                 Robolectric.buildActivity(GuideActivity.class, request).setup();
         controller.recreate();

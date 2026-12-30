@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.playground.PlaygroundXml;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.playground.PlaygroundForm;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import org.junit.Test;
 import org.junit.runner.RunWith;

@@ -13,8 +13,8 @@
     </issue>
     <!-- These adapter-only pages receive their collection and atlas when the recycler creates them. -->
     <issue id="ViewConstructor">
-        <ignore path="src/main/java/mobi/parchment/AtlasCaption.java" />
-        <ignore path="src/main/java/mobi/parchment/AtlasPrint.java" />
+        <ignore path="src/main/java/mobi/parchment/ui/feature/atlas/AtlasCaption.java" />
+        <ignore path="src/main/java/mobi/parchment/ui/feature/atlas/AtlasPrint.java" />
     </issue>
     <!-- Debug-only layout-compiler Robolectric parity fixture deliberately exercises non-FrameLayout
          API 23+ foreground guards, API 21-compatible EditText without API 26 autofill attrs, and

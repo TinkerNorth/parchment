@@ -3,36 +3,41 @@
 
 package mobi.parchment;
 
-import android.app.Activity;
-import android.content.Intent;
 import android.os.Bundle;
-import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import mobi.parchment.data.AtlasWalk;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.data.Topic;
+import mobi.parchment.host.BaseSampleActivity;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.home.MenuCard;
+import mobi.parchment.ui.feature.home.TvBrowseHome;
+import mobi.parchment.ui.widget.CoastImage;
 
-public final class MenuActivity extends Activity {
+public final class MenuActivity extends BaseSampleActivity {
     @Nullable private TvBrowseHome mTvHome;
 
     @Override
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
-        if (TvMode.isTelevision(this)) {
+        if (isTv()) {
+            setContentView(R.layout.activity_menu_tv);
+            setTvHint(R.string.tv_hint_home);
             mTvHome = new TvBrowseHome(this, state);
+            managePool(mTvHome.cardPool());
             return;
         }
         setContentView(R.layout.activity_menu);
-        findViewById(R.id.menu_search)
-                .setOnClickListener(new MenuCard(new Intent(this, CatalogActivity.class)));
+        findViewById(R.id.menu_search).setOnClickListener(new MenuCard(SampleDestination.CATALOG));
         final View atlas = findViewById(R.id.open_atlas);
         atlas.setClipToOutline(true);
-        atlas.setOnClickListener(
-                new MenuCard(ParallaxGalleryActivity.intentFor(this, AtlasWalk.PASSAGE)));
+        atlas.setOnClickListener(new MenuCard(SampleDestination.atlas(AtlasWalk.PASSAGE)));
         this.<CoastImage>findViewById(R.id.menu_gallery_print).showTop(R.drawable.atlas_light);
         feature(
                 R.id.open_carousel,
@@ -55,14 +60,14 @@ public final class MenuActivity extends Activity {
                     topic.mTitle,
                     topic.mDetail,
                     topic.mIcon,
-                    CatalogActivity.intentFor(this, topic));
+                    SampleDestination.catalog(topic));
         }
         MenuCard.add(
                         items,
                         R.string.menu_custom_setup,
                         R.string.menu_custom_description,
                         R.drawable.menu_customize,
-                        PlaygroundActivity.intentFor(this))
+                        SampleDestination.PLAYGROUND)
                 .setId(R.id.open_custom);
 
         MenuCard.heading(flagships.findViewById(R.id.menu_flagships_heading));
@@ -72,46 +77,22 @@ public final class MenuActivity extends Activity {
                 R.string.spatial_gallery_title,
                 R.string.spatial_gallery_description,
                 R.drawable.atlas_stacks,
-                new Intent(this, SpatialGalleryActivity.class));
+                SampleDestination.SPATIAL);
         addFlagship(
                 flagships,
                 R.id.open_editorial,
                 R.string.editorial_issue_title,
                 R.string.editorial_issue_description,
                 R.drawable.atlas_light,
-                new Intent(this, EditorialIssueActivity.class));
+                SampleDestination.EDITORIAL);
         addFlagship(
                 flagships,
                 R.id.open_cinema,
                 R.string.coastal_cinema_title,
                 R.string.coastal_cinema_description,
                 R.drawable.atlas_pool,
-                new Intent(this, CoastalCinemaActivity.class));
+                SampleDestination.CINEMA);
         items.addView(flagships);
-    }
-
-    @Override
-    protected void onStart() {
-        super.onStart();
-        if (mTvHome != null) {
-            mTvHome.onStart();
-        }
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (mTvHome != null) {
-            mTvHome.onResume();
-        }
-    }
-
-    @Override
-    protected void onStop() {
-        if (mTvHome != null) {
-            mTvHome.onStop();
-        }
-        super.onStop();
     }
 
     @Override
@@ -123,36 +104,12 @@ public final class MenuActivity extends Activity {
     }
 
     @Override
-    public void onTrimMemory(final int level) {
-        super.onTrimMemory(level);
-        if (mTvHome != null) {
-            mTvHome.onTrimMemory(level);
-        }
-    }
-
-    @Override
-    public void onLowMemory() {
-        super.onLowMemory();
-        if (mTvHome != null) {
-            mTvHome.onLowMemory();
-        }
-    }
-
-    @Override
     protected void onDestroy() {
         if (mTvHome != null) {
             mTvHome.onDestroy();
             mTvHome = null;
         }
         super.onDestroy();
-    }
-
-    @Override
-    public boolean dispatchKeyEvent(final KeyEvent event) {
-        if (mTvHome != null && mTvHome.handleKeyEvent(event)) {
-            return true;
-        }
-        return super.dispatchKeyEvent(event);
     }
 
     @Nullable
@@ -166,7 +123,7 @@ public final class MenuActivity extends Activity {
             final int title,
             final int detail,
             final int artwork,
-            final Intent intent) {
+            final SampleDestination destination) {
         final View row =
                 LayoutInflater.from(container.getContext())
                         .inflate(R.layout.flagship_card, container, false);
@@ -181,7 +138,7 @@ public final class MenuActivity extends Activity {
         row.setContentDescription(
                 getString(
                         R.string.menu_card_description, titleView.getText(), detailView.getText()));
-        row.setOnClickListener(new MenuCard(intent));
+        row.setOnClickListener(new MenuCard(destination));
         container.addView(row);
     }
 
@@ -194,7 +151,7 @@ public final class MenuActivity extends Activity {
                         R.string.menu_card_description,
                         getString(preset.getTitleResourceId()),
                         getString(preset.getDescriptionResourceId())));
-        card.setOnClickListener(new MenuCard(DemoActivity.intentFor(this, preset)));
+        card.setOnClickListener(new MenuCard(SampleDestination.demo(preset)));
         this.<CoastImage>findViewById(printId).showCentered(artwork);
     }
 }

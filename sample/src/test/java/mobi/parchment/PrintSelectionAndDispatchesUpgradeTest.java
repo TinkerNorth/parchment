@@ -7,7 +7,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.ActionBar;
+import android.graphics.Rect;
 import android.os.Looper;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -20,6 +22,8 @@ import java.util.List;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
 import mobi.parchment.generated.DispatchReportFactory;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.widget.CoastAdapter;
+import mobi.parchment.ui.widget.CoastImage;
 import mobi.parchment.widget.adapterview.DragRangeSelectController;
 import mobi.parchment.widget.adapterview.FoldHingeBounds;
 import mobi.parchment.widget.adapterview.GridPinchZoomController;
@@ -30,8 +34,10 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.fakes.RoboMenuItem;
 import org.robolectric.shadows.ShadowPausedLooper;
 
@@ -258,6 +264,7 @@ public final class PrintSelectionAndDispatchesUpgradeTest {
         try {
             ListView<?> list = awaitDispatches(screen, 21, 40);
             final DispatchesActivity activity = screen.get();
+            assertThat(activity.findViewById(R.id.dispatches_tv_anchor).isShown()).isFalse();
             assertThat(list.getPrependAnchorPolicy())
                     .isEqualTo(PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR);
             assertThat(list.isTouchPredictionEnabled()).isTrue();
@@ -279,6 +286,7 @@ public final class PrintSelectionAndDispatchesUpgradeTest {
             final ActionBar bar = activity.getActionBar();
             assertThat(bar).isNotNull();
             assertThat(bar.getSubtitle().toString()).isEqualTo("Prepended +10 above");
+            assertThat(activity.findViewById(R.id.dispatches_tv_prepended).isShown()).isFalse();
 
             assertThat(
                             activity.onOptionsItemSelected(
@@ -311,6 +319,67 @@ public final class PrintSelectionAndDispatchesUpgradeTest {
         } finally {
             screen.close();
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h540dp-land-television-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void tvDispatchesDpadToggleAndPrependCountSurviveRecreationAtDoubleFontScale() {
+        RuntimeEnvironment.setFontScale(2f);
+        try (final ActivityController<DispatchesActivity> screen =
+                Robolectric.buildActivity(DispatchesActivity.class).setup()) {
+            final ListView<?> list = awaitDispatches(screen, 21, 40);
+            final DispatchesActivity activity = screen.get();
+            final View older = activity.findViewById(R.id.dispatches_older);
+            assertThat(older.requestFocusFromTouch()).isTrue();
+            pressCenter(activity);
+            awaitDispatches(screen, 11, 40);
+            assertTvPrependCount(activity);
+            focusAndToggleAnchor(activity, R.string.dispatches_anchor_pin_top);
+            assertThat(list.getPrependAnchorPolicy())
+                    .isEqualTo(PrependAnchorPolicy.PIN_TOP_IF_AT_TOP);
+
+            screen.recreate();
+            final ListView<?> restored = awaitDispatches(screen, 11, 40);
+            assertThat(restored.getPrependAnchorPolicy())
+                    .isEqualTo(PrependAnchorPolicy.PIN_TOP_IF_AT_TOP);
+            assertTvPrependCount(screen.get());
+            focusAndToggleAnchor(screen.get(), R.string.dispatches_anchor_maintain);
+            assertThat(restored.getPrependAnchorPolicy())
+                    .isEqualTo(PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR);
+        }
+    }
+
+    private static void focusAndToggleAnchor(final DispatchesActivity activity, final int action) {
+        final View older = activity.findViewById(R.id.dispatches_older);
+        assertThat(older.requestFocusFromTouch()).isTrue();
+        final TextView anchor = activity.findViewById(R.id.dispatches_tv_anchor);
+        final View next = older.focusSearch(View.FOCUS_LEFT);
+        assertThat(next).isSameAs(anchor);
+        assertThat(next.requestFocus(View.FOCUS_LEFT)).isTrue();
+        assertThat(anchor.getText().toString()).isEqualTo(activity.getString(action));
+        assertFullyVisible(anchor);
+        pressCenter(activity);
+    }
+
+    private static void pressCenter(final DispatchesActivity activity) {
+        activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER));
+        activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER));
+        idleMain();
+    }
+
+    private static void assertTvPrependCount(final DispatchesActivity activity) {
+        final TextView count = activity.findViewById(R.id.dispatches_tv_prepended);
+        assertThat(count.getText().toString()).isEqualTo("Prepended +10 above");
+        assertFullyVisible(count);
+    }
+
+    private static void assertFullyVisible(final TextView view) {
+        final Rect visible = new Rect();
+        assertThat(view.getLocalVisibleRect(visible)).isTrue();
+        assertThat(visible).isEqualTo(new Rect(0, 0, view.getWidth(), view.getHeight()));
+        assertThat(view.getLayout().getLineEnd(view.getLineCount() - 1)).isEqualTo(view.length());
+        assertThat(view.getHeight()).isGreaterThanOrEqualTo(view.getLayout().getHeight());
     }
 
     @Test

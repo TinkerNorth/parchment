@@ -25,9 +25,12 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
 import java.time.Duration;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.playground.PlaygroundXml;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.widget.CoastImage;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -366,7 +369,8 @@ public class DemoScrollToTest {
     @Test
     public void fixedDemoCopiesItsOwnXml_evenWithCustomOptionsOnItsIntent() {
         final Context context = ApplicationProvider.getApplicationContext();
-        final Intent intent = DemoActivity.intentFor(context, Preset.viewPager);
+        final Intent intent =
+                SampleNavigator.intent(context, SampleDestination.demo(Preset.viewPager));
         intent.putExtra("options", Preset.dividers.getOptions().toBundle());
         final ActivityController<DemoActivity> controller =
                 Robolectric.buildActivity(DemoActivity.class, intent).setup();
@@ -429,7 +433,7 @@ public class DemoScrollToTest {
 
     private static ActivityController<DemoActivity> controller(final Preset preset) {
         final Context context = ApplicationProvider.getApplicationContext();
-        final Intent intent = DemoActivity.intentFor(context, preset);
+        final Intent intent = SampleNavigator.intent(context, SampleDestination.demo(preset));
         return Robolectric.buildActivity(DemoActivity.class, intent).setup();
     }
 

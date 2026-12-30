@@ -39,6 +39,8 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import mobi.parchment.generated.RecyclingCardFactory;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.recycling.TideChartsAdapter;
+import mobi.parchment.ui.widget.TideCard;
 import mobi.parchment.widget.adapterview.StagedAdapter;
 import mobi.parchment.widget.adapterview.TypedViewFactory;
 import mobi.parchment.widget.adapterview.WorkingRangeSnapshot;
@@ -193,8 +195,8 @@ public final class RecyclingTest {
 
     @Test
     public void aCompletedWorkerChartMatchesDemandAndRebindsTheExistingCard() throws Exception {
-        final ListView<RecyclingActivity.Tides> strip = charts();
-        final RecyclingActivity.Tides adapter = strip.getAdapter();
+        final ListView<TideChartsAdapter> strip = charts();
+        final TideChartsAdapter adapter = strip.getAdapter();
         final View card = adapter.getView(0, null, strip);
         final Bitmap first = chart(card);
         final TextView label = card.findViewById(R.id.recycling_label);
@@ -219,7 +221,7 @@ public final class RecyclingTest {
 
     @Test
     public void cancelledPreparationProducesNoChartAndNoPreparedBind() throws Exception {
-        final RecyclingActivity.Tides adapter = charts().getAdapter();
+        final TideChartsAdapter adapter = charts().getAdapter();
         final CancellationSignal stop = new CancellationSignal();
         stop.cancel();
         assertThat(prepare(adapter, 4, stop)).isNull();
@@ -232,8 +234,8 @@ public final class RecyclingTest {
                 Robolectric.buildActivity(RecyclingActivity.class).setup();
         shadowOf(Looper.getMainLooper()).idle();
         final RecyclingActivity screen = controller.get();
-        final ListView<RecyclingActivity.Tides> strip = screen.findViewById(R.id.parchment_view);
-        final RecyclingActivity.Tides adapter = strip.getAdapter();
+        final ListView<TideChartsAdapter> strip = screen.findViewById(R.id.parchment_view);
+        final TideChartsAdapter adapter = strip.getAdapter();
         final ExecutorService worker = (ExecutorService) adapter.getItemPreparationExecutor();
         final View firstCard = strip.getChildAt(0);
         final TextView released = screen.findViewById(R.id.recycling_released);
@@ -260,7 +262,7 @@ public final class RecyclingTest {
 
     @Test
     public void stagedAdapterContract_createsPreparesAndBindsCardsAndRejectsUnknownViewType() {
-        final ListView<RecyclingActivity.Tides> strip = charts();
+        final ListView<TideChartsAdapter> strip = charts();
         final StagedAdapter staged = strip.getAdapter();
         final int createdBefore = total(R.id.recycling_created);
         final int reusedBefore = total(R.id.recycling_reused);
@@ -290,7 +292,7 @@ public final class RecyclingTest {
     public void
             workingRangeObserver_tracksSnapshotsEnteredExitedTiersAcrossScrollAndClosesOnDestroy() {
         final RecyclingActivity screen = mController.get();
-        final ListView<RecyclingActivity.Tides> strip = charts();
+        final ListView<TideChartsAdapter> strip = charts();
 
         final WorkingRangeSnapshot initial = screen.workingRangeSnapshot();
         assertThat(initial.isEmpty()).isFalse();
@@ -347,7 +349,7 @@ public final class RecyclingTest {
     @Test
     public void flingLayerCacheDefaultsToOffWithZeroCachedLayers() {
         final RecyclingActivity screen = mController.get();
-        final ListView<RecyclingActivity.Tides> strip = charts();
+        final ListView<TideChartsAdapter> strip = charts();
         assertThat(checked(R.id.recycling_fling_layers)).isFalse();
         assertThat(strip.isFlingLayerCachingEnabled()).isFalse();
         assertThat(strip.getCachedFlingLayerCount()).isZero();
@@ -364,7 +366,7 @@ public final class RecyclingTest {
                 screen.getString(R.string.recycling_fling_layers_active, 0, 0);
 
         click(R.id.recycling_fling_layers);
-        final ListView<RecyclingActivity.Tides> strip = charts();
+        final ListView<TideChartsAdapter> strip = charts();
         markWindowVisible(strip);
         assertThat(checked(R.id.recycling_fling_layers)).isTrue();
         assertThat(checked(R.id.recycling_prefetch)).isFalse();
@@ -441,7 +443,7 @@ public final class RecyclingTest {
         final RecyclingActivity screen = controller.get();
         screen.findViewById(R.id.recycling_fling_layers).performClick();
         shadowOf(Looper.getMainLooper()).idle();
-        final ListView<RecyclingActivity.Tides> strip = screen.findViewById(R.id.parchment_view);
+        final ListView<TideChartsAdapter> strip = screen.findViewById(R.id.parchment_view);
         markWindowVisible(strip);
         final TextView status = screen.findViewById(R.id.recycling_fling_layers_status);
         final String statusBeforePreDraw = status.getText().toString();
@@ -469,7 +471,7 @@ public final class RecyclingTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void compiledViewFactoryMatchesInflatedTideCardStructureLayoutAndPixels() {
         final RecyclingActivity screen = mController.get();
-        final ListView<RecyclingActivity.Tides> strip = charts();
+        final ListView<TideChartsAdapter> strip = charts();
         final TypedViewFactory singletonFactory = RecyclingCardFactory.INSTANCE;
         final LayoutInflater inflater = LayoutInflater.from(screen);
 
@@ -495,7 +497,7 @@ public final class RecyclingTest {
                     new LinearLayout(screen),
                     new FrameLayout(screen),
                     new RelativeLayout(screen),
-                    new GridPatternView<RecyclingActivity.Tides>(screen),
+                    new GridPatternView<TideChartsAdapter>(screen),
                 };
         for (final ViewGroup parent : extraParents) {
             final View inflatedForParent = inflater.inflate(R.layout.recycling_card, parent, false);
@@ -540,7 +542,7 @@ public final class RecyclingTest {
 
         click(R.id.recycling_fling_layers);
         click(R.id.recycling_compiled_factory);
-        final ListView<RecyclingActivity.Tides> strip = charts();
+        final ListView<TideChartsAdapter> strip = charts();
         markWindowVisible(strip);
         assertThat(checked(R.id.recycling_fling_layers)).isTrue();
         assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
@@ -648,7 +650,7 @@ public final class RecyclingTest {
         final String retainedPeakText =
                 screen.getString(R.string.recycling_fling_layers_active, 0, expectedPeak);
         mController.recreate();
-        final ListView<RecyclingActivity.Tides> restored = charts();
+        final ListView<TideChartsAdapter> restored = charts();
         assertThat(checked(R.id.recycling_fling_layers)).isTrue();
         assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
         assertThat(restored.isFlingLayerCachingEnabled()).isTrue();
@@ -675,7 +677,7 @@ public final class RecyclingTest {
         final String onText = screen.getString(R.string.recycling_compiled_factory_on);
 
         // Drive XML counters and releases above zero so toggling ON exercises detached Totals.
-        final ListView<RecyclingActivity.Tides> initialStrip = charts();
+        final ListView<TideChartsAdapter> initialStrip = charts();
         final int initialStep =
                 initialStrip.getChildAt(1).getLeft() - initialStrip.getChildAt(0).getLeft();
         initialStrip.scrollByPixels(initialStep);
@@ -686,7 +688,7 @@ public final class RecyclingTest {
 
         // Toggle ON: counters reset cleanly without stale onRowReleased() leakage.
         click(R.id.recycling_compiled_factory);
-        final ListView<RecyclingActivity.Tides> compiledStrip = charts();
+        final ListView<TideChartsAdapter> compiledStrip = charts();
         final int compiledVisible = compiledStrip.getChildCount();
         assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
         assertThat(compiledStrip.getAdapter().usesCompiledFactory()).isTrue();
@@ -716,14 +718,14 @@ public final class RecyclingTest {
         assertThat(total(R.id.recycling_binds))
                 .isEqualTo(total(R.id.recycling_created) + total(R.id.recycling_reused));
         assertThat(day(compiledStrip.getChildAt(0))).isEqualTo("Day 07");
-        final RecyclingActivity.Tides adapterBeforeReplace = compiledStrip.getAdapter();
+        final TideChartsAdapter adapterBeforeReplace = compiledStrip.getAdapter();
         assertThatThrownBy(() -> adapterBeforeReplace.createView(screen, compiledStrip, 1))
                 .isInstanceOf(IllegalArgumentException.class);
 
         // Replace adapter preserves compiled factory mode and accumulates into current totals.
         final int createdBeforeReplace = total(R.id.recycling_created);
         click(R.id.recycling_replace);
-        final ListView<RecyclingActivity.Tides> replacedStrip = charts();
+        final ListView<TideChartsAdapter> replacedStrip = charts();
         assertThat(replacedStrip.getAdapter()).isNotSameAs(adapterBeforeReplace);
         assertThat(replacedStrip.getAdapter().usesCompiledFactory()).isTrue();
         assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
@@ -734,7 +736,7 @@ public final class RecyclingTest {
 
         // Activity recreation restores compiled mode before initial adapter setup.
         mController.recreate();
-        final ListView<RecyclingActivity.Tides> restoredStrip = charts();
+        final ListView<TideChartsAdapter> restoredStrip = charts();
         assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
         assertThat(restoredStrip.getAdapter().usesCompiledFactory()).isTrue();
         assertThat(compiledFactoryStatus()).isEqualTo(onText);
@@ -744,7 +746,7 @@ public final class RecyclingTest {
 
         // Toggling back OFF cleanly resets counters and returns to LayoutInflater.
         click(R.id.recycling_compiled_factory);
-        final ListView<RecyclingActivity.Tides> xmlStrip = charts();
+        final ListView<TideChartsAdapter> xmlStrip = charts();
         assertThat(checked(R.id.recycling_compiled_factory)).isFalse();
         assertThat(xmlStrip.getAdapter().usesCompiledFactory()).isFalse();
         assertThat(compiledFactoryStatus()).isEqualTo(offText);
@@ -760,7 +762,7 @@ public final class RecyclingTest {
         click(R.id.recycling_compiled_factory);
         RuntimeEnvironment.setFontScale(2f);
         mController.recreate();
-        final ListView<RecyclingActivity.Tides> strip = charts();
+        final ListView<TideChartsAdapter> strip = charts();
         assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
         assertThat(strip.getAdapter().usesCompiledFactory()).isTrue();
         final View card = strip.getChildAt(0);
@@ -784,7 +786,7 @@ public final class RecyclingTest {
         click(R.id.recycling_compiled_factory);
         RuntimeEnvironment.setFontScale(2f);
         mController.recreate();
-        final ListView<RecyclingActivity.Tides> strip = charts();
+        final ListView<TideChartsAdapter> strip = charts();
         assertThat(checked(R.id.recycling_compiled_factory)).isTrue();
         assertThat(strip.getAdapter().usesCompiledFactory()).isTrue();
         final View card = strip.getChildAt(0);
@@ -803,7 +805,7 @@ public final class RecyclingTest {
 
     @Test
     public void preparationKeySkipsCollapsedMeasureSpecsAndPreparesVisibleOrUnspecifiedSpecs() {
-        final RecyclingActivity.Tides adapter = charts().getAdapter();
+        final TideChartsAdapter adapter = charts().getAdapter();
         final int zeroExact = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.EXACTLY);
         final int positiveExact = View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY);
         final int zeroAtMost = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.AT_MOST);
@@ -818,7 +820,7 @@ public final class RecyclingTest {
     }
 
     private static TideCard assertCompiledMatchesInflatedCard(
-            final RecyclingActivity screen, final ListView<RecyclingActivity.Tides> strip) {
+            final RecyclingActivity screen, final ListView<TideChartsAdapter> strip) {
         final TypedViewFactory singletonFactory = RecyclingCardFactory.INSTANCE;
         final LayoutInflater inflater = LayoutInflater.from(screen);
         final TideCard inflated =
@@ -1021,9 +1023,7 @@ public final class RecyclingTest {
     }
 
     private static Bitmap prepare(
-            final RecyclingActivity.Tides adapter,
-            final int position,
-            final CancellationSignal stop)
+            final TideChartsAdapter adapter, final int position, final CancellationSignal stop)
             throws Exception {
         final Integer key = adapter.getItemPreparationKey(position, 0, 0);
         final FutureTask<Bitmap> request = new FutureTask<>(new Prepare(adapter, key, stop));
@@ -1032,14 +1032,11 @@ public final class RecyclingTest {
     }
 
     private static final class Prepare implements Callable<Bitmap> {
-        private final RecyclingActivity.Tides mAdapter;
+        private final TideChartsAdapter mAdapter;
         private final Integer mKey;
         private final CancellationSignal mStop;
 
-        Prepare(
-                final RecyclingActivity.Tides adapter,
-                final Integer key,
-                final CancellationSignal stop) {
+        Prepare(final TideChartsAdapter adapter, final Integer key, final CancellationSignal stop) {
             mAdapter = adapter;
             mKey = key;
             mStop = stop;
@@ -1052,7 +1049,7 @@ public final class RecyclingTest {
         }
     }
 
-    private ListView<RecyclingActivity.Tides> charts() {
+    private ListView<TideChartsAdapter> charts() {
         shadowOf(Looper.getMainLooper()).idle();
         return mController.get().findViewById(R.id.parchment_view);
     }

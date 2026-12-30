@@ -5,7 +5,6 @@
     android:id="@+id/editorial_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true"
     android:orientation="vertical"
     android:paddingStart="@dimen/suite_space_md"
     android:paddingEnd="@dimen/suite_space_md"
@@ -40,7 +39,7 @@
             android:background="@drawable/suite_panel"
             tools:ignore="UselessParent">
 
-            <mobi.parchment.CoastImage
+            <mobi.parchment.ui.widget.CoastImage
                 android:id="@+id/editorial_hero_art"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"

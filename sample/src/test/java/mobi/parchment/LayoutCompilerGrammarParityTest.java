@@ -35,6 +35,7 @@ import android.widget.RadioButton;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
+import mobi.parchment.data.CoastalCatalog;
 import mobi.parchment.generated.ArchivePrintRowFactory;
 import mobi.parchment.generated.PrintSelectionTileFactory;
 import mobi.parchment.generated.test.CompilerGrammarIncludeHostFactory;
@@ -44,6 +45,7 @@ import mobi.parchment.generated.test.CompilerGrammarThemeAttrsFactory;
 import mobi.parchment.generated.test.CompilerGrammarWidgetsFactory;
 import mobi.parchment.generated.test.CompilerGrammarZeroTaFactory;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.widget.CoastImage;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -855,7 +857,7 @@ public final class LayoutCompilerGrammarParityTest {
     private static void bindSelectionTile(
             final Context context, final FrameLayout tile, final boolean activated) {
         tile.setClipToOutline(true);
-        tile.<CoastImage>findViewById(R.id.demo_artwork).show(AtlasAdapter.PRINTS[0], 0);
+        tile.<CoastImage>findViewById(R.id.demo_artwork).show(CoastalCatalog.artwork(0), 0);
         tile.<TextView>findViewById(R.id.demo_caption).setText("Fog Arch");
         tile.<TextView>findViewById(R.id.demo_index)
                 .setText(context.getString(R.string.demo_index, 1));

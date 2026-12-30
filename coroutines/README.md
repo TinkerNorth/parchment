@@ -194,7 +194,7 @@ the main looper inside `use { awaitCancellation() }` because closing
 `MediaForecastSubscription` cancels every outstanding `MediaTarget` directly.
 Keep a handle for each load started by `onMediaRequested` and clear it in
 `onMediaCancelled` using the same `MediaTarget` instance. See
-[UpcomingPrints](../sample/src/main/java/mobi/parchment/UpcomingPrints.java).
+[UpcomingPrints](../sample/src/main/java/mobi/parchment/ui/feature/demo/UpcomingPrints.java).
 
 ```kotlin
 import kotlinx.coroutines.Dispatchers

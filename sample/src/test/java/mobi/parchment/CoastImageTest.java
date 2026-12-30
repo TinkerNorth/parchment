@@ -28,8 +28,13 @@ import com.bumptech.glide.request.Request;
 import com.bumptech.glide.request.target.BitmapImageViewTarget;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import mobi.parchment.data.ArtworkSource;
+import mobi.parchment.data.CoastalCatalog;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.widget.CoastImage;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import org.junit.Before;
 import org.junit.Test;
@@ -54,8 +59,9 @@ public class CoastImageTest {
     @Test
     public void samplingSizesMatchEveryBundledPrint() {
         final Resources resources = ApplicationProvider.getApplicationContext().getResources();
-        for (final int print : AtlasAdapter.PRINTS) assertSourceSize(resources, print);
-        assertSourceSize(resources, R.drawable.atlas_pool);
+        for (int index = 0; index < CoastalCatalog.PLATE_COUNT; index++) {
+            assertSourceSize(resources, CoastalCatalog.artwork(index));
+        }
     }
 
     private static void assertSourceSize(final Resources resources, final int print) {
@@ -164,7 +170,8 @@ public class CoastImageTest {
         final ActivityController<DemoActivity> controller =
                 Robolectric.buildActivity(
                                 DemoActivity.class,
-                                DemoActivity.intentFor(app, Preset.gridPatternView))
+                                SampleNavigator.intent(
+                                        app, SampleDestination.demo(Preset.gridPatternView)))
                         .setup();
         final AbstractAdapterView<?, ?> grid = controller.get().findViewById(R.id.parchment_view);
         final TileRequests requests = new TileRequests();

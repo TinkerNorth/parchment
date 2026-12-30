@@ -4,7 +4,6 @@
     android:id="@+id/cinema_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true"
     android:orientation="vertical">
 
     <FrameLayout
@@ -13,7 +12,7 @@
         android:layout_height="wrap_content"
         android:minHeight="136dp">
 
-        <mobi.parchment.CoastImage
+        <mobi.parchment.ui.widget.CoastImage
             android:id="@+id/cinema_poster_art"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
@@ -224,6 +223,7 @@
 
         <LinearLayout
             android:id="@+id/cinema_error_panel"
+            android:background="@color/coastal_error_surface"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:gravity="center"
@@ -236,7 +236,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:text="@string/cinema_error_message" />
+                android:text="@string/cinema_error_message"
+                android:textColor="@color/coastal_error_ink" />
 
             <Button
                 android:id="@+id/cinema_retry"
@@ -275,9 +276,4 @@
         </LinearLayout>
     </FrameLayout>
 
-    <mobi.parchment.TvControllerHintBar
-        android:id="@+id/tv_hint_bar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:visibility="gone" />
 </LinearLayout>

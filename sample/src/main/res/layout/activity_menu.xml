@@ -3,8 +3,7 @@
     android:id="@+id/menu_scroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true"
-    android:fitsSystemWindows="true">
+    android:fillViewport="true">
 
     <LinearLayout
         android:id="@+id/menu_items"
@@ -55,7 +54,7 @@
             android:minHeight="176dp"
             android:contentDescription="@string/atlas_open">
 
-            <mobi.parchment.CoastImage
+            <mobi.parchment.ui.widget.CoastImage
                 android:id="@+id/menu_gallery_print"
                 style="@style/SpotlightImage"
                 android:layout_height="184dp" />
@@ -91,7 +90,7 @@
             </LinearLayout>
         </FrameLayout>
 
-        <mobi.parchment.SpotlightRow
+        <mobi.parchment.ui.widget.SpotlightRow
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/suite_space_md"
@@ -104,7 +103,7 @@
                 android:layout_width="0dp"
                 android:layout_weight="1">
 
-                <mobi.parchment.CoastImage
+                <mobi.parchment.ui.widget.CoastImage
                     android:id="@+id/menu_carousel_print"
                     style="@style/SpotlightImage" />
 
@@ -124,7 +123,7 @@
                 android:layout_width="0dp"
                 android:layout_weight="1">
 
-                <mobi.parchment.CoastImage
+                <mobi.parchment.ui.widget.CoastImage
                     android:id="@+id/menu_mosaic_print"
                     style="@style/SpotlightImage" />
 
@@ -133,7 +132,7 @@
                     style="@style/SpotlightTitle"
                     android:text="@string/gallery_mosaic" />
             </FrameLayout>
-        </mobi.parchment.SpotlightRow>
+        </mobi.parchment.ui.widget.SpotlightRow>
 
         <TextView
             android:id="@+id/menu_browse"

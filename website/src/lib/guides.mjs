@@ -82,6 +82,8 @@ export const guideDescriptions = {
         "Add bounded image-inside-frame crop parallax and multi-layer repeating depth backdrops with automatic reduced-motion fallback.",
     "foldable-hinges-and-multi-pane-grids":
         "Partition vertical grids around foldable display hinges and compute hinge-aware snap alignments for book and tabletop postures.",
+    "android-tv-and-google-tv":
+        "Navigate the sample app with a remote or gamepad, switch gallery presets and control TV sound effects.",
     "android-tv-google-tv-and-10-foot-ui":
         "Build 10-foot Android TV and Google TV browse shelves, 3D spatial galleries, card decks, carousels, and gamepad controls.",
     "collapsible-accordion-sections":
@@ -193,7 +195,10 @@ export const guideGroups = [
         ],
     ],
     ["Reference", ["the-inherited-adapterview-surface", "xml-attributes"]],
-    ["Sample app", ["exploring-the-sample-app", "serving-sample-artwork-over-usb"]],
+    [
+        "Sample app",
+        ["exploring-the-sample-app", "android-tv-and-google-tv", "serving-sample-artwork-over-usb"],
+    ],
 ];
 
 export const bridgeInstallPattern =

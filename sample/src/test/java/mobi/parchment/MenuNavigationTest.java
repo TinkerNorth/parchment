@@ -17,6 +17,9 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.RadioGroup;
 import android.widget.TextView;
 import java.time.Duration;
+import mobi.parchment.data.AtlasWalk;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.playground.PatternOption;
 import mobi.parchment.playground.PlaygroundOptions;
 import mobi.parchment.playground.Preset;
@@ -70,7 +73,7 @@ public class MenuNavigationTest {
                         .viewKind(ViewKind.gridView)
                         .isCircularScroll(true)
                         .build();
-        example.putExtras(DemoActivity.intentFor(menu, conflicting));
+        example.putExtras(SampleNavigator.intent(menu, SampleDestination.demo(conflicting)));
 
         final ActivityController<DemoActivity> demo =
                 Robolectric.buildActivity(DemoActivity.class, example).setup();
@@ -131,7 +134,9 @@ public class MenuNavigationTest {
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void scrollingThePatternGridShowsThreeArrangementsTwiceAcrossAllPrints() {
         final Intent example =
-                DemoActivity.intentFor(RuntimeEnvironment.getApplication(), Preset.gridPatternView);
+                SampleNavigator.intent(
+                        RuntimeEnvironment.getApplication(),
+                        SampleDestination.demo(Preset.gridPatternView));
         final DemoActivity demo =
                 Robolectric.buildActivity(DemoActivity.class, example).setup().get();
         final GridPatternView<?> grid = demo.findViewById(R.id.parchment_view);

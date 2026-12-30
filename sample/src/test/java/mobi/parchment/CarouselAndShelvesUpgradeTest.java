@@ -15,15 +15,20 @@ import android.view.Menu;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
+import mobi.parchment.data.SampleDestination;
 import mobi.parchment.generated.CoastalCarouselPrintFactory;
 import mobi.parchment.generated.CoastalShelfPrintFactory;
 import mobi.parchment.generated.ListItemGridPatternViewPictureFactory;
 import mobi.parchment.generated.ListItemGridViewPictureFactory;
 import mobi.parchment.generated.ListItemHorizontalPictureFactory;
 import mobi.parchment.generated.ListItemVerticalPictureFactory;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.playground.PlaygroundXml;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.demo.CoastalCarousel;
+import mobi.parchment.ui.feature.demo.CoastalShelves;
+import mobi.parchment.ui.widget.CoastAdapter;
 import mobi.parchment.widget.adapterview.CarouselIndicatorView;
 import mobi.parchment.widget.adapterview.GridPinchZoomController;
 import mobi.parchment.widget.adapterview.HapticDetentConfig;
@@ -63,7 +68,9 @@ public final class CarouselAndShelvesUpgradeTest {
     @Config(qualifiers = "w600dp-h700dp-port-mdpi")
     public void carouselSupportsAllFivePresetsIndicatorAndXmlExport() {
         final Intent intent =
-                DemoActivity.intentFor(RuntimeEnvironment.getApplication(), Preset.coastalCarousel);
+                SampleNavigator.intent(
+                        RuntimeEnvironment.getApplication(),
+                        SampleDestination.demo(Preset.coastalCarousel));
         final ActivityController<DemoActivity> controller =
                 Robolectric.buildActivity(DemoActivity.class, intent).setup();
         final DemoActivity demo = controller.get();
@@ -72,9 +79,9 @@ public final class CarouselAndShelvesUpgradeTest {
         final CoastalCarousel carousel = demo.coastalCarousel();
 
         assertThat(carousel).isNotNull();
-        assertThat(carousel.viewFactory()).isSameAs(CoastalCarouselPrintFactory.INSTANCE);
+        assertThat(carousel.adapter().viewFactory()).isSameAs(CoastalCarouselPrintFactory.INSTANCE);
         assertThat(indicator).isNotNull();
-        assertThat(indicator.getPageCount()).isEqualTo(carousel.getCount());
+        assertThat(indicator.getPageCount()).isEqualTo(carousel.adapter().getCount());
         assertThat(gallery.isGpuWorkloadHintsEnabled()).isTrue();
         assertThat(gallery.isTouchPredictionEnabled()).isTrue();
         assertThat(gallery.getWorkloadHintSink()).isSameAs(demo.adpfSink());
@@ -114,7 +121,9 @@ public final class CarouselAndShelvesUpgradeTest {
     @Config(qualifiers = "w600dp-h700dp-port-mdpi")
     public void carouselMenuTogglesVerticalCircularAutoPlayStylesTapFocusAndParallax() {
         final Intent intent =
-                DemoActivity.intentFor(RuntimeEnvironment.getApplication(), Preset.coastalCarousel);
+                SampleNavigator.intent(
+                        RuntimeEnvironment.getApplication(),
+                        SampleDestination.demo(Preset.coastalCarousel));
         final ActivityController<DemoActivity> controller =
                 Robolectric.buildActivity(DemoActivity.class, intent).setup();
         final DemoActivity demo = controller.get();
@@ -156,7 +165,7 @@ public final class CarouselAndShelvesUpgradeTest {
         carousel.autoPlayController().getOnAutoPlayProgressListener().onAutoPlayProgress(1, 0.45f);
         assertThat(indicator.getSegmentProgress()).isCloseTo(0.45f, within(0.01f));
         assertThat(carousel.lastAutoPlayPosition()).isEqualTo(1);
-        assertThat(status.getText().toString()).isEqualTo(carousel.noteAt(1));
+        assertThat(status.getText().toString()).isEqualTo(carousel.adapter().noteAt(1));
         shadowOf(demo).clickMenuItem(R.id.demo_carousel_autoplay);
         assertThat(carousel.isAutoPlayEnabled()).isFalse();
         assertThat(carousel.autoPlayController().isAttached()).isFalse();
@@ -221,7 +230,9 @@ public final class CarouselAndShelvesUpgradeTest {
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void masonryDemoHidesCarouselMenuAndAttachesPinchZoomWithTwoInitialLanes() {
         final Intent intent =
-                DemoActivity.intentFor(RuntimeEnvironment.getApplication(), Preset.masonryPrints);
+                SampleNavigator.intent(
+                        RuntimeEnvironment.getApplication(),
+                        SampleDestination.demo(Preset.masonryPrints));
         final ActivityController<DemoActivity> controller =
                 Robolectric.buildActivity(DemoActivity.class, intent).setup();
         final DemoActivity demo = controller.get();
@@ -256,7 +267,9 @@ public final class CarouselAndShelvesUpgradeTest {
     @Config(qualifiers = "w393dp-h873dp-port-mdpi")
     public void coastalShelvesUsesCompiledFactoryWarmsPoolAndInstallsMagneticSnapAndHaptics() {
         final Intent intent =
-                DemoActivity.intentFor(RuntimeEnvironment.getApplication(), Preset.coastalShelves);
+                SampleNavigator.intent(
+                        RuntimeEnvironment.getApplication(),
+                        SampleDestination.demo(Preset.coastalShelves));
         final ActivityController<DemoActivity> controller =
                 Robolectric.buildActivity(DemoActivity.class, intent).setup();
         final DemoActivity demo = controller.get();

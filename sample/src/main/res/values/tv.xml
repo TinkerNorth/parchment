@@ -22,9 +22,10 @@
     <string name="tv_options_title">Screen options</string>
     <string name="tv_search_button">Search</string>
 
+    <string name="tv_hint_default">D-Pad Browse · OK Select · M Sound · Back</string>
     <string name="tv_hint_home">D-Pad Browse · OK Open · M Sound · Back Exit</string>
     <string name="tv_hint_spatial_3d">D-Pad Browse · OK Pin · L1/R1 Mode · M Sound · Back</string>
-    <string name="tv_hint_spatial_deck">Left/X Nope · Right/A Like · Up/Y Super · B/L2 Undo · Start Reset · OK Pin · L1/R1 Mode</string>
+    <string name="tv_hint_spatial_deck">←/X Nope  →/A Like  ↓ Shelve  ↑ Modes  Y Super  B/L2 Undo  Start Reset  OK Pin  L1/R1 Mode</string>
     <string name="tv_hint_cinema">D-Pad Browse · Play/A Toggle · R1/FF +30s · L1/RW Flush · X Next · Y Offline</string>
     <string name="tv_hint_editorial">D-Pad Browse · OK Expand · L1/R1 Jump · X Feature/750K · Y 1M Mode</string>
     <string name="tv_hint_demo">D-Pad Browse · OK Select · L1/R1 Cycle · Menu/Start Options · M Sound</string>

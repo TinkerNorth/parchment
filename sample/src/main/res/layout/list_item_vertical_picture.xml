@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="@dimen/list_item_vertical_picture_height">
 
-    <mobi.parchment.CoastImage
+    <mobi.parchment.ui.widget.CoastImage
         android:id="@+id/demo_artwork"
         android:layout_width="match_parent"
         android:layout_height="match_parent"

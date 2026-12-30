@@ -3,7 +3,6 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true"
     style="@style/CollectionWindow"
     android:baselineAligned="false"
     android:layout_marginStart="@dimen/suite_space_lg"
@@ -26,6 +25,25 @@
                 android:layout_height="wrap_content"
                 android:accessibilityLiveRegion="polite"
                 android:textColor="@color/suite_accent" />
+
+            <Button
+                android:id="@+id/dispatches_tv_anchor"
+                style="@style/SuiteSecondaryButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/suite_space_sm"
+                android:layout_marginBottom="@dimen/suite_space_sm"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/dispatches_tv_prepended"
+                style="@style/SuiteBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/suite_space_sm"
+                android:accessibilityLiveRegion="polite"
+                android:textColor="@color/suite_gold"
+                android:visibility="gone" />
 
             <TextView
                 style="@style/SuiteBody"

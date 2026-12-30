@@ -20,8 +20,13 @@ import android.widget.RelativeLayout;
 import android.widget.TextView;
 import java.time.Duration;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
+import mobi.parchment.data.CinemaClip;
+import mobi.parchment.data.SampleBundleCodecs;
+import mobi.parchment.domain.cinema.CinemaSeekCoalescer;
 import mobi.parchment.generated.CinemaClipRowFactory;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.cinema.CinemaAdapter;
+import mobi.parchment.ui.widget.CoastImage;
 import mobi.parchment.widget.adapterview.ActivePlaybackFocusController;
 import mobi.parchment.widget.adapterview.HapticDetentConfig;
 import mobi.parchment.widget.adapterview.PlaybackFocusConfig;
@@ -38,6 +43,32 @@ import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
 public final class CoastalCinemaTest {
+
+    @Test
+    public void warmedRowRetainsTheSameHolderAcrossPlaybackAndStillBindings() {
+        final ActivityController<CoastalCinemaActivity> controller =
+                Robolectric.buildActivity(CoastalCinemaActivity.class).setup();
+        try {
+            final CoastalCinemaActivity activity = controller.get();
+            final ListView<CinemaAdapter> list = activity.findViewById(R.id.parchment_view);
+            final CinemaAdapter adapter = activity.adapterForTest();
+            final View warmed = CinemaClipRowFactory.INSTANCE.createView(activity, list, 0);
+            final View reel = adapter.getView(0, warmed, list);
+            assertThat(reel).isSameAs(warmed);
+            final Object holder = reel.getTag();
+            assertThat(holder).isNotNull();
+            final View still = adapter.getView(3, reel, list);
+            assertThat(still).isSameAs(reel);
+            assertThat(still.getTag()).isSameAs(holder);
+            final TextView badge = still.findViewById(R.id.cinema_row_badge);
+            assertThat(badge.getText().toString())
+                    .isEqualTo(activity.getString(R.string.cinema_badge_still));
+            assertThat(still.getContentDescription().toString())
+                    .contains(adapter.getItem(3).getTitle());
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
 
     @Test
     @Config(qualifiers = "w393dp-h851dp-port-mdpi")
@@ -196,9 +227,9 @@ public final class CoastalCinemaTest {
         assertThat(coalescer.flushAtRest()).isFalse();
 
         coalescer.requestSeek(45_000L);
-        final Bundle saved = coalescer.saveState();
+        final Bundle saved = SampleBundleCodecs.saveSeek(coalescer);
         final CinemaSeekCoalescer restored = new CinemaSeekCoalescer();
-        restored.restoreState(saved);
+        SampleBundleCodecs.restoreSeek(restored, saved);
         assertThat(restored.getAppliedPositionMs()).isZero();
         assertThat(restored.getPendingPositionMs()).isEqualTo(45_000L);
         assertThat(restored.getAppliedCount()).isEqualTo(1);

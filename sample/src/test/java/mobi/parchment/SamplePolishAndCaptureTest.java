@@ -17,10 +17,16 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import java.time.Duration;
+import mobi.parchment.data.AtlasWalk;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.domain.spatial.SpatialMode;
+import mobi.parchment.host.CaptureWalkHarness;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.playground.PlaygroundOptions;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.playground.ViewKind;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.demo.CoastalCarousel;
 import mobi.parchment.widget.adapterview.CarouselIndicatorView;
 import mobi.parchment.widget.adapterview.MaskedCarouselView;
 import mobi.parchment.widget.adapterview.OnItemGestureListener;
@@ -106,15 +112,15 @@ public final class SamplePolishAndCaptureTest {
     public void spatialGallerySupportsModeIntentExtraAliasesAndPreservesStateOnRecreate() {
         final Application app = RuntimeEnvironment.getApplication();
         final String[][] aliases = {
-            {"coverflow", SpatialGalleryActivity.Mode.COVER_FLOW_3D.name()},
-            {"wheel", SpatialGalleryActivity.Mode.CYLINDRICAL_WHEEL.name()},
-            {"cube", SpatialGalleryActivity.Mode.CARD_CUBE.name()},
-            {"book", SpatialGalleryActivity.Mode.BOOK_FLIP.name()},
-            {"accordion", SpatialGalleryActivity.Mode.ACCORDION_FOLD.name()},
-            {"helix", SpatialGalleryActivity.Mode.HELIX_DEPTH.name()},
-            {"deck", SpatialGalleryActivity.Mode.CARD_DECK.name()},
-            {"CYLINDRICAL_WHEEL", SpatialGalleryActivity.Mode.CYLINDRICAL_WHEEL.name()},
-            {"unknown_alias", SpatialGalleryActivity.Mode.COVER_FLOW_3D.name()},
+            {"coverflow", SpatialMode.COVER_FLOW_3D.name()},
+            {"wheel", SpatialMode.CYLINDRICAL_WHEEL.name()},
+            {"cube", SpatialMode.CARD_CUBE.name()},
+            {"book", SpatialMode.BOOK_FLIP.name()},
+            {"accordion", SpatialMode.ACCORDION_FOLD.name()},
+            {"helix", SpatialMode.HELIX_DEPTH.name()},
+            {"deck", SpatialMode.CARD_DECK.name()},
+            {"CYLINDRICAL_WHEEL", SpatialMode.CYLINDRICAL_WHEEL.name()},
+            {"unknown_alias", SpatialMode.COVER_FLOW_3D.name()},
         };
         for (final String[] pair : aliases) {
             final Intent intent =
@@ -132,15 +138,13 @@ public final class SamplePolishAndCaptureTest {
                         .putExtra(SpatialGalleryActivity.EXTRA_MODE, "book");
         final ActivityController<SpatialGalleryActivity> controller =
                 Robolectric.buildActivity(SpatialGalleryActivity.class, startBook).setup();
-        assertThat(controller.get().currentMode()).isEqualTo(SpatialGalleryActivity.Mode.BOOK_FLIP);
+        assertThat(controller.get().currentMode()).isEqualTo(SpatialMode.BOOK_FLIP);
         controller.get().findViewById(R.id.spatial_mode_helix).performClick();
         shadowOf(Looper.getMainLooper()).idle();
-        assertThat(controller.get().currentMode())
-                .isEqualTo(SpatialGalleryActivity.Mode.HELIX_DEPTH);
+        assertThat(controller.get().currentMode()).isEqualTo(SpatialMode.HELIX_DEPTH);
         controller.recreate();
         shadowOf(Looper.getMainLooper()).idle();
-        assertThat(controller.get().currentMode())
-                .isEqualTo(SpatialGalleryActivity.Mode.HELIX_DEPTH);
+        assertThat(controller.get().currentMode()).isEqualTo(SpatialMode.HELIX_DEPTH);
         controller.destroy();
     }
 
@@ -149,7 +153,7 @@ public final class SamplePolishAndCaptureTest {
     public void carouselIntentExtrasAndShortLoopConfigureCarouselAndSyncShowXml() {
         final Application app = RuntimeEnvironment.getApplication();
         final Intent intent =
-                DemoActivity.intentFor(app, Preset.coastalCarousel)
+                SampleNavigator.intent(app, SampleDestination.demo(Preset.coastalCarousel))
                         .putExtra(DemoActivity.EXTRA_CAROUSEL_PRESET, "CENTERED_HERO")
                         .putExtra(DemoActivity.EXTRA_CAROUSEL_VERTICAL, true)
                         .putExtra(DemoActivity.EXTRA_CAROUSEL_CIRCULAR, true)
@@ -164,7 +168,7 @@ public final class SamplePolishAndCaptureTest {
         final CoastalCarousel carousel = demo.coastalCarousel();
 
         assertThat(carousel).isNotNull();
-        assertThat(carousel.getCount()).isEqualTo(6);
+        assertThat(carousel.adapter().getCount()).isEqualTo(6);
         assertThat(gallery.getPreset()).isEqualTo(MaskedCarouselView.Preset.CENTERED_HERO);
         assertThat(gallery.isVertical()).isTrue();
         assertThat(gallery.isCircularScroll()).isTrue();
@@ -270,7 +274,7 @@ public final class SamplePolishAndCaptureTest {
         // Card Deck stage resize re-centers without throwing.
         spatial.findViewById(R.id.spatial_mode_deck).performClick();
         shadowOf(Looper.getMainLooper()).idle();
-        spatial.onStageSizeChanged(420, 520);
+        spatial.findViewById(R.id.spatial_stage).layout(0, 0, 420, 520);
         assertThat(spatial.activeHost().getFirstVisiblePosition()).isZero();
         spatialController.destroy();
 

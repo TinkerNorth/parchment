@@ -3,12 +3,9 @@
 
 package mobi.parchment;
 
-import android.app.ActionBar;
-import android.app.Activity;
 import android.os.Bundle;
 import android.util.SparseArray;
 import android.view.KeyEvent;
-import android.view.MenuItem;
 import android.view.View;
 import android.widget.Adapter;
 import android.widget.AdapterView;
@@ -16,15 +13,20 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import com.bumptech.glide.Glide;
 import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
+import mobi.parchment.data.EditorialIssueModels;
+import mobi.parchment.domain.editorial.EditorialSectionIndex;
 import mobi.parchment.generated.EditorialArticleRowFactory;
 import mobi.parchment.generated.EditorialChapterHeaderFactory;
 import mobi.parchment.generated.EditorialSurveyRowFactory;
+import mobi.parchment.host.BaseSampleActivity;
+import mobi.parchment.host.TvMode;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.editorial.EditorialChapterAdapter;
+import mobi.parchment.ui.feature.editorial.EditorialMillionAdapter;
+import mobi.parchment.ui.widget.CoastImage;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.AsyncPoolWarmer;
 import mobi.parchment.widget.adapterview.CollapsingChromeTracker;
@@ -35,7 +37,7 @@ import mobi.parchment.widget.adapterview.SectionScrubber;
 import mobi.parchment.widget.adapterview.ViewportState;
 import mobi.parchment.widget.adapterview.listview.ListView;
 
-public final class EditorialIssueActivity extends Activity {
+public final class EditorialIssueActivity extends BaseSampleActivity {
     public static final int JUMP_750K_POSITION = 750_000;
     private static final int WARM_ROW_COUNT = 6;
     private static final int WARM_HEADER_COUNT = 2;
@@ -50,6 +52,10 @@ public final class EditorialIssueActivity extends Activity {
     private static final String STATE_MILLION_MODE = "editorialMillionMode";
 
     private final SparseArray<EditorialChapterAdapter> mChapterAdapters = new SparseArray<>();
+    private static final EditorialSectionIndex SURVEY_INDEX =
+            EditorialSectionIndex.milestones(SURVEY_MILESTONE_POSITIONS);
+    private EditorialSectionIndex mSections;
+
     private final SectionAdapter mIssueAdapter =
             new SectionAdapter(
                     EditorialChapterAdapter.VIEW_TYPE_COUNT,
@@ -81,25 +87,13 @@ public final class EditorialIssueActivity extends Activity {
     private int mCellSpacingPx;
     private boolean mHasPreface;
     private boolean mMillionMode;
-    @Nullable private TvAudioFeedback mAudio;
-    @Nullable private TvControllerHintBar mHintBar;
-    private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
     @Override
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_editorial_issue);
         setTitle(R.string.editorial_issue_title);
-        final boolean tvMode = TvMode.isTelevision(this);
-        final ActionBar bar = getActionBar();
-        if (bar != null) {
-            if (tvMode) {
-                bar.hide();
-            } else {
-                bar.setDisplayHomeAsUpEnabled(true);
-            }
-        }
-        mAudio = new TvAudioFeedback(this);
+        final boolean tvMode = isTv();
 
         mStatus = findViewById(R.id.editorial_status);
         mList = findViewById(R.id.parchment_view);
@@ -167,7 +161,7 @@ public final class EditorialIssueActivity extends Activity {
         mChromeTracker.setSnapHeaderToNearestEdge(true);
         applyChromeState(mChromeTracker.getCollapseProgress(), mChromeTracker.isChromeVisible());
 
-        mAsyncWarmer = new AsyncPoolWarmer(this);
+        mAsyncWarmer = poolWarmer();
         applyMode(mMillionMode, false);
 
         mAddPrefaceButton.setOnClickListener(mControlClickListener);
@@ -186,85 +180,13 @@ public final class EditorialIssueActivity extends Activity {
             for (int index = 1; index < root.getChildCount(); index++) {
                 TvMode.applyHorizontalOverscanPadding(root.getChildAt(index));
             }
-            mAudio.manageSystemSoundSuppression(mList);
-            mHintBar = TvControllerHintBar.attachIfTv(root, R.string.tv_hint_editorial, mAudio);
+            setTvHint(R.string.tv_hint_editorial);
         }
     }
 
     @Override
-    protected void onStart() {
-        super.onStart();
-        if (mAudio != null) {
-            mAudio.onStart();
-        }
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (mAudio != null) {
-            mAudio.onResume();
-        }
-        if (mHintBar != null) {
-            mHintBar.refreshSoundChip();
-        }
-    }
-
-    @Override
-    protected void onStop() {
-        if (mAudio != null) {
-            mAudio.onStop();
-        }
-        super.onStop();
-    }
-
-    @Override
-    public void onTrimMemory(final int level) {
-        super.onTrimMemory(level);
-        Glide.get(this).trimMemory(level);
-        if (level >= TRIM_MEMORY_UI_HIDDEN && mAsyncWarmer != null) {
-            mAsyncWarmer.close();
-            mAsyncWarmer = null;
-        }
-    }
-
-    @Override
-    public void onLowMemory() {
-        super.onLowMemory();
-        Glide.get(this).clearMemory();
-    }
-
-    @Override
-    public boolean dispatchKeyEvent(final KeyEvent event) {
-        final int keyCode = event.getKeyCode();
-        final int action = event.getAction();
-        if (action == KeyEvent.ACTION_UP && mHandledKeyCode == keyCode) {
-            mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
-            return true;
-        }
-        if (action == KeyEvent.ACTION_DOWN && event.hasNoModifiers()) {
-            if (handleEditorialKeyDown(keyCode, event)) {
-                mHandledKeyCode = keyCode;
-                return true;
-            }
-        }
-        return super.dispatchKeyEvent(event);
-    }
-
-    private boolean handleEditorialKeyDown(final int keyCode, final KeyEvent event) {
+    protected boolean onSampleKeyDown(final int keyCode, final KeyEvent event) {
         final boolean repeating = event.getRepeatCount() > 0;
-        if (keyCode == KeyEvent.KEYCODE_M) {
-            if (!repeating && mAudio != null) {
-                final boolean on = mAudio.toggleUserEnabled();
-                if (mHintBar != null) {
-                    mHintBar.refreshSoundChip();
-                }
-                if (on) {
-                    mAudio.playSelectChime();
-                }
-            }
-            return true;
-        }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_L1 || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) {
             if (!repeating) {
                 stepSectionJump(-1);
@@ -280,8 +202,8 @@ public final class EditorialIssueActivity extends Activity {
         if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
             if (!repeating) {
                 applyMode(!mMillionMode, true);
-                if (mAudio != null) {
-                    mAudio.playSelectChime();
+                if (tvAudio() != null) {
+                    tvAudio().playSelectChime();
                 }
             }
             return true;
@@ -293,8 +215,8 @@ public final class EditorialIssueActivity extends Activity {
                 } else {
                     jumpToFeature();
                 }
-                if (mAudio != null) {
-                    mAudio.playSelectChime();
+                if (tvAudio() != null) {
+                    tvAudio().playSelectChime();
                 }
             }
             return true;
@@ -303,50 +225,16 @@ public final class EditorialIssueActivity extends Activity {
     }
 
     private void stepSectionJump(final int delta) {
-        final int currentPos = Math.max(0, mList.getFirstVisiblePosition());
-        if (mMillionMode) {
-            int currentIdx = 0;
-            for (int index = 0; index < SURVEY_MILESTONE_POSITIONS.length; index++) {
-                if (currentPos >= SURVEY_MILESTONE_POSITIONS[index]) {
-                    currentIdx = index;
-                }
-            }
-            final int nextIdx =
-                    Math.max(
-                            0, Math.min(SURVEY_MILESTONE_POSITIONS.length - 1, currentIdx + delta));
-            final int target = SURVEY_MILESTONE_POSITIONS[nextIdx];
-            mList.scrollToPositionWithOffset(target, 0);
-            mScrubber.showPosition(target);
-            updateStatus();
-            if (mAudio != null) {
-                mAudio.playFocusTick();
-            }
+        final int current = Math.max(0, mList.getFirstVisiblePosition());
+        final int target = mSections.step(current, delta);
+        if (target < 0) {
             return;
         }
-        final int sectionCount = mIssueAdapter.getSectionCount();
-        if (sectionCount == 0) {
-            return;
-        }
-        final int[] starts = new int[sectionCount];
-        int offset = 0;
-        int currentIdx = 0;
-        for (int index = 0; index < sectionCount; index++) {
-            starts[index] = offset;
-            if (currentPos >= offset) {
-                currentIdx = index;
-            }
-            final EditorialChapterAdapter adapter =
-                    (EditorialChapterAdapter) mIssueAdapter.getSectionAdapter(index);
-            final int key = adapter.getChapterKey();
-            offset += mIssueAdapter.isSectionExpanded(key) ? adapter.getCount() : 1;
-        }
-        final int nextIdx = Math.max(0, Math.min(sectionCount - 1, currentIdx + delta));
-        final int target = starts[nextIdx];
         mList.scrollToPositionWithOffset(target, 0);
         mScrubber.showPosition(target);
         updateStatus();
-        if (mAudio != null) {
-            mAudio.playFocusTick();
+        if (tvAudio() != null) {
+            tvAudio().playFocusTick();
         }
     }
 
@@ -360,18 +248,11 @@ public final class EditorialIssueActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (mAudio != null) {
-            mAudio.release();
-            mAudio = null;
-        }
         if (mChromeTracker != null) {
             mChromeTracker.close();
             mChromeTracker = null;
         }
-        if (mAsyncWarmer != null) {
-            mAsyncWarmer.close();
-            mAsyncWarmer = null;
-        }
+        mAsyncWarmer = null;
         if (mList != null) {
             mList.removeOnViewportChangedListener(mViewportListener);
             mList.setWorkloadHintSink(null);
@@ -381,11 +262,6 @@ public final class EditorialIssueActivity extends Activity {
             mAdpfSink = null;
         }
         super.onDestroy();
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(final MenuItem item) {
-        return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
     }
 
     SectionAdapter issueAdapter() {
@@ -561,7 +437,7 @@ public final class EditorialIssueActivity extends Activity {
             refreshScrubberSections();
             updateControlLabels();
         }
-        final int chapterStart = chapterStartPosition(EditorialIssueModels.FEATURE_CHAPTER_KEY);
+        final int chapterStart = mSections.startForKey(EditorialIssueModels.FEATURE_CHAPTER_KEY);
         if (chapterStart < 0) {
             return;
         }
@@ -641,45 +517,48 @@ public final class EditorialIssueActivity extends Activity {
 
     private void refreshScrubberSections() {
         if (mMillionMode) {
-            final String[] labels =
-                    getResources().getStringArray(R.array.editorial_survey_milestones);
-            final int count = Math.min(labels.length, SURVEY_MILESTONE_POSITIONS.length);
-            final List<SectionScrubber.Section> milestones = new ArrayList<>(count);
-            for (int index = 0; index < count; index++) {
-                milestones.add(
-                        new SectionScrubber.Section(
-                                SURVEY_SCRUB_KEY_BASE + index,
-                                labels[index],
-                                SURVEY_MILESTONE_POSITIONS[index]));
-            }
-            mScrubber.setSections(milestones);
-            return;
+            showSurveyMilestones();
+        } else {
+            showChapterSections();
         }
-        final int sectionCount = mIssueAdapter.getSectionCount();
-        final List<SectionScrubber.Section> sections = new ArrayList<>(sectionCount);
-        int offset = 0;
-        for (int index = 0; index < sectionCount; index++) {
-            final EditorialChapterAdapter adapter =
-                    (EditorialChapterAdapter) mIssueAdapter.getSectionAdapter(index);
-            final int key = adapter.getChapterKey();
-            sections.add(new SectionScrubber.Section(key, adapter.getChapterTitle(), offset));
-            offset += mIssueAdapter.isSectionExpanded(key) ? adapter.getCount() : 1;
-        }
-        mScrubber.setSections(sections);
     }
 
-    private int chapterStartPosition(final int chapterKey) {
-        int offset = 0;
-        for (int index = 0; index < mIssueAdapter.getSectionCount(); index++) {
+    private void showSurveyMilestones() {
+        mSections = SURVEY_INDEX;
+        final String[] labels = getResources().getStringArray(R.array.editorial_survey_milestones);
+        final int count = Math.min(labels.length, SURVEY_MILESTONE_POSITIONS.length);
+        final List<SectionScrubber.Section> milestones = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            milestones.add(
+                    new SectionScrubber.Section(
+                            SURVEY_SCRUB_KEY_BASE + index,
+                            labels[index],
+                            mSections.startAt(index)));
+        }
+        mScrubber.setSections(milestones);
+    }
+
+    private void showChapterSections() {
+        final int count = mIssueAdapter.getSectionCount();
+        final int[] keys = new int[count];
+        final int[] rows = new int[count];
+        final String[] titles = new String[count];
+        for (int index = 0; index < count; index++) {
             final EditorialChapterAdapter adapter =
                     (EditorialChapterAdapter) mIssueAdapter.getSectionAdapter(index);
             final int key = adapter.getChapterKey();
-            if (key == chapterKey) {
-                return offset;
-            }
-            offset += mIssueAdapter.isSectionExpanded(key) ? adapter.getCount() : 1;
+            keys[index] = key;
+            titles[index] = adapter.getChapterTitle();
+            rows[index] = mIssueAdapter.isSectionExpanded(key) ? adapter.getCount() : 1;
         }
-        return -1;
+        mSections = EditorialSectionIndex.chapters(keys, rows);
+        final List<SectionScrubber.Section> sections = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            sections.add(
+                    new SectionScrubber.Section(
+                            keys[index], titles[index], mSections.startAt(index)));
+        }
+        mScrubber.setSections(sections);
     }
 
     private void updateControlLabels() {
@@ -734,7 +613,7 @@ public final class EditorialIssueActivity extends Activity {
             slotParams.height = targetHeight;
             slotParams.bottomMargin = targetBottomMargin;
             if (mHeroSlot.isInLayout()) {
-                mHeroSlot.post(mHeroSlot::requestLayout);
+                mHeroSlot.post(new RequestHeroLayout(mHeroSlot));
             } else {
                 mHeroSlot.setLayoutParams(slotParams);
             }
@@ -861,6 +740,19 @@ public final class EditorialIssueActivity extends Activity {
         @Override
         public void onViewportChanged(final View host, final ViewportState state) {
             mActivity.onViewportUpdated(state);
+        }
+    }
+
+    private static final class RequestHeroLayout implements Runnable {
+        private final View mHero;
+
+        private RequestHeroLayout(final View hero) {
+            mHero = hero;
+        }
+
+        @Override
+        public void run() {
+            mHero.requestLayout();
         }
     }
 }

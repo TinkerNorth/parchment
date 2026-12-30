@@ -20,7 +20,13 @@ import android.view.View;
 import android.widget.FrameLayout;
 import androidx.test.core.app.ApplicationProvider;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
+import mobi.parchment.data.AtlasWalk;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.widget.CoastImage;
+import mobi.parchment.ui.widget.CropParallaxPolicy;
+import mobi.parchment.ui.widget.DepthBackdropDrawable;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.BlurEffects;
 import mobi.parchment.widget.adapterview.ItemMotionPose;
@@ -312,8 +318,8 @@ public final class ParallaxDepthUpgradeTest {
 
     private static ActivityController<ParallaxGalleryActivity> open(final AtlasWalk walk) {
         final Intent intent =
-                ParallaxGalleryActivity.intentFor(
-                        ApplicationProvider.getApplicationContext(), walk);
+                SampleNavigator.intent(
+                        ApplicationProvider.getApplicationContext(), SampleDestination.atlas(walk));
         return Robolectric.buildActivity(ParallaxGalleryActivity.class, intent).setup();
     }
 }
