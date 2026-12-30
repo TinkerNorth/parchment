@@ -30,6 +30,8 @@ final class ExtentRunNodes {
 
         abstract boolean isLeaf();
 
+        abstract void refresh();
+
         abstract long estimatedBytes();
     }
 
@@ -51,6 +53,7 @@ final class ExtentRunNodes {
                     + (ARRAY_HEADER_BYTES + (long) mSteps.length * LONG_BYTES);
         }
 
+        @Override
         void refresh() {
             int rows = 0;
             long sum = 0L;
@@ -89,6 +92,7 @@ final class ExtentRunNodes {
             return bytes;
         }
 
+        @Override
         void refresh() {
             int rows = 0;
             int runs = 0;
@@ -244,7 +248,7 @@ final class ExtentRunNodes {
             internal.mSum += runSum;
             return null;
         }
-        return appendChildToInternal(internal, overflow, APPEND_LEFT_SPLIT);
+        return insertChild(internal, internal.mSize, overflow, APPEND_LEFT_SPLIT);
     }
 
     static RunSplit splitByRow(final RunNode node, final int height, final int rowIndex) {
@@ -346,51 +350,21 @@ final class ExtentRunNodes {
         throw new IllegalStateException("Row index out of leaf range: " + rowIndex);
     }
 
-    private static RunInternal appendChildToInternal(
-            final RunInternal node, final RunNode newChild, final int splitLeft) {
-        if (node.mSize < MAX_ENTRIES) {
-            node.mChildren[node.mSize] = newChild;
-            node.mSize++;
-            node.refresh();
-            return null;
+    private static RunInternal insertChild(
+            final RunInternal node, final int index, final RunNode child, final int leftCount) {
+        final RunInternal right = node.mSize == MAX_ENTRIES ? new RunInternal() : null;
+        final int split = right == null ? node.mSize + 1 : leftCount;
+        ExtentNodeArrays.openSlot(
+                node.mChildren, right == null ? null : right.mChildren, node.mSize, split, index);
+        if (right != null && index >= split) right.mChildren[index - split] = child;
+        else node.mChildren[index] = child;
+        if (right != null) {
+            Arrays.fill(node.mChildren, split, MAX_ENTRIES, null);
+            right.mSize = MAX_ENTRIES + 1 - split;
+            right.refresh();
         }
-        final RunInternal right = new RunInternal();
-        final int moveCount = MAX_ENTRIES - splitLeft;
-        System.arraycopy(node.mChildren, splitLeft, right.mChildren, 0, moveCount);
-        Arrays.fill(node.mChildren, splitLeft, MAX_ENTRIES, null);
-        right.mChildren[moveCount] = newChild;
-        right.mSize = moveCount + 1;
-        node.mSize = splitLeft;
+        node.mSize = split;
         node.refresh();
-        right.refresh();
-        return right;
-    }
-
-    private static RunInternal insertChildInInternal(
-            final RunInternal node, final int index, final RunNode newChild) {
-        if (node.mSize < MAX_ENTRIES) {
-            final int shiftCount = node.mSize - index;
-            if (shiftCount > 0) {
-                System.arraycopy(node.mChildren, index, node.mChildren, index + 1, shiftCount);
-            }
-            node.mChildren[index] = newChild;
-            node.mSize++;
-            node.refresh();
-            return null;
-        }
-        final RunNode[] combined = new RunNode[MAX_ENTRIES + 1];
-        System.arraycopy(node.mChildren, 0, combined, 0, index);
-        combined[index] = newChild;
-        System.arraycopy(node.mChildren, index, combined, index + 1, MAX_ENTRIES - index);
-        final int rightSize = combined.length - EVEN_LEFT_SPLIT;
-        System.arraycopy(combined, 0, node.mChildren, 0, EVEN_LEFT_SPLIT);
-        Arrays.fill(node.mChildren, EVEN_LEFT_SPLIT, MAX_ENTRIES, null);
-        node.mSize = EVEN_LEFT_SPLIT;
-        node.refresh();
-        final RunInternal right = new RunInternal();
-        System.arraycopy(combined, EVEN_LEFT_SPLIT, right.mChildren, 0, rightSize);
-        right.mSize = rightSize;
-        right.refresh();
         return right;
     }
 
@@ -453,179 +427,79 @@ final class ExtentRunNodes {
             return left;
         }
         if (left.mHeight == right.mHeight) {
-            if (left.mRoot.mSize + right.mRoot.mSize <= MAX_ENTRIES) {
-                mergeRunNodes(left.mRoot, right.mRoot);
-                return new RunSubtree(left.mRoot, left.mHeight);
+            final int total = left.mRoot.mSize + right.mRoot.mSize;
+            if (total <= MAX_ENTRIES) {
+                repartition(left.mRoot, right.mRoot, total);
+                return left;
             }
             if (left.mRoot.mSize < MIN_ENTRIES || right.mRoot.mSize < MIN_ENTRIES) {
-                redistributeRunNodes(left.mRoot, right.mRoot);
+                repartition(left.mRoot, right.mRoot, total / 2);
             }
-            final RunInternal newRoot = new RunInternal();
-            newRoot.mChildren[0] = left.mRoot;
-            newRoot.mChildren[1] = right.mRoot;
-            newRoot.mSize = 2;
-            newRoot.refresh();
-            return new RunSubtree(newRoot, left.mHeight + 1);
+            return new RunSubtree(parentOf(left.mRoot, right.mRoot), left.mHeight + 1);
         }
-        if (left.mHeight > right.mHeight) {
-            final RunNode overflow =
-                    joinRightRun(left.mRoot, left.mHeight, right.mRoot, right.mHeight);
-            if (overflow != null) {
-                final RunInternal newRoot = new RunInternal();
-                newRoot.mChildren[0] = left.mRoot;
-                newRoot.mChildren[1] = overflow;
-                newRoot.mSize = 2;
-                newRoot.refresh();
-                return new RunSubtree(newRoot, left.mHeight + 1);
-            }
-            return left;
-        }
-        final RunNode overflow = joinLeftRun(right.mRoot, right.mHeight, left.mRoot, left.mHeight);
-        if (overflow != null) {
-            final RunInternal newRoot = new RunInternal();
-            newRoot.mChildren[0] = right.mRoot;
-            newRoot.mChildren[1] = overflow;
-            newRoot.mSize = 2;
-            newRoot.refresh();
-            return new RunSubtree(newRoot, right.mHeight + 1);
-        }
-        return right;
-    }
-
-    private static RunNode joinRightRun(
-            final RunNode node, final int height, final RunNode right, final int rightHeight) {
-        final RunInternal internal = (RunInternal) node;
-        final int lastIndex = internal.mSize - 1;
-        if (height == rightHeight + 1) {
-            final RunNode last = internal.mChildren[lastIndex];
-            if (right.mSize >= MIN_ENTRIES) {
-                return appendChildToInternal(internal, right, EVEN_LEFT_SPLIT);
-            }
-            if (last.mSize + right.mSize <= MAX_ENTRIES) {
-                mergeRunNodes(last, right);
-                internal.refresh();
-                return null;
-            }
-            redistributeRunNodes(last, right);
-            return appendChildToInternal(internal, right, EVEN_LEFT_SPLIT);
-        }
+        final boolean prepend = left.mHeight < right.mHeight;
+        final RunSubtree tall = prepend ? right : left;
+        final RunSubtree small = prepend ? left : right;
         final RunNode overflow =
-                joinRightRun(internal.mChildren[lastIndex], height - 1, right, rightHeight);
-        if (overflow == null) {
-            internal.refresh();
-            return null;
-        }
-        return appendChildToInternal(internal, overflow, EVEN_LEFT_SPLIT);
+                joinEdge(tall.mRoot, tall.mHeight - small.mHeight, small.mRoot, prepend);
+        return overflow == null
+                ? tall
+                : new RunSubtree(parentOf(tall.mRoot, overflow), tall.mHeight + 1);
     }
 
-    private static RunNode joinLeftRun(
-            final RunNode node, final int height, final RunNode left, final int leftHeight) {
-        final RunInternal internal = (RunInternal) node;
-        if (height == leftHeight + 1) {
-            final RunNode first = internal.mChildren[0];
-            if (left.mSize >= MIN_ENTRIES) {
-                return insertChildInInternal(internal, 0, left);
-            }
-            if (left.mSize + first.mSize <= MAX_ENTRIES) {
-                prependRunNodes(left, first);
-                internal.refresh();
+    static RunInternal parentOf(final RunNode left, final RunNode right) {
+        final RunInternal parent = new RunInternal();
+        parent.mChildren[0] = left;
+        parent.mChildren[1] = right;
+        parent.mSize = 2;
+        parent.refresh();
+        return parent;
+    }
+
+    private static RunNode joinEdge(
+            final RunNode node, final int levels, final RunNode sibling, final boolean prepend) {
+        final RunInternal parent = (RunInternal) node;
+        final int index = prepend ? 0 : parent.mSize - 1;
+        final RunNode edge = parent.mChildren[index];
+        if (levels > 1) {
+            final RunNode overflow = joinEdge(edge, levels - 1, sibling, prepend);
+            if (overflow != null) return insertChild(parent, index + 1, overflow, EVEN_LEFT_SPLIT);
+            parent.refresh();
+            return null;
+        }
+        if (sibling.mSize < MIN_ENTRIES) {
+            final int total = edge.mSize + sibling.mSize;
+            final RunNode left = prepend ? sibling : edge;
+            final RunNode right = prepend ? edge : sibling;
+            if (total <= MAX_ENTRIES) {
+                repartition(left, right, prepend ? 0 : total);
+                parent.refresh();
                 return null;
             }
-            redistributeRunNodes(left, first);
-            return insertChildInInternal(internal, 0, left);
+            repartition(left, right, total / 2);
         }
-        final RunNode overflow = joinLeftRun(internal.mChildren[0], height - 1, left, leftHeight);
-        if (overflow == null) {
-            internal.refresh();
-            return null;
-        }
-        return insertChildInInternal(internal, 1, overflow);
+        return insertChild(parent, prepend ? 0 : parent.mSize, sibling, EVEN_LEFT_SPLIT);
     }
 
-    private static void mergeRunNodes(final RunNode target, final RunNode source) {
-        if (target.isLeaf()) {
-            final RunLeaf dst = (RunLeaf) target;
-            final RunLeaf src = (RunLeaf) source;
-            System.arraycopy(src.mLengths, 0, dst.mLengths, dst.mSize, src.mSize);
-            System.arraycopy(src.mSteps, 0, dst.mSteps, dst.mSize, src.mSize);
-            dst.mSize += src.mSize;
-            dst.refresh();
-            return;
-        }
-        final RunInternal dst = (RunInternal) target;
-        final RunInternal src = (RunInternal) source;
-        System.arraycopy(src.mChildren, 0, dst.mChildren, dst.mSize, src.mSize);
-        dst.mSize += src.mSize;
-        dst.refresh();
-    }
-
-    private static void prependRunNodes(final RunNode left, final RunNode target) {
-        if (target.isLeaf()) {
-            final RunLeaf src = (RunLeaf) left;
-            final RunLeaf dst = (RunLeaf) target;
-            System.arraycopy(dst.mLengths, 0, dst.mLengths, src.mSize, dst.mSize);
-            System.arraycopy(dst.mSteps, 0, dst.mSteps, src.mSize, dst.mSize);
-            System.arraycopy(src.mLengths, 0, dst.mLengths, 0, src.mSize);
-            System.arraycopy(src.mSteps, 0, dst.mSteps, 0, src.mSize);
-            dst.mSize += src.mSize;
-            dst.refresh();
-            return;
-        }
-        final RunInternal src = (RunInternal) left;
-        final RunInternal dst = (RunInternal) target;
-        System.arraycopy(dst.mChildren, 0, dst.mChildren, src.mSize, dst.mSize);
-        System.arraycopy(src.mChildren, 0, dst.mChildren, 0, src.mSize);
-        dst.mSize += src.mSize;
-        dst.refresh();
-    }
-
-    private static void redistributeRunNodes(final RunNode left, final RunNode right) {
-        final int total = left.mSize + right.mSize;
-        final int targetLeft = total / 2;
-        final int targetRight = total - targetLeft;
+    private static void repartition(final RunNode left, final RunNode right, final int split) {
+        final int leftSize = left.mSize;
+        final int rightSize = right.mSize;
+        final int remaining = leftSize + rightSize - split;
         if (left.isLeaf()) {
-            final RunLeaf leftLeaf = (RunLeaf) left;
-            final RunLeaf rightLeaf = (RunLeaf) right;
-            if (leftLeaf.mSize < targetLeft) {
-                final int move = targetLeft - leftLeaf.mSize;
-                System.arraycopy(rightLeaf.mLengths, 0, leftLeaf.mLengths, leftLeaf.mSize, move);
-                System.arraycopy(rightLeaf.mSteps, 0, leftLeaf.mSteps, leftLeaf.mSize, move);
-                System.arraycopy(rightLeaf.mLengths, move, rightLeaf.mLengths, 0, targetRight);
-                System.arraycopy(rightLeaf.mSteps, move, rightLeaf.mSteps, 0, targetRight);
-            } else {
-                final int move = leftLeaf.mSize - targetLeft;
-                System.arraycopy(rightLeaf.mLengths, 0, rightLeaf.mLengths, move, rightLeaf.mSize);
-                System.arraycopy(rightLeaf.mSteps, 0, rightLeaf.mSteps, move, rightLeaf.mSize);
-                System.arraycopy(leftLeaf.mLengths, targetLeft, rightLeaf.mLengths, 0, move);
-                System.arraycopy(leftLeaf.mSteps, targetLeft, rightLeaf.mSteps, 0, move);
-            }
-            leftLeaf.mSize = targetLeft;
-            rightLeaf.mSize = targetRight;
-            leftLeaf.refresh();
-            rightLeaf.refresh();
-            return;
-        }
-        final RunInternal leftInternal = (RunInternal) left;
-        final RunInternal rightInternal = (RunInternal) right;
-        if (leftInternal.mSize < targetLeft) {
-            final int move = targetLeft - leftInternal.mSize;
-            final int oldRight = rightInternal.mSize;
-            System.arraycopy(
-                    rightInternal.mChildren, 0, leftInternal.mChildren, leftInternal.mSize, move);
-            System.arraycopy(
-                    rightInternal.mChildren, move, rightInternal.mChildren, 0, targetRight);
-            Arrays.fill(rightInternal.mChildren, targetRight, oldRight, null);
+            final RunLeaf a = (RunLeaf) left;
+            final RunLeaf b = (RunLeaf) right;
+            ExtentNodeArrays.partition(a.mLengths, leftSize, b.mLengths, rightSize, split);
+            ExtentNodeArrays.partition(a.mSteps, leftSize, b.mSteps, rightSize, split);
         } else {
-            final int move = leftInternal.mSize - targetLeft;
-            final int oldLeft = leftInternal.mSize;
-            System.arraycopy(
-                    rightInternal.mChildren, 0, rightInternal.mChildren, move, rightInternal.mSize);
-            System.arraycopy(leftInternal.mChildren, targetLeft, rightInternal.mChildren, 0, move);
-            Arrays.fill(leftInternal.mChildren, targetLeft, oldLeft, null);
+            final RunInternal a = (RunInternal) left;
+            final RunInternal b = (RunInternal) right;
+            ExtentNodeArrays.partition(a.mChildren, leftSize, b.mChildren, rightSize, split);
+            if (split < leftSize) Arrays.fill(a.mChildren, split, leftSize, null);
+            if (remaining < rightSize) Arrays.fill(b.mChildren, remaining, rightSize, null);
         }
-        leftInternal.mSize = targetLeft;
-        rightInternal.mSize = targetRight;
-        leftInternal.refresh();
-        rightInternal.refresh();
+        left.mSize = split;
+        right.mSize = remaining;
+        if (split > 0) left.refresh();
+        if (remaining > 0) right.refresh();
     }
 }

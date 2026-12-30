@@ -53,6 +53,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Large lists now split and rebalance the row-size index without copying rows into temporary arrays.
+
 - Large lists now shift cached size adjustments after an insertion in logarithmic time. A shift that keeps all positions in range reuses the existing index without allocating.
 
 - Compose now updates readers when you change a host controller setting or replace the haptic controller on a native item gesture state. Previously, a reader could show the old value until another change triggered recomposition.
