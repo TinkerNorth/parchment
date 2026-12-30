@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.layout.Remeasurement
+import androidx.compose.ui.modifier.modifierLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import mobi.parchment.compose.lazy.ParchmentState
@@ -281,7 +282,12 @@ internal object FocusNav {
             remember(baseSpec, state, leadingInsetPx) {
                 ViewportInsetBringIntoViewSpec(baseSpec, state, leadingInsetPx)
             }
+        val viewportProvider =
+            remember(effectiveBringIntoViewSpec) {
+                Modifier.modifierLocalProvider(LocalFocusViewport) { effectiveBringIntoViewSpec }
+            }
         return withOverscroll
+            .then(viewportProvider)
             .then(state.scrollEngine)
             .retargetTvFocusGroup(state)
             .scrollable(

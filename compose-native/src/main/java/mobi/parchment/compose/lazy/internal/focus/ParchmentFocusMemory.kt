@@ -3,6 +3,7 @@
 
 package mobi.parchment.compose.lazy.internal.focus
 
+import android.graphics.Rect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,6 +19,7 @@ import androidx.compose.ui.focus.Focusability
 import androidx.compose.ui.focus.requestFocus
 import androidx.compose.ui.focus.restoreFocusedChild
 import androidx.compose.ui.focus.saveFocusedChild
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
@@ -90,16 +92,19 @@ internal class ParchmentFocusMemory {
         before = leading
         after = info.afterContentPadding
         val item = focused ?: return
-        if (shrank && item.isAttached && reveal?.isActive != true) {
-            reveal =
-                item.coroutineScope.launch {
-                    withFrameNanos {}
-                    if (item.isAttached && focused === item) {
-                        val bounds = item.focusedBounds()
-                        item.bringIntoView { bounds }
-                    }
+        if (!shrank || !item.isAttached || reveal?.isActive == true) return
+        reveal =
+            item.coroutineScope.launch {
+                withFrameNanos {}
+                if (!item.isAttached || focused !== item) return@launch
+                // The IME can grow mid-scroll. Reuse scratch geometry while rechecking the
+                // field and caret against the latest insets on each request.
+                val bounds = Rect()
+                val transform = Matrix()
+                item.bringIntoView {
+                    if (item.isAttached && focused === item) item.focusedBounds(bounds, transform) else null
                 }
-        }
+            }
     }
 
     fun onPlaced(
