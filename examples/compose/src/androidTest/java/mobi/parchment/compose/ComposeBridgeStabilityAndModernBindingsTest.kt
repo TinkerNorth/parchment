@@ -424,8 +424,11 @@ class ComposeBridgeStabilityAndModernBindingsTest {
         val fresh = ParchmentGridController(ShelfStateStore())
         val activeController = mutableStateOf(configured)
         val reuseKey = mutableIntStateOf(0)
+        var renderedPolicy: ItemMotionPolicy? = null
         val host = ComposeView(screen)
         host.setContent {
+            val currentPolicy = activeController.value.itemMotionPolicy
+            SideEffect { renderedPolicy = currentPolicy }
             ReusableContent(reuseKey.intValue) {
                 ParchmentGrid(
                     gridId = reuseKey.intValue.toLong() + 1L,
@@ -437,7 +440,7 @@ class ComposeBridgeStabilityAndModernBindingsTest {
             }
         }
         screen.setContentView(host, ViewGroup.LayoutParams(240, 320))
-        awaitCondition { configured.isAttached }
+        awaitCondition { configured.isAttached && renderedPolicy === policy }
 
         val grid = requireNotNull(screen.findFirstHostView<GridView<*>>())
         assertSame(policy, grid.itemMotionPolicy)
@@ -446,9 +449,14 @@ class ComposeBridgeStabilityAndModernBindingsTest {
         assertEquals(hinge, grid.foldHingeBounds)
         configured.refreshItemMotion()
 
+        val replacement = RecordingMotionPolicy()
+        configured.itemMotionPolicy = replacement
+        assertSame(replacement, grid.itemMotionPolicy)
+        awaitCondition { renderedPolicy === replacement }
+
         activeController.value = fresh
         reuseKey.intValue = 1
-        awaitCondition { fresh.isAttached }
+        awaitCondition { fresh.isAttached && renderedPolicy == null }
         assertNull(grid.itemMotionPolicy)
         assertNull(grid.hapticDetentConfig)
         assertEquals(PrependAnchorPolicy.DEFAULT, grid.prependAnchorPolicy)
@@ -456,8 +464,8 @@ class ComposeBridgeStabilityAndModernBindingsTest {
 
         activeController.value = configured
         reuseKey.intValue = 2
-        awaitCondition { configured.isAttached }
-        assertSame(policy, grid.itemMotionPolicy)
+        awaitCondition { configured.isAttached && renderedPolicy === replacement }
+        assertSame(replacement, grid.itemMotionPolicy)
         assertEquals(haptics, grid.hapticDetentConfig)
         assertEquals(PrependAnchorPolicy.PIN_TOP_IF_AT_TOP, grid.prependAnchorPolicy)
         assertEquals(hinge, grid.foldHingeBounds)

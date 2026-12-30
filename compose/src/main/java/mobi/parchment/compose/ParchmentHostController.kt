@@ -6,6 +6,10 @@ package mobi.parchment.compose
 import android.widget.AdapterView
 import androidx.annotation.MainThread
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.setValue
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.FoldHingeBounds
 import mobi.parchment.widget.adapterview.HapticDetentConfig
@@ -26,6 +30,10 @@ import mobi.parchment.widget.adapterview.ViewportState
  * Imperative commands safely no-op while detached. Attaching the same controller to two live hosts
  * simultaneously fails fast with [IllegalStateException].
  *
+ * Compose observes reads of configuration properties, including while detached. Change settings
+ * on the main thread from an event handler or effect. Setters update an attached Android view
+ * immediately, so discarding a mutable snapshot cannot undo the view update.
+ *
  * @property state reading-position state store owned or shared by this controller
  */
 @Stable
@@ -37,11 +45,12 @@ public sealed class ParchmentHostController(
 
     internal val bridge: HostControllerBridge = HostControllerBridge(lifecycleAdapter)
 
-    private var itemMotionPolicyValue: ItemMotionPolicy? = null
-    private var hapticDetentConfigValue: HapticDetentConfig? = null
-    private var prependAnchorPolicyValue: PrependAnchorPolicy = PrependAnchorPolicy.DEFAULT
-    private var foldHingeBoundsValue: FoldHingeBounds? = null
-    private var focusAlignmentValue: SnapAlignment? = null
+    // Keep the exact instance passed to the view when a setting is replaced by an equal object.
+    private var itemMotionPolicyValue by mutableStateOf<ItemMotionPolicy?>(null, referentialEqualityPolicy())
+    private var hapticDetentConfigValue by mutableStateOf<HapticDetentConfig?>(null, referentialEqualityPolicy())
+    private var prependAnchorPolicyValue by mutableStateOf(PrependAnchorPolicy.DEFAULT)
+    private var foldHingeBoundsValue by mutableStateOf<FoldHingeBounds?>(null, referentialEqualityPolicy())
+    private var focusAlignmentValue by mutableStateOf<SnapAlignment?>(null, referentialEqualityPolicy())
 
     internal val attachedView: AbstractAdapterView<*, *>?
         get() = bridge.attachedView

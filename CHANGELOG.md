@@ -51,6 +51,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Compose now updates readers when you change a host controller setting or replace the haptic controller on a native item gesture state. Previously, a reader could show the old value until another change triggered recomposition.
 - Native Compose playback and viewability trackers now evaluate the same layout they record, so a timer or focus change between two equal layouts cannot hide the return to the first layout. Scrolling also allocates less memory when tracking visible items.
 - Working-range observers now receive exits only for positions they entered, including when another callback changes the range. A listener added during layout waits for the settled range, and an exception during immediate subscription releases the listener.
 - Pinches continue across column changes. Cancelling a deck drag or closing auto-play from a listener releases its pending work. A late scroll completion cannot reset auto-play on a new host. Cancelling range selection restores the original checked items, even when the selection mode changes during a callback. Nested scrolling parents can now claim the initial swipe before a deck or row gesture takes control.
