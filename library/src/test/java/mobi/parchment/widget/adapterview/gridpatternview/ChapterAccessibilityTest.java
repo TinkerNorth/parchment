@@ -19,15 +19,24 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import mobi.parchment.R;
+import mobi.parchment.widget.adapterview.ParchmentViewTestFixtures;
+import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
 public final class ChapterAccessibilityTest {
     private final ChapterAccessibility mChapters = new ChapterAccessibility();
+    private ActivityController<Activity> mController;
+
+    @After
+    public void tearDown() {
+        ParchmentViewTestFixtures.closeActivity(mController);
+    }
 
     @Test
     @Config(sdk = 35)
@@ -37,7 +46,7 @@ public final class ChapterAccessibilityTest {
         assertEquals(7, mChapters.request(index, 0, R.id.parchment_next_chapter));
         assertEquals(-1, mChapters.request(index, 0, R.id.parchment_next_chapter));
         assertEquals(7, mChapters.pending(index));
-        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final Activity activity = openActivity();
         final Heading heading = new Heading(activity);
         activity.setContentView(heading);
         mChapters.arrived(3, heading);
@@ -98,8 +107,13 @@ public final class ChapterAccessibilityTest {
         assertEquals(1, heading.mTargetEvents);
     }
 
-    private static Announcements attachHeading() {
-        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+    private Activity openActivity() {
+        mController = Robolectric.buildActivity(Activity.class);
+        return mController.setup().get();
+    }
+
+    private Announcements attachHeading() {
+        final Activity activity = openActivity();
         final Announcements parent = new Announcements(activity);
         activity.setContentView(parent);
         shadowOf((AccessibilityManager) activity.getSystemService(Context.ACCESSIBILITY_SERVICE))

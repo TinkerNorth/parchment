@@ -27,10 +27,12 @@ import mobi.parchment.widget.adapterview.ScrollCompletionTest.Receipt;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup;
+import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
@@ -38,8 +40,14 @@ public final class StickyPatternLayoutTest {
     private final Cards mAlbum = new Cards(5, 0, true);
     private final Cards mTail = new Cards(20, 100, false);
     private final SectionAdapter mSections = new SectionAdapter(8, true);
+    private ActivityController<Activity> mController;
     private GridPatternView<Adapter> mView;
     private boolean mVertical;
+
+    @After
+    public void tearDown() {
+        ParchmentViewTestFixtures.closeActivity(mController);
+    }
 
     @Test
     public void anInterruptedVerticalScrollKeepsThePinnedButtonFocused() {
@@ -363,7 +371,8 @@ public final class StickyPatternLayoutTest {
 
     private void open(final boolean vertical, final int layout) {
         mVertical = vertical;
-        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        mController = Robolectric.buildActivity(Activity.class);
+        final Activity activity = mController.setup().get();
         mView = View.inflate(activity, layout, null).findViewById(R.id.sticky_pattern);
         mView.setPadding(
                 vertical ? 9 : 7, vertical ? 7 : 9, vertical ? 11 : 13, vertical ? 13 : 11);
