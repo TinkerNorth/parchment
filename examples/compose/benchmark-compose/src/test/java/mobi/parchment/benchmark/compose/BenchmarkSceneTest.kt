@@ -10,10 +10,15 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.toSize
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -143,6 +148,17 @@ class BenchmarkSceneTest {
     }
 
     @Test
+    @Config(qualifiers = "w412dp-h915dp-420dpi")
+    fun galleryMarginsOnlyAppearDuringTheCenteredNarrowReflow() {
+        for (arm in Workload.GALLERY.arms) {
+            val draws = GalleryDraws(arm)
+            val result = runTrial(Workload.GALLERY, arm, gallery = draws)
+            assertEquals(arm, 11_000, result.getInt("itemCount"))
+            draws.verify()
+        }
+    }
+
+    @Test
     fun deckPeelsWithRealTouchAndReturnsToExactTopAfterEachUndo() {
         val deck = runTrial(Workload.DECK, "deck")
         assertEquals(10, deck.getInt("cycleCount"))
@@ -267,6 +283,7 @@ class BenchmarkSceneTest {
         workload: Workload,
         arm: String,
         frameMillis: Long = 16L,
+        gallery: GalleryDraws? = null,
     ): JSONObject {
         ShadowLog.clear()
         val prefix = "BENCH32_RESULT trial-$arm "
@@ -279,6 +296,8 @@ class BenchmarkSceneTest {
             val recomposer = Recomposer(scope.coroutineContext)
             val content = controller.get().findViewById<ViewGroup>(android.R.id.content)
             val view = content.getChildAt(0) as ComposeView
+            // A dp qualifier alone cannot represent this panel exactly at 420 dpi.
+            if (gallery != null) view.layoutParams = FrameLayout.LayoutParams(1080, 2400)
             view.setParentCompositionContext(recomposer)
             val runner = scope.launch { recomposer.runRecomposeAndApplyChanges() }
             try {
@@ -289,7 +308,7 @@ class BenchmarkSceneTest {
                     .windowFocusChanged(true)
                 assertTrue("window lacks focus", controller.get().hasWindowFocus())
                 assertTrue("window lacks width", view.width > 0)
-                stepFrames(view, clock, controller.get(), frameMillis) { failure }
+                view.stepFrames(clock, controller.get(), frameMillis, gallery) { failure }
             } finally {
                 view.disposeComposition()
                 recomposer.cancel()
@@ -311,26 +330,27 @@ class BenchmarkSceneTest {
         return result
     }
 
-    private fun stepFrames(
-        view: ComposeView,
+    private fun ComposeView.stepFrames(
         clock: BroadcastFrameClock,
         activity: BenchmarkComposeActivity,
         frameMillis: Long,
+        gallery: GalleryDraws?,
         failure: () -> Throwable?,
     ) {
         val main = shadowOf(Looper.getMainLooper())
-        val width = View.MeasureSpec.makeMeasureSpec(view.width, View.MeasureSpec.EXACTLY)
-        val height = View.MeasureSpec.makeMeasureSpec(view.height, View.MeasureSpec.EXACTLY)
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY)
+        val heightSpec = View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
         val first = SystemClock.elapsedRealtimeNanos()
         for (frame in 1..2900) {
             clock.sendFrame(first + frame * frameMillis * 1_000_000L)
             Snapshot.sendApplyNotifications()
             main.idleFor(Duration.ofMillis(frameMillis))
             Snapshot.sendApplyNotifications()
-            view.forceLayout()
-            view.measure(width, height)
-            view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-            view.draw(Canvas())
+            forceLayout()
+            measure(widthSpec, heightSpec)
+            layout(0, 0, measuredWidth, measuredHeight)
+            draw(Canvas())
+            gallery?.record(this, frame)
             main.idle()
             failure()?.let { throw AssertionError("Uncaught trial failure", it) }
             if (frame == 100) assertTrue("No active marker after 100 frames", messages().isNotEmpty())
@@ -348,4 +368,92 @@ class BenchmarkSceneTest {
             .putExtra("scenario", workload.id)
             .putExtra("arm", arm)
             .putExtra("token", "trial-$arm")
+}
+
+private class GalleryDraws(
+    private val arm: String,
+) {
+    private val widths = mutableListOf<Int>()
+    private var narrowDraws = 0
+    private var dragSteps = 0
+    private var lastWide = emptyList<Rect>()
+
+    fun record(
+        view: ComposeView,
+        frame: Int,
+    ) {
+        val root = (view.getChildAt(0) as RootForTest).semanticsOwner.unmergedRootSemanticsNode
+        val grid = root.children.single()
+        val width = grid.size.width
+        val message = "$arm draw $frame, width $width"
+        assertEquals(message, IntSize(1080, 2400), root.size)
+        val inset = (1080 - width) / 2f
+        val bounds = Rect(inset, 0f, 1080f - inset, 2400f)
+        assertEquals(message, bounds, grid.boundsInRoot)
+        // A removed tile can still be in the semantics tree for one draw. Only placed tiles
+        // contribute pixels. Keep the original edges even when a tile crosses the viewport.
+        val tiles =
+            grid.children
+                .filter { it.layoutInfo.isPlaced }
+                .map { Rect(it.positionInRoot, it.size.toSize()) }
+                .filter { it.overlaps(bounds) }
+                .sortedWith(compareBy({ it.top }, { it.left }))
+        assertTrue(message, tiles.isNotEmpty())
+        checkGaps(message, bounds, tiles)
+        if (widths.lastOrNull() != width) widths.add(width)
+        when {
+            width == 840 -> narrowDraws++
+            narrowDraws == 0 -> {
+                if (lastWide.isNotEmpty() && lastWide != tiles) dragSteps++
+                lastWide = tiles
+            }
+            else -> assertEquals(message, lastWide, tiles)
+        }
+    }
+
+    private fun checkGaps(
+        message: String,
+        grid: Rect,
+        tiles: List<Rect>,
+    ) {
+        // At 420 dpi the 8 dp gutters span exactly 21 physical pixels.
+        if (arm == "masonry") {
+            val lane = (grid.width - 2 * 21f) / 3
+            val columns = tiles.groupBy { it.left }.toSortedMap()
+            assertEquals(message, 3, columns.size)
+            columns.values.forEachIndexed { index, column ->
+                val left = grid.left + index * (lane + 21f)
+                for (tile in column) {
+                    assertEquals(message, left, tile.left, 0f)
+                    assertEquals(message, left + lane, tile.right, 0f)
+                }
+                checkVerticalGaps(message, column.sortedBy { it.top })
+            }
+        } else {
+            val rows = tiles.groupBy { it.top }.toSortedMap().values
+            for (row in rows) {
+                val ordered = row.sortedBy { it.left }
+                assertTrue(message, ordered.all { it.bottom == ordered.first().bottom })
+                assertEquals(message, grid.left, ordered.first().left, 0f)
+                assertEquals(message, grid.right, ordered.last().right, 0f)
+                for ((a, b) in ordered.zipWithNext()) assertEquals(message, 21f, b.left - a.right, 0f)
+            }
+            checkVerticalGaps(message, rows.map { it.first() })
+        }
+    }
+
+    private fun checkVerticalGaps(
+        message: String,
+        column: List<Rect>,
+    ) {
+        assertTrue(message, column.first().top <= 21f)
+        assertTrue(message, column.last().bottom >= 2400f - 21f)
+        for ((a, b) in column.zipWithNext()) assertEquals(message, 21f, b.top - a.bottom, 0f)
+    }
+
+    fun verify() {
+        assertEquals(arm, Workload.GALLERY.scrollFrames, dragSteps)
+        assertTrue(arm, narrowDraws > 0)
+        assertEquals("$arm, $narrowDraws narrow draws", listOf(1080, 840, 1080), widths)
+    }
 }

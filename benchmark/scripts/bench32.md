@@ -69,6 +69,35 @@ narrow the plan.
 | `masonry-justified-10k` | touch | Masonry and justified, two reflows and an append |
 | `tv-10ft-dpad-traversal` | dpad | List, grid, carousel and shelves |
 
+### Why the grid changes shape at the end
+
+Both grid trials scroll by 18 dp for 180 steps. The driver then changes
+the width from 1,080 px to 840 px and back to 1,080 px before appending
+1,000 items. Photos can switch rows or lanes while the anchor keeps its
+top edge. Use the reflow intervals to evaluate the cost of those resizes.
+
+The Compose trial centers the grid. On a 1,080 px display the narrow
+layout leaves 120 px of background on **each** side. The gaps should
+appear together, only during the resize, and close before the append.
+The driver waits for layout and a frame after each resize. The number
+of displayed frames depends on the device. In the Views trial the driver
+requests the next width as soon as the previous layout finishes.
+
+- [GridScrollEndTest](../src/phase14Test/java/mobi/parchment/benchmark/GridScrollEndTest.java)
+  follows each Views tile through the final drag, both resizes and the
+  append. [GridReflowInstrumentedTest](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/GridReflowInstrumentedTest.java)
+  repeats the sequence with a real window.
+- [BenchmarkSceneTest](../../examples/compose/benchmark-compose/src/test/java/mobi/parchment/benchmark/compose/BenchmarkSceneTest.kt)
+  checks the centered Compose bounds and gutters on every draw.
+  [NativeGalleryReflowTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeGalleryReflowTest.kt)
+  compares each visible tile by key after the width returns and the data grows.
+
+In the separate Compose core trial, three flings are followed by a reset
+to item 0 and jumps to items 5,000, 9,950 and 50. These jumps check
+whether each destination appears on the first frame.
+
+### TV input and counters
+
 The TV trial sends 100 key events at 60 ms intervals. Views accepts 50
 moves under its 90 ms throttle. Compose expects 100 moves. Each accepted
 key must advance one card or one three-column grid row. The trial records
