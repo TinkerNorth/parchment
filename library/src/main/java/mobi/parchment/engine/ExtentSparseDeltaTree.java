@@ -36,24 +36,28 @@ final class ExtentSparseDeltaTree {
     }
 
     long deltaAt(final int position) {
+        int local = position;
         if (mRoot == null || position < 0) {
             return 0L;
         }
         DeltaNode node = mRoot;
         while (!node.isLeaf()) {
             final DeltaInternal internal = (DeltaInternal) node;
-            final int childIndex = findChildForKey(internal, position);
+            local -= node.mShift;
+            final int childIndex = findChildForKey(internal, local);
             if (childIndex < 0) {
                 return 0L;
             }
             node = internal.mChildren[childIndex];
         }
         final DeltaLeaf leaf = (DeltaLeaf) node;
-        final int index = binarySearchKey(leaf.mPositions, leaf.mSize, position);
+        final int localLeaf = local - leaf.mShift;
+        final int index = binarySearchKey(leaf.mPositions, leaf.mSize, localLeaf);
         return index >= 0 ? leaf.mDeltas[index] : 0L;
     }
 
     long prefixSum(final int exclusiveEnd) {
+        int local = exclusiveEnd;
         if (mRoot == null || exclusiveEnd <= 0) {
             return 0L;
         }
@@ -61,9 +65,10 @@ final class ExtentSparseDeltaTree {
         DeltaNode node = mRoot;
         while (!node.isLeaf()) {
             final DeltaInternal internal = (DeltaInternal) node;
+            local -= node.mShift;
             DeltaNode next = null;
             for (int index = 0; index < internal.mSize; index++) {
-                if (internal.mMaxKeys[index] < exclusiveEnd) {
+                if (internal.mMaxKeys[index] < local) {
                     sum += internal.mChildSums[index];
                 } else {
                     next = internal.mChildren[index];
@@ -76,7 +81,8 @@ final class ExtentSparseDeltaTree {
             node = next;
         }
         final DeltaLeaf leaf = (DeltaLeaf) node;
-        for (int index = 0; index < leaf.mSize && leaf.mPositions[index] < exclusiveEnd; index++) {
+        final int localEnd = local - leaf.mShift;
+        for (int index = 0; index < leaf.mSize && leaf.mPositions[index] < localEnd; index++) {
             sum += leaf.mDeltas[index];
         }
         return sum;
@@ -153,16 +159,9 @@ final class ExtentSparseDeltaTree {
                 return;
             }
         }
-        if (clampedFrom == 0) {
-            shiftNodePositions(mRoot, delta);
-            return;
+        if (mRoot.mMaxKey >= clampedFrom) {
+            shiftSuffix(mRoot, clampedFrom, delta);
         }
-        final DeltaSplit split = splitDeltaByKey(mRoot, mHeight, clampedFrom);
-        if (split.mRight == null) {
-            return;
-        }
-        shiftNodePositions(split.mRight.mRoot, delta);
-        setFromDeltaSubtree(joinDeltaSubtrees(split.mLeft, split.mRight));
     }
 
     boolean checkInvariants() {
@@ -170,7 +169,7 @@ final class ExtentSparseDeltaTree {
             return mHeight == 0;
         }
         final long[] previousKey = new long[] {-1L};
-        return verifyDeltaNode(mRoot, mHeight, true, previousKey);
+        return verifyDeltaNode(mRoot, mHeight, true, previousKey, 0L);
     }
 
     private static boolean willAddOverflow(final long a, final long b) {
@@ -178,28 +177,68 @@ final class ExtentSparseDeltaTree {
         return ((a ^ sum) & (b ^ sum)) < 0L;
     }
 
-    private static void shiftNodePositions(final DeltaNode node, final int delta) {
+    private static void shiftSuffix(final DeltaNode node, final int start, final int delta) {
+        final int localStart = start - node.mShift;
+        if (localStart <= 0) {
+            shiftWholeNode(node, delta);
+            return;
+        }
+        node.mMaxKey += delta;
         if (node.isLeaf()) {
             final DeltaLeaf leaf = (DeltaLeaf) node;
-            for (int index = 0; index < leaf.mSize; index++) {
-                leaf.mPositions[index] += delta;
-            }
-            leaf.mMaxKey += delta;
+            final int found = binarySearchKey(leaf.mPositions, leaf.mSize, localStart);
+            final int first = found < 0 ? ~found : found;
+            shiftLeafKeys(leaf, first, delta);
             return;
         }
         final DeltaInternal internal = (DeltaInternal) node;
-        for (int index = 0; index < internal.mSize; index++) {
-            internal.mMaxKeys[index] += delta;
-            shiftNodePositions(internal.mChildren[index], delta);
+        final int boundary = findChildForKey(internal, localStart);
+        shiftSuffix(internal.mChildren[boundary], localStart, delta);
+        internal.mMaxKeys[boundary] += delta;
+        shiftChildren(internal, boundary + 1, delta);
+    }
+
+    private static void shiftWholeNode(final DeltaNode node, final int delta) {
+        node.mShift += delta;
+        node.mMaxKey += delta;
+    }
+
+    private static void shiftChildren(final DeltaInternal node, final int first, final int delta) {
+        for (int index = first; index < node.mSize; index++) {
+            shiftWholeNode(node.mChildren[index], delta);
+            node.mMaxKeys[index] += delta;
         }
-        internal.mMaxKey += delta;
+    }
+
+    private static void shiftLeafKeys(final DeltaLeaf leaf, final int first, final int delta) {
+        for (int index = first; index < leaf.mSize; index++) {
+            leaf.mPositions[index] += delta;
+        }
+    }
+
+    private static void applyPendingShift(final DeltaNode node) {
+        final int delta = node.mShift;
+        if (delta == 0) {
+            return;
+        }
+        node.mShift = 0;
+        if (node.isLeaf()) {
+            shiftLeafKeys((DeltaLeaf) node, 0, delta);
+        } else {
+            shiftChildren((DeltaInternal) node, 0, delta);
+        }
     }
 
     private static boolean verifyDeltaNode(
             final DeltaNode node,
             final int height,
             final boolean isRoot,
-            final long[] previousKey) {
+            final long[] previousKey,
+            final long inherited) {
+        final long accumulated = inherited + node.mShift;
+        if (node.mShift < 0 || accumulated > Integer.MAX_VALUE) {
+            return false;
+        }
         if (height == 0) {
             if (!node.isLeaf()) {
                 return false;
@@ -215,9 +254,9 @@ final class ExtentSparseDeltaTree {
             long posSum = 0L;
             long negSum = 0L;
             for (int index = 0; index < leaf.mSize; index++) {
-                final int key = leaf.mPositions[index];
+                final long key = leaf.mPositions[index] + accumulated;
                 final long delta = leaf.mDeltas[index];
-                if (key < 0 || delta == 0L || (long) key <= previousKey[0]) {
+                if (key < 0 || key > Integer.MAX_VALUE || delta == 0L || key <= previousKey[0]) {
                     return false;
                 }
                 previousKey[0] = key;
@@ -231,7 +270,7 @@ final class ExtentSparseDeltaTree {
             return sum == leaf.mSum
                     && posSum == leaf.mPosSum
                     && negSum == leaf.mNegSum
-                    && leaf.mMaxKey == leaf.mPositions[leaf.mSize - 1];
+                    && leaf.mMaxKey == (long) leaf.mPositions[leaf.mSize - 1] + leaf.mShift;
         }
         if (node.isLeaf()) {
             return false;
@@ -247,7 +286,8 @@ final class ExtentSparseDeltaTree {
         long negSum = 0L;
         for (int index = 0; index < internal.mSize; index++) {
             final DeltaNode child = internal.mChildren[index];
-            if (child == null || !verifyDeltaNode(child, height - 1, false, previousKey)) {
+            if (child == null
+                    || !verifyDeltaNode(child, height - 1, false, previousKey, accumulated)) {
                 return false;
             }
             if (internal.mMaxKeys[index] != child.mMaxKey
@@ -263,7 +303,8 @@ final class ExtentSparseDeltaTree {
                 && sum == internal.mSum
                 && posSum == internal.mPosSum
                 && negSum == internal.mNegSum
-                && internal.mMaxKey == internal.mMaxKeys[internal.mSize - 1];
+                && internal.mMaxKey
+                        == (long) internal.mMaxKeys[internal.mSize - 1] + internal.mShift;
     }
 
     private void clearRangeLong(final long start, final long end) {
@@ -290,6 +331,7 @@ final class ExtentSparseDeltaTree {
 
     private static DeltaNode insertOrUpdateDelta(
             final DeltaNode node, final int position, final long delta) {
+        applyPendingShift(node);
         if (node.isLeaf()) {
             final DeltaLeaf leaf = (DeltaLeaf) node;
             final int found = binarySearchKey(leaf.mPositions, leaf.mSize, position);
@@ -381,6 +423,7 @@ final class ExtentSparseDeltaTree {
         if ((long) node.mMaxKey < key) {
             return new DeltaSplit(new DeltaSubtree(node, height), null);
         }
+        applyPendingShift(node);
         if (height == 0) {
             final DeltaLeaf leaf = (DeltaLeaf) node;
             int splitIndex = 0;
@@ -488,6 +531,7 @@ final class ExtentSparseDeltaTree {
 
     private static DeltaNode joinRightDelta(
             final DeltaNode node, final int height, final DeltaNode right, final int rightHeight) {
+        applyPendingShift(node);
         final DeltaInternal internal = (DeltaInternal) node;
         final int lastIndex = internal.mSize - 1;
         if (height == rightHeight + 1) {
@@ -514,6 +558,7 @@ final class ExtentSparseDeltaTree {
 
     private static DeltaNode joinLeftDelta(
             final DeltaNode node, final int height, final DeltaNode left, final int leftHeight) {
+        applyPendingShift(node);
         final DeltaInternal internal = (DeltaInternal) node;
         if (height == leftHeight + 1) {
             final DeltaNode first = internal.mChildren[0];
@@ -538,6 +583,8 @@ final class ExtentSparseDeltaTree {
     }
 
     private static void mergeDeltaNodes(final DeltaNode target, final DeltaNode source) {
+        applyPendingShift(target);
+        applyPendingShift(source);
         if (target.isLeaf()) {
             final DeltaLeaf dst = (DeltaLeaf) target;
             final DeltaLeaf src = (DeltaLeaf) source;
@@ -555,6 +602,8 @@ final class ExtentSparseDeltaTree {
     }
 
     private static void prependDeltaNodes(final DeltaNode left, final DeltaNode target) {
+        applyPendingShift(left);
+        applyPendingShift(target);
         if (target.isLeaf()) {
             final DeltaLeaf src = (DeltaLeaf) left;
             final DeltaLeaf dst = (DeltaLeaf) target;
@@ -575,6 +624,8 @@ final class ExtentSparseDeltaTree {
     }
 
     private static void redistributeDeltaNodes(final DeltaNode left, final DeltaNode right) {
+        applyPendingShift(left);
+        applyPendingShift(right);
         final int total = left.mSize + right.mSize;
         final int targetLeft = total / 2;
         final int targetRight = total - targetLeft;
@@ -664,6 +715,9 @@ final class ExtentSparseDeltaTree {
         int mSize;
         int mEntryCount;
         int mMaxKey;
+        // mMaxKey includes this translation. Stored keys and children remain node-local
+        // until a structural change needs them in the parent's coordinate system.
+        int mShift;
         long mSum;
         long mPosSum;
         long mNegSum;
@@ -685,7 +739,7 @@ final class ExtentSparseDeltaTree {
         @Override
         long estimatedBytes() {
             return OBJECT_HEADER_BYTES
-                    + 3L * INT_BYTES
+                    + 4L * INT_BYTES
                     + 3L * LONG_BYTES
                     + (ARRAY_HEADER_BYTES + (long) mPositions.length * INT_BYTES)
                     + (ARRAY_HEADER_BYTES + (long) mDeltas.length * LONG_BYTES);
@@ -726,7 +780,7 @@ final class ExtentSparseDeltaTree {
         long estimatedBytes() {
             long bytes =
                     OBJECT_HEADER_BYTES
-                            + 3L * INT_BYTES
+                            + 4L * INT_BYTES
                             + 3L * LONG_BYTES
                             + (ARRAY_HEADER_BYTES + (long) mMaxKeys.length * INT_BYTES)
                             + (ARRAY_HEADER_BYTES + (long) mChildSums.length * LONG_BYTES)

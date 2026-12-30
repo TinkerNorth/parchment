@@ -278,6 +278,35 @@ public final class EngineSpiAllocationAndContractTest {
     }
 
     @Test
+    public void sparseSuffixShiftsDoNotAllocateOrRebuildTheTree() {
+        final ExtentSumEngine.SparseDeltaIndex deltas = new ExtentSumEngine.SparseDeltaIndex();
+        for (int i = 0; i < 4096; i++) {
+            assertTrue(deltas.addDelta(i * 4, i + 1L));
+        }
+        final long bytes = deltas.estimatedBytes();
+        assertZeroBytesAllocated("Sparse suffix shift", new ShiftSuffix(deltas));
+        final int shift = WARMUP_RUNS + MEASUREMENT_TRIALS;
+        assertEquals(bytes, deltas.estimatedBytes());
+        assertEquals(1L, deltas.deltaAt(0));
+        assertEquals(2L, deltas.deltaAt(4 + shift));
+        assertEquals(4096L, deltas.deltaAt(4095 * 4 + shift));
+        assertTrue(deltas.checkInvariants());
+    }
+
+    private static final class ShiftSuffix implements Runnable {
+        private final ExtentSumEngine.SparseDeltaIndex mIndex;
+
+        ShiftSuffix(final ExtentSumEngine.SparseDeltaIndex index) {
+            mIndex = index;
+        }
+
+        @Override
+        public void run() {
+            mIndex.shiftPositionsFrom(4, 1);
+        }
+    }
+
+    @Test
     public void gridSpanEngineContractAndZeroAllocQueries() {
         assertEquals(3, GridSpanEngine.resolveAdaptiveLaneCount(1000, 300, 16));
         assertEquals(4, GridSpanEngine.fixed(1000, 16, 4, null).laneCount());

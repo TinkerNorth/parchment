@@ -32,6 +32,13 @@ sibling artifacts call them. Applications use the host APIs. Keep new shared cal
 here so the hosts agree about rounding, sparse geometry and boundaries. Keep platform
 resources, view hierarchies and Compose state in their respective modules.
 
+The sparse extent index keeps one pending position shift on each tree node.
+An insertion changes the keys of at most one boundary leaf. Later branches move
+as units. Each node exposes its shifted maximum to the parent and keeps its own
+children in local coordinates until the next structural edit. Queries subtract
+each pending shift on descent. Positions past the integer limit are discarded
+before the shift.
+
 ## View contracts
 
 [`AbstractAdapterView`](../../library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java) is the Android `AdapterView` subclass. [`AdapterViewInitializer`](../../library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewInitializer.java)

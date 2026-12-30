@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.TreeMap;
 import org.junit.Test;
 
 public final class ExtentSumEngineTest {
@@ -529,6 +530,54 @@ public final class ExtentSumEngineTest {
         assertThat(prefix.rowCount()).isZero();
         assertThat(prefix.checkInvariants()).isTrue();
         assertMatchesReference(target, reference);
+    }
+
+    @Test
+    public void sparseShiftsRemainExactAfterSplitsClearsJoinsAndOverflow() {
+        final ExtentSumEngine.SparseDeltaIndex deltas = new ExtentSumEngine.SparseDeltaIndex();
+        final TreeMap<Integer, Long> reference = new TreeMap<>();
+        final Random random = new Random(42031L);
+        for (int i = 0; i < 4096; i++) {
+            final long value = (i & 1) == 0 ? 3L : -2L;
+            assertThat(deltas.addDelta(i * 3, value)).isTrue();
+            reference.put(i * 3, value);
+        }
+        for (int step = 0; step < 96; step++) {
+            final int start = step % 7 == 0 ? 0 : random.nextInt(12_288);
+            final int delta = step == 95 ? Integer.MAX_VALUE - 8192 : random.nextInt(80) + 1;
+            deltas.shiftPositionsFrom(start, delta);
+            final List<Integer> keys =
+                    new ArrayList<>(reference.tailMap(start, true).descendingKeySet());
+            for (final int key : keys) {
+                final long value = reference.remove(key);
+                if (key <= Integer.MAX_VALUE - delta) {
+                    reference.put(key + delta, value);
+                }
+            }
+            final int end = start + random.nextInt(64);
+            deltas.clearRange(start, end);
+            reference.subMap(start, end).clear();
+            for (int i = 0; i < 20; i++) {
+                final int key = random.nextInt(14_000);
+                final long value = reference.getOrDefault(key, 0L);
+                final long change = value == 0 ? 5L : -value;
+                assertThat(deltas.addDelta(key, change)).isTrue();
+                if (value == 0) {
+                    reference.put(key, change);
+                } else {
+                    reference.remove(key);
+                }
+            }
+            assertThat(deltas.entryCount()).isEqualTo(reference.size());
+            assertThat(deltas.checkInvariants()).isTrue();
+            long sum = 0L;
+            for (final int key : reference.keySet()) {
+                final long value = reference.get(key);
+                assertThat(deltas.deltaAt(key)).isEqualTo(value);
+                assertThat(deltas.prefixSum(key)).isEqualTo(sum);
+                sum += value;
+            }
+        }
     }
 
     @Test
