@@ -7,6 +7,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import androidx.recyclerview.widget.RecyclerView;
 import java.lang.reflect.Field;
 import java.util.Collection;
+import mobi.parchment.widget.adapterview.AdapterViewManager;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -21,7 +22,7 @@ final class PageControlSnapshot {
             } else {
                 final BenchmarkActivity.BenchPattern grid =
                         (BenchmarkActivity.BenchPattern) surface.view();
-                BenchmarkAdapter.recordCache(grid.mRecycler, result);
+                recordCache(grid.mRecycler, result);
             }
         } catch (final ReflectiveOperationException failure) {
             throw new IllegalStateException("Cannot inspect the benchmark recycler", failure);
@@ -61,14 +62,35 @@ final class PageControlSnapshot {
         }
     }
 
-    static Collection<?> entries(final Object instance, final String name)
+    static void recordCache(final AdapterViewManager manager, final JSONObject result)
+            throws ReflectiveOperationException, JSONException {
+        // Through 3.1 the manager held both lists. Newer builds split their ownership
+        // across the bound cache and scrap registry. A supplied AAR can use either layout.
+        final Object scrap = field(manager, "mScrap");
+        final boolean direct = scrap instanceof Collection<?>;
+        final Object cache = direct ? manager : field(manager, "mCache");
+        final Collection<?> pools = direct ? (Collection<?>) scrap : entries(scrap, "mScrap");
+        int count = 0;
+        for (final Object pool : pools) {
+            count += entries(pool, "mViews").size();
+        }
+        result.put("bound_cards", entries(cache, "mBound").size());
+        result.put("scrap_cards", count);
+    }
+
+    private static Collection<?> entries(final Object instance, final String name)
             throws ReflectiveOperationException {
         return (Collection<?>) field(instance, name);
     }
 
     private static Object field(final Object instance, final String name)
             throws ReflectiveOperationException {
-        final Field field = instance.getClass().getDeclaredField(name);
+        // The pattern bridge inherits the manager's fields.
+        final Class<?> owner =
+                instance instanceof AdapterViewManager
+                        ? AdapterViewManager.class
+                        : instance.getClass();
+        final Field field = owner.getDeclaredField(name);
         field.setAccessible(true);
         return field.get(instance);
     }

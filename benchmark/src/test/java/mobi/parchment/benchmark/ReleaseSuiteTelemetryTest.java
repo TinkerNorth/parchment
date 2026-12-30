@@ -4,12 +4,9 @@
 package mobi.parchment.benchmark;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.robolectric.Shadows.shadowOf;
 
 import android.content.Intent;
-import android.os.Looper;
 import android.os.PowerManager;
-import java.time.Duration;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -248,10 +245,7 @@ public final class ReleaseSuiteTelemetryTest {
         final String trialId = "suite-" + engine + "-" + workload;
         final Intent intent = suiteRequest(engine, workload, trialId);
         ShadowLog.clear();
-        final ActivityController<BenchmarkActivity> controller =
-                Robolectric.buildActivity(BenchmarkActivity.class, intent).setup().visible();
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5));
-        controller.destroy();
+        BenchmarkActivityDriver.run(intent);
         final String marker = "SUITE_RESULT " + trialId + " ";
         for (final ShadowLog.LogItem item : ShadowLog.getLogsForTag("ParchmentBench")) {
             if (item.msg.startsWith(marker)) {

@@ -516,6 +516,29 @@ python3 -B benchmark/scripts/suite.py run-android \
   --release-axes --iterations 5 --output "$runs/physical-120hz-baseline-3.1.0.jsonl"
 ```
 
+### When a frame report is complete
+
+The release suite and the paired scroll probes allow 160 ms for late
+frame reports. The [3.2 drivers](scripts/bench32.md) allow 180 ms.
+Each driver then removes the listener and waits for its message loop
+to finish queued callbacks before reading any measurements. A timeout
+or cancellation prevents publication. Android can still lose reports
+before delivery. Keep the dropped-frame checks on every row.
+
+The [activity tests](src/test/java/mobi/parchment/benchmark/BenchmarkActivityDrainTest.java)
+hold a callback across shutdown, check both ends of the measured window
+and verify that touch injection only reports success after publication.
+An invalid duration or deadline inside the window fails the release
+suite even if other reports are valid.
+
+The [cache tests](src/test/java/mobi/parchment/benchmark/BenchmarkCacheReportTest.java)
+compare foreground and background retention after a reversal and both
+page implementations after a jump. Counts use cards. Each RecyclerView
+page contains three cards. Through 3.1 the manager owns the two caches
+directly. Newer managers delegate to a bound cache and scrap registry.
+The probe counts every view type and leaves cached cards available
+for the next request.
+
 ### Check the physical pairs before analysis
 
 ```sh

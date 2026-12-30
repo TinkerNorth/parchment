@@ -74,7 +74,7 @@ public final class TouchInjector extends Instrumentation {
                 inject(down, MotionEvent.ACTION_MOVE, x, y);
             }
             inject(down, MotionEvent.ACTION_UP, x, y);
-            if (!activity.mInputDone.await(10, TimeUnit.SECONDS))
+            if (!activity.awaitInputResult(10, TimeUnit.SECONDS))
                 throw new IllegalStateException("Missing result");
             finish(Activity.RESULT_OK, result);
         } catch (final InterruptedException | RuntimeException failure) {

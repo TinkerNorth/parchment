@@ -73,6 +73,7 @@ val syncTelemetry =
         sources.from(
             benchmark.file("main/java/mobi/parchment/benchmark/BenchmarkTelemetry.java"),
             benchmark.file("main/java/mobi/parchment/benchmark/TrialLog.java"),
+            benchmark.file("main/java/mobi/parchment/benchmark/FrameMetricsListener.java"),
             benchmark.file("phase14/java/mobi/parchment/benchmark/Phase14FrameCollector.java"),
         )
     }
