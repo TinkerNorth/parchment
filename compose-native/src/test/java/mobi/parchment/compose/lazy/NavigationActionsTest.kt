@@ -71,6 +71,25 @@ internal class NavigationActionsTest {
     }
 
     @Test
+    fun directionalInputCanLeaveThePreviousEndWhenTheKeyMovesAway() {
+        for (page in listOf(false, true)) {
+            Host(Kind.PAGER).use { host ->
+                host.load(ids)
+                host.jump(ids.lastIndex, 0)
+                val actions = host.actions()
+                host.rows = ids.toMutableList().apply { add(12, removeAt(lastIndex)) }
+                if (page) {
+                    assertTrue(host.key(KeyboardNav.NAV_ACTION_PAGE_FORWARD))
+                    host.assertEdge(13, 0)
+                } else {
+                    assertTrue(actions.scroll(0f, 7f))
+                    host.assertEdge(12, 7)
+                }
+            }
+        }
+    }
+
+    @Test
     fun rejectedActionsPreserveTheAnchorAndCommandGeneration() {
         for (kind in Kind.entries) {
             Host(kind).use { host ->

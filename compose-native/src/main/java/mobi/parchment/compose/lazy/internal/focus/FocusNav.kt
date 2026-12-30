@@ -35,6 +35,7 @@ import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
 import mobi.parchment.compose.lazy.internal.core.SemanticsCore
 import mobi.parchment.compose.lazy.internal.core.acceptsInput
 import mobi.parchment.compose.lazy.internal.core.pageExtent
+import mobi.parchment.compose.lazy.internal.core.refreshForInput
 import mobi.parchment.compose.lazy.internal.core.scrollFromInput
 import kotlin.math.abs
 
@@ -424,8 +425,9 @@ internal object KeyboardNav {
         layoutDirection: LayoutDirection,
         forward: Boolean,
     ): Boolean {
+        val ready = surface.acceptsInput && surface.scrollHostState.refreshForInput()
         val pageExtent = surface.pageExtent.toFloat()
-        val valid = surface.acceptsInput && surface.itemCount > 0 && pageExtent > 0f
+        val valid = ready && surface.itemCount > 0 && pageExtent > 0f
         if (!valid) return false
         val raw = if (forward) pageExtent else -pageExtent
         val reversed =

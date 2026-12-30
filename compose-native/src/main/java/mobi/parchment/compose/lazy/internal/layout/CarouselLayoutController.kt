@@ -393,8 +393,9 @@ internal class CarouselLayoutController(
         } else {
             restoreCarouselScrollOffset(state, provider, geometry, reusable)
         }
-        pageInput.apply()
-        return measureCarouselWindows(currentConfig, geometry, provider, viewportSize, scrollDelta)
+        val motion = pageInput.apply()
+        prefetcher.motion.onPageScroll(motion)
+        return measureCarouselWindows(currentConfig, geometry, provider, viewportSize, scrollDelta + motion)
     }
 
     private fun LazyLayoutMeasureScope.measureCarouselWindows(

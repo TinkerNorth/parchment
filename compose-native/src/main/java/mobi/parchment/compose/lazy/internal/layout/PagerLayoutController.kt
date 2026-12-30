@@ -178,7 +178,7 @@ internal class PagerLayoutController private constructor(
             return layout(viewportSize.width, viewportSize.height) {}
         }
         val viewportSpec = buildViewportSpec(viewportSize, padding, vertical, count)
-        pageInput.apply()
+        prefetcher.motion.onPageScroll(pageInput.apply())
         val pinned = FocusNav.collectPinnedIndices(state, this@PagerLayoutController)
         val frame =
             PagerMeasureFrame(

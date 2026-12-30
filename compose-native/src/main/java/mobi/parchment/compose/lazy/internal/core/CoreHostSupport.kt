@@ -138,8 +138,9 @@ internal val ParchmentSemantics.acceptsInput: Boolean
 
 internal fun ParchmentSemantics.scrollFromInput(delta: Float): Float {
     val state = scrollHostState
+    val ready = acceptsInput && state.refreshForInput()
     val possible = if (delta > 0f) state.canScrollForward else state.canScrollBackward
-    if (!possible || !acceptsInput) return 0f
+    if (!ready || !possible || !acceptsInput) return 0f
     return if (state.interruptForInput(jump = false) && acceptsInput) state.dispatchRawDelta(delta) else 0f
 }
 

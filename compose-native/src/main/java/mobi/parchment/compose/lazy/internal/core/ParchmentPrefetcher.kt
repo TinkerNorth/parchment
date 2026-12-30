@@ -51,6 +51,10 @@ internal class PrefetchMotion {
         moved = previousOffset == null || state.scrollOffsetPixels != previousOffset
     }
 
+    fun onPageScroll(pixels: Long) {
+        if (pixels != 0L) moved = true
+    }
+
     fun delta(state: ParchmentState): Long {
         val previous = previousAnchor
         val current = state.anchor
