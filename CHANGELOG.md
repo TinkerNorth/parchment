@@ -36,6 +36,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Changed
 
+- Native Compose now generates the Android resource class in `mobi.parchment.compose.lazy.library`. Earlier preview clients that imported `mobi.parchment.compose.lazy.R` directly need to [update that import](compose-native/README.md#architecture-and-runtime-boundary).
 - Native Compose decks, accordion sections and zoomable grids now take immutable `ParchmentCardSwipeDirections`, `ParchmentKeySet` and `ParchmentPinchColumnTiers` values. Apply the new accordion header modifier to its click target. Slot decorations receive a read-only draw scope. See the [source preview migration notes](compose-native/README.md).
 - Auto-play pause handles support overlapping focus owners. Range selection can roll back a preview by key, and deck undo retains up to 64 dismissals across recreation. Spatial motion and playback reuse their per-frame storage. Fling handoff preserves velocity at finite edges.
 - The Java sample shares navigation, TV controls and lifecycle handling across all 18 activities. The spatial gallery retains its active collection and deck history across recreation. Memory pressure cancels outstanding warming while leaving the host ready for new requests. The USB artwork option only adds debug resources and permissions when requested.

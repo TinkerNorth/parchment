@@ -44,6 +44,19 @@ SCROLLED_MASONRY = r"""adb shell am instrument -w -e class mobi.parchment.compos
 
 
 class ComposeConsumerTest(unittest.TestCase):
+    def test_native_resources_use_the_namespace_from_the_source_revision(self):
+        for namespace in ("mobi.parchment.compose.lazy", "mobi.parchment.compose.lazy.library"):
+            with self.subTest(namespace=namespace):
+                build = f'android {{\n    namespace = "{namespace}"\n}}'
+                with patch.object(fixtures, "git_show", return_value=build) as show:
+                    self.assertEqual(namespace, fixtures.compose_native_namespace("preview-pin"))
+                    show.assert_called_once_with("preview-pin", "compose-native/build.gradle.kts")
+        valid = 'namespace = "mobi.parchment.compose.lazy"'
+        for build in ("", 'namespace = "other.library"', valid + "\n" + valid):
+            with self.subTest(build=build), patch.object(fixtures, "git_show", return_value=build):
+                with self.assertRaisesRegex(ValueError, "namespace"):
+                    fixtures.compose_native_namespace("preview-pin")
+
     def test_compose_reads_state_from_the_same_revision_as_the_wrapper(self):
         blocks = fixtures.Cases({
             "composable": {"kind": "fragment", "language": "kotlin", "source": "fun PrintShelf() {}"},

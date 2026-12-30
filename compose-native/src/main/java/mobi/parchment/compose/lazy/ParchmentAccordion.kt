@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import mobi.parchment.compose.lazy.internal.core.ParchmentA11y
+import mobi.parchment.compose.lazy.library.R as NativeR
 
 private const val MAX_SAVED_KEYS = 64
 private val NO_KEYS = ParchmentKeySet()
@@ -175,9 +176,17 @@ internal fun Modifier.accordionHeaderSemantics(expanded: Boolean): Modifier {
     val resources = LocalResources.current
     val stateLabel =
         if (expanded) {
-            ParchmentA11y.string(resources, R.string.parchment_compose_accordion_expanded, ACCORDION_STATE_EXPANDED)
+            ParchmentA11y.string(
+                resources,
+                NativeR.string.parchment_compose_accordion_expanded,
+                ACCORDION_STATE_EXPANDED,
+            )
         } else {
-            ParchmentA11y.string(resources, R.string.parchment_compose_accordion_collapsed, ACCORDION_STATE_COLLAPSED)
+            ParchmentA11y.string(
+                resources,
+                NativeR.string.parchment_compose_accordion_collapsed,
+                ACCORDION_STATE_COLLAPSED,
+            )
         }
     return semantics(mergeDescendants = true) {
         role = Role.Button

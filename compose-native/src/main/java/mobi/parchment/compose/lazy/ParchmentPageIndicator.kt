@@ -42,6 +42,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import mobi.parchment.compose.lazy.library.R as NativeR
 
 private const val HASH_MULTIPLIER = 31
 private const val HALF_FACTOR = 0.5f
@@ -268,7 +269,7 @@ private fun Modifier.indicatorSemantics(
             contentDescription =
                 ParchmentA11y.formattedString(
                     resources = resources,
-                    resId = R.string.parchment_compose_page_indicator_description,
+                    resId = NativeR.string.parchment_compose_page_indicator_description,
                     firstArg = activeNumber,
                     secondArg = count,
                     fallback = "Page $activeNumber of $count",

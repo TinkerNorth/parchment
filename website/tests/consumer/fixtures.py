@@ -891,6 +891,15 @@ package {package_name}
         )
 
 
+def compose_native_namespace(ref):
+    # Older preview pins generated R in the Kotlin API package.
+    build = git_show(ref, "compose-native/build.gradle.kts")
+    names = re.findall(r'^[ \t]*namespace[ \t]*=[ \t]*"([^"]+)"[ \t]*$', build, re.MULTILINE)
+    if len(names) != 1 or names[0] not in ("mobi.parchment.compose.lazy", "mobi.parchment.compose.lazy.library"):
+        raise ValueError(f"Unexpected Compose Native namespace at {ref}: {names}")
+    return names[0]
+
+
 def compose_native(root, blocks, ref, core_deps):
     module = root / "compose-native"
     for full_path in git_list_tree(ref, "compose-native/src/main"):
@@ -1076,7 +1085,7 @@ internal fun NativeTvSpatialDeckCarouselTutorialSample(
     alias(ui.plugins.compose.compiler)
 }}
 android {{
-    namespace = "mobi.parchment.compose.lazy"
+    namespace = "{compose_native_namespace(ref)}"
     compileSdk {{ version = release(37) {{ minorApiLevel = 1 }} }}
     defaultConfig {{ minSdk = 24 }}
     buildFeatures {{ compose = true }}

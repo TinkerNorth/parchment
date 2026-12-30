@@ -42,6 +42,7 @@ import mobi.parchment.compose.lazy.internal.core.ParchmentA11y
 import mobi.parchment.compose.lazy.internal.interactions.GestureInteractions
 import kotlin.math.abs
 import kotlin.math.sign
+import mobi.parchment.compose.lazy.library.R as NativeR
 
 private const val HASH_MULTIPLIER = 31
 private const val ACTION_MOVE_EARLIER = "Move earlier"
@@ -116,7 +117,8 @@ private fun ParchmentItemGestureNode.buildAccessibilityActions(resources: Resour
         val stateCount = gestureState.state.totalItemsCount
         val totalCount = if (stateCount > 0) stateCount else gestureState.state.currentItemCount
         if (itemIndex > 0) {
-            val label = ParchmentA11y.string(resources, R.string.parchment_compose_move_earlier, ACTION_MOVE_EARLIER)
+            val label =
+                ParchmentA11y.string(resources, NativeR.string.parchment_compose_move_earlier, ACTION_MOVE_EARLIER)
             actions.add(
                 CustomAccessibilityAction(label) {
                     onMove(itemIndex, itemIndex - 1)
@@ -125,7 +127,8 @@ private fun ParchmentItemGestureNode.buildAccessibilityActions(resources: Resour
             )
         }
         if (itemIndex + 1 < totalCount) {
-            val label = ParchmentA11y.string(resources, R.string.parchment_compose_move_later, ACTION_MOVE_LATER)
+            val label =
+                ParchmentA11y.string(resources, NativeR.string.parchment_compose_move_later, ACTION_MOVE_LATER)
             actions.add(
                 CustomAccessibilityAction(label) {
                     onMove(itemIndex, itemIndex + 1)
@@ -136,7 +139,8 @@ private fun ParchmentItemGestureNode.buildAccessibilityActions(resources: Resour
     }
     val onSwipeStart = callbacks.onSwipeStart
     if (config.swipeStartEnabled && onSwipeStart != null) {
-        val label = ParchmentA11y.string(resources, R.string.parchment_compose_swipe_start, ACTION_SWIPE_START)
+        val label =
+            ParchmentA11y.string(resources, NativeR.string.parchment_compose_swipe_start, ACTION_SWIPE_START)
         actions.add(
             CustomAccessibilityAction(label) {
                 onSwipeStart(itemIndex, itemKey)
@@ -146,7 +150,8 @@ private fun ParchmentItemGestureNode.buildAccessibilityActions(resources: Resour
     }
     val onSwipeEnd = callbacks.onSwipeEnd
     if (config.swipeEndEnabled && onSwipeEnd != null) {
-        val label = ParchmentA11y.string(resources, R.string.parchment_compose_swipe_end, ACTION_SWIPE_END)
+        val label =
+            ParchmentA11y.string(resources, NativeR.string.parchment_compose_swipe_end, ACTION_SWIPE_END)
         actions.add(
             CustomAccessibilityAction(label) {
                 onSwipeEnd(itemIndex, itemKey)
