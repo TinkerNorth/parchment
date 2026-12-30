@@ -235,7 +235,7 @@ public final class GamepadGestureTest {
         final KeyEvent down = new KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, CENTER, 0);
         assertThat(mList.dispatchKeyEvent(down)).isTrue();
         assertThat(mList.onKeyLongPress(CENTER, down)).isTrue();
-        up(CENTER, 500L);
+        up(CENTER, down.getDownTime(), 500L);
     }
 
     private int focusedPosition() {
@@ -252,11 +252,15 @@ public final class GamepadGestureTest {
                         mList.dispatchKeyEvent(
                                 new KeyEvent(time, time, KeyEvent.ACTION_DOWN, keyCode, 0)))
                 .isTrue();
-        return up(keyCode, time + 1);
+        return up(keyCode, time, time + 1);
     }
 
     private boolean up(final int keyCode, final long time) {
-        return mList.dispatchKeyEvent(new KeyEvent(time, time, KeyEvent.ACTION_UP, keyCode, 0));
+        return up(keyCode, time, time);
+    }
+
+    private boolean up(final int keyCode, final long downTime, final long time) {
+        return mList.dispatchKeyEvent(new KeyEvent(downTime, time, KeyEvent.ACTION_UP, keyCode, 0));
     }
 
     private static final class Cards extends IncrementalAdapter implements OnItemGestureListener {

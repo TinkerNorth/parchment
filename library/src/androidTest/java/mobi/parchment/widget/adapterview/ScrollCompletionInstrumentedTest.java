@@ -180,6 +180,7 @@ public final class ScrollCompletionInstrumentedTest {
         @Override
         public void onItemClick(
                 final AdapterView<?> parent, final View row, final int position, final long id) {
+            assertEquals(mTrigger == Trigger.TAP_CHECK, mAccepted);
             mTapped = position;
             // The next count measures the snap to the tapped item.
             if (mTrigger == Trigger.TAP_SNAP) mSeekOnCount = true;
