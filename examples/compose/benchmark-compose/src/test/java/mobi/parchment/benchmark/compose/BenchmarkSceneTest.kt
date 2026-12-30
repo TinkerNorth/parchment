@@ -415,12 +415,15 @@ private class GalleryDraws(
         checkGaps(message, bounds, tiles)
         // A one-draw clip can leave the layout bounds unchanged. Ignore the gaps between tiles.
         for (x in listOf(bounds.left.toInt(), bounds.right.toInt() - 1)) {
-            bitmap.getPixels(column, 0, 1, x, 0, 1, bitmap.height)
             val painted =
                 tiles
                     .filter { it.left <= x && x < it.right }
                     .sumOf { it.intersect(bounds).height.toInt() }
-            assertEquals("$message, column $x", painted, column.count { it != 0 })
+            assertEquals("$message, column $x", painted, paintedPixels(x))
+        }
+        for (x in 0 until inset.toInt()) {
+            assertEquals("$message, left margin $x", 0, paintedPixels(x))
+            assertEquals("$message, right margin $x", 0, paintedPixels(bitmap.width - 1 - x))
         }
         if (widths.lastOrNull() != width) widths.add(width)
         when {
@@ -435,6 +438,11 @@ private class GalleryDraws(
             }
             else -> assertEquals(message, lastWide, tiles)
         }
+    }
+
+    private fun paintedPixels(x: Int): Int {
+        bitmap.getPixels(column, 0, 1, x, 0, 1, bitmap.height)
+        return column.count { it != 0 }
     }
 
     private fun checkGaps(
