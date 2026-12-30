@@ -57,7 +57,8 @@ jobs:
     needs: changes
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Allow the complete host and isolated Compose checks the same time as the release build.
+    timeout-minutes: 45
 
     steps:
       - name: Checkout code
