@@ -50,4 +50,22 @@ dependencies {
 
 For a RecyclerView adapter, use `{{bridge}}:{{localVersion}}` instead. The bridge includes the matching core dependency. Both versions here are local labels. Remove the temporary repository and switch to a published coordinate before shipping your app.
 
-Optional source-preview modules are also available in the same checkout: stage `:bom` alongside `:library` to test the `parchment-bom` alignment platform, stage `:adpf` to test unreleased changes to the `parchment-adpf` API 36+ ADPF workload hint companion, or include `layout-compiler` via `includeBuild("layout-compiler")` to test unreleased changes to the `mobi.parchment.layout-compiler` build-time XML codegen plugin (published releases of `parchment-adpf` and `mobi.parchment.layout-compiler` are also available on Maven Central).
+To try the XML layout compiler from source, add `includeBuild("/absolute/path/to/parchment/layout-compiler")` to the consuming project's `pluginManagement` block in `settings.gradle.kts`. Point it at the same checkout you used to stage core. In the Android module's `plugins` block, apply `id("mobi.parchment.layout-compiler")` without a version.
+
+For API 36+ workload hints, stage the optional `:adpf` module. Published releases of `parchment-adpf` and `mobi.parchment.layout-compiler` are also available on Maven Central.
+
+## Try the preview in another app
+
+To try the Kotlin libraries, use JDK 21 and Android SDK platforms 37 and 37.1. Run both commands from the root of the [matching checkout](#run-the-matching-app). The first stages core and the Parchment BOM. The second stages the three Kotlin libraries in the same private Maven directory.
+
+```sh
+./gradlew -PVERSION_NAME={{localVersion}} -Dmaven.repo.local="$PWD/build/dev-maven" \
+    :library:publishToMavenLocal :bom:publishToMavenLocal
+./gradlew -p examples/compose -PVERSION_NAME={{localVersion}} -Dmaven.repo.local="$PWD/build/dev-maven" \
+    :parchment-compose:publishToMavenLocal :parchment-compose-native:publishToMavenLocal \
+    :parchment-coroutines:publishToMavenLocal
+```
+
+Use the [local repository settings above](#test-a-feature-from-your-own-app). In the app module, add `implementation(platform("{{group}}:parchment-bom:{{localVersion}}"))` and remove any forced `{{stable}}` version. [Choose the library for your screen](/next/guides/compose/#choose-between-views-and-compose) and add it under `{{group}}` without a version. For instance, use `implementation("{{group}}:parchment-compose-native")` for composable rows. Both Compose libraries need Compose enabled and compile SDK 37.1. The coroutines library also works with Views alone on compile SDK 37.
+
+The BOM aligns seven Parchment artifacts. If your app uses the RecyclerView bridge or ADPF, also stage `:recyclerview:publishToMavenLocal` or `:adpf:publishToMavenLocal` in the first command. AndroidX Paging and the Compose BOM have their own versions.

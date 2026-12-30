@@ -1,12 +1,12 @@
 ---
-import { pages } from "../lib/content.mjs";
+import { allPages } from "../lib/content.mjs";
 import Shell from "../components/Shell.astro";
 import Home from "../components/Home.astro";
 import Library from "../components/Library.astro";
 import Support from "../components/Support.astro";
 
 export function getStaticPaths() {
-    return pages
+    return allPages()
         .filter((page) => page.kind !== "demos")
         .map((page) => ({
             params: { path: page.path.slice(0, -1) || undefined },

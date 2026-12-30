@@ -1,0 +1,346 @@
+{
+    "pages": {
+        "demos/": ["motion lab", "interactive lab", "interactive comparisons", "comparison lab"],
+        "guides/start/": [
+            "getting started",
+            "quick start",
+            "quickstart",
+            "install",
+            "install parchment",
+            "installation",
+            "setup",
+            "set up your app",
+            "gradle dependency",
+            "add parchment"
+        ],
+        "guides/grid/": ["grid", "grids"],
+        "guides/bridge/": [
+            "recyclerview",
+            "recyclerview bridge",
+            "use recyclerview",
+            "androidx bridge",
+            "recycler view"
+        ],
+        "guides/adapters/": ["rows"],
+        "guides/adaptive/": ["adaptive grid", "grid", "grids"],
+        "guides/pin-a-section-heading/": ["sticky header", "sticky headers", "pinned header"],
+        "guides/finite-edges-and-fling-friction/": ["overscroll behavior", "android edge effect"],
+        "guides/scroll-listener/": ["observe"],
+        "guides/check-multiple-rows/": ["restore checked items"],
+        "guides/saving-large-selections/": ["restore checked selection"],
+        "guides/update-data/": ["rows"],
+        "guides/compose/": [
+            "androidview",
+            "compose interop",
+            "native compose",
+            "jetpack compose",
+            "compose install",
+            "kotlin",
+            "kotlin setup"
+        ],
+        "api/GridView/": ["grid", "grids"],
+        "api/SectionLayout/": ["sticky header layout", "pinned header layout"],
+        "api/CollectionEdgeEffectFactory/": ["overscroll edge effect", "edge effect factory"],
+        "releases/": ["changelog", "change log", "release notes", "releases"],
+        "donate/": ["donate", "donations", "sponsor", "support"],
+        "next/guides/spatial-3d-motion-and-card-transforms/": [
+            "3d spatial",
+            "spatial 3d",
+            "coverflow 3d",
+            "cover flow 3d",
+            "cylindrical wheel",
+            "cylinder",
+            "card cube",
+            "book flip",
+            "accordion fold",
+            "helix depth",
+            "helix",
+            "card transforms"
+        ],
+        "next/guides/interactive-card-decks/": ["card deck", "card decks", "swipe deck"],
+        "next/guides/crop-parallax-and-depth-backdrops/": [
+            "crop parallax",
+            "image crop parallax",
+            "depth backdrops",
+            "depth backdrop"
+        ],
+        "next/guides/foldable-hinges-and-multi-pane-grids/": [
+            "foldable hinge",
+            "foldable hinges",
+            "fold hinge",
+            "multi-pane grid",
+            "book posture",
+            "tabletop posture"
+        ],
+        "next/guides/android-tv-google-tv-and-10-foot-ui/": [
+            "android tv reference",
+            "10-foot ui reference",
+            "leanback manifest"
+        ],
+        "next/guides/spatial-3d/": [
+            "spatial 3d tutorial",
+            "3d gallery tutorial",
+            "coverflow 3d tutorial",
+            "build a 3d spatial gallery"
+        ],
+        "next/guides/card-deck/": [
+            "card deck tutorial",
+            "swipeable card deck",
+            "swipe card deck tutorial",
+            "build a swipeable card deck"
+        ],
+        "next/guides/m3-carousel/": [
+            "m3 carousel",
+            "material 3 carousel tutorial",
+            "carousel tutorial",
+            "masked carousel tutorial"
+        ],
+        "next/guides/android-tv/": [
+            "android tv",
+            "google tv",
+            "leanback",
+            "10-foot",
+            "10 foot",
+            "gamepad",
+            "controller",
+            "tv browse",
+            "d-pad",
+            "dpad",
+            "android tv tutorial",
+            "google tv tutorial"
+        ],
+        "next/guides/collapsible-accordion-sections/": [
+            "collapsible accordion",
+            "collapsible accordions",
+            "accordion sections",
+            "expandable sections"
+        ],
+        "next/guides/collapsing-headers-and-chrome/": [
+            "collapsing chrome",
+            "collapsing header",
+            "collapsing headers",
+            "floating chrome"
+        ],
+        "next/guides/scrolling-programmatically/": ["ImmediateRevealTest"],
+        "next/guides/haptic-detents/": [
+            "haptic detents",
+            "haptic detent",
+            "tactile detents",
+            "haptics"
+        ],
+        "next/guides/pinch-to-zoom-grid-columns/": [
+            "pinch to zoom",
+            "pinch-to-zoom",
+            "pinch zoom",
+            "zoom grid columns"
+        ],
+        "next/guides/zero-jump-prepend-anchoring/": [
+            "prepend anchor",
+            "prepend anchoring",
+            "zero jump prepend",
+            "zero-jump prepend"
+        ],
+        "next/guides/active-playback-focus/": [
+            "active playback focus",
+            "playback focus",
+            "video autoplay",
+            "autoplay focus"
+        ],
+        "next/guides/compose-native/": [
+            "compose native",
+            "parchment compose native",
+            "parchment-compose-native",
+            "LazyParchmentList",
+            "LazyParchmentShelf",
+            "LazyParchmentGrid",
+            "LazyParchmentMasonryGrid",
+            "LazyParchmentJustifiedGrid",
+            "LazyParchmentPattern",
+            "LazyParchmentCarousel",
+            "LazyParchmentPager",
+            "LazyParchmentCardDeck",
+            "rememberParchmentState"
+        ],
+        "next/guides/compose-native-start/": [
+            "compose native quickstart",
+            "compose native tutorial",
+            "jetpack compose native quickstart",
+            "lazyparchment quickstart"
+        ],
+        "next/guides/coroutines/": [
+            "coroutines",
+            "kotlin flow",
+            "viewport flow",
+            "viewportStates",
+            "awaitSmoothScrollToPosition",
+            "parchment-coroutines"
+        ]
+    },
+    "nextAdditions": {
+        "guides/check-multiple-rows/": {
+            "before": ["drag lasso", "2d lasso", "range lasso", "drag range select"]
+        },
+        "guides/update-data/": {
+            "after": [
+                "observer migration",
+                "observer registration",
+                "observer snapshot",
+                "observer identity",
+                "equal observers",
+                "pause layout updates",
+                "notifyDataSetInvalidated"
+            ]
+        },
+        "guides/compose/": {
+            "after": [
+                "ParchmentCarousel",
+                "CarouselStyle",
+                "CarouselHostTest",
+                "carousel keyboard",
+                "carousel dpad",
+                "ScrollToIndex",
+                "parchment-bom"
+            ]
+        }
+    },
+    "extraTerms": { "next/guides/update-data/": "terminal invalidation" },
+    "sections": {
+        "next/guides/pixel-movement-and-exact-offsets/": [
+            {
+                "id": "select-a-row-before-the-first-draw",
+                "aliases": [
+                    "setSelection before layout",
+                    "setSelection before first draw",
+                    "pending selection",
+                    "selection after insert",
+                    "setSelection callback"
+                ],
+                "terms": "during ID lookup"
+            },
+            {
+                "id": "restore-selection-after-recreation",
+                "aliases": [
+                    "restore selection",
+                    "saved selection",
+                    "restored selection",
+                    "setSelection after rotation",
+                    "restore selected row"
+                ],
+                "terms": "Android stable IDs saveHierarchyState restoreHierarchyState ImmediateRevealInstrumentedTest"
+            },
+            {
+                "id": "selection-and-animated-scrolling",
+                "aliases": [
+                    "offscreen selection",
+                    "undrawn selection",
+                    "setSelection without snapping"
+                ],
+                "terms": "REPLACED"
+            }
+        ],
+        "next/guides/compose/": [
+            {
+                "id": "run-the-compose-showcase",
+                "aliases": [
+                    "Compose Showcase",
+                    "Parchment Showcase",
+                    "Kotlin showcase",
+                    "Compose starter",
+                    "Kotlin starter",
+                    "ShowcaseActivity",
+                    "ShowcaseScreensTest",
+                    "ShowcaseEditorialParityTest",
+                    "Custom Studio",
+                    "engine switcher"
+                ],
+                "terms": "G1 G6 Nord Coastal R8 baseline profile"
+            },
+            {
+                "id": "compare-masonry-after-scrolling",
+                "aliases": [
+                    "gallery launch",
+                    "GalleryLaunchTest",
+                    "masonry-compose",
+                    "masonry-views",
+                    "masonry RTL",
+                    "scrolled masonry",
+                    "ScrolledMasonryTest",
+                    "MasonryAccessibilityTest",
+                    "masonry accessibility"
+                ]
+            },
+            {
+                "id": "scroll-justified-rows",
+                "aliases": ["Compose justified rows", "scrolled justified", "ScrolledJustifiedTest"]
+            },
+            {
+                "id": "check-the-sparse-mosaic-workload",
+                "aliases": [
+                    "Compose performance",
+                    "Compose benchmark",
+                    "sparse mosaic",
+                    "mosaic trial",
+                    "SparseMosaicTest",
+                    "MosaicTelemetry",
+                    "mosaic_schedule.py",
+                    "check_mosaic_settled.py",
+                    "check_mosaic_telemetry.py",
+                    "telemetry_runs",
+                    "mosaic_pairs.py",
+                    "paired mosaic blocks",
+                    "mosaicready"
+                ],
+                "terms": "evidence check_mosaic_recording.py navigation launch"
+            },
+            {
+                "id": "check-the-gallery-on-android-tv",
+                "aliases": ["carousel TV", "TV carousel"],
+                "terms": "GalleryComparisonTest NestedVerticalListTest"
+            },
+            {
+                "id": "restore-a-mosaic-after-loading",
+                "aliases": ["empty mosaic", "mosaic reattachment"],
+                "terms": "snapshot MosaicMutationTest"
+            }
+        ]
+    },
+    "members": {
+        "api/AbstractAdapterView/#member-setEdgeEffectFactory-CollectionEdgeEffectFactory": [
+            "overscroll edge effect"
+        ],
+        "api/AbstractAdapterView/#member-setOverScrollMode-int": ["overscroll mode"],
+        "api/SectionLayout/#member-withPinnedHeader-int": ["sticky header", "sticky headers"]
+    },
+    "allDemos": ["gif", "gifs", "demo", "demos", "animation", "animations"],
+    "demos": {
+        "depth": ["paralax", "parralax", "parallax scrolling", "vertical parallax"],
+        "carousel": ["masked carousel", "carrousel", "carousels", "cover flow"],
+        "stretch": [
+            "overscroll",
+            "over scroll",
+            "edge effect",
+            "spring",
+            "spring back",
+            "bounce",
+            "bouncing",
+            "rubber band",
+            "rubberband",
+            "iOS",
+            "iOS style",
+            "iOS like",
+            "iPhone"
+        ],
+        "loop": ["infinite", "endless", "circular", "looping"],
+        "parallax": ["layered", "parallax layers", "horizontal parallax"],
+        "mosaic": ["pattern grid", "tile grid"],
+        "snap": ["snapping", "center snap", "centre snap"],
+        "paging": ["pager", "pagination", "page snapping"],
+        "pinned": ["sticky", "sticky headers", "pinned", "pinned headers"],
+        "scenes": ["scene handoff", "scene transitions"],
+        "coverflow": ["coverflow demo", "3d coverflow gif", "coverflow gif"],
+        "deck": ["card deck gif", "card deck demo", "swipe deck gif"],
+        "cube": ["3d cube", "cube 3d", "3d cube gif", "cube demo"],
+        "carousel-m3": ["centered hero carousel", "m3 carousel gif", "expanding pill indicator"],
+        "tv-browse": ["tv browse demo", "google tv demo", "android tv gif", "tv browse gif"]
+    }
+}

@@ -2,7 +2,7 @@
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
 import { execFileSync } from "node:child_process";
-import { pages } from "../../src/lib/content.mjs";
+import { allPages } from "../../src/lib/content.mjs";
 import {
     adpfArtifactId,
     artifactGroup,
@@ -131,26 +131,28 @@ const cases = {
         ],
         "compose-native": [
             command("compose_native_assemble"),
-            fragment("compose_native_pattern", "kotlin"),
+            example("compose_native_pattern", "kotlin"),
+            example("compose_native_rows", "kotlin"),
+            example("compose_native_chapters", "kotlin"),
+            example("compose_native_tv", "kotlin"),
             command("verify_compose_native"),
             command("compose_native_metrics"),
         ],
         coroutines: [
-            fragment("coroutines_viewport", "kotlin"),
-            fragment("coroutines_lifecycle", "kotlin"),
-            fragment("coroutines_scroll", "kotlin"),
-            fragment("coroutines_adapter", "kotlin"),
-            fragment("coroutines_checked", "kotlin"),
-            fragment("coroutines_working_range", "kotlin"),
-            fragment("coroutines_upcoming_media", "kotlin"),
-            fragment("coroutines_saved_state", "kotlin"),
-            fragment("coroutines_unregister_saved_state", "kotlin"),
+            command("coroutines_assemble"),
+            example("coroutines_viewport", "kotlin"),
+            example("coroutines_lifecycle", "kotlin"),
+            example("coroutines_scroll", "kotlin"),
+            example("coroutines_adapter", "kotlin"),
+            example("coroutines_working_range", "kotlin"),
+            example("coroutines_playback", "kotlin"),
         ],
         start: [
             command("checkout"),
             command("stage"),
             declaration("repositories"),
             declaration("core"),
+            command("jetpack_stage"),
         ],
         grid: [
             xml("place"),
@@ -285,7 +287,7 @@ export function classify(guidePages) {
     return inventory;
 }
 
-export const guides = pages.filter((page) => page.kind === "guides" && page.id);
+export const guides = allPages().filter((page) => page.kind === "guides" && page.id);
 if (import.meta.main) {
     process.stdout.write(JSON.stringify({ meta, ...classify(guides) }));
 }

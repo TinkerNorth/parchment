@@ -950,6 +950,23 @@ test("showcase static HTML preserves downloadable thumbnails and hides copy cont
     }
 });
 
+test("Next distinguishes the TV home recording from the Coastal shelves phone preset", () => {
+    const path = "samples/coastal-shelves/";
+    const preview = pages.get("next/" + path);
+    const source = "sample/src/main/java/mobi/parchment/ui/feature/home/TvBrowseHome.java";
+    assert.ok(preview.links.has(`${repo}/blob/${nextRef}/${source}`));
+    assert.ok(preview.links.has(site.pathname + "next/guides/android-tv-and-google-tv/"));
+    const instructions = unescapeAll(
+        preview.html.split("<h2>On Android</h2>")[1].split('<div class="related">')[0],
+    )
+        .replace(/<[^>]+>/g, "")
+        .replace(/\s+/g, " ");
+    assert.match(instructions, /On a phone, open Sections & shelves → Coastal shelves/);
+    assert.match(instructions, /launch the sample on Android TV or Google TV.*home screen.*D-pad/);
+    assert.match(preview.html, /alt="TV home screen with a preview above rows of coastal prints"/);
+    assert.doesNotMatch(pages.get(path).html, /TvBrowseHome|TV home screen|tv-browse-views/);
+});
+
 test("each motion sample teaches its effect with prerequisites, API links, edge notes, and compiled recipes", () => {
     const kotlin = join("recipes", "com/example/coast");
     const cases = [
@@ -1102,7 +1119,7 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
             previewOnly: true,
             guide: "android-tv",
             nextGuide: "android-tv",
-            rows: ["card"],
+            rows: ["tv_card"],
             apis: [
                 "ListView",
                 "ShelfStateStore",
@@ -1111,7 +1128,12 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
                 "SnapAlignment",
                 "PlaybackFocusConfig",
             ],
-            terms: ["TV_KEYLINE_FRACTION", "preferFocusedItem(true)", "48dp"],
+            terms: [
+                "TV_KEYLINE_FRACTION",
+                "preferFocusedItem(true)",
+                "48dp",
+                'android:focusable="true"',
+            ],
         },
     ];
     const previewHtml = pages.get("next/guides/start/").html;
@@ -1181,7 +1203,7 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
                 }
             }
             for (const term of item.terms) {
-                assert.ok(html.includes(term), `${route} missing term: ${term}`);
+                assert.ok(unescapeAll(html).includes(term), `${route} missing term: ${term}`);
             }
 
             const snippets = [
@@ -1283,6 +1305,11 @@ test("Next grid guide is self-contained and paired parallax samples expose verif
         },
     ];
 
+    const movedSources = {
+        "AtlasWalk.java": "data/",
+        "AtlasAdapter.java": "ui/feature/atlas/",
+        "FieldNotesPattern.java": "ui/feature/atlas/",
+    };
     for (const prefix of ["", "next/"]) {
         const ref = prefix ? nextRef : stable;
         for (const { sample, expected } of pairedSamples) {
@@ -1290,7 +1317,8 @@ test("Next grid guide is self-contained and paired parallax samples expose verif
             const page = pages.get(route);
             assert.ok(page, `Missing ${route}`);
             for (const [fileName, symbolPattern] of expected(prefix)) {
-                const filePath = `sample/src/main/java/mobi/parchment/${fileName}`;
+                const directory = prefix ? movedSources[fileName] || "" : "";
+                const filePath = `sample/src/main/java/mobi/parchment/${directory}${fileName}`;
                 const urlPrefix = `${repo}/blob/${ref}/${filePath}#L`;
                 const match = [...page.links].find((link) => link.startsWith(urlPrefix));
                 assert.ok(match, `${route} must include anchored link ${urlPrefix}<line>`);

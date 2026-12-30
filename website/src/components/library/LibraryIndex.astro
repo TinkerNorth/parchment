@@ -1,0 +1,197 @@
+---
+import Icon from "../Icon.astro";
+import assetsManifest from "../../../.astro/assets.json";
+import { eyebrowLabel, to } from "../../lib/paths.mjs";
+import { summaryFor } from "../../lib/content.mjs";
+const { page: p, groupLinks, count } = Astro.props;
+const { kind, prefix, next } = p;
+const groups = groupLinks.map(({ group }) => group);
+const twinScreens = [
+    {
+        id: "compose-showcase-3d",
+        title: "3D Spatial Gallery",
+        alt: "Android 15 screenshot of the Jetpack Compose Showcase 3D spatial gallery",
+    },
+    {
+        id: "compose-showcase-carousel",
+        title: "Material 3 Carousel",
+        alt: "Android 15 screenshot of the Jetpack Compose Showcase Material 3 carousel",
+    },
+    {
+        id: "compose-showcase-deck",
+        title: "Interactive Card Deck",
+        alt: "Android 15 screenshot of the Jetpack Compose Showcase interactive card deck",
+    },
+];
+const twinTvScreens = [
+    {
+        id: "tv-browse-views",
+        title: "Views · Google TV Browse",
+        alt: "1080p Google TV screenshot of the Parchment Views Browse Home with hero preview and horizontal rails",
+    },
+    {
+        id: "tv-browse-compose",
+        title: "Compose · Google TV 3D",
+        alt: "1080p Google TV screenshot of the Jetpack Compose Showcase left navigation rail and CoverFlow 3D",
+    },
+];
+const start = to(prefix + "guides/start/");
+const info = summaryFor(p);
+---
+
+<div class="wrap library">
+    <div class="eyebrow">{eyebrowLabel(next)}</div>
+    <h1>{p.title}</h1>
+    <p class="lead">
+        {info}{" "}
+        {kind === "api" && "Select a type for supported declarations, examples and Java source."}
+    </p>
+    {next && (
+        <p class="notice">
+            These pages cover unreleased code. <a href={start}>Build from source</a> or{" "}
+            <a href={to("guides/start/")}>use the stable release</a>.
+        </p>
+    )}
+    {kind === "samples" && next && (
+        <section class="twin-showcase-panel" aria-labelledby="twin-showcase-heading">
+            <div class="twin-showcase-copy">
+                <h2 id="twin-showcase-heading">
+                    Companion apps for Android phones &amp; Google TV
+                </h2>
+                <p>
+                    Run the Android Views sample with <code>./gradlew :sample:installDebug</code> or
+                    install its Jetpack Compose editorial twin with{" "}
+                    <code>./gradlew -p examples/compose :showcase:installDebug</code>. Both run
+                    offline on Android phones and 1080p Android TV / Google TV with D-pad and
+                    gamepad support.
+                </p>
+                <div class="related">
+                    <a href={to("next/samples/spatial-3d-gallery/")}>
+                        <Icon name="phone" /> Spatial 3D sample
+                    </a>
+                    <a href={to("next/guides/android-tv/")}>
+                        <Icon name="tv" /> Android TV guide
+                    </a>
+                    <a href={to("next/guides/compose/#run-the-compose-showcase")}>
+                        <Icon name="code" /> Compose Showcase guide
+                    </a>
+                    <a href={to("next/demos/#twin-showcase-apps")}>
+                        <Icon name="slide" /> Compare both apps
+                    </a>
+                </div>
+            </div>
+            <div class="twin-showcase-strip">
+                {twinScreens.map(({ id: screenId, title: screenTitle, alt }) => {
+                    const thumb = assetsManifest.screens[screenId];
+                    return (
+                        <figure class="twin-showcase-shot">
+                            <a
+                                href={to("screens/" + screenId + ".png")}
+                                aria-label={"View full-size Android 15 screenshot: " + screenTitle}
+                            >
+                                <img
+                                    src={to("assets/" + thumb.file)}
+                                    width={thumb.width}
+                                    height={thumb.height}
+                                    loading="lazy"
+                                    decoding="async"
+                                    alt={alt}
+                                />
+                            </a>
+                            <figcaption>{screenTitle}</figcaption>
+                        </figure>
+                    );
+                })}
+            </div>
+            <div class="twin-showcase-tv-strip" aria-label="1080p Google TV captures">
+                {twinTvScreens.map(({ id: screenId, title: screenTitle, alt }) => {
+                    const thumb = assetsManifest.screens[screenId];
+                    return (
+                        <figure class="twin-showcase-shot twin-showcase-shot-tv">
+                            <a
+                                href={to("screens/" + screenId + ".png")}
+                                aria-label={
+                                    "View full-size 1080p Google TV screenshot: " + screenTitle
+                                }
+                            >
+                                <img
+                                    src={to("assets/" + thumb.file)}
+                                    width={thumb.width}
+                                    height={thumb.height}
+                                    loading="lazy"
+                                    decoding="async"
+                                    alt={alt}
+                                />
+                            </a>
+                            <figcaption>{screenTitle}</figcaption>
+                        </figure>
+                    );
+                })}
+            </div>
+        </section>
+    )}
+    <div class="filters" hidden>
+        <input
+            type="search"
+            id="filter"
+            aria-label={"Filter " + p.title}
+            placeholder={
+                kind === "api"
+                    ? "Find a type, method or XML attribute"
+                    : kind === "guides"
+                      ? "Find a task or setting"
+                      : "Find a sample or behavior"
+            }
+        />
+        <select id="topic" aria-label="Filter by topic">
+            <option value="">All topics</option>
+            {groups.map((group) => (
+                <option>{group}</option>
+            ))}
+        </select>
+        <span role="status" id="results">
+            {count === 1 ? "1 result" : count + " results"}
+        </span>
+    </div>
+    <div class:list={[{ sampleGrid: kind === "samples" }]}>
+        <div class="catalog">
+            {groupLinks.map(({ group, items }) => (
+                <section data-group={group}>
+                    <h2>{group}</h2>
+                    <div class:list={[{ apiList: kind === "api" }]}>
+                        {items.map((entry) => (
+                            <a
+                                class="path"
+                                href={to(entry.path)}
+                                data-filter={kind === "guides" ? "" : entry.terms}
+                            >
+                                <div>
+                                    <strong>{entry.title}</strong>
+                                    {kind !== "guides" && <small>{entry.description}</small>}
+                                </div>
+                                <Icon name="go" />
+                            </a>
+                        ))}
+                    </div>
+                </section>
+            ))}
+        </div>
+        {kind === "samples" && (
+            <div class="deviceHolder">
+                <img
+                    class="device"
+                    src={to("screens/gallery.png")}
+                    alt="Android sample gallery with three illustrated shortcuts and the topic index"
+                />
+                <div class="device-links">
+                    <a class="inline" href={to(prefix + "guides/exploring-the-sample-app/")}>
+                        Sample walkthrough <Icon name="arrow" />
+                    </a>
+                    <a class="inline" href={to(prefix + "demos/")}>
+                        Interactive motion lab <Icon name="slide" />
+                    </a>
+                </div>
+            </div>
+        )}
+    </div>
+</div>

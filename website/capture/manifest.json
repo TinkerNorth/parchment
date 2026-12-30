@@ -1,6 +1,7 @@
 {
     "schemaVersion": 1,
-    "sampleRef": "636fa4261a01a740975ec164571b7d00ddbd7de9",
+    "sampleRef": "8e1ca9cc03317508f09b37c54237f371b6e0cb06",
+    "appId": "mobi.parchment.motiondemo",
     "device": {
         "apiLevel": 35,
         "androidVersion": "15",
@@ -760,6 +761,7 @@
             "sample": "spatial-3d-gallery",
             "sampleRef": "8a434a260017330edfc906aed58e3a4722f5b05f",
             "scene": {
+                "appId": "mobi.parchment.sample",
                 "activity": "mobi.parchment.SpatialGalleryActivity",
                 "extraKey": "mode",
                 "extraValue": "coverflow",
@@ -818,6 +820,7 @@
             "sample": "spatial-3d-gallery",
             "sampleRef": "8a434a260017330edfc906aed58e3a4722f5b05f",
             "scene": {
+                "appId": "mobi.parchment.sample",
                 "activity": "mobi.parchment.SpatialGalleryActivity",
                 "extraKey": "mode",
                 "extraValue": "deck",
@@ -877,6 +880,7 @@
             "sample": "spatial-3d-gallery",
             "sampleRef": "8a434a260017330edfc906aed58e3a4722f5b05f",
             "scene": {
+                "appId": "mobi.parchment.sample",
                 "activity": "mobi.parchment.SpatialGalleryActivity",
                 "extraKey": "mode",
                 "extraValue": "cube",
@@ -935,6 +939,7 @@
             "sample": "coastal-carousel",
             "sampleRef": "8a434a260017330edfc906aed58e3a4722f5b05f",
             "scene": {
+                "appId": "mobi.parchment.sample",
                 "activity": "mobi.parchment.DemoActivity",
                 "extraKey": "preset",
                 "extraValue": "coastalCarousel",
@@ -999,10 +1004,10 @@
             "sample": "coastal-shelves",
             "sampleRef": "636fa4261a01a740975ec164571b7d00ddbd7de9",
             "scene": {
+                "appId": "mobi.parchment.sample",
                 "activity": "mobi.parchment.MenuActivity",
-                "extraKey": "category",
-                "extraValue": "android.intent.category.LEANBACK_LAUNCHER",
-                "shortLoop": false
+                "action": "android.intent.action.MAIN",
+                "category": "android.intent.category.LEANBACK_LAUNCHER"
             },
             "captureKind": "released-gesture",
             "captureLabel": "1080p Google TV D-pad browse loop (API 36)",
@@ -1020,39 +1025,47 @@
             "screenrecord": {
                 "timeLimitSec": 16,
                 "bitRateBps": 16000000,
+                "launchWaitSec": 2.0,
+                "warmup": [
+                    {
+                        "type": "key",
+                        "keycode": "KEYCODE_DPAD_RIGHT",
+                        "count": 3,
+                        "pauseAfterSec": 0.5
+                    },
+                    { "type": "key", "keycode": "KEYCODE_DPAD_DOWN", "pauseAfterSec": 0.6 },
+                    { "type": "key", "keycode": "KEYCODE_DPAD_RIGHT", "pauseAfterSec": 0.5 },
+                    { "type": "key", "keycode": "KEYCODE_DPAD_LEFT", "pauseAfterSec": 0.5 },
+                    { "type": "key", "keycode": "KEYCODE_DPAD_UP", "pauseAfterSec": 0.6 },
+                    {
+                        "type": "key",
+                        "keycode": "KEYCODE_DPAD_LEFT",
+                        "count": 3,
+                        "pauseAfterSec": 0.45
+                    }
+                ],
+                "settleSec": 1.3,
+                "leadInSec": 0.85,
                 "showTouches": false
             },
             "gestureSwipes": [
                 {
                     "type": "key",
                     "keycode": "KEYCODE_DPAD_RIGHT",
-                    "count": 3
+                    "count": 3,
+                    "pauseAfterSec": 1.05
                 },
-                {
-                    "type": "key",
-                    "keycode": "KEYCODE_DPAD_DOWN",
-                    "count": 1
-                },
-                {
-                    "type": "key",
-                    "keycode": "KEYCODE_DPAD_RIGHT",
-                    "count": 1
-                },
+                { "type": "key", "keycode": "KEYCODE_DPAD_DOWN", "pauseAfterSec": 1.05 },
+                { "type": "key", "keycode": "KEYCODE_DPAD_RIGHT", "pauseAfterSec": 0.95 },
+                { "type": "key", "keycode": "KEYCODE_DPAD_LEFT", "pauseAfterSec": 0.7 },
+                { "type": "key", "keycode": "KEYCODE_DPAD_UP", "pauseAfterSec": 0.9 },
                 {
                     "type": "key",
                     "keycode": "KEYCODE_DPAD_LEFT",
-                    "count": 1
+                    "count": 2,
+                    "pauseAfterSec": 0.55
                 },
-                {
-                    "type": "key",
-                    "keycode": "KEYCODE_DPAD_UP",
-                    "count": 1
-                },
-                {
-                    "type": "key",
-                    "keycode": "KEYCODE_DPAD_LEFT",
-                    "count": 3
-                }
+                { "type": "key", "keycode": "KEYCODE_DPAD_LEFT", "pauseAfterSec": 1.25 }
             ],
             "hold": null,
             "encode": {
@@ -1065,7 +1078,13 @@
                 "crf": 20,
                 "gop": 30,
                 "movflags": "+faststart",
-                "mode": "live"
+                "mode": "live",
+                "trimStartFrame": 15,
+                "trimEndFrame": 284,
+                "contentHeight": 456,
+                "posterQuality": 90,
+                "thumbQuality": 88,
+                "webpCompression": 6
             },
             "posterTimestampSec": 0.0,
             "expectedDurationRangeSec": [8.8, 9.15],

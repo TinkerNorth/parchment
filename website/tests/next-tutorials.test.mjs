@@ -57,7 +57,7 @@ const NEW_TUTORIALS = [
     },
     {
         id: "android-tv",
-        labAnchor: "lab-nested-shelves",
+        labAnchor: "lab-tv-focus",
         api: "ShelfStateStore",
         sample: "coastal-shelves",
         searchQueries: [
@@ -125,6 +125,32 @@ describe("Next-track 3D spatial, card deck, M3 carousel, and Compose Native tuto
         }
     });
 
+    test("Views and Native Compose tutorials link to both local staging recipes", () => {
+        for (const id of ["android-tv", "card-deck", "m3-carousel", "spatial-3d"]) {
+            const html = readDist(`next/guides/${id}/index.html`);
+            for (const anchor of [
+                "test-a-feature-from-your-own-app",
+                "try-the-preview-in-another-app",
+            ]) {
+                const href = `/next/guides/start/#${anchor}`;
+                assert.ok(html.includes(`href="${href}"`), `${id} must link to ${href}`);
+            }
+        }
+    });
+
+    test("the Views showcase distinguishes the sample app, its core and the gallery", () => {
+        const samples = JSON.parse(readRepo("website/src/data/samples.json")).next;
+        const card = readDist("next/demos/index.html")
+            .split('aria-labelledby="heading-app-views"')[1]
+            .split("</article>")[0]
+            .replace(/<[^>]+>/g, "")
+            .replace(/\s+/g, " ");
+        assert.match(card, /:library\) has no runtime dependencies/);
+        assert.match(card, /sample app uses Glide/);
+        assert.ok(card.includes(`${samples.length} samples and code guides`));
+        assert.doesNotMatch(card, /runnable screens|interactive Android screens/);
+    });
+
     test("all 4 new tutorials are discoverable in /next/ search without hijacking Stable queries", () => {
         const index = createSearchIndex(JSON.parse(readDist("search.json")));
         const first = (query, version) => searchGroups(index, query, version)[0]?.items[0]?.path;
@@ -181,6 +207,9 @@ describe("Next-track 3D spatial, card deck, M3 carousel, and Compose Native tuto
             .map((b) => b.source)
             .join("\n");
 
+        // Cube and Book Flip rotate adjoining edges around a common hinge.
+        assert.match(xmlBlock, /p:parchment_cellSpacing="0dp"/);
+        assert.match(kotlinCode, /\bspacing\s*=\s*0\.dp\b/);
         const attrsXml = readRepo("library/src/main/res/values/attrs.xml");
         const listStyleable =
             attrsXml.match(
@@ -298,6 +327,7 @@ describe("Next-track 3D spatial, card deck, M3 carousel, and Compose Native tuto
             kotlinCode,
             /items\(count\s*=\s*cards\.size,\s*key\s*=\s*\{\s*cards\[it\]\.id\s*\}\)/,
         );
+        assert.ok(kotlinCode.includes("cardShape = shape"));
         assert.ok(kotlinCode.includes("deckState.undo()"));
         assert.ok(kotlinCode.includes("deckState.reset()"));
     });
@@ -373,7 +403,7 @@ describe("Next-track 3D spatial, card deck, M3 carousel, and Compose Native tuto
         );
         assert.match(carouselKt, /public fun LazyParchmentCarousel\(/);
         assert.match(carouselKt, /preset:\s*ParchmentCarouselPreset\b/);
-        assert.ok(kotlinCode.includes("MaskedCarouselView.Preset.CENTERED_HERO"));
+        assert.ok(kotlinCode.includes("ParchmentCarouselPreset.CENTERED_HERO"));
         assert.ok(markdown.includes("ParchmentCarouselPreset.CENTERED_HERO"));
         assert.match(indicatorKt, /public fun ParchmentPageIndicator\(/);
         assert.match(autoPlayKt, /public fun rememberParchmentAutoPlayController\(/);
@@ -410,16 +440,34 @@ describe("Next-track 3D spatial, card deck, M3 carousel, and Compose Native tuto
         assert.ok(javaCode.includes(".preferFocusedItem(true)"));
 
         assert.ok(kotlinCode.includes("ParchmentPivotBringIntoViewSpec("));
-        assert.ok(kotlinCode.includes(".parchmentTvFocusGroup()"));
-        assert.ok(kotlinCode.includes(".parchmentFocusToAlign("));
+        assert.ok(!kotlinCode.includes(".parchmentTvFocusGroup()"));
+        assert.ok(!kotlinCode.includes(".parchmentFocusToAlign("));
         assert.ok(kotlinCode.includes(".parchmentPlaybackFocusTarget("));
         assert.ok(kotlinCode.includes("ParchmentHapticDetentConfig(soundFallbackEnabled = true)"));
         assert.ok(kotlinCode.includes("clipShape = cardShape"));
         assert.ok(kotlinCode.includes("cardShape = cardShape"));
         assert.ok(kotlinCode.includes("focusToFocus = true"));
-        assert.ok(kotlinCode.includes("MaskedCarouselView.Preset.HERO"));
+        assert.ok(kotlinCode.includes("ParchmentCarouselPreset.HERO"));
         assert.ok(markdown.includes("ParchmentCarouselPreset.HERO"));
         assert.ok(kotlinCode.includes(".parchmentAutoPlayFocusPause(autoPlay)"));
+
+        const reorder = markdown
+            .split("\n")
+            .find((line) => line.includes("Modifier.parchmentItemGestures"));
+        assert.ok(reorder, "Native Compose reorder requires an item gesture modifier");
+        assert.match(reorder, /dragEnabled/);
+        assert.match(reorder, /onMove/);
+
+        const media = blocks.find(({ source }) => source.includes("LazyParchmentCardDeck(")).source;
+        assert.match(media, /Column\(modifier = Modifier\.fillMaxWidth\(\)\.height\(720\.dp\)\)/);
+        for (const layout of [
+            "LazyParchmentShelf",
+            "LazyParchmentCardDeck",
+            "LazyParchmentCarousel",
+        ]) {
+            const params = media.split(layout + "(")[1]?.split("{")[0] || "";
+            assert.match(params, /\.weight\(1f\)/, layout + " must share the available TV height");
+        }
 
         const html = readDist("next/guides/android-tv/index.html");
         assert.match(html, /class="gallery-screen gallery-screen-tv"/);
@@ -449,6 +497,8 @@ describe("Next-track 3D spatial, card deck, M3 carousel, and Compose Native tuto
         assert.ok(kotlinCode.includes("ParchmentGridCells.Fixed("));
         assert.ok(kotlinCode.includes(".parchmentPinchToZoom("));
         assert.ok(kotlinCode.includes(".parchmentSpatialMotion("));
+        assert.ok(kotlinCode.includes("clipShape = cardShape"));
+        assert.ok(markdown.includes("BlendMode.SrcOver"));
         assert.doesNotMatch(kotlinCode, /\.parchmentPinchZoom\(/);
         assert.doesNotMatch(markdown, /mobi\.parchment:parchment-compose-native/);
     });
@@ -471,8 +521,8 @@ describe("Guide <-> Lab and Guide <-> API/Sample cross-link graph and track isol
             ["spatial-3d", "lab-spatial-3d"],
             ["card-deck", "lab-spatial-3d"],
             ["m3-carousel", "lab-m3-carousel"],
-            ["android-tv", "lab-nested-shelves"],
-            ["android-tv-google-tv-and-10-foot-ui", "lab-nested-shelves"],
+            ["android-tv", "lab-tv-focus"],
+            ["android-tv-google-tv-and-10-foot-ui", "lab-tv-focus"],
             ["compose-native-start", "twin-showcase-apps"],
         ];
 
@@ -559,4 +609,18 @@ describe("Guide <-> Lab and Guide <-> API/Sample cross-link graph and track isol
         assert.doesNotMatch(stableDesc, /3D spatial|card deck|Material 3/i);
         assert.match(stableDemos, /Drag two strips together to compare where they stop/);
     });
+});
+
+test("TV recipes provide focusable cards without a second focus alignment policy", () => {
+    const card = readRepo("website/recipes/motion_tv_card.xml");
+    assert.match(card, /android:focusable="true"/);
+    for (const file of ["TvBrowseJavaActivity.java", "com/example/coast/TvBrowseActivity.kt"]) {
+        assert.match(readRepo("website/recipes/" + file), /R\.layout\.motion_tv_card/);
+    }
+    const guide = readRepo("website/src/content/next/android-tv.md");
+    assert.match(guide, /API 21–23/);
+    assert.match(guide, /drawable-xhdpi\/tv_banner\.png/);
+    const shelf = guide.split("### Jetpack Compose Native (Kotlin)")[1].split("## 3.")[0];
+    assert.match(shelf, /LocalBringIntoViewSpec provides pivotSpec/);
+    assert.doesNotMatch(shelf, /\.parchmentTvFocusGroup\(|\.parchmentFocusToAlign\(/);
 });

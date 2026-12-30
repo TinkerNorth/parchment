@@ -1,0 +1,155 @@
+---
+import { statSync } from "node:fs";
+import Icon from "../Icon.astro";
+import compactManifest from "../../../.astro/compact.json";
+import { pairedSourcesFor } from "../../lib/recipes.mjs";
+import Recipe from "../Recipe.astro";
+import { to, sampleCheckout, sampleTrackLabel } from "../../lib/paths.mjs";
+const { page: p } = Astro.props;
+const { id, prefix, next, source } = p;
+const { demo } = p;
+const sampleDemos = p.demos || (demo ? [demo] : []);
+const gifSize = (demoId) => (statSync("public/gifs/" + demoId + ".gif").size / 1000000).toFixed(1);
+const start = to(prefix + "guides/start/");
+const run = sampleCheckout(next);
+const pairedSources = demo ? [] : pairedSourcesFor(id, p.ref);
+---
+
+<div class:list={["example", { walkthrough: p.photo }]}>
+    <div>
+        <p class="lead">{p.description}</p>
+        <h2>On Android</h2>
+        <p>
+            {p.tvHomeSource ? "On a phone, open " : "Open "}
+            <strong>
+                {p.group} → {p.title}
+            </strong>{" "}
+            in the matching sample app. You can also search for this title in the gallery.
+        </p>
+        {p.tvHomeSource && (
+            <p>
+                To follow the video, launch the sample on Android TV or Google TV and stay on the
+                app’s home screen. Use the D-pad to move between rails and watch the preview change.
+                See the <a href={to(prefix + "guides/android-tv-and-google-tv/")}>TV controls</a>{" "}
+                and <a href={p.tvHomeSource}>TvBrowseHome.java</a>.
+            </p>
+        )}
+        <div class="related">
+            {demo && (
+                <a href="#build">
+                    Build this effect <Icon name="down" />
+                </a>
+            )}
+            <a
+                href={to(
+                    prefix + "guides/" + p.guide + "/" + (p.guideAnchor ? "#" + p.guideAnchor : ""),
+                )}
+            >
+                Read the guide <Icon name="arrow" />
+            </a>
+            <a href={source}>
+                Open the code <Icon name="jump" />
+            </a>
+        </div>
+    </div>
+    {p.photo && (
+        <a
+            class:list={["device", { "device-tv": p.photo.startsWith("tv-") }]}
+            href={to("screens/" + p.photo + ".png")}
+            aria-label={
+                "View full size screenshot of " + (p.tvHomeSource ? "the TV home screen" : p.title)
+            }
+        >
+            <img
+                src={to("screens/" + p.photo + ".png")}
+                alt={
+                    p.tvHomeSource
+                        ? "TV home screen with a preview above rows of coastal prints"
+                        : p.title + " on Android"
+                }
+            />
+        </a>
+    )}
+</div>
+{sampleDemos.map((clip, i) => {
+    const captionId = i === 0 ? "motion-caption" : "motion-caption-" + clip.id;
+    return (
+        <>
+            <figure class="sample-film">
+                <div class="sample-player">
+                    <video
+                        controls
+                        playsinline
+                        muted
+                        loop
+                        width="810"
+                        height="540"
+                        preload="none"
+                        poster={to("motion/" + clip.id + ".webp")}
+                        data-film={to("motion/" + clip.id + ".mp4")}
+                        data-compact={to("compact/" + compactManifest[clip.id].file)}
+                        aria-label={clip.title}
+                        aria-describedby={captionId}
+                    >
+                        <source
+                            media="not (scripting: enabled)"
+                            src={to("motion/" + clip.id + ".mp4")}
+                            type="video/mp4"
+                        />
+                    </video>
+                    <button
+                        type="button"
+                        class="sample-play"
+                        hidden
+                        aria-label={"Play demo: " + clip.title}
+                    >
+                        <Icon name="play" />
+                        <span>Play demo</span>
+                    </button>
+                </div>
+                <figcaption id={captionId}>
+                    {clip.description}{" "}
+                    <a
+                        href={to("gifs/" + clip.id + ".gif")}
+                        download={"parchment-" + clip.id + ".gif"}
+                    >
+                        Download GIF ({gifSize(clip.id)} MB)
+                    </a>
+                    <span class="capture-note" data-capture-kind={clip.captureKind}>
+                        Capture: {clip.captureLabel}
+                    </span>
+                </figcaption>
+            </figure>
+            <Recipe demo={clip} page={p} primary={i === 0} />
+        </>
+    );
+})}
+{pairedSources.length > 0 && (
+    <>
+        <h2>How the Android sample pairs its views</h2>
+        <ul>
+            {pairedSources.map(({ name, href, note }) => (
+                <li>
+                    <a href={href}>{name}</a> · {note}
+                </li>
+            ))}
+        </ul>
+    </>
+)}
+<h2>Run this sample</h2>
+<p>
+    With Android SDK 37 and an emulator or device connected, install the {sampleTrackLabel(next)}{" "}
+    sample.
+</p>
+<div class="block">
+    <div>
+        <span>Terminal</span>
+        <button type="button" class="copy" hidden>
+            Copy
+        </button>
+    </div>
+    <pre tabindex="0"><code>{run}</code></pre>
+</div>
+<a class="inline" href={start}>
+    Set up your own app <Icon name="arrow" />
+</a>

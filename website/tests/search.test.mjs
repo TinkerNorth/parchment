@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import catalog from "../src/data/search-aliases.json" with { type: "json" };
 import { legacyMemberId, memberAnchor, memberSignature } from "../src/lib/members.mjs";
 import { createSearchIndex, searchGroups, words } from "../src/lib/search.mjs";
 
@@ -11,6 +12,34 @@ const results = (query, version = "stable") => searchGroups(index, query, versio
 const first = (query, version) => results(query, version)[0]?.items[0].path;
 const allPaths = (query, version = "stable") =>
     results(query, version).flatMap((group) => group.items.map((item) => item.path));
+
+test("every alias target is indexed and Next additions stay off Stable", () => {
+    const entries = new Map(index.map(({ entry }) => [entry.path, entry]));
+    for (const [path, aliases] of Object.entries({ ...catalog.pages, ...catalog.members })) {
+        assert.deepEqual(entries.get(path)?.aliases, aliases, path);
+    }
+    for (const [path, { before = [], after = [] }] of Object.entries(catalog.nextAdditions)) {
+        const shared = entries.get(path).aliases;
+        const preview = entries.get("next/" + path).aliases;
+        assert.deepEqual(preview, [...before, ...shared, ...after], path);
+        assert.equal(new Set(preview).size, preview.length, path);
+    }
+    for (const [path, terms] of Object.entries(catalog.extraTerms)) {
+        assert.ok(entries.get(path)?.terms.includes(terms), path);
+    }
+    for (const [path, sections] of Object.entries(catalog.sections)) {
+        for (const { id, aliases, terms } of sections) {
+            const target = path + "#" + id;
+            const entry = entries.get(target);
+            assert.deepEqual(entry?.aliases, aliases, target);
+            assert.equal(entry.terms, terms, target);
+        }
+    }
+    for (const [id, aliases] of Object.entries(catalog.demos)) {
+        const entry = entries.get("next/#demo-" + id);
+        assert.deepEqual(entry?.aliases, [...aliases, ...catalog.allDemos], id);
+    }
+});
 
 test("camelCase and acronym tokenization preserves short lowercase prefixes without false splits", () => {
     assert.deepEqual(words("getView"), ["getview", "get", "view"]);
@@ -881,6 +910,7 @@ test("Next-only Motion Lab queries resolve to next/demos/#... without polluting 
         ["collapsing chrome lab", "next/demos/#lab-collapsing-chrome"],
         ["million rows", "next/demos/#lab-million-rows"],
         ["depth parallax", "next/demos/#lab-depth-parallax"],
+        ["tv focus lab", "next/demos/#lab-tv-focus"],
         ["twin showcase", "next/demos/#twin-showcase-apps"],
     ];
 
