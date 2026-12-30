@@ -438,7 +438,8 @@ public final class CollectionInteractionInstrumentedTest
     }
 
     @Test
-    public void onlyTheControllerThatPressedTheCurrentCardCanReleaseIt() throws InterruptedException {
+    public void onlyTheControllerThatPressedTheCurrentCardCanReleaseIt()
+            throws InterruptedException {
         final ControllerPress sequence = new ControllerPress();
         final ActivityScenario<HarnessActivity> scenario = mRule.getScenario();
         scenario.onActivity(sequence::dispatch);
