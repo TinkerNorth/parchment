@@ -377,6 +377,7 @@ private class GalleryDraws(
     private var narrowDraws = 0
     private var dragSteps = 0
     private var lastWide = emptyList<Rect>()
+    private var firstNarrow = emptyList<Rect>()
 
     fun record(
         view: ComposeView,
@@ -402,7 +403,11 @@ private class GalleryDraws(
         checkGaps(message, bounds, tiles)
         if (widths.lastOrNull() != width) widths.add(width)
         when {
-            width == 840 -> narrowDraws++
+            width == 840 -> {
+                // Moving a whole column can leave every gutter intact.
+                if (narrowDraws == 0) firstNarrow = tiles else assertEquals(message, firstNarrow, tiles)
+                narrowDraws++
+            }
             narrowDraws == 0 -> {
                 if (lastWide.isNotEmpty() && lastWide != tiles) dragSteps++
                 lastWide = tiles
