@@ -529,13 +529,15 @@ class ChangeScopeTest(unittest.TestCase):
             dry_run = (REPO_ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
             self.assertNotIn("pending_publications.py", dry_run)
 
-    def test_upgrade_clients_only_read_the_native_runtime_cache(self):
+    def test_upgrade_clients_and_guides_only_read_the_native_runtime_cache(self):
         workflows = REPO_ROOT / ".github/workflows"
         android = (workflows / "android-ci.yml").read_text(encoding="utf-8")
         upgrade = (workflows / "upgrade.yml").read_text(encoding="utf-8")
+        website = (workflows / "website.yml").read_text(encoding="utf-8")
         host = android.split("  host:\n", 1)[1].split("  consumers:\n", 1)[0]
         clients = upgrade.split("  clients:\n", 1)[1].split("  coexist:\n", 1)[0]
         coexist = upgrade.split("  coexist:\n", 1)[1].split("  installed:\n", 1)[0]
+        examples = website.split("  examples:\n", 1)[1].split("  deploy:\n", 1)[0]
         lock = (REPO_ROOT / "checks/paging/gradle.lockfile").read_text(encoding="utf-8")
         (version,) = (
             line.split("=")[0].split(":")[2]
@@ -556,6 +558,7 @@ class ChangeScopeTest(unittest.TestCase):
             ),
             (clients, "actions/cache/restore@", "github.event_name == 'pull_request'", "checks/upgrade/check.py"),
             (coexist, "actions/cache/restore@", "github.event_name == 'pull_request'", "checks/upgrade/coexist.py"),
+            (examples, "actions/cache/restore@", "github.event_name == 'pull_request'", "website/tests/consumer/check.py"),
         ):
             steps = [step for step in job.split("\n      - ") if "nativeruntime-dist-compat/" in step]
             self.assertEqual(1, len(steps))
