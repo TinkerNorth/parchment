@@ -131,8 +131,8 @@ public class ParchmentCoreStateTest {
         engine.updateBounds(base + 1_000L)
         engine.jumpTo(base)
         assertEquals(base, engine.offset)
-        assertTrue(engine.canScrollForward())
-        assertTrue(engine.canScrollBackward())
+        assertTrue(engine.canScrollForward)
+        assertTrue(engine.canScrollBackward)
 
         val before = remeasures
         // Four 0.25px increments accumulate to exactly +1px without losing precision past Int.MAX_VALUE.

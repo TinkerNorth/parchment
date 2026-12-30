@@ -305,19 +305,19 @@ internal class PatternLayoutController(
                 boundary = PrependAnchorCore.capture(provider)
                 built
             }
-        val effectiveCircular = currentConfig.circular && window.totalLength() > 0L
-        val maxScroll =
-            if (effectiveCircular) {
-                val period = (window.totalLength() + currentConfig.spacingPx.toLong()).coerceAtLeast(1L)
-                CircularVirtualSpace.circularVirtualMaxScroll(period)
-            } else {
-                (window.totalLength() + padding.beforePx + padding.afterPx - viewportMain).coerceAtLeast(0L)
-            }
-        state.scrollEngine.updateBounds(maxScroll)
+        val period = circularPeriod
+        if (period > 0L) {
+            state.scrollEngine.updateBounds(CircularVirtualSpace.circularVirtualMaxScroll(period))
+        } else {
+            val span = window.totalLength() + padding.beforePx + padding.afterPx
+            state.scrollEngine.updateBounds((span - viewportMain).coerceAtLeast(0L))
+        }
+        // Bounds can clamp the old offset before anchor restoration records its own correction.
+        val boundsShift = if (circularInitialized || !resolveResult.isReusable) scrollOffset - previousOffset else 0L
         pendingSilentShift =
-            if (effectiveCircular) {
+            if (period > 0L) {
                 val preserveOffset = circularInitialized && resolveResult.mode == ExtentReuseMode.UNCHANGED
-                restoreCircularPatternOffset(window, currentConfig, provider, preserveOffset)
+                restoreCircularPatternOffset(window, period, provider, preserveOffset)
             } else {
                 val restoreContext =
                     PatternOffsetRestoreContext(
@@ -329,17 +329,17 @@ internal class PatternLayoutController(
                 circularInitialized = false
                 restorePatternOffset(state, provider, window, restoreContext)
             }
+        pendingSilentShift += boundsShift
         return window
     }
 
     private fun restoreCircularPatternOffset(
         window: PatternViewportEngine,
-        currentConfig: PatternLayoutConfig,
+        period: Long,
         provider: PatternItemProvider,
         preserveOffset: Boolean,
     ): Long {
         val before = state.scrollEngine.offset
-        val period = (window.totalLength() + currentConfig.spacingPx.toLong()).coerceAtLeast(1L)
         val pending = state.pendingTarget
         if (pending != null) {
             state.pendingTarget = null

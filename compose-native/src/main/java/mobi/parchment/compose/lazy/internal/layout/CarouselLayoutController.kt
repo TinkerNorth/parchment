@@ -378,6 +378,8 @@ internal class CarouselLayoutController(
         val previousEngine = engineCache.current
         val geometry = engineCache.resolve(mainExtent, currentConfig, provider.itemCount)
         val reusable = geometry === previousEngine && (provider === lastProvider || state.canRetainOffset(provider))
+        // Capture user movement before bounds and focal restoration move the scroll origin.
+        val scrollDelta = lastScrollOffset?.let { state.scrollEngine.offset - it } ?: 0L
         state.scrollEngine.updateBounds(geometry.maxScroll())
         if (!geometry.isCircular()) {
             circularInitialized = false
@@ -392,7 +394,7 @@ internal class CarouselLayoutController(
             restoreCarouselScrollOffset(state, provider, geometry, reusable)
         }
         pageInput.apply()
-        return measureCarouselWindows(currentConfig, geometry, provider, viewportSize)
+        return measureCarouselWindows(currentConfig, geometry, provider, viewportSize, scrollDelta)
     }
 
     private fun LazyLayoutMeasureScope.measureCarouselWindows(
@@ -400,11 +402,11 @@ internal class CarouselLayoutController(
         geometry: CarouselEngine,
         provider: MaskedCarouselItemProvider,
         viewportSize: IntSize,
+        scrollDelta: Long,
     ): MeasureResult {
         val offset = state.scrollEngine.offset
         val initialBind = lastScrollOffset == null
-        val scrollDelta = lastScrollOffset?.let { offset - it } ?: 0L
-        val pureScroll = scrollDelta != 0L && provider === lastProvider
+        val pureScroll = !initialBind && offset != lastScrollOffset && provider === lastProvider
         lastScrollOffset = offset
         lastProvider = provider
 
@@ -667,7 +669,8 @@ private class CarouselMeasurePass(
             } else {
                 IntOffset(if (isRtl) clampedDelta else -clampedDelta, 0)
             }
-        animator.frame.prepare(animator, scrollShift)
+        val stride = if (config.preset == ParchmentCarouselPreset.FULL_SCREEN) geometry.step() else 0
+        animator.frame.prepare(animator, scrollShift, stride)
     }
 
     fun publishAndPrefetch(

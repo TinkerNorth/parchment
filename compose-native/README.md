@@ -143,6 +143,9 @@ across two active layouts throws `IllegalStateException`), and persists both its
   arrives, Parchment looks up the saved key before falling back to its index.
   Turning off circular scrolling keeps the key and its signed edge within
   finite scroll bounds. A live pager follows the keyed page across reorders.
+  Item placement animations follow changes in screen position. Resizing
+  a circular layout can move its virtual origin without moving the
+  anchored item on screen.
   Clearing a populated collection resets its position.
 - **Scrolling after an edit.** Once the layout provider exposes new rows,
   you can call `scrollToItem` before the next measurement. The new index and
@@ -154,6 +157,13 @@ across two active layouts throws `IllegalStateException`), and persists both its
   `animateScrollToItem(index, scrollOffset = 0)`, or
   `revealItem(key: Long, animate: Boolean = true): ParchmentScrollOutcome` which
   returns `COMPLETED`, `INTERRUPTED`, `REPLACED`, or `TARGET_REMOVED`.
+- **Scrolling past estimated rows.** On finite lists, shelves and grids,
+  a drag or fling can expose rows whose measured size differs from the
+  estimate. The first layout fills the space left by shorter rows. If an
+  end is closer than estimated, the scroll returns the remaining distance
+  to its caller. A large overestimate can also cause a step to stop early
+  to bound the number of offscreen rows measured in one frame. Use an
+  index-based jump when the destination is a particular item.
 - **Jumping through a million rows.** Pass a `ParchmentItemExtentProvider` to
   `LazyParchmentList` or `LazyParchmentShelf` via `extentProvider`. Provide the
   main-axis size in pixels in `getItemExtent(position, vertical)`. For fast

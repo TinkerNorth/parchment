@@ -142,10 +142,10 @@ public class ParchmentState(
         get() = scrollMutations.inProgress
 
     override val canScrollForward: Boolean
-        get() = scrollEngine.canScrollForward()
+        get() = scrollEngine.canScrollForward
 
     override val canScrollBackward: Boolean
-        get() = scrollEngine.canScrollBackward()
+        get() = scrollEngine.canScrollBackward
 
     override val lastScrolledForward: Boolean
         get() = scrollEngine.lastScrolledForward
@@ -444,9 +444,11 @@ private suspend fun ParchmentState.requestScroll(
         if (animate && target != null) {
             scrollEngine.animationOwner = caller
             try {
-                animateToTarget(this@requestScroll, target, available.viewportExtent) {
-                    targetResolver?.scrollOffsetForItem(index, scrollOffset)
-                }
+                val correction =
+                    animateToTarget(this@requestScroll, target, available.viewportExtent) {
+                        targetResolver?.scrollOffsetForItem(index, scrollOffset)
+                    }
+                if (correction != null) applyScrollRequest(index, scrollOffset, correction, animate = false)
             } finally {
                 scrollEngine.animationOwner = null
             }

@@ -143,6 +143,10 @@ internal class ListMeasurePass(
 
     @JvmField var silentOffsetShift: Long = 0L
 
+    @JvmField var preparedStart: Int = -1
+
+    @JvmField var preparedRows: List<SafeMeasuredContent>? = null
+
     fun itemOffset(
         layoutDirection: LayoutDirection,
         mainCoord: Int,
@@ -275,7 +279,7 @@ internal class ListMeasurePass(
             }
             return
         }
-        val measured = LayoutPlacementCore.measureItemSafely(this, focusIndex, childConstraints)
+        val measured = measureTile(this, focusIndex)
         val primary = measured.primary
         if (primary != null) {
             val measuredMain = if (vertical) measured.height else measured.width
@@ -297,10 +301,7 @@ internal class ListMeasurePass(
         return infos.firstOrNull { it.index == idx } ?: infos.firstOrNull()
     }
 
-    fun selectFirstFinite(
-        overscanPx: Int,
-        offset: Long,
-    ): ParchmentItemInfo? {
+    fun selectFirstFinite(offset: Long): ParchmentItemInfo? {
         val leadEdge = if (windowClipToPadding) padding.beforePx.toLong() else 0L
         var chosen: ParchmentItemInfo? = null
         var fallback: ParchmentItemInfo? = null
@@ -311,7 +312,8 @@ internal class ListMeasurePass(
                 if (fallback == null) fallback = item
                 val extent = (if (vertical) item.size.height else item.size.width).toLong()
                 val end = surface.startOf(item.index) - offset + padding.beforePx.toLong() + extent
-                if (overscanPx <= 0 || end > leadEdge) {
+                // The extent lookup includes trailing spacing. Only the row itself can anchor the viewport.
+                if (end > leadEdge) {
                     chosen = item
                 }
             }
@@ -475,7 +477,7 @@ internal fun LazyLayoutMeasureScope.measureFiniteListWindow(
     while (cursor < count && consecutiveZeroProgress < MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS) {
         val start = pass.surface.startOf(cursor)
         if (start >= effectiveEnd && pass.rows.isNotEmpty()) break
-        val measured = LayoutPlacementCore.measureItemSafely(this, cursor, pass.childConstraints)
+        val measured = pass.measureTile(this, cursor)
         val measuredMain = if (pass.vertical) measured.height else measured.width
         if (pass.firstMeasured < 0) pass.firstMeasured = cursor
         pass.lastMeasured = cursor
@@ -838,7 +840,7 @@ private fun LazyLayoutMeasureScope.placeUnmeasuredPinnedRow(
     circular: Boolean,
     wrapTracker: CircularFocusWrapTracker,
 ) {
-    val measured = LayoutPlacementCore.measureItemSafely(this, pos, pass.childConstraints)
+    val measured = pass.measureTile(this, pos)
     val primary = measured.primary ?: return
     val measuredMain = if (pass.vertical) measured.height else measured.width
     val mainCoord =
@@ -924,7 +926,7 @@ internal fun recordListState(
         if (effectiveCircular) {
             pass.selectFirstCircular()
         } else {
-            pass.selectFirstFinite(state.candidateOverscanPx, offset)
+            pass.selectFirstFinite(offset)
         }
     val edgeFromPadding = pass.resolveFirstEdge(first, offset, effectiveCircular)
     val anchor =

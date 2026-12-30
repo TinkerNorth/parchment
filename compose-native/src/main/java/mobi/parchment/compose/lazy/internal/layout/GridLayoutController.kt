@@ -211,6 +211,9 @@ internal class GridLayoutController(
         val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
         val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
         lastMeasureCommandGeneration = jumpGeneration
+        if (!programmaticJump && state.needsScrollWindow(lastScrollOffset)) {
+            pass.prepareScrollWindow(this, state, flags.clipToPadding)
+        }
         pass.configureUpwardHeal(state, programmaticJump, initialOffset)
 
         val visibleBands = measureGridWindow(state, pass, flags.clipToPadding, extraFocusBand)
@@ -228,6 +231,8 @@ internal class GridLayoutController(
         val shift = IntOffset(0, if (flags.reverseLayout) clampedDelta else -clampedDelta)
         animator.frame.prepare(animator, shift)
         recordGridState(state, pass, flags.clipToPadding)
+        val remaining = pass.bands.itemCount - 1 - visibleBands.last
+        state.recordScrollWindow(viewportExtent, pass.padding, remaining)
         if (spansChanged) prefetcher.cancelAll()
         updateGridPrefetch(pass, isInitialBind || spansChanged)
         return layout(pass.viewportSize.width, pass.viewportSize.height) {

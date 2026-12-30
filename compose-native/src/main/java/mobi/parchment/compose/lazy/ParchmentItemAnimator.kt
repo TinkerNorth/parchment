@@ -26,6 +26,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import mobi.parchment.widget.adapterview.StableIdLookup
+import kotlin.math.abs
+import kotlin.math.nextDown
+import kotlin.math.roundToInt
 
 internal class VisibleItemAnimationInput(
     @JvmField val key: Long,
@@ -43,6 +46,9 @@ internal class AnimationFrameContext {
 
     @JvmField var hasVisible = false
     private var trackAll = false
+    private var previousPageStride = 0
+    var jumpOrigins: MutableLongObjectMap<ParchmentItemInfo>? = null
+        private set
     var scrollShift = IntOffset.Zero
 
     fun reset(
@@ -55,6 +61,31 @@ internal class AnimationFrameContext {
         animationsDisabled = disabled
         hasVisible = false
         trackAll = active
+        jumpOrigins = null
+    }
+
+    // A jump requested after an edit uses the new indices. Compare the same slot across
+    // frames so a concurrent key swap can still animate independently of the jump.
+    fun prepareJump(
+        previous: List<ParchmentItemInfo>,
+        provider: ParchmentSnapshot,
+    ) {
+        if (!trackAll || animationsDisabled) return
+        val origins = MutableLongObjectMap<ParchmentItemInfo>(previous.size)
+        for (i in previous.indices) {
+            val item = previous[i]
+            if (item.index < provider.itemCount) origins[provider.idAt(item.index)] = item
+        }
+        jumpOrigins = origins
+    }
+
+    private fun jumpShift(origins: MutableLongObjectMap<ParchmentItemInfo>): IntOffset {
+        for (i in entries.indices) {
+            val current = entries[i]
+            val old = origins[current.key] ?: continue
+            return current.offset - old.offset
+        }
+        return IntOffset.Zero
     }
 
     fun record(
@@ -72,9 +103,14 @@ internal class AnimationFrameContext {
     fun prepare(
         animator: ParchmentItemAnimator,
         shift: IntOffset,
+        pageStride: Int = 0,
     ) {
-        scrollShift = shift
-        animator.prepareFrame(entries, this)
+        scrollShift = jumpOrigins?.let(::jumpShift) ?: shift
+        val resized = previousPageStride > 0 && pageStride > 0 && previousPageStride != pageStride
+        val scale = if (resized) pageStride.toDouble() / previousPageStride else 1.0
+        previousPageStride = pageStride
+        animator.prepareFrame(entries, this, scale)
+        jumpOrigins = null
     }
 }
 
@@ -134,6 +170,7 @@ internal class ParchmentItemAnimator(
     fun prepareFrame(
         entries: List<VisibleItemAnimationInput>,
         frame: AnimationFrameContext,
+        pageScale: Double = 1.0,
     ) {
         if (frame.animationsDisabled) {
             if (hasActiveAnimations || previousItems.isNotEmpty()) {
@@ -158,6 +195,7 @@ internal class ParchmentItemAnimator(
         }
 
         Snapshot.withoutReadObservation {
+            if (pageScale != 1.0) rebasePages(frame, pageScale, previousItems, activeSlots)
             prepareAnimatedFrame(entries, frame)
         }
     }
@@ -368,5 +406,56 @@ internal class ParchmentItemAnimator(
         if (removed || item.released) {
             frameRevision = Snapshot.withoutReadObservation { frameRevision } + 1
         }
+    }
+}
+
+// A partially visible page can fall outside a smaller viewport. Keep the nearest
+// retained page at its new edge and express its neighbors in the new stride.
+private fun rebasePages(
+    frame: AnimationFrameContext,
+    scale: Double,
+    previous: MutableLongObjectMap<VisibleItemAnimationInput>,
+    active: MutableLongObjectMap<ActiveItemSlot>,
+) {
+    fun origin(key: Long) = frame.jumpOrigins?.get(key)?.offset ?: previous[key]?.offset
+    val anchor =
+        frame.entries.minByOrNull {
+            val old = origin(it.key) ?: return@minByOrNull Long.MAX_VALUE
+            abs(old.x.toLong()) + abs(old.y.toLong())
+        } ?: return
+    val before = origin(anchor.key) ?: return
+    // Compose interpolates positions as floats. Leave room for the final rounding at the Int boundary.
+    val limit =
+        Int.MAX_VALUE
+            .toFloat()
+            .nextDown()
+            .toInt()
+
+    fun project(
+        position: Int,
+        old: Int,
+        next: Int,
+        delta: Int,
+        target: Int,
+    ): Int {
+        val projected = next + (position.toDouble() - old + delta) * scale
+        // Both the start coordinate and the displacement from the target must fit.
+        val low = maxOf(target, 0) - limit
+        val high = minOf(target, 0) + limit
+        return projected.roundToInt().coerceIn(low, high)
+    }
+
+    for (i in frame.entries.indices) {
+        val entry = frame.entries[i]
+        val page = previous[entry.key] ?: continue
+        val slot = active[page.key]
+        val delta = slot?.pendingPlacementDelta ?: slot?.placement?.value ?: IntOffset.Zero
+        val projected =
+            IntOffset(
+                project(page.offset.x, before.x, anchor.offset.x, delta.x, entry.offset.x),
+                project(page.offset.y, before.y, anchor.offset.y, delta.y, entry.offset.y),
+            )
+        // The animator adds the shift and active delta back when it retargets the placement.
+        page.offset = projected - frame.scrollShift - delta
     }
 }

@@ -55,6 +55,12 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Native Compose lists now report the first visible row when only the gap after its predecessor remains on screen.
+
+- Native Compose lists, shelves and grids fill the viewport when a scroll reveals shorter rows than expected. Animated jumps keep their requested offset when the destination is taller than estimated.
+
+- Native Compose placement animations now account for changes in the scroll origin when the viewport resizes or circular scrolling switches on or off. A scroll requested during an edit takes effect immediately.
+
 - Native Compose grids now update their accessibility dimensions after an edit. Keyboard and accessibility actions use the visible page and interrupt older programmatic scrolls.
 
 - Paired parallax with `ENDS_TOGETHER` keeps short artwork in bounds after a resize and shows stage fill for unpaired scenes. During a drag, one-scene View backgrounds can prepare the next scene before the current pan ends. Native Compose can animate from the old end to a newly appended foreground scene.

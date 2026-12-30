@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
@@ -187,6 +188,11 @@ internal abstract class BaseParchmentLayoutController(
         if (measuredViewportExtent > 0) {
             val reapplyJump = state.pendingJumpIndex >= 0 && (measuredSize != viewport || needsRemeasure)
             state.prepareForMeasure(reapplyJump)
+            if (state.pendingTarget != null) {
+                Snapshot.withoutReadObservation {
+                    animator.frame.prepareJump(state.layoutInfo.visibleItemsInfo, provider)
+                }
+            }
             providerChanged = measuredProvider !== provider
             measuredProvider = provider
             measuredVersion = layoutConfigVersion

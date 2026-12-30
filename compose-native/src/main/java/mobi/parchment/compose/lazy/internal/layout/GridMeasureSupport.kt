@@ -121,8 +121,9 @@ internal class GridMeasurePass(
 
     @JvmField var measurements: GridBandMeasurements? = null
 
-    private var preparedStart = -1
-    private var preparedItems: List<SafeMeasuredContent>? = null
+    @JvmField var preparedStart: Int = -1
+
+    @JvmField var preparedItems: List<SafeMeasuredContent>? = null
 
     val maximumOffset: Long
         get() {
@@ -148,22 +149,12 @@ internal class GridMeasurePass(
         band: Int,
         target: Long,
     ) {
-        val tiles = ArrayList<SafeMeasuredContent>()
+        val tiles = ArrayDeque<SafeMeasuredContent>()
         val viewportEnd = target + viewportSize.height - padding.beforePx - padding.afterPx
         preparedStart = spans.firstInBand(band, provider.itemCount)
-        var first = preparedStart
         var current = band
         do {
-            val end = spans.firstInBand(current + 1, provider.itemCount)
-            var height = 1
-            for (index in first until end) {
-                val width = spanWidth(spans.lane(index), spans.span(index))
-                val tile = measureTile(scope, index, width)
-                height = maxOf(height, tile.height)
-                tiles.add(tile)
-            }
-            observeBand(current, height)
-            first = end
+            measurePreparedBand(scope, current, tiles, prepend = false)
             current++
             val nextStart = bands.startOf(current)
             if (target >= nextStart || nextStart >= viewportEnd) break

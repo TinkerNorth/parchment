@@ -17,9 +17,7 @@ import androidx.compose.ui.unit.IntSize
 import mobi.parchment.compose.lazy.ParchmentItemInfo
 import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentSectionDecoration
-import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.StickyHeaderState
-import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
 
 private const val PARENT_STICKY_Z_INDEX = 2f
 private const val CHILD_STICKY_Z_INDEX = 1f
@@ -106,7 +104,6 @@ internal fun buildParentHeaderSlots(entries: List<StickyHeaderEntry>): IntArray 
 }
 
 internal fun LazyLayoutMeasureScope.applyNestedStickyHeaders(
-    state: ParchmentState,
     pass: ListMeasurePass,
     tracker: StickyPinTracker,
     offset: Long,
@@ -129,7 +126,7 @@ internal fun LazyLayoutMeasureScope.applyNestedStickyHeaders(
         val nextParentSlot = if (parentSlotIdx + 1 < parentSlots.size) parentSlots[parentSlotIdx + 1] else entries.size
         val nextParentPos = if (nextParentSlot < entries.size) entries[nextParentSlot].position else -1
         val parentBounds = StickyHeaderBounds(parentPos, nextParentPos, pass.padding.beforePx)
-        val parentEnd = pinParentHeader(state, pass, tracker, parentBounds, offset)
+        val parentEnd = pinParentHeader(pass, tracker, parentBounds, offset)
         val thresholdOffset = offset + (parentEnd - pass.padding.beforePx).coerceAtLeast(0).toLong()
         val childSlot =
             findActiveChildHeaderSlot(
@@ -146,7 +143,7 @@ internal fun LazyLayoutMeasureScope.applyNestedStickyHeaders(
             val childPos = entries[childSlot].position
             val nextBoundaryPos = if (childSlot + 1 < entries.size) entries[childSlot + 1].position else -1
             val childEnd =
-                pinChildHeader(state, pass, tracker, StickyHeaderBounds(childPos, nextBoundaryPos, parentEnd), offset)
+                pinChildHeader(pass, tracker, StickyHeaderBounds(childPos, nextBoundaryPos, parentEnd), offset)
             tracker.activePinnedInsetPx =
                 when {
                     tracker.childPinProgress > 0f -> childEnd.coerceAtLeast(0)
@@ -158,7 +155,6 @@ internal fun LazyLayoutMeasureScope.applyNestedStickyHeaders(
 }
 
 private fun LazyLayoutMeasureScope.pinParentHeader(
-    state: ParchmentState,
     pass: ListMeasurePass,
     tracker: StickyPinTracker,
     bounds: StickyHeaderBounds,
@@ -166,7 +162,7 @@ private fun LazyLayoutMeasureScope.pinParentHeader(
 ): Int {
     val headerPos = bounds.headerPos
     val headerKey = pass.provider.idAt(headerPos)
-    val resolved = with(bounds) { resolve(state, pass) }
+    val resolved = with(bounds) { resolve(pass) }
     if (resolved == null) {
         tracker.clearParent()
         return bounds.pinEdgePx
@@ -210,23 +206,17 @@ private class StickyHeaderBounds(
     val nextBoundaryPos: Int,
     val pinEdgePx: Int,
 ) {
-    fun LazyLayoutMeasureScope.resolve(
-        state: ParchmentState,
-        pass: ListMeasurePass,
-    ): ResolvedStickyHeader? {
+    fun LazyLayoutMeasureScope.resolve(pass: ListMeasurePass): ResolvedStickyHeader? {
         val existingIndex = pass.rows.indexOfFirst { it.position == headerPos }
         return if (existingIndex >= 0) {
             val row = pass.rows[existingIndex]
             ResolvedStickyHeader(existingIndex, row.placeable, row.extraPlaceables, row.width, row.height)
         } else {
-            val measured = LayoutPlacementCore.measureItemSafely(this, headerPos, pass.childConstraints)
+            val measured = pass.measureTile(this, headerPos)
             val primary = measured.primary
             if (primary != null) {
-                val measuredMain = if (pass.vertical) measured.height else measured.width
-                if (measuredMain > 0 && pass.surface.observeMeasured(headerPos, measuredMain)) {
-                    val totalSpan = pass.surface.totalContentExtent() + pass.padding.beforePx + pass.padding.afterPx
-                    state.scrollEngine.updateBounds((totalSpan - pass.viewportMain).coerceAtLeast(0L))
-                }
+                // An overlay measured outside the window must not move already placed rows.
+                // Record its extent when the header itself enters the window.
                 ResolvedStickyHeader(-1, primary, measured.extras, measured.width, measured.height)
             } else {
                 null
@@ -236,7 +226,6 @@ private class StickyHeaderBounds(
 }
 
 private fun LazyLayoutMeasureScope.pinChildHeader(
-    state: ParchmentState,
     pass: ListMeasurePass,
     tracker: StickyPinTracker,
     bounds: StickyHeaderBounds,
@@ -246,7 +235,7 @@ private fun LazyLayoutMeasureScope.pinChildHeader(
     val nextBoundaryPos = bounds.nextBoundaryPos
     val pinEdgePx = bounds.pinEdgePx
     val childKey = pass.provider.idAt(childPos)
-    val resolved = with(bounds) { resolve(state, pass) }
+    val resolved = with(bounds) { resolve(pass) }
     if (resolved == null) {
         tracker.clearChild()
         return pinEdgePx

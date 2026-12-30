@@ -247,6 +247,8 @@ internal class ListLayoutController(
                 (contentSpan - viewportMain).coerceAtLeast(0L)
             }
         state.scrollEngine.updateBounds(maxScroll)
+        // Bounds can clamp the old offset before anchor restoration records its own correction.
+        val boundsShift = if (circularInitialized || !resolved.isReusable) scrollOffset - previousOffset else 0L
         if (effectiveCircular) {
             val period = currentConfig.circularPeriod(surface)
             val preserveOffset = circularInitialized && resolved.mode == ExtentReuseMode.UNCHANGED
@@ -270,6 +272,7 @@ internal class ListLayoutController(
             pendingAnchorPos = restoreContext.anchorPosition
         }
         tail.record(provider.itemCount, contentViewport, state.scrollEngine.maximum)
+        pendingSilentShift += boundsShift
         return surface
     }
 
@@ -285,6 +288,9 @@ internal class ListLayoutController(
         val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
         val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
         lastMeasureCommandGeneration = jumpGeneration
+        if (!programmaticJump && state.needsScrollWindow(lastScrollOffset)) {
+            pass.prepareScrollWindow(this, state, clipToPadding, restoredAnchorPos)
+        }
         pass.configureUpwardHeal(state, restoredAnchorPos, programmaticJump, initialOffset)
 
         with(pass) { measureWindow(state, clipToPadding, effectiveCircular) }
@@ -296,7 +302,7 @@ internal class ListLayoutController(
             placeExtraFocusRow(extraFocusIndex, extraFocusForward, effectiveCircular, offsetAfterRows)
         }
         placePinnedListRows(pass, pinned, extraFocusIndex, offsetAfterRows, wrapTracker)
-        applyNestedStickyHeaders(state, pass, stickyTracker, offsetAfterRows)
+        applyNestedStickyHeaders(pass, stickyTracker, offsetAfterRows)
 
         val finalOffset = state.scrollEngine.offset
         tail.previousMaxScroll = state.scrollEngine.maximum
@@ -306,6 +312,8 @@ internal class ListLayoutController(
         val shift = pass.scrollShift(layoutDirection, scrollDelta)
         animator.frame.prepare(animator, shift)
         recordListState(state, pass)
+        val remaining = pass.surface.itemCount - 1 - pass.lastMeasured
+        state.recordScrollWindow(viewportExtent, pass.padding, remaining, effectiveCircular)
         if (!isInspection && pass.firstMeasured >= 0 && !effectiveCircular) {
             val window =
                 PrefetchWindow(
