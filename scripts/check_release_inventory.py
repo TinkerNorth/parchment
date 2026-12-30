@@ -220,7 +220,41 @@ def compare_rebuilt(bundle: Path, rebuilt: Path) -> None:
             raise ValueError(f"Rebuilt publication differs from signed bundle: {name}")
 
 
-def check_bundle(bundle, *, expected_version=None):
+def _maven_payloads(version):
+    for spec in _MANIFEST.ALL_ARTIFACTS:
+        for prefix, artifact, suffixes in spec.publication_coordinates():
+            for suffix in suffixes:
+                yield Path(prefix) / version / f"{artifact}-{version}{suffix}"
+
+
+def _check_inventory(bundle, checksums, version, staged_repo):
+    payloads = tuple(_maven_payloads(version))
+    expected = {path.name for path in payloads}
+    expected.update(spec.components_sbom_filename for spec in _MANIFEST.ALL_ARTIFACTS)
+    expected.update(("parchment.sbom.spdx.json", "parchment.sbom.cdx.json"))
+    if checksums.keys() != expected:
+        raise ValueError(
+            f"SHA256SUMS missing {sorted(expected - checksums.keys())}, "
+            f"unexpected {sorted(checksums.keys() - expected)}"
+        )
+
+    # The tag workflow downloads SLSA provenance separately after hardening.
+    signed = expected | {"SHA256SUMS"}
+    allowed = signed | {f"{name}.sigstore.json" for name in signed} | {"parchment.intoto.jsonl"}
+    unexpected = sorted(path.name for path in bundle.iterdir() if path.name not in allowed or not path.is_file())
+    if unexpected:
+        raise ValueError(f"Unexpected release bundle entries: {unexpected}")
+
+    if staged_repo is not None:
+        for relative in payloads:
+            staged = staged_repo / relative
+            if not staged.is_file():
+                raise ValueError(f"Staged Maven repository is missing {relative}")
+            if sha256_file(staged) != checksums[relative.name]:
+                raise ValueError(f"Staged Maven file differs from signed bundle: {relative}")
+
+
+def check_bundle(bundle, *, expected_version=None, staged_repo=None):
     checksums = parse_sha256sums(bundle / "SHA256SUMS")
     sums_sig = bundle / "SHA256SUMS.sigstore.json"
     if not sums_sig.is_file() or sums_sig.stat().st_size == 0:
@@ -239,8 +273,10 @@ def check_bundle(bundle, *, expected_version=None):
         versions.add(check_maven_files(bundle, artifact, primary_suffix, marker_coords, seed, checksums))
     if len(versions) != 1:
         raise ValueError(f"Mismatched artifact versions in release bundle: {sorted(versions)}")
-    if expected_version is not None and expected_version not in versions:
-        raise ValueError(f"Release bundle version {next(iter(versions))!r} does not match {expected_version!r}")
+    version = next(iter(versions))
+    if expected_version is not None and version != expected_version:
+        raise ValueError(f"Release bundle version {version!r} does not match {expected_version!r}")
+    _check_inventory(bundle, checksums, version, staged_repo)
 
 
 if __name__ == "__main__":
@@ -248,9 +284,10 @@ if __name__ == "__main__":
     parser.add_argument("bundle", type=Path)
     parser.add_argument("--version", help="Require the release bundle to match this Maven version")
     parser.add_argument("--compare-rebuilt", type=Path)
+    parser.add_argument("--staged-repo", type=Path, help="Verify each Maven file in this staged repository")
     args = parser.parse_args()
     try:
-        check_bundle(args.bundle, expected_version=args.version)
+        check_bundle(args.bundle, expected_version=args.version, staged_repo=args.staged_repo)
         if args.compare_rebuilt is not None:
             compare_rebuilt(args.bundle, args.compare_rebuilt)
     except (OSError, ValueError, json.JSONDecodeError) as error:

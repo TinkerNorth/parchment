@@ -14,6 +14,7 @@ from check_release_inventory import (
     check_bundle,
     check_components,
 )
+from rehearse_release_gates import RehearsalConfig, rehearse_release_gates
 
 
 class ReleaseInventoryTest(unittest.TestCase):
@@ -201,6 +202,76 @@ class ReleaseInventoryTest(unittest.TestCase):
     def test_accepts_complete_bundle_with_companion_jars_checksums_and_signatures(self):
         bundle = self._build_bundle()
         check_bundle(bundle)
+
+    def test_allows_separately_downloaded_tag_provenance(self):
+        bundle = self._build_bundle()
+        (bundle / "parchment.intoto.jsonl").write_text("{}\n", encoding="utf-8")
+        check_bundle(bundle)
+
+    def test_rejects_extra_payload_even_with_checksum_and_signature(self):
+        bundle = self._build_bundle()
+        stale = bundle / "parchment-compose-2.3.0.aar"
+        stale.write_bytes((bundle / "parchment-compose-2.4.0.aar").read_bytes())
+        (bundle / f"{stale.name}.sigstore.json").write_text("{}", encoding="utf-8")
+        with (bundle / "SHA256SUMS").open("a", encoding="utf-8") as sums:
+            sums.write(f"{hashlib.sha256(stale.read_bytes()).hexdigest()} *{stale.name}\n")
+        with self.assertRaisesRegex(ValueError, stale.name):
+            check_bundle(bundle)
+
+    def test_rejects_unlisted_files_or_orphaned_checksums(self):
+        for name in ("other.pom", "other.sigstore.json", "other.intoto.jsonl"):
+            with self.subTest(name=name):
+                bundle = self._build_bundle()
+                (bundle / name).write_bytes(b"extra")
+                with self.assertRaisesRegex(ValueError, name):
+                    check_bundle(bundle)
+        bundle = self._build_bundle()
+        with (bundle / "SHA256SUMS").open("a", encoding="utf-8") as sums:
+            sums.write(f"{'0' * 64} *extra.module\n")
+        with self.assertRaisesRegex(ValueError, "extra.module"):
+            check_bundle(bundle)
+
+    def test_offline_rehearsal_requires_the_same_staged_maven_payloads(self):
+        version = "3.2.0-rc1"
+        bundle = self._build_bundle(version=version)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        repo = Path(temporary.name)
+        staged = {}
+        for path in bundle.iterdir():
+            if path.suffix not in (".aar", ".jar", ".pom", ".module"):
+                continue
+            artifact = path.name.split(f"-{version}")[0]
+            group = MARKER_GROUP if artifact == MARKER_ARTIFACT else "mobi.parchment"
+            target = repo / group.replace(".", "/") / artifact / version / path.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(path.read_bytes())
+            staged[path.name] = target
+        self.assertEqual(len(staged), 38)
+        config = RehearsalConfig(
+            repo=repo, version=version, gates=("release-artifacts",), release_bundle=bundle,
+        )
+        self.assertTrue(rehearse_release_gates(config).passed)
+        for name in (
+            f"parchment-compose-{version}.aar",
+            f"parchment-coroutines-{version}-sources.jar",
+            f"parchment-layout-compiler-{version}-javadoc.jar",
+            f"parchment-bom-{version}.module",
+            f"{MARKER_ARTIFACT}-{version}.pom",
+        ):
+            with self.subTest(name=name):
+                path = staged[name]
+                payload = path.read_bytes()
+                path.write_bytes(payload[::-1])
+                report = rehearse_release_gates(config)
+                path.write_bytes(payload)
+                self.assertFalse(report.passed)
+                self.assertIn(name, report.results[0].output_excerpt)
+        missing = f"parchment-{version}.pom"
+        staged[missing].unlink()
+        report = rehearse_release_gates(config)
+        self.assertFalse(report.passed)
+        self.assertIn(missing, report.results[0].output_excerpt)
 
     def test_cli_requires_bundle_to_match_requested_version(self):
         bundle = self._build_bundle(version="3.2.0")

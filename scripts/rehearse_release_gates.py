@@ -445,7 +445,10 @@ def _plan_gate_commands(
                     duration_ms=0,
                     summary=f"Release bundle path does not exist: {config.release_bundle}",
                 )
-            return ((py, "-B", str(script), str(config.release_bundle), "--version", config.version),)
+            return ((
+                py, "-B", str(script), str(config.release_bundle),
+                "--version", config.version, "--staged-repo", str(config.repo),
+            ),)
         cmd = [py, "-B", str(script), "--repo", str(config.repo), "--version", config.version]
         if config.release_bundle is not None:
             if not config.release_bundle.exists():

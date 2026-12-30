@@ -176,7 +176,11 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         self.assertNotIn("check_maven_archives.py ['bom'", recorded)
         self.assertIn("check_maven_archives.py ['layout-compiler'", recorded)
         self.assertIn("check_bom_artifact.py ['--bom-dir'", recorded)
-        self.assertIn(f"check_release_inventory.py ['{bundle_dir}', '--version', '{self.version}']", recorded)
+        self.assertIn(
+            f"check_release_inventory.py ['{bundle_dir}', '--version', '{self.version}', "
+            f"'--staged-repo', '{self.repo}']",
+            recorded,
+        )
         self.assertIn("'--marker-pom'", recorded)
         self.assertIn("check_16kb_alignment.py ['--require-native'", recorded)
         self.assertIn("'--require-uncompressed'", recorded)
