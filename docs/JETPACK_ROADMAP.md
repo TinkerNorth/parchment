@@ -476,7 +476,7 @@ private. They can contain device identifiers and events from other apps.
 ## Delivery status and pending non-automated verification
 
 The [Android CI report check](../scripts/android_reports.py) matches the six
-API 35 shards against tests in core, ADPF, the Compose gallery and Showcase.
+API 35 shards against tests in core, ADPF, the sample, the Compose gallery and Showcase.
 The [upgrade matrix](../checks/upgrade/README.md) runs frozen and recompiled
 clients on API 21, 23, 35 and 37. On API 35 and 37 it also runs a frozen
 3.1.0 client with the staged BOM and Kotlin libraries.

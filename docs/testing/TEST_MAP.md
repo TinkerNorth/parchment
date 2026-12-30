@@ -1,0 +1,81 @@
+# Find the test for a behavior
+
+Start with what the reader sees. A jump to the wrong photo can come from
+a wrong row boundary, a stale measurement, a lost key or a misplaced child.
+Each layer can check a different part of the same journey.
+
+## Search the suites
+
+Run these commands at the repository root. They read the same declarations
+as the report checks and work before a build.
+
+```sh
+python3 -B scripts/test_inventory.py
+python3 -B scripts/test_inventory.py scroll pixel
+python3 -B scripts/test_inventory.py android focus
+python3 -B scripts/test_inventory.py consumer motion
+python3 -B scripts/test_inventory.py library IndexedListLayoutManagerTest prefix
+```
+
+The summary groups expected JUnit results by project and layer. Search terms
+match together, in any order, across the project, layer, class and method.
+Results include the fully qualified class and method. A method may have
+separate results for multiple SDKs or Kotlin language levels.
+
+These counts describe the current source. Use the [host and device
+checks](../../CONTRIBUTING.md#running-the-checks) to establish what ran.
+A test name can tell you where to look. Read its setup, action and assertions
+to decide which conditions it proves.
+
+## Follow a behavior through the layers
+
+| Concern | First check | Integration or device check |
+| --- | --- | --- |
+| Long jumps in lists of unequal rows | [ExtentSumEngineTest](../../library/src/test/java/mobi/parchment/engine/ExtentSumEngineTest.java) checks indexed sums. [IndexedListLayoutManagerTest](../../library/src/test/java/mobi/parchment/widget/adapterview/IndexedListLayoutManagerTest.java) compares attached rows with measured fill. | [VariableExtentBenchmarkInstrumentedTest](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/VariableExtentBenchmarkInstrumentedTest.java) checks real input, binding work and the resulting window. |
+| Direction, clipping and stopping | [PixelScrollTest](../../library/src/test/java/mobi/parchment/widget/adapterview/PixelScrollTest.java) checks signed movement. [SnapSettleTest](../../library/src/test/java/mobi/parchment/widget/adapterview/SnapSettleTest.java) checks the landing. | [PixelScrollInstrumentedTest](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/PixelScrollInstrumentedTest.java) checks both axes and release after stopping a drag. |
+| Partial and repeated patterns | [GridPatternGroupPoolingTest](../../library/src/test/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternGroupPoolingTest.java) checks which groups can be reused. | [PatternViewportInstrumentedTest](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/PatternViewportInstrumentedTest.java) checks focus and redraw after resizing. [PatternAccessibilityServiceInstrumentedTest](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/PatternAccessibilityServiceInstrumentedTest.java) checks the service view of the tiles. |
+| Spans, photo ratios and seams | [GridSpanUpdatesTest](../../library/src/test/java/mobi/parchment/widget/adapterview/GridSpanUpdatesTest.java), [MasonryIndexTest](../../library/src/test/java/mobi/parchment/widget/adapterview/MasonryIndexTest.java) and [JustifiedIndexTest](../../library/src/test/java/mobi/parchment/widget/adapterview/JustifiedIndexTest.java) cover packing. [DividerGeometryTest](../../library/src/test/java/mobi/parchment/widget/adapterview/DividerGeometryTest.java) compares individual edges to an independent implementation. | [NativeLayoutsTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeLayoutsTest.kt) and [LazyParchmentPatternTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/LazyParchmentPatternTest.kt) measure rendered children. |
+| Data replacement, selection and restoration | [AsyncListAdapterTest](../../library/src/test/java/mobi/parchment/widget/adapterview/AsyncListAdapterTest.java) checks submission order. [ListLayoutManagerUpdatesTest](../../library/src/test/java/mobi/parchment/widget/adapterview/ListLayoutManagerUpdatesTest.java) and [CheckedItemsRestoreTest](../../library/src/test/java/mobi/parchment/widget/adapterview/CheckedItemsRestoreTest.java) follow anchors and checked IDs. | [MultiSelectionInstrumentedTest](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/MultiSelectionInstrumentedTest.java) exercises the actual hierarchy and activity recreation. |
+| Controller focus and activation | [TvFocusInputAndScrollHardeningTest](../../library/src/test/java/mobi/parchment/widget/adapterview/TvFocusInputAndScrollHardeningTest.java) and [NativeTvFocusHardeningTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/NativeTvFocusHardeningTest.kt) isolate key handling and navigation. | [NativeTvFocusAndNavigationTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeTvFocusAndNavigationTest.kt) and [ShowcaseTvNavigationTest](../../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseTvNavigationTest.kt) check focus on an attached screen. |
+| Motion, drag targets and decks | [CardDeckAndGesturesFuzzTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/CardDeckAndGesturesFuzzTest.kt) and [NativeSpatialMotion3DAndCardDeckTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/NativeSpatialMotion3DAndCardDeckTest.kt) check the geometry behind each action. | [NativeTvCarouselDeckAnd3DTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeTvCarouselDeckAnd3DTest.kt) and [SampleFlagshipInstrumentedTest](../../sample/src/androidTest/java/mobi/parchment/sample/SampleFlagshipInstrumentedTest.java) exercise controls and visible results. |
+| Playback and app lifecycle | [DwellSchedulerTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/DwellSchedulerTest.kt), [PlaybackFocusFlowTest](../../coroutines/src/test/java/mobi/parchment/coroutines/PlaybackFocusFlowTest.kt) and [CinemaPlaybackSnapshotTest](../../sample/src/test/java/mobi/parchment/domain/cinema/CinemaPlaybackSnapshotTest.java) check time, emissions and displayed state. | [LifecycleCollectionOwnerTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/LifecycleCollectionOwnerTest.kt) and [ShowcaseProcessDeathAndConfigSoakTest](../../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseProcessDeathAndConfigSoakTest.kt) exercise owner changes and restoration. |
+| Paging and cancellation | [ScrollAwaitTest](../../coroutines/src/test/java/test/parchment/coroutines/ScrollAwaitTest.kt) checks how waits finish. [BoundedPagingLifecycleTest](../../checks/paging/src/test/java/test/parchment/paging/BoundedPagingLifecycleTest.kt) checks collection lifetime. | [PagingAnchorAndPlaybackIntegrationTest](../../checks/paging/src/test/java/test/parchment/paging/PagingAnchorAndPlaybackIntegrationTest.kt) runs the consumer and its adapter together on the JVM. |
+| Cost and telemetry | [AllocationWorkloadsTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/AllocationWorkloadsTest.kt) and [ReleaseSuiteTelemetryTest](../../benchmark/src/test/java/mobi/parchment/benchmark/ReleaseSuiteTelemetryTest.java) check the workloads and measurements. | Follow the [benchmark protocol](../../benchmark/README.md) for matched device captures. Preserve input order, hardware and compilation settings when comparing revisions. |
+
+## Extend the map
+
+- When a regression crosses layers, keep the smallest deterministic failing
+  example and a journey that reaches it through a public action. For an edit,
+  assert the old and new identity, placement and any required callback order.
+- For indexed or cached layouts use a fresh layout, measured list or simple
+  independent calculation as the reference. Exercise both cold and warm paths.
+  Keep the random seed and a focused example of any failure.
+- Verify a positive control along with a cancellation or exclusion. A silent
+  observer after stop proves little until a restart delivers the new state.
+- Keep tests in their owning module. Put each JUnit test class in its own
+  source file and share setup through named fixtures. Add a row here when a
+  new contract needs a different combination of layers.
+
+## Check completeness
+
+The [host verifier](../../scripts/jvm_reports.py) compares declarations with
+Gradle XML. The candidate benchmark includes `src/phase14Test`. Its opt-in
+measurement export requires `-PbenchmarkSuiteOutput` and runs separately.
+The [device verifier](../../scripts/android_reports.py) checks API 35 shard
+membership and compares active and ignored declarations with the combined
+results. Missing cases, duplicates and unexpected skips fail the checks.
+
+The Consumer rows cover the isolated JVM sources for [upgrades](../../checks/upgrade)
+and [website examples](../../website/tests/consumer). Counts are per source suite.
+The same test may run against multiple versions, build variants or metadata
+formats. Each consumer has its own runner and evidence. A source-set check
+flags new Java and Kotlin test directories that need adding to the inventory.
+
+The [Kotlin visibility tests](../../scripts/compose_visibility_integration.py)
+run after release assembly. Both Compose AARs must be present for these checks
+to verify which compiled symbols are visible to consumers.
+
+Keep [Python and Gradle checks](../../scripts/android-gates.sh), [physical
+measurements](../../benchmark/README.md) and the [human accessibility
+protocol](A5_HUMAN_ACCESSIBILITY_PROTOCOL.md) alongside the JUnit results.
+A passing focus assertion cannot establish how a screen reader speaks a row.

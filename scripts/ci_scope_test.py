@@ -539,6 +539,11 @@ class ChangeScopeTest(unittest.TestCase):
             "python3 -I scripts/ci_scope.py check-build",
             "python3 -I scripts/check_version_consistency.py",
             "python3 -I -B scripts/check_compatibility_matrix.py",
+            "python3 -I -B -m unittest discover -s scripts -p 'test_inventory_test.py'",
+            "if: matrix.shard == 4\n"
+            "        run: scripts/gradle-with-maven-retry.sh --console=plain "
+            ":sample:assembleDebug :sample:assembleDebugAndroidTest",
+            "gather_xml sample sample",
             "scripts/android-gates.sh build",
             "~/.robolectric",
             "  consumers:\n",

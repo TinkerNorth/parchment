@@ -58,6 +58,8 @@ class DeviceReportTest(unittest.TestCase):
             "ShowcaseScreensTest.kt",
             "@Test fun g1SocialMoveDeleteReactAndEngineSwitch() {}",
         )
+        self.setup_source("sample", "SampleTest.java", "@Test public void openDetails() {}")
+        self.sample = self.setup_report(4, "sample", "SampleTest", [("openDetails", False)])
         self.first = self.setup_report(1, "library", "One", [("firstTest", False)], wrapper="testsuite")
         self.second = self.setup_report(2, "library", "One", [("secondTest", False)], wrapper="testsuites")
         self.third = self.setup_report(3, "library", "One", [("thirdTest", False)], wrapper="testsuite")
@@ -118,7 +120,7 @@ class DeviceReportTest(unittest.TestCase):
 
     def test_accepts_both_testsuite_and_testsuites_roots_and_kotlin_backticks(self):
         result = self.merge()
-        self.assertEqual("8", result.get("tests"))
+        self.assertEqual("9", result.get("tests"))
         self.assertEqual("0", result.get("skipped"))
         self.assertEqual("0", result.get("failures"))
         self.assertEqual("0", result.get("errors"))
@@ -129,6 +131,7 @@ class DeviceReportTest(unittest.TestCase):
                 "thirdTest",
                 "fourthTest",
                 "adpfApiContract",
+                "openDetails",
                 "reattach",
                 "restores checked items",
                 "g1SocialMoveDeleteReactAndEngineSwitch",
@@ -143,7 +146,7 @@ class DeviceReportTest(unittest.TestCase):
             encoding="utf-8",
         )
         result = self.merge()
-        self.assertEqual("8", result.get("tests"))
+        self.assertEqual("9", result.get("tests"))
 
     def test_comments_and_string_literals_are_stripped_before_discovery(self):
         stripped_java = strip_comments_and_strings(
@@ -218,7 +221,7 @@ class DeviceReportTest(unittest.TestCase):
             filename="TEST-ignored-suite.xml",
         )
         result = self.merge()
-        self.assertEqual("12", result.get("tests"))
+        self.assertEqual("13", result.get("tests"))
         self.assertEqual("3", result.get("skipped"))
 
         # Omitting an @Ignore test from XML is fatal.
@@ -277,6 +280,18 @@ class DeviceReportTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Unexpected XML"):
                     self.merge()
                 stray.unlink()
+
+    def test_sample_requires_a_passing_result_on_shard_four(self):
+        self.sample.unlink()
+        misplaced = self.setup_report(2, "sample", "SampleTest", [("openDetails", False)])
+        with self.assertRaisesRegex(ValueError, "Missing reports under .*device-xml-4/sample"):
+            self.merge()
+        misplaced.unlink()
+        for results in ([("openDetails", True)], [("removed", False)]):
+            with self.subTest(results=results):
+                self.setup_report(4, "sample", "SampleTest", results)
+                with self.assertRaisesRegex(ValueError, "sample active mismatch: missing .*openDetails"):
+                    self.merge()
 
     def test_adpf_report_is_required_on_shard_one_and_cannot_move_duplicate_or_skip(self):
         self.adpf.unlink()
@@ -385,6 +400,20 @@ class DeviceReportTest(unittest.TestCase):
         ):
             with self.subTest(report=invalid), self.assertRaises((ValueError, ET.ParseError)):
                 self.first.write_text(invalid, encoding="utf-8")
+                self.merge()
+
+    def test_wrapped_results_cannot_hide_suites_cases_or_skips(self):
+        original = self.second.read_text(encoding="utf-8")
+        duplicate = '<testcase classname="demo.One" name="secondTest"/>'
+        for invalid in (
+            original.replace("</testsuites>", duplicate + "</testsuites>"),
+            original.replace("</testsuites>", "<extra><testsuite/></extra></testsuites>"),
+            original.replace("</testsuites>", "<skipped/></testsuites>"),
+            original.replace("</testsuite>", "<skipped/></testsuite>"),
+            original.replace(" />", "><details><skipped/></details></testcase>"),
+        ):
+            with self.subTest(report=invalid), self.assertRaises(ValueError):
+                self.second.write_text(invalid, encoding="utf-8")
                 self.merge()
 
     def test_stray_xml_outside_configured_shards_is_fatal(self):
@@ -536,6 +565,13 @@ class DeviceReportTest(unittest.TestCase):
     def test_current_repository_declarations_are_discoverable(self):
         repo_root = Path(__file__).resolve().parents[1]
         library_spec = discover_tests(repo_root / "library")
+        sample = discover_tests(repo_root / "sample")
+        self.assertIn(
+            "mobi.parchment.sample.SampleFlagshipInstrumentedTest#"
+            "menuRendersEightTopicsAndLaunchesAllThreeFlagshipActivities",
+            sample.active,
+        )
+        self.assertEqual(set(), sample.ignored)
         adpf_spec = discover_tests(repo_root / "adpf")
         compose_spec = discover_tests(repo_root / "examples/compose")
         showcase_spec = discover_tests(repo_root / "examples/compose/showcase")

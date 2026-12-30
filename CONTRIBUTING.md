@@ -164,15 +164,23 @@ The debug Android test runtime has its own locked configuration. The
 runner and JUnit extension belong only to `androidTest`. Verify the
 installed app with the [Showcase instructions](examples/compose/README.md#run-the-showcase).
 
-The host gate reruns the JVM tests. `scripts/jvm_reports.py` matches results
-for the three Kotlin libraries, `:paging-check` and `:mosaic-trial` to JUnit
-declarations under `src/test`. Keep each test class in its own
-file. Use the original annotation names and declare Robolectric SDKs as an
-ascending list on the class. For `@Config(sdk = [35, 36])`, the XML must
+The host gate runs `python3 -B scripts/jvm_reports.py --host` after both
+builds. It checks the three Kotlin libraries, Paging and mosaic fixtures,
+Showcase, both benchmarks, the Views library, RecyclerView, ADPF, sample,
+layout compiler and lint. Omit `--host` for the standalone checks above.
+Keep each test class in its own file. Use the original annotation names.
+In Kotlin library tests declare Robolectric SDKs as an ascending list on
+the class. For `@Config(sdk = [35, 36])`, the XML must
 contain both `method[35]` and `method`. A filtered run, ignored method,
 skipped case, duplicate or stale test name fails verification. Android CI
 keeps selected XML and HTML reports in `test-results` for seven days. Device
 shard reports have a separate check.
+
+When a test reads a source file, guide, XML include or native implementation
+directly, declare that file as a Gradle test input. Verify an unchanged run
+can reuse the result and editing the input runs the test again. The layout
+compiler tracks the sample's layout directory because an included file can
+change a generated factory without changing the top-level layout.
 
 The shared checks opt into the [Paging test](checks/paging/README.md) and
 [private mosaic trial](checks/mosaic-trial/README.md). The regular example
@@ -315,6 +323,10 @@ scroll frame.
 
 ## Tests
 
+Use the [test map](docs/testing/TEST_MAP.md) to trace a behavior from the
+shared engine through its host and an attached screen. Search by class or
+method with `python3 -B scripts/test_inventory.py focus`.
+
 - `library/src/test`: Robolectric unit tests for the layout managers, snap
   positions, recycler, and the inflated `ListView`. They run on the JDK 21
   daemon against the Android API in `library/src/test/resources/robolectric.properties`.
@@ -326,6 +338,10 @@ scroll frame.
 - A layout-engine change needs a unit test in the matching
   `*LayoutManagerTest`; a change to attribute parsing or inflation needs
   coverage in `HorizontalListViewTest` or the instrumented test.
+- [Sample journeys](sample/src/androidTest/java/mobi/parchment/sample/SampleFlagshipInstrumentedTest.java)
+  exercise the app from its menu through real activities, including editing,
+  playback and scrolling. Run just these with
+  `./gradlew :sample:connectedDebugAndroidTest` on a dedicated emulator.
 
 ### Test-driven, every flow
 
@@ -489,8 +505,9 @@ Review the lockfile diff, the [consumer graphs](checks/consumers/) and
 
 - [`android-ci.yml`](.github/workflows/android-ci.yml) runs the host and
   consumer gates and six API 35 emulator shards. Shards 0 and 5 cover the
-  Compose consumer, 1–4 cover the library, 1 adds ADPF and 5 adds Showcase
-  and its cold launch. The `Instrumented tests (emulator)` job checks merged
+  Compose consumer and 1–4 cover the library. Shard 1 adds ADPF, shard 4
+  adds the sample journeys and shard 5 adds Showcase and its cold launch.
+  The `Instrumented tests (emulator)` job checks merged
   JUnit XML with `scripts/android_reports.py`. Missing, unexpectedly skipped,
   duplicated, errored or failed tests fail verification.
 - On PRs, [`ci_scope.py`](scripts/ci_scope.py) classifies the tested merge.

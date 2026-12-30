@@ -188,3 +188,11 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
 }
+
+// Architecture checks read the production sources, including comments and line boundaries.
+tasks.withType<Test>().configureEach {
+    inputs
+        .files(fileTree("src/main/java") { include("**/*.kt") })
+        .withPropertyName("architectureSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}

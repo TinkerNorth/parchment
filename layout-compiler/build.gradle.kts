@@ -56,6 +56,17 @@ tasks.withType<AbstractArchiveTask>().configureEach {
     filePermissions { unix("0644") }
 }
 
+tasks.named<Test>("test") {
+    // The compiler tests follow layout includes in the sample and compare the README
+    // against the supported attributes. Neither input is on the test classpath.
+    inputs.files(fileTree("../sample/src/main/res/layout") { include("*.xml") })
+        .withPropertyName("sampleLayouts")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(layout.projectDirectory.file("README.md"))
+        .withPropertyName("compilerGuide")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 tasks.named<Javadoc>("javadoc") {
     title = "Parchment Layout Compiler $versionName API"
     (options as StandardJavadocDocletOptions).apply {

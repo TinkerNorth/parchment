@@ -49,7 +49,7 @@ on the build host. The BOM supplies metadata only.
 | --- | --- | --- |
 | [Binary and source upgrades](../checks/upgrade/README.md) | Robolectric API 24, 35 and 37. Emulators API 21, 23, 35 and 37. | Each emulator runs 34 APKs, split evenly between debug and R8 release. Freeze core and bridge clients against 2.4.0, 3.0.0 and 3.1.0, swap candidate binaries under them and recompile. Include ADPF from 3.1.0 and test the layout compiler and plugin marker on the host. |
 | [Kotlin coexistence](../checks/upgrade/coexist/README.md) | Robolectric API 24, 35 and 37. Emulators API 35 and 37. | Four more APKs run the same frozen 3.1.0 core client with the candidate BOM and three versionless Kotlin companions. Test debug and R8 release in both POM-only and Gradle metadata-only modes. Compose requires API 24+. |
-| [Android CI](../.github/workflows/android-ci.yml) | Six API 35 emulator shards | Shards 0 and 5 run the Compose consumer, 1–4 run core, 1 also runs ADPF, and 5 adds Showcase and its cold launch. `scripts/android_reports.py` checks the merged JUnit XML against the expected tests. |
+| [Android CI](../.github/workflows/android-ci.yml) | Six API 35 emulator shards | Shards 0 and 5 run the Compose consumer, 1–4 run core, 1 also runs ADPF, 4 adds the sample journeys, and 5 adds Showcase and its cold launch. `scripts/android_reports.py` checks the merged JUnit XML against the expected tests. |
 
 ### Isolated consumers
 
