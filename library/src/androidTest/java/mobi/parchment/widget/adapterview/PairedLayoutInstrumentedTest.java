@@ -25,6 +25,7 @@ import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider;
+import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.RuleChain;
@@ -72,6 +73,16 @@ public final class PairedLayoutInstrumentedTest {
         mActivity.getScenario().onActivity(new UnequalTrial(true));
     }
 
+    @Test
+    public void contentClampsTheFollowerAtBothEndsAndReleasesOnReversal() {
+        mActivity.getScenario().onActivity(new EdgeTrial(false));
+    }
+
+    @Test
+    public void guttersKeepTheFollowerCenteredThroughBothEdgeReversals() {
+        mActivity.getScenario().onActivity(new EdgeTrial(true));
+    }
+
     private enum Kind {
         LIST(R.layout.instrumented_surface_list, 1),
         GRID(R.layout.instrumented_surface_grid, 3),
@@ -107,16 +118,21 @@ public final class PairedLayoutInstrumentedTest {
     }
 
     private static void mount(final HarnessActivity activity, final ParallaxView host) {
+        mount(activity, host, WIDTH);
+    }
+
+    private static void mount(
+            final HarnessActivity activity, final ParallaxView host, final int width) {
         activity.content().removeAllViews();
-        activity.content().addView(host, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
+        activity.content().addView(host, new FrameLayout.LayoutParams(width, HEIGHT));
         host.measure(
-                View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(HEIGHT, View.MeasureSpec.EXACTLY));
-        host.layout(0, 0, WIDTH, HEIGHT);
+        host.layout(0, 0, width, HEIGHT);
     }
 
     private static Bitmap pixels(final ParallaxView host) {
-        final Bitmap image = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
+        final Bitmap image = Bitmap.createBitmap(host.getWidth(), HEIGHT, Bitmap.Config.ARGB_8888);
         host.draw(new Canvas(image));
         return image;
     }
@@ -228,6 +244,78 @@ public final class PairedLayoutInstrumentedTest {
         }
     }
 
+    private static final class EdgeTrial
+            implements ActivityScenario.ActivityAction<HarnessActivity> {
+        private static final int PAGE = 192;
+        private static final int ART = 144;
+        private final boolean mGutters;
+
+        EdgeTrial(final boolean gutters) {
+            mGutters = gutters;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            final ParallaxView host = new ParallaxView(activity);
+            host.setBackgroundColor(Color.BLACK);
+            if (mGutters) {
+                host.setOptions(
+                        new ParallaxOptions.Builder().edges(ParallaxOptions.Edges.GUTTERS).build());
+            }
+            final ListView<BaseAdapter> back =
+                    new ListView<>(activity, Orientation.horizontal, SnapPosition.onScreen);
+            final ListView<BaseAdapter> front =
+                    new ListView<>(activity, Orientation.horizontal, SnapPosition.onScreen);
+            back.setAdapter(new Rows(ART, false));
+            front.setAdapter(new Rows(PAGE, true));
+            host.addView(back);
+            host.addView(front);
+            mount(activity, host, PAGE);
+            assertTrue(host.isAttachedToWindow());
+            assertFalse(systemReducesMotion(host));
+
+            // Cross each clamp by one pixel and reverse. The interior repeats 0..4, 96, 192, 96
+            // relative to page two so the half-pixel rounding is observable away from both clamps.
+            final int[] stops = {
+                0, 31, 32, 33, 32, 31, 33, 192, 193, 194, 195, 196, 288, 384, 288, 735, 736, 737,
+                768, 737, 736, 735, 736, 735, 384, 288, 196, 195, 194, 193, 192, 33, 32, 31, 0
+            };
+            final int end = COLORS.length * ART - PAGE;
+            int previous = 0;
+            for (final int stop : stops) {
+                final int delta = stop - previous;
+                assertEquals("leader travel to " + stop, delta, front.scrollByPixels(delta));
+                previous = stop;
+                final int aligned = Math.round((float) stop * ART / PAGE) - (PAGE - ART) / 2;
+                final int offset = mGutters ? aligned : Math.max(0, Math.min(end, aligned));
+                assertEquals("leader offset", stop, stripOffset(front, PAGE));
+                assertEquals("follower at " + stop, offset, stripOffset(back, ART));
+                final Bitmap frame = pixels(host);
+                try {
+                    for (int x = 0; x < PAGE; x++) {
+                        final int art = offset + x;
+                        final int expected =
+                                art < 0 || art >= COLORS.length * ART
+                                        ? Color.BLACK
+                                        : COLORS[art / ART];
+                        assertEquals(
+                                "leader " + stop + ", x " + x,
+                                expected,
+                                frame.getPixel(x, HEIGHT / 2));
+                    }
+                } finally {
+                    frame.recycle();
+                }
+            }
+        }
+
+        private static int stripOffset(final ListView<BaseAdapter> plane, final int extent) {
+            assertTrue(plane.getChildCount() > 0);
+            final View first = plane.getChildAt(0);
+            return plane.getPositionForView(first) * extent - first.getLeft();
+        }
+    }
+
     private static final class SparseCircularTrial
             implements ActivityScenario.ActivityAction<HarnessActivity> {
         @Override
@@ -288,7 +376,13 @@ public final class PairedLayoutInstrumentedTest {
         private final int mCount;
         private final int mItems;
         private final boolean mForeground;
+        private boolean mHorizontal;
         private int mBinds;
+
+        Rows(final int pageWidth, final boolean foreground) {
+            this(new int[] {pageWidth}, COLORS.length, 1, foreground);
+            mHorizontal = true;
+        }
 
         Rows(final int[] sizes, final int count, final int items, final boolean foreground) {
             mSizes = sizes;
@@ -322,10 +416,13 @@ public final class PairedLayoutInstrumentedTest {
         public View getView(final int position, final View reusable, final ViewGroup parent) {
             mBinds++;
             final View row = reusable == null ? new View(parent.getContext()) : reusable;
+            final int size = mSizes[position % mSizes.length];
+            final int match = ViewGroup.LayoutParams.MATCH_PARENT;
             row.setLayoutParams(
                     new ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, mSizes[position % mSizes.length]));
-            row.setMinimumHeight(mSizes[position % mSizes.length]);
+                            mHorizontal ? size : match, mHorizontal ? match : size));
+            if (mHorizontal) row.setMinimumWidth(size);
+            else row.setMinimumHeight(size);
             row.setBackgroundColor(
                     mForeground ? Color.TRANSPARENT : COLORS[(position / mItems) % COLORS.length]);
             return row;

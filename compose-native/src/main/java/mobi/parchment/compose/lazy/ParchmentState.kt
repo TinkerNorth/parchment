@@ -5,6 +5,7 @@ package mobi.parchment.compose.lazy
 
 import android.os.Bundle
 import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,6 +20,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import mobi.parchment.compose.lazy.internal.core.CarouselPageSource
@@ -103,8 +105,8 @@ public class ParchmentState(
     private var pendingRestore: PendingRestoreState? =
         pendingTarget?.let { PendingRestoreState(it.index, it.scrollOffset, 0L, null) }
 
-    private val scrollableState: ScrollableState = ScrollableState { delta -> scrollEngine.consume(delta) }
     private var attachedOwner: Any? = null
+    internal val scrollMutations = ScrollMutations(scrollEngine)
 
     /** First currently visible item index in the attached layout. */
     public var firstVisibleItemIndex: Int by mutableIntStateOf(initialFirstVisibleItemIndex)
@@ -137,7 +139,7 @@ public class ParchmentState(
         get() = scrollEngine.offset
 
     override val isScrollInProgress: Boolean
-        get() = scrollableState.isScrollInProgress
+        get() = scrollMutations.inProgress
 
     override val canScrollForward: Boolean
         get() = scrollEngine.canScrollForward()
@@ -155,10 +157,10 @@ public class ParchmentState(
         scrollPriority: MutatePriority,
         block: suspend ScrollScope.() -> Unit,
     ) {
-        scrollableState.scroll(scrollPriority, block)
+        scrollMutations.run(scrollPriority, block)
     }
 
-    override fun dispatchRawDelta(delta: Float): Float = scrollableState.dispatchRawDelta(delta)
+    override fun dispatchRawDelta(delta: Float): Float = scrollEngine.consume(delta)
 
     /**
      * Jumps immediately to [index] with optional leading [scrollOffset] in pixels.
@@ -225,6 +227,7 @@ public class ParchmentState(
             hasFocusedDescendant = false
             focusMemory.pendingHeader = null
             scrollEngine.detachHost()
+            scrollMutations.interrupt()
         }
     }
 
@@ -338,6 +341,89 @@ public class ParchmentState(
                 }
             }
     }
+}
+
+internal class ScrollMutations(
+    private val engine: SpatialScrollEngine,
+) : ScrollScope {
+    private val mutex = MutatorMutex()
+    private var activeMutation: Job? = null
+    private var protectedRequests = 0
+    var interruption = 0
+        private set
+
+    var inProgress: Boolean by mutableStateOf(false)
+        private set
+
+    val interruptible: Boolean
+        get() = protectedRequests == 0
+
+    override fun scrollBy(pixels: Float): Float = if (activeMutation?.isActive == true) engine.consume(pixels) else 0f
+
+    suspend fun run(
+        scrollPriority: MutatePriority,
+        block: suspend ScrollScope.() -> Unit,
+    ) {
+        val started = interruption
+        // Respect user input even while the previous mutation is still releasing the lock.
+        val highPriority = scrollPriority != MutatePriority.Default
+        if (highPriority) protectedRequests++
+        try {
+            mutex.mutateWith(this, scrollPriority) {
+                if (started != interruption) throw CancellationException("Scroll superseded before acquiring the lock")
+                activeMutation = currentCoroutineContext()[Job]
+                inProgress = true
+                try {
+                    block()
+                } finally {
+                    activeMutation = null
+                    inProgress = false
+                }
+            }
+        } finally {
+            if (highPriority && started == interruption) protectedRequests--
+        }
+    }
+
+    fun interrupt() {
+        interruption++
+        protectedRequests = 0
+        activeMutation?.cancel()
+    }
+}
+
+internal fun ParchmentState.inputJump(
+    owner: ScrollTargetResolver,
+    index: Int,
+): Boolean {
+    if (targetResolver !== owner || !scrollMutations.interruptible) return false
+    val generation = scrollCommandGeneration
+    val interruption = scrollMutations.interruption
+    val stale = owner.needsRemeasure
+    val target = if (stale) null else owner.scrollOffsetForItem(index, 0)
+    // A sizing callback can submit a newer request while resolving the target.
+    val current =
+        targetResolver === owner &&
+            generation == scrollCommandGeneration &&
+            interruption == scrollMutations.interruption
+    val accepted = current && (stale || target != null) && interruptForInput(jump = true)
+    if (accepted) {
+        applyScrollRequest(index, 0, target, animate = false)
+        if (stale) scrollEngine.host?.forceRemeasure()
+    }
+    return accepted
+}
+
+internal fun ParchmentState.interruptForInput(jump: Boolean): Boolean {
+    if (!scrollMutations.interruptible) return false
+    if (jump) scrollCommandGeneration++
+    // Cancelling a mutation can synchronously run its finally block and start a newer command.
+    val owner = targetResolver
+    val generation = scrollCommandGeneration
+    val expected = scrollMutations.interruption + 1
+    scrollMutations.interrupt()
+    val current = owner === targetResolver && generation == scrollCommandGeneration
+    return current && expected == scrollMutations.interruption && scrollMutations.interruptible
 }
 
 private suspend fun ParchmentState.requestScroll(

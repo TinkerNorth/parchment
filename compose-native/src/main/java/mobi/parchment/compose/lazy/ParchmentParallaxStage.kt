@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
 import mobi.parchment.compose.lazy.internal.focus.LocalParchmentSurface
-import mobi.parchment.compose.lazy.internal.motion.ParallaxStageResolver
 import mobi.parchment.compose.lazy.internal.motion.StageForeground
 import mobi.parchment.compose.lazy.internal.motion.StageLayoutParams
 import mobi.parchment.compose.lazy.internal.motion.StageRenderers
@@ -31,6 +30,7 @@ import mobi.parchment.compose.lazy.internal.motion.TwoPlaneParallaxCache
 import mobi.parchment.compose.lazy.internal.motion.measureParallaxStage
 import mobi.parchment.compose.lazy.internal.motion.parchmentParallaxSurface
 import mobi.parchment.compose.lazy.internal.motion.rememberSceneEntries
+import mobi.parchment.compose.lazy.internal.motion.rememberStageResolver
 import mobi.parchment.widget.adapterview.ParallaxOptions
 
 private const val HASH_MULTIPLIER = 31
@@ -164,7 +164,7 @@ public fun ParchmentParallaxStage(
         ).withHingeBounds(hingeBounds)
     val coroutineScope = rememberCoroutineScope()
     val reducedMotion = (coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) == 0f
-    val resolver = remember(state) { ParallaxStageResolver(state) }
+    val resolver = rememberStageResolver(state, stageParams.foreground)
     val cache = remember(state) { TwoPlaneParallaxCache() }
 
     val scrollOptions =

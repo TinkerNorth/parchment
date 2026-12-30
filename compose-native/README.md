@@ -124,6 +124,12 @@ across two active layouts throws `IllegalStateException`), and persists both its
   `firstVisibleItemScrollOffset`, `scrollOffsetPixels`, `layoutInfo`
   (`ParchmentLayoutInfo` and `ParchmentItemInfo`), `interactionSource`,
   `prefetchConfig`, and `candidateOverscanPx`.
+- **Keyboard and accessibility navigation.** Home, End and jumps to an
+  item take precedence over an ongoing programmatic animation. They leave
+  an active drag or protected scroll in control. Page navigation uses the
+  visible area inside clipped padding. An incompletely measured spatial
+  collection reports unknown dimensions until it has packed the remaining
+  items. Masonry can report its column count immediately.
 - **`ParchmentSnapshot` and `ParchmentAnchor`:** Implement `ParchmentSnapshot`
   (extending core `StableIdLookup` with `itemCount`, `idAt(position)`, and
   `positionForStableId(stableId)`) and pass it to `snapshot(snapshot)` inside

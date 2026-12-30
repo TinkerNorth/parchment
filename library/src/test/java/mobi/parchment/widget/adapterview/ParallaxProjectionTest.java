@@ -107,6 +107,29 @@ public final class ParallaxProjectionTest {
     }
 
     @Test
+    public void threeQuarterPagesReverseAtBothClampsWithoutLosingFractionalTravel() {
+        final Plane front = new Plane(192, 0, 192, 192, 192, 192, 192);
+        final Plane back = new Plane(192, 0, 144, 144, 144, 144, 144);
+        final ParallaxOptions gutters =
+                new ParallaxOptions.Builder().edges(ParallaxOptions.Edges.GUTTERS).build();
+        for (final ParallaxOptions options :
+                new ParallaxOptions[] {ParallaxOptions.DEFAULT, gutters}) {
+            // Align the centers of equal-index pages. The first center is 24 px short.
+            // Content holds through 32 px and is already flush at 736 of 768 px.
+            for (int step = 0; step <= 2 * 768; step++) {
+                final int travel = step <= 768 ? step : 2 * 768 - step;
+                final double aligned = 0.75 * travel - 24;
+                final double expected =
+                        options == gutters ? aligned : Math.max(0, Math.min(528, aligned));
+                final long offset = scroll(front, back, travel, options);
+                final String frame = options.mEdges + " at step " + step;
+                assertEquals(frame, Math.round(expected), offset);
+                assertEquals(frame, expected, offset - mProjection.mSubpixel, 0.0);
+            }
+        }
+    }
+
+    @Test
     public void endsTogetherRegistersReachableEdgesWithPrecedenceAndKeepsInnerStops() {
         final Plane front = new Plane(100, 0, 40, 160, 40);
         final Plane back = new Plane(100, 0, 120, 200, 120);
@@ -367,6 +390,190 @@ public final class ParallaxProjectionTest {
         assertEquals(expected, observed);
     }
 
+    @Test
+    public void endsTogetherKeepsUnderfilledArtInsideTheResizedViewport() {
+        final Plane front = new Plane(60, 0, 200);
+        final Plane back = new Plane(60, 0, 79);
+        for (final ParallaxOptions.Gravity gravity : ParallaxOptions.Gravity.values()) {
+            for (final ParallaxOptions.Curve curve : ParallaxOptions.Curve.values()) {
+                final ParallaxOptions options =
+                        new ParallaxOptions.Builder()
+                                .edges(ParallaxOptions.Edges.ENDS_TOGETHER)
+                                .underfill(gravity)
+                                .curve(curve)
+                                .build();
+                front.mViewport = back.mViewport = 60;
+                assertEquals(19, scroll(front, back, 140, options));
+                front.mViewport = back.mViewport = 100;
+                final int inset =
+                        gravity == ParallaxOptions.Gravity.START
+                                ? 0
+                                : gravity == ParallaxOptions.Gravity.END ? 21 : 10;
+                for (int q = 0; q <= 100; q++) {
+                    assertEquals(-inset, scroll(front, back, q, options));
+                    assertEquals(0.0, mProjection.mSubpixel, 0.0);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void endsTogetherHoldsUnreachableOuterStopsOnly() {
+        final Plane front = new Plane(100, 0, 200, 200, 200);
+        final Plane back = new Plane(100, 0, 80, 200, 80);
+        final ParallaxOptions together =
+                new ParallaxOptions.Builder().edges(ParallaxOptions.Edges.ENDS_TOGETHER).build();
+        for (int q = 0; q <= 100; q++) {
+            assertEquals(0, scroll(front, back, q, together));
+            assertEquals(260, scroll(front, back, 500 - q, together));
+        }
+        assertEquals(130, scroll(front, back, 250, together));
+        front.mCustom = new SnapAlignment(.5, .5, 4);
+        assertTrue(
+                mProjection.resolve(front, 0, -1, .25, SnapPosition.center, back, together, false));
+        assertEquals(0, mProjection.mStart);
+        assertEquals(0.0, mProjection.mSubpixel, 0.0);
+        final Plane inverted = new Plane(100, -150, 200, 200, 200);
+        try {
+            scroll(front, inverted, 150, together);
+            fail("Backwards travel between real landmarks");
+        } catch (final IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("0 and 1"));
+        }
+    }
+
+    @Test
+    public void endsTogetherDoesNotSupplyMissingPairsOrBreakGroupedChapters() {
+        final Plane front = new Plane(100, 0, 100, 100, 100);
+        final Plane back = new Plane(100, 0, 100, 100, 100, 100);
+        final ParallaxOptions.Builder builder =
+                new ParallaxOptions.Builder().edges(ParallaxOptions.Edges.ENDS_TOGETHER);
+        final ParallaxOptions suspended =
+                builder.sceneMap(ParallaxSceneMap.byPosition(new int[] {0, 1})).build();
+        for (int q = 0; q <= 200; q++) {
+            assertFalse(resolve(front, back, q, q / 100, suspended, false));
+        }
+        final ParallaxOptions keys =
+                builder.sceneMap(new ParallaxSceneMap(new long[] {0, 1, 2}, new long[] {1, 2, 2}))
+                        .build();
+        assertEquals(0, scroll(front, back, 0, keys));
+        assertEquals(300, scroll(front, back, 200, keys));
+        assertEquals(1, mProjection.mForegroundFirstCell);
+        assertEquals(2, mProjection.mForegroundLastCell);
+        back.mKeys = new long[] {0, 7, 2, 3};
+        back.mGeneration++;
+        assertFalse(resolve(front, back, 0, 0, keys, false));
+        assertFalse(resolve(front, back, 1, 0, keys, false));
+        assertEquals(200, scroll(front, back, 100, keys));
+        back.mKeys = new long[] {0, 1, 7, 3};
+        back.mGeneration++;
+        assertFalse(resolve(front, back, 199, 1, keys, false));
+        assertFalse(resolve(front, back, 200, 2, keys, false));
+        back.mKeys = null;
+        back.mGeneration++;
+        assertEquals(300, scroll(front, back, 200, keys));
+        final ParallaxOptions hole =
+                builder.sceneMap(ParallaxSceneMap.byPosition(new int[] {0, -1, 2})).build();
+        assertFalse(resolve(front, back, 1, 0, hole, false));
+        assertFalse(resolve(front, back, 199, 1, hole, false));
+        assertEquals(0, scroll(front, back, 0, hole));
+        assertEquals(300, scroll(front, back, 200, hole));
+    }
+
+    @Test
+    public void isolatedHandoffsMeasureFromChapterExitToEntryInEitherDirection() {
+        final Plane front = new Plane(100, 10, 95, 95, 60, 240);
+        final Plane back = new Plane(100, 0, 100, 100, 100);
+        for (final double fraction : new double[] {0, .25, .5, 1}) {
+            final ParallaxOptions options =
+                    new ParallaxOptions.Builder()
+                            .presentation(ParallaxOptions.Presentation.ONE_SCENE)
+                            .handoff(fraction)
+                            .sceneMap(ParallaxSceneMap.byPosition(new int[] {0, 0, 1, 2}))
+                            .build();
+            // Group exit 100, short scene center 190, last entry 280.
+            final double firstCut = 100 + 90 * fraction;
+            final double secondCut = 190 + 90 * fraction;
+            for (int quarter = 0; quarter <= 420 * 4; quarter++) {
+                final double q = quarter * .25;
+                final int anchor = q < 105 ? 0 : q < 210 ? 1 : q < 280 ? 2 : 3;
+                assertTrue(
+                        mProjection.resolve(
+                                front,
+                                anchor,
+                                front.start(anchor) - Math.round(q),
+                                Math.round(q) - q,
+                                SnapPosition.center,
+                                back,
+                                options,
+                                false));
+                final int scene = mProjection.mScene;
+                assertEquals(scene == 2 ? -1 : scene + 1, mProjection.handoffScene(1));
+                assertEquals(scene - 1, mProjection.handoffScene(-1));
+                assertEquals(
+                        scene == 2
+                                ? Double.POSITIVE_INFINITY
+                                : (scene == 0 ? firstCut : secondCut) - q,
+                        mProjection.handoffDistancePx(1),
+                        1e-10);
+                assertEquals(
+                        scene == 0
+                                ? Double.POSITIVE_INFINITY
+                                : q - (scene == 1 ? firstCut : secondCut),
+                        mProjection.handoffDistancePx(-1),
+                        1e-10);
+            }
+        }
+    }
+
+    @Test
+    public void isolatedSeamPredictionRespectsHoldAndIgnoresMissingOrRepeatedTargets() {
+        final Plane front = new Plane(100, 0, 200, 200, 200);
+        front.mCircular = true;
+        final Plane back = new Plane(100, 0, 100, 100, 100);
+        final ParallaxOptions.Builder builder =
+                new ParallaxOptions.Builder().presentation(ParallaxOptions.Presentation.ONE_SCENE);
+        for (final ParallaxOptions.Seam seam : ParallaxOptions.Seam.values()) {
+            final ParallaxOptions options = builder.seam(seam).build();
+            final int cut = seam == ParallaxOptions.Seam.HOLD ? 600 : 550;
+            for (int q = 490; q <= 610; q++) {
+                assertTrue(resolve(front, back, q, 2, options, false));
+                final int direction = q < cut ? 1 : -1;
+                assertEquals(q < cut ? 2 : 0, mProjection.mScene);
+                assertEquals(q < cut ? 0 : 2, mProjection.handoffScene(direction));
+                assertEquals(Math.abs(cut - q), mProjection.handoffDistancePx(direction), 1e-10);
+            }
+        }
+        final ParallaxOptions hole =
+                builder.sceneMap(ParallaxSceneMap.byPosition(new int[] {0, -1, 0})).build();
+        assertTrue(resolve(front, back, 50, 0, hole, false));
+        for (final int direction : new int[] {-1, 1}) {
+            assertEquals(-1, mProjection.handoffScene(direction));
+            assertEquals(Double.POSITIVE_INFINITY, mProjection.handoffDistancePx(direction), 0.0);
+        }
+    }
+
+    @Test
+    public void missingNeighborGeometryCannotForceMeasurementEvenWithFallbackEnabled() {
+        final Plane front = new Plane(100, 0, 200, 50, 50, 50);
+        final Plane back = new Plane(100, 0, 100, 100);
+        front.mIndexed = false;
+        final ParallaxOptions options =
+                new ParallaxOptions.Builder()
+                        .presentation(ParallaxOptions.Presentation.ONE_SCENE)
+                        .fallback(ParallaxOptions.Fallback.MEASURE)
+                        .sceneMap(ParallaxSceneMap.byPosition(new int[] {0, 1, 1, 1}))
+                        .build();
+        assertTrue(resolve(front, back, 99, 0, options, false));
+        assertEquals(Double.POSITIVE_INFINITY, mProjection.handoffDistancePx(1), 0.0);
+        front.mIndexed = true;
+        assertEquals(51.0, mProjection.handoffDistancePx(1), 0.0);
+        front.mGeneration++;
+        assertEquals(-1, mProjection.handoffScene(1));
+        assertEquals(Double.POSITIVE_INFINITY, mProjection.handoffDistancePx(1), 0.0);
+        assertEquals(0, mProjection.mScene);
+    }
+
     private static final class WidePlane implements ParallaxProjection.ViewPlane {
         @Override
         public int count() {
@@ -450,7 +657,7 @@ public final class ParallaxProjectionTest {
     }
 
     private static final class Plane implements ParallaxProjection.ViewPlane {
-        final int mViewport;
+        int mViewport;
         final int mGap;
         final int[] mExtents;
         long[] mKeys;

@@ -37,6 +37,25 @@ public final class SceneGeometryCacheTest {
     private final Context mContext = ApplicationProvider.getApplicationContext();
 
     @Test
+    public void handoffPredictionReadsOnlyKnownGeometryAndReleasesTheGuard() {
+        final AbstractAdapterView<BaseAdapter, ?> plane = new ListView<>(mContext);
+        preparePassive(plane, new PlainRows(400));
+        final SceneGeometry<?> geometry = plane.sceneLayout().sceneGeometry();
+        final ParallaxProjection projection = new ParallaxProjection();
+        final ParallaxOptions isolated =
+                new ParallaxOptions.Builder()
+                        .presentation(ParallaxOptions.Presentation.ONE_SCENE)
+                        .build();
+        assertThat(
+                        projection.resolve(
+                                geometry, 0, -199, SnapPosition.center, geometry, isolated, false))
+                .isTrue();
+        assertThat(projection.handoffDistancePx(1)).isEqualTo(Double.POSITIVE_INFINITY);
+        assertThat(geometry.extent(1)).isEqualTo(400L);
+        assertThat(projection.handoffDistancePx(1)).isEqualTo(101.0);
+    }
+
+    @Test
     public void fixedExtentIndexIsPreparedOnceAcrossOneHundredSteadyFrames() {
         final AbstractAdapterView<BaseAdapter, ?> plane = new ListView<>(mContext);
         final CountingFixedRows rows = new CountingFixedRows(100);

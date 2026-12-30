@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
@@ -66,8 +67,8 @@ internal class SpatialGridController(
     override val reverseLayout: Boolean
         get() = flags.reverseLayout
 
-    override val lineCount: Int
-        get() = engine?.knownRowCount() ?: 0
+    override var lineCount: Int by mutableIntStateOf(0)
+        private set
 
     override fun collectionItemInfo(index: Int): CollectionItemInfo {
         val spatial = engine
@@ -78,8 +79,8 @@ internal class SpatialGridController(
         }
     }
 
-    override val breadthUnits: Int
-        get() = engine?.columnCount() ?: 1
+    override var breadthUnits: Int by mutableIntStateOf(1)
+        private set
 
     fun sync(
         nextConfig: SpatialGridConfig,
@@ -109,6 +110,8 @@ internal class SpatialGridController(
             count <= 0 -> 0L
             else -> {
                 val bounded = index.coerceIn(0, count - 1)
+                val owner = state.targetResolver
+                val generation = state.scrollCommandGeneration
                 val top = current.topOf(bounded, count)
                 val target = (top + edgeFromPadding.toLong()).coerceAtLeast(0L)
                 current.ensureThrough(target + measuredViewportExtent.toLong(), count)
@@ -120,6 +123,8 @@ internal class SpatialGridController(
                     } else {
                         rawMax
                     }
+                // ItemAspectRatios can synchronously replace the command or the attached layout.
+                if (state.targetResolver !== owner || generation != state.scrollCommandGeneration) return null
                 state.scrollEngine.updateBounds(bound)
                 target.coerceIn(0L, state.scrollEngine.maximum)
             }
@@ -182,6 +187,8 @@ internal class SpatialGridController(
             )
         if (!prepareMeasure(provider, viewportSize, padding, flags.animationsDisabled)) {
             if (provider.itemCount == 0) {
+                lineCount = 0
+                breadthUnits = 1
                 engine = null
                 surfaceCache = null
             }
@@ -327,8 +334,19 @@ internal class SpatialGridController(
                 indexEngine.tileConstraints(pos, frame.provider.itemCount)
             }
         }
+        updateCollectionDimensions(indexEngine, frame.provider.itemCount)
         return layout(frame.viewportSize.width, frame.viewportSize.height) {
             LayoutPlacementCore.placeAnimatedItems(this, frame.placed, animator)
         }
+    }
+
+    private fun updateCollectionDimensions(
+        indexEngine: SpatialIndexEngine,
+        itemCount: Int,
+    ) {
+        // Packing mutates the same engine. Compose uses -1 for a dimension that is still unknown.
+        val complete = indexEngine.packedCount() == itemCount
+        lineCount = if (complete) indexEngine.knownRowCount() else -1
+        breadthUnits = if (complete || config?.isMasonry == true) indexEngine.columnCount() else -1
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
@@ -66,8 +67,8 @@ internal class GridLayoutController(
     override val reverseLayout: Boolean
         get() = flags.reverseLayout
 
-    override val lineCount: Int
-        get() = bandExtents?.itemCount ?: 0
+    override var lineCount: Int by mutableIntStateOf(0)
+        private set
 
     override fun collectionItemInfo(index: Int): CollectionItemInfo {
         val spans = spanEngine ?: return super.collectionItemInfo(index)
@@ -155,6 +156,7 @@ internal class GridLayoutController(
             )
         if (!prepareMeasure(provider, viewportSize, padding, flags.animationsDisabled)) {
             if (provider.itemCount == 0) {
+                lineCount = 0
                 spanEngine = null
                 bandExtents = null
                 surfaceCache.clear()
@@ -185,6 +187,7 @@ internal class GridLayoutController(
         val bands = checkNotNull(surfaceCache.bands)
         spanEngine = spans
         bandExtents = bands
+        lineCount = bands.itemCount
         val pass = GridMeasurePass(provider, spans, bands, viewportSize, padding, flags.reverseLayout)
         pass.animations = animator.frame
         pass.paneGeometry = panes

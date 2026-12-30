@@ -1639,6 +1639,35 @@ public final class WorkingRangeAndParallaxPrefetchTest {
     }
 
     @Test
+    public void parallaxViewPredictsTheNextCutWhileTheCurrentSceneIsStillPanning() {
+        final ParallaxView stage = new ParallaxView(mActivity);
+        stage.setOptions(ONE_SCENE_START);
+        final VerticalListView foreground = new VerticalListView(mActivity);
+        final VerticalListView background = new VerticalListView(mActivity);
+        final TrackingStagedAdapter rows = new TrackingStagedAdapter(3, VIEWPORT, VIEWPORT, false);
+        background.setItemViewCacheSize(2);
+        background.setItemPrefetchEnabled(true);
+        background.setItemPrefetchCount(1);
+        background.setAdapter(rows);
+        foreground.setAdapter(new FixedRowsAdapter(3, VIEWPORT, 2 * VIEWPORT));
+        stage.addView(background);
+        stage.addView(foreground);
+        mountAndLayout(stage, VIEWPORT, VIEWPORT);
+        assertThat(foreground.sceneLayout().sceneGeometry().extent(1)).isEqualTo(2 * VIEWPORT);
+        rows.resetCounters();
+        dragVerticalDirected(foreground, -260);
+        assertThat(foreground.getChildAt(0).getTop()).isBetween(-299, -225);
+        assertThat(background.sceneLayout().drawnScene(0)).isNotNull();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertThat(rows.mBoundPositions).containsExactly(1);
+        rows.resetCounters();
+        assertThat(foreground.scrollByPixels(220)).isEqualTo(220);
+        assertThat(background.sceneLayout().drawnScene(1)).isNotNull();
+        assertThat(rows.mBindCalls).isZero();
+        mRoot.removeView(stage);
+    }
+
+    @Test
     public void parallaxView_slowDragAndReversal_capsPassivePrefetchAndPreservesReversalCache() {
         // 1) STRIP presentation with default cache size 2 and prefetchCount 1.
         final ParallaxView stripStage = new ParallaxView(mActivity);

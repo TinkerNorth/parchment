@@ -331,15 +331,17 @@ final class PassiveParallaxPrefetcher {
         }
 
         final int imminentCount =
-                computeImminentCount(
-                        nativeForeground,
-                        fgLayout,
-                        bgLayout,
-                        back,
-                        projection,
-                        isSettling,
-                        dir,
-                        upcomingCount);
+                !prefetchOptedIn
+                        ? 0
+                        : computeImminentCount(
+                                nativeForeground,
+                                fgLayout,
+                                bgLayout,
+                                back,
+                                projection,
+                                isSettling,
+                                dir,
+                                upcomingCount);
 
         if (hasSubscribers) {
             background.dispatchPassiveWorkingRange(
@@ -410,9 +412,8 @@ final class PassiveParallaxPrefetcher {
                         predFgStep);
         if (projection.mIsolated) {
             final int handoffScene = projection.handoffScene(dir);
-            final double handoffDistancePx = projection.handoffDistancePx(dir);
-            if ((handoffScene < 0 || mUpcomingBackgroundScenes[0] == handoffScene)
-                    && handoffDistancePx <= Math.max(1.0, fgStepPx)) {
+            if (mUpcomingBackgroundScenes[0] == handoffScene
+                    && projection.handoffDistancePx(dir) <= Math.max(1.0, fgStepPx)) {
                 return 1;
             }
             return 0;

@@ -511,9 +511,9 @@ internal class NavigationRestoreTest {
         return requireNotNull(ParchmentState.Saver.restore(requireNotNull(bundle)))
     }
 
-    private enum class Kind { LIST, SHELF, GRID, MASONRY, JUSTIFIED, PATTERN, PAGER }
+    internal enum class Kind { LIST, SHELF, GRID, MASONRY, JUSTIFIED, PATTERN, PAGER }
 
-    private class Estimates : ParchmentItemExtentProvider {
+    internal class Estimates : ParchmentItemExtentProvider {
         var value = 96
 
         override fun getItemExtent(
@@ -524,9 +524,10 @@ internal class NavigationRestoreTest {
         override fun getItemExtentGeneration(vertical: Boolean): Long = value.toLong()
     }
 
-    private class Host(
+    internal class Host(
         private val kind: Kind,
         val state: ParchmentState = ParchmentState(),
+        val direction: LayoutDirection = LayoutDirection.Ltr,
     ) : Remeasurement,
         AutoCloseable {
         var rows by mutableStateOf(emptyList<Long>())
@@ -537,6 +538,9 @@ internal class NavigationRestoreTest {
         var circular = false
         var defer = false
         var requests = 0
+        var padding = PaddingValues()
+        var clip = false
+        var reverse = false
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         private val tracker = StickyPinTracker()
         private val list =
@@ -549,10 +553,10 @@ internal class NavigationRestoreTest {
             }
         private val vertical = kind != Kind.SHELF
         private val orientation = if (vertical) Orientation.Vertical else Orientation.Horizontal
-        private val measureScope = createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical) { extent }
+        private val measureScope = createCircularAxisMeasureScope(direction, vertical) { extent }
         private val pattern = parchmentPattern(orientation) { group(GridPatternItemDefinition(0, 0, 1, 1)) }
-        private val ratios = ItemAspectRatios { 1f }
-        private val controller: BaseParchmentLayoutController =
+        var ratios = ItemAspectRatios { 1f }
+        val controller: BaseParchmentLayoutController =
             when (kind) {
                 Kind.LIST, Kind.SHELF -> ListLayoutController(state, list, tracker, scope, null)
                 Kind.GRID -> GridLayoutController(state, patterns, scope, null)
@@ -564,6 +568,7 @@ internal class NavigationRestoreTest {
         init {
             state.prefetchConfig = ParchmentPrefetchConfig.Disabled
             state.attach(controller, controller)
+            state.scrollEngine.layoutDirection = direction
             state.scrollEngine.onRemeasurementAvailable(this)
         }
 
@@ -596,12 +601,11 @@ internal class NavigationRestoreTest {
         }
 
         fun measure() {
-            val padding = PaddingValues()
             when (controller) {
                 is ListLayoutController -> {
-                    val flags = ListLayoutFlags(false, circular)
+                    val flags = ListLayoutFlags(reverse, circular)
                     val config = ListLayoutConfig(orientation, 0, estimates, followTail, padding, flags)
-                    controller.sync(config, clip = false, inspection = false, disableAnimations = true)
+                    controller.sync(config, clip = clip, inspection = false, disableAnimations = true)
                 }
                 is GridLayoutController ->
                     controller.sync(

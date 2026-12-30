@@ -33,6 +33,9 @@ import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
 import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
 import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
 import mobi.parchment.compose.lazy.internal.core.SemanticsCore
+import mobi.parchment.compose.lazy.internal.core.acceptsInput
+import mobi.parchment.compose.lazy.internal.core.pageExtent
+import mobi.parchment.compose.lazy.internal.core.scrollFromInput
 import kotlin.math.abs
 
 @JvmDefaultWithoutCompatibility
@@ -421,8 +424,8 @@ internal object KeyboardNav {
         layoutDirection: LayoutDirection,
         forward: Boolean,
     ): Boolean {
-        val pageExtent = surface.viewportExtent.toFloat()
-        val valid = surface.itemCount > 0 && pageExtent.isFinite() && pageExtent > 0f
+        val pageExtent = surface.pageExtent.toFloat()
+        val valid = surface.acceptsInput && surface.itemCount > 0 && pageExtent > 0f
         if (!valid) return false
         val raw = if (forward) pageExtent else -pageExtent
         val reversed =
@@ -432,10 +435,12 @@ internal object KeyboardNav {
                 layoutDirection,
             )
         val signed = if (reversed) -raw else raw
-        val consumed = surface.scrollHostState.dispatchRawDelta(signed)
-        val scrollable =
-            surface.maxScrollOffset > 0L &&
-                (surface.scrollHostState.canScrollForward || surface.scrollHostState.canScrollBackward)
-        return consumed != 0f || scrollable
+        val state = surface.scrollHostState
+        val possible = if (signed > 0f) state.canScrollForward else state.canScrollBackward
+        return if (possible) {
+            surface.scrollFromInput(signed) != 0f
+        } else {
+            surface.maxScrollOffset > 0L && (state.canScrollForward || state.canScrollBackward)
+        }
     }
 }

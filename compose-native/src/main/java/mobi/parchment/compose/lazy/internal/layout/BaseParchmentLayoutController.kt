@@ -35,6 +35,7 @@ import mobi.parchment.compose.lazy.ParchmentPatternScope
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.PatternItemProvider
+import mobi.parchment.compose.lazy.inputJump
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
 import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
 import mobi.parchment.compose.lazy.internal.core.ParchmentPrefetcher
@@ -115,18 +116,7 @@ internal abstract class BaseParchmentLayoutController(
     protected open fun canScrollToIndex(position: Int): Boolean =
         state.scrollEngine.host != null && position in 0 until itemCount && measuredViewportExtent > 0
 
-    override fun scrollToIndex(position: Int): Boolean {
-        val generation = state.scrollCommandGeneration
-        val available = state.targetResolver === this && canScrollToIndex(position)
-        val stale = available && pageInput != null && needsRemeasure
-        val target = if (available && !stale) scrollOffsetForItem(position, 0) else null
-        val current = state.targetResolver === this && generation == state.scrollCommandGeneration
-        if (!current || (!stale && target == null)) return false
-        state.scrollCommandGeneration++
-        state.applyScrollRequest(position, 0, target, animate = false)
-        if (stale) state.scrollEngine.host?.forceRemeasure()
-        return true
-    }
+    override fun scrollToIndex(position: Int): Boolean = canScrollToIndex(position) && state.inputJump(this, position)
 
     override fun <T> searchBeyondBounds(
         forward: Boolean,

@@ -255,6 +255,28 @@ public final class ParallaxViewTest {
     }
 
     @Test
+    public void endsTogetherClearsTheBackgroundUntilCorrespondenceIsRestored() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().visible().get();
+        activity.setContentView(mStage);
+        final ParallaxOptions.Builder builder =
+                new ParallaxOptions.Builder().edges(ParallaxOptions.Edges.ENDS_TOGETHER);
+        mStage.setOptions(builder.build());
+        pair(new Rows(2, VIEWPORT), new Rows(2, VIEWPORT));
+        assertThat(mBackground.getChildCount()).isOne();
+        mStage.setOptions(builder.sceneMap(ParallaxSceneMap.byPosition(new int[] {0})).build());
+        layout();
+        assertThat(mBackground.getChildCount()).isZero();
+        mStage.setOptions(builder.sceneMap(ParallaxSceneMap.byPosition(new int[] {0, 1})).build());
+        layout();
+        assertThat(mBackground.getChildCount()).isOne();
+        assertThat(mForeground.scrollByPixels(VIEWPORT)).isEqualTo(VIEWPORT);
+        mStage.setOptions(builder.sceneMap(ParallaxSceneMap.byPosition(new int[] {0, -1})).build());
+        layout();
+        assertThat(mBackground.getChildCount()).isZero();
+        assertThat(mForeground.getFirstVisiblePosition()).isOne();
+    }
+
+    @Test
     public void changingOnlyTheSceneClipOrClearingTheLastCellInvalidatesThePlane() {
         pair(new Rows(1, 80), new Rows(1, 100));
         final AbstractAdapterView<?, ?> plane = mBackground;
