@@ -62,7 +62,7 @@ public fun Modifier.parchmentFrameRate(
 @Composable
 private fun allowsFrameRateVote(): Boolean {
     val config = LocalConfiguration.current
-    val television = config.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
+    val television = (config.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
     return when {
         !television -> true
         Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA -> false
