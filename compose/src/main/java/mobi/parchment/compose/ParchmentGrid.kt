@@ -11,6 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -88,11 +90,11 @@ public fun ParchmentGrid(
 public class ParchmentGridController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
-    private var minLaneSizePxValue: Int? = null
+    private var minLaneSizePxValue: Int? by mutableStateOf(null)
     private var observedFixedColumns: Int = 0
-    private var spanSizeLookupValue: GridSpanSizeLookup? = null
-    private var snapAlignmentValue: SnapAlignment? = null
-    private var useLogicalDirectionValue: Boolean = false
+    private var spanSizeLookupValue by mutableStateOf<GridSpanSizeLookup?>(null, referentialEqualityPolicy())
+    private var snapAlignmentValue by mutableStateOf<SnapAlignment?>(null, referentialEqualityPolicy())
+    private var useLogicalDirectionValue: Boolean by mutableStateOf(false)
     private var resolvedLaneCountState: Int by mutableIntStateOf(0)
 
     private val attachedGrid: GridView<*>?

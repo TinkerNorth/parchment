@@ -9,7 +9,11 @@ import android.widget.Adapter
 import androidx.annotation.MainThread
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.Orientation
@@ -86,8 +90,8 @@ public fun ParchmentPatternGrid(
 public class ParchmentPatternGridController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
-    private var snapAlignmentValue: SnapAlignment? = null
-    private var useLogicalDirectionValue: Boolean = false
+    private var snapAlignmentValue by mutableStateOf<SnapAlignment?>(null, referentialEqualityPolicy())
+    private var useLogicalDirectionValue: Boolean by mutableStateOf(false)
 
     private val attachedPatternGrid: GridPatternView<*>?
         get() = attachedView as? GridPatternView<*>

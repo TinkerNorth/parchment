@@ -7,6 +7,8 @@ import android.content.Context
 import android.view.View
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -33,6 +35,7 @@ import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -227,6 +230,36 @@ public class NativeHapticsLassoDragKeyboardTest {
         assertEquals(0f, gestureState.stepDragAutoScroll(16_000_000L), 0.001f)
         assertNull(gestureState.activeDragKey)
         assertEquals(0f, gestureState.dragOffsetY, 0.001f)
+    }
+
+    @Test
+    public fun replacingOrClearingTheHapticControllerInvalidatesGestureStateReaders() {
+        val gestures = ParchmentItemGestureState(ParchmentState())
+        val first = ParchmentHapticDetentController()
+        val second = ParchmentHapticDetentController()
+        val observer = SnapshotStateObserver { it() }
+        var invalidations = 0
+        val onChange: (ParchmentItemGestureState) -> Unit = { invalidations++ }
+        observer.start()
+        try {
+            fun observeAndSet(next: ParchmentHapticDetentController?) {
+                val previous = gestures.hapticController
+                observer.observeReads(gestures, onChange) { assertSame(previous, gestures.hapticController) }
+                Snapshot.withMutableSnapshot { gestures.hapticController = next }
+                assertSame(next, gestures.hapticController)
+            }
+
+            observeAndSet(first)
+            assertEquals(1, invalidations)
+            observeAndSet(first)
+            assertEquals(1, invalidations)
+            observeAndSet(second)
+            assertEquals(2, invalidations)
+            observeAndSet(null)
+            assertEquals(3, invalidations)
+        } finally {
+            observer.stop()
+        }
     }
 
     @Test

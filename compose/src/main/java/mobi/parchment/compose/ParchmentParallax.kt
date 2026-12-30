@@ -14,6 +14,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -132,8 +133,8 @@ public class ParchmentParallaxController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
     private var attachedStage: ParallaxView? = null
-    private var snapAlignmentValue: SnapAlignment? = null
-    private var useLogicalDirectionValue: Boolean = false
+    private var snapAlignmentValue by mutableStateOf<SnapAlignment?>(null, referentialEqualityPolicy())
+    private var useLogicalDirectionValue: Boolean by mutableStateOf(false)
     private var hardwareBackgroundPlaneActiveState: Boolean by mutableStateOf(false)
     private var pendingStagePreDrawSync: OneShotPreDrawListener? = null
     private val stageObserver = ParallaxStageObserver(this)

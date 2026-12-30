@@ -121,7 +121,7 @@ public class ParchmentItemGestureState(
     public val reducedMotion: Boolean = false,
 ) {
     /** Optional velocity-aware haptic detent controller fired on drag pickup, swap, and swipe commit. */
-    public var hapticController: ParchmentHapticDetentController? = null
+    public var hapticController: ParchmentHapticDetentController? by mutableStateOf(null)
 
     /** Stable key of the item currently being dragged, or `null` when idle. */
     public var activeDragKey: Long? by mutableStateOf(null)
