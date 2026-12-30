@@ -420,15 +420,16 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
         val fgEntries = listOf(ParallaxSceneEntry(100L, 500), ParallaxSceneEntry(200L, 500))
         val bgEntries = listOf(ParallaxSceneEntry(10L, 400), ParallaxSceneEntry(20L, 400))
         val multiCache = MultiLayerParallaxCache()
-        val fg1 = multiCache.foregroundCache.resolve(viewportHeight = 400, gapPx = 0, entries = fgEntries)
-        assertSame(fg1, multiCache.foregroundCache.resolve(viewportHeight = 400, gapPx = 0, entries = fgEntries))
-        assertNotSame(fg1, multiCache.foregroundCache.resolve(viewportHeight = 800, gapPx = 0, entries = fgEntries))
+        val viewport = IntSize(300, 400)
+        val fg1 = multiCache.foregroundCache.resolve(viewport, gapPx = 0, entries = fgEntries)
+        assertSame(fg1, multiCache.foregroundCache.resolve(viewport, gapPx = 0, entries = fgEntries))
+        assertNotSame(fg1, multiCache.foregroundCache.resolve(IntSize(300, 800), gapPx = 0, entries = fgEntries))
 
         val bgLayer = PreparedParallaxLayer(layerId = 0, depthFactor = 0.5f, entries = bgEntries, gapPx = 0) {}
-        val s1 = multiCache.resolveLayerSurface(0, fg1, 400, bgLayer, ParallaxOptions.DEFAULT)
-        assertSame(s1, multiCache.resolveLayerSurface(0, fg1, 400, bgLayer, ParallaxOptions.DEFAULT))
+        val s1 = multiCache.resolveLayerSurface(0, fg1, viewport, bgLayer, ParallaxOptions.DEFAULT)
+        assertSame(s1, multiCache.resolveLayerSurface(0, fg1, viewport, bgLayer, ParallaxOptions.DEFAULT))
         val smooth = ParallaxOptions.Builder().curve(ParallaxOptions.Curve.SMOOTHSTEP).build()
-        assertNotSame(s1, multiCache.resolveLayerSurface(0, fg1, 400, bgLayer, smooth))
+        assertNotSame(s1, multiCache.resolveLayerSurface(0, fg1, viewport, bgLayer, smooth))
 
         val state = ParchmentState()
         state.scrollEngine.updateBounds(fg1.maximumScroll)

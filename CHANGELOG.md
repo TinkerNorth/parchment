@@ -55,17 +55,24 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Native Compose carousels keep the focal card across reorders and resizes. Circular layouts resolve the visible copy and reachable targets at either edge. Indicators report the correct page over a shortened final interval and skip drawing outside the canvas clip.
+- In `LazyParchmentCardDeck`, a tap beyond the visible cards now reaches the parent even when a control on the hidden reserve card extends into that area.
+- Long circular patterns no longer measure a second copy of the viewport when the next seam is billions of pixels away. Pattern and masonry layouts keep a distant focused tile offscreen after large jumps.
+
+- Native Compose tiles, parallax layers, pagers, indicators, previews and decks now fit Android layout and measurement limits at extreme sizes. Pattern and spatial prefetch refresh when viewport or layout changes invalidate previous requests.
 - Native Compose grids refresh changed spans, hinge policies and measured row heights when a new snapshot replaces items and appends others. Masonry and justified layouts refresh changed aspect ratios, including ratios used to plan later rows.
 - Large lists now split and rebalance the row-size index without copying rows into temporary arrays.
 
 - Native Compose grids now reduce oversized lane gaps to keep tiles within the available width. They also honor left and right hinge policies in both layout directions and refresh prefetch sizes after the split changes. Grid searches respect shorter item counts after a longer layout. Masonry restores an empty viewport from the nearest tile across all columns.
 - Large lists now shift cached size adjustments after an insertion in logarithmic time. A shift that keeps all positions in range reuses the existing index without allocating.
 
+- Native Compose lists and shelves keep measured sizes with their items when positional estimates shift. An unavailable prefix falls back to individual estimates. Prepend policies and callbacks also apply across simultaneous changes to layout width or the extent provider.
 - Compose now updates readers when you change a host controller setting or replace the haptic controller on a native item gesture state. Previously, a reader could show the old value until another change triggered recomposition.
 - Native Compose playback and viewability trackers now evaluate the same layout they record, so a timer or focus change between two equal layouts cannot hide the return to the first layout. Scrolling also allocates less memory when tracking visible items.
 - Working-range observers now receive exits only for positions they entered, including when another callback changes the range. A listener added during layout waits for the settled range, and an exception during immediate subscription releases the listener.
 - Pinches continue across column changes. Cancelling a deck drag or closing auto-play from a listener releases its pending work. A late scroll completion cannot reset auto-play on a new host. Cancelling range selection restores the original checked items, even when the selection mode changes during a callback. Nested scrolling parents can now claim the initial swipe before a deck or row gesture takes control.
 - Compose restores the saved reading position when data arrives after an empty first frame or the viewport regains space. A subsequent scroll request overrides the saved position. Finite pagers now honor restored positions too.
+- Native Compose keeps the reading key and signed edge when leaving circular mode or reordering pages. A jump after publishing edited rows uses the new positions even before the next measurement.
 - Grid and parallax placements retain 64-bit offsets through reversal and pane positioning. Folded displays release stale clip state.
 - Compose collections now install the complete `preferredFrameRate` modifier while voting. Fixed-rate TVs skip both the vote and its graphics layer.
 - In a [grid split by a foldable hinge](docs/USAGE.md#foldable-hinges-and-multi-pane-grids), a tile restricted to one pane now moves to the next row when it runs out of space. With very large lane counts, integer overflow could place it in a negative lane or in the wrong pane.

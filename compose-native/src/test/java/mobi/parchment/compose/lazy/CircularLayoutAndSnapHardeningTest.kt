@@ -509,8 +509,8 @@ internal class CircularHardeningPlacementScope(
 
 internal class CircularHardeningMeasureScope(
     override val layoutDirection: LayoutDirection,
+    override val density: Float,
 ) : MeasureScope {
-    override val density: Float = 1f
     override val fontScale: Float = 1f
 
     override fun layout(
@@ -534,9 +534,10 @@ internal class CircularHardeningMeasureScope(
 internal fun createCircularAxisMeasureScope(
     layoutDirection: LayoutDirection,
     vertical: Boolean,
+    density: Float = 1f,
     mainExtentForIndex: (Int) -> Int,
 ): LazyLayoutMeasureScope {
-    val delegate = CircularHardeningMeasureScope(layoutDirection)
+    val delegate = CircularHardeningMeasureScope(layoutDirection, density)
     return Proxy.newProxyInstance(
         LazyLayoutMeasureScope::class.java.classLoader,
         arrayOf(LazyLayoutMeasureScope::class.java),

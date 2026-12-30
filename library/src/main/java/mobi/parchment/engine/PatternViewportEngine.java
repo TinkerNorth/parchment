@@ -153,8 +153,24 @@ public final class PatternViewportEngine {
          */
         @NonNull
         public static GroupSpec of(final boolean vertical, @NonNull final List<TileSpec> tiles) {
+            return of(vertical, tiles, null);
+        }
+
+        /**
+         * Builds a group whose cached geometry fits the host's tile measurement limits.
+         *
+         * @param vertical whether the pattern scrolls vertically
+         * @param tiles ordered tile placements with at least one drawable tile
+         * @param limit immutable host limit, or null for the default Android measured size
+         * @return immutable group specification
+         */
+        @NonNull
+        public static GroupSpec of(
+                final boolean vertical,
+                @NonNull final List<TileSpec> tiles,
+                @Nullable final TileExtentLimit limit) {
             Objects.requireNonNull(tiles, "tiles");
-            final PatternGroupKernel kernel = new PatternGroupKernel(vertical, tiles);
+            final PatternGroupKernel kernel = new PatternGroupKernel(vertical, tiles, limit);
             if (kernel.itemCount() == 0) {
                 throw new IllegalArgumentException("A pattern group must place at least one tile.");
             }

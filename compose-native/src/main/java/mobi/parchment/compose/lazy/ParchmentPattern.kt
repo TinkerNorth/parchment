@@ -6,6 +6,7 @@ package mobi.parchment.compose.lazy
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import mobi.parchment.compose.lazy.internal.core.PackedTileLimit
 import mobi.parchment.engine.PatternViewportEngine
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 
@@ -195,7 +196,7 @@ private fun buildPatternTemplate(
                     val tile = items[tileIndex]
                     PatternViewportEngine.TileSpec(tile.top, tile.left, tile.height, tile.width)
                 }
-            PatternViewportEngine.GroupSpec.of(vertical, tiles)
+            PatternViewportEngine.GroupSpec.of(vertical, tiles, PackedTileLimit)
         }
     return PatternViewportEngine.Template.of(vertical, groupSpecs)
 }

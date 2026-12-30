@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose.lazy
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class NativeNavigationRestoreTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val keys = (100L..107L).toList()
+
+    @Test
+    fun pagerFollowsTheNearestPageAcrossReordersAndLeavingCircularMode() {
+        val state = ParchmentState(2, -24)
+        var pages by mutableStateOf(keys)
+        var circular by mutableStateOf(true)
+        compose.setContent {
+            Viewport {
+                LazyParchmentPager(state = state, circular = circular, overscrollEffect = null) {
+                    items(pages, key = { it }) { Tile(it) }
+                }
+            }
+        }
+        // The previous page is first visible. The nearer page owns the reading position.
+        assertTile(101, x = -136)
+        assertTile(102, x = 24)
+        compose.runOnIdle { pages = keys.reversed() }
+        assertTile(103, x = -136)
+        assertTile(102, x = 24)
+        compose.runOnIdle { circular = false }
+        assertTile(102, x = 24)
+        compose.runOnIdle {
+            assertEquals(5 * 160L - 24, state.scrollOffsetPixels)
+            runBlocking { state.scrollToItem(5, 24) }
+        }
+        assertTile(102, x = -24)
+        compose.runOnIdle { pages = keys }
+        assertTile(102, x = -24)
+        assertTile(103, x = 136)
+    }
+
+    @Test
+    fun pagerAppliesUserInputFromTheReorderedPage() {
+        checkReorderedScroll { state, pages ->
+            LazyParchmentPager(state = state, overscrollEffect = null, content = pages)
+        }
+    }
+
+    @Test
+    fun carouselAppliesUserInputFromTheReorderedCard() {
+        checkReorderedScroll { state, cards ->
+            LazyParchmentCarousel(
+                state = state,
+                preset = ParchmentCarouselPreset.FULL_SCREEN,
+                options = ParchmentCarouselOptions(itemMaskParallaxFactor = 0f),
+                overscrollEffect = null,
+                content = cards,
+            )
+        }
+    }
+
+    private fun checkReorderedScroll(surface: @Composable (ParchmentState, ParchmentPatternScope.() -> Unit) -> Unit) {
+        val state = ParchmentState(2, 16)
+        var pages by mutableStateOf(keys)
+        compose.setContent {
+            Viewport {
+                surface(state) { items(pages, key = { it }) { Tile(it) } }
+            }
+        }
+        assertTile(102, x = -16)
+
+        fun move(
+            order: List<Long>,
+            delta: Float,
+            expectedX: Int,
+        ) {
+            compose.runOnIdle {
+                runBlocking {
+                    state.scroll(MutatePriority.UserInput) {
+                        // Keep the edit and input in the same frame, before Compose can measure the new order.
+                        pages = order
+                        assertEquals(delta, scrollBy(delta), 0f)
+                        assertEquals(order.indexOf(102L) * 160L - expectedX, state.scrollOffsetPixels)
+                        assertEquals(delta > 0f, state.lastScrolledForward)
+                    }
+                }
+            }
+            assertTile(102, x = expectedX)
+        }
+
+        // The key moves to a higher index while input goes backward, then the reverse.
+        move(keys.reversed(), delta = -56f, expectedX = 40)
+        assertTile(103, x = -120)
+        move(keys, delta = 80f, expectedX = -40)
+        assertTile(103, x = 120)
+    }
+
+    @Test
+    fun appendAndPrependJumpsUseTheEditedIndicesWhileTheOldRowIsStillVisible() {
+        val state = ParchmentState(4, 7)
+        var rows by mutableStateOf(keys)
+        mountList(state) { rows }
+        assertTile(104, y = -7)
+        compose.runOnIdle {
+            rows = keys + (108L..116L)
+            runBlocking { state.scrollToItem(11, 11) }
+        }
+        assertTile(111, y = -11)
+        assertTile(112, y = 53)
+        compose.runOnIdle {
+            rows = listOf(98L, 99L) + rows
+            runBlocking { state.scrollToItem(14, -13) }
+        }
+        assertTile(111, y = -51)
+        assertTile(112, y = 13)
+        compose.runOnIdle {
+            assertEquals(13, state.firstVisibleItemIndex)
+            assertEquals(51, state.firstVisibleItemScrollOffset)
+        }
+    }
+
+    @Test
+    fun revealingAPreviouslyVisibleRowChecksItsNewLocationBeforeReportingCompletion() {
+        val state = ParchmentState(1)
+        var rows by mutableStateOf(keys)
+        mountList(state) { rows }
+        assertTile(102, y = 64)
+        compose.runOnIdle {
+            rows = keys.toMutableList().apply { add(6, removeAt(2)) }
+            val result = runBlocking { state.revealItem(102L, animate = false) }
+            assertEquals(ParchmentScrollOutcome.COMPLETED, result)
+        }
+        assertTile(102, y = 0)
+        assertTile(107, y = 64)
+    }
+
+    @Test
+    fun carouselKeepsSignedProgressAcrossSaveLoadingReorderAndSpacingChanges() {
+        val restoration = StateRestorationTester(compose)
+        lateinit var state: ParchmentState
+        lateinit var cards: MutableState<List<Long>>
+        var spacing by mutableIntStateOf(40)
+        restoration.setContent {
+            cards = remember { mutableStateOf(emptyList()) }
+            state = rememberParchmentState()
+            Viewport {
+                LazyParchmentCarousel(
+                    state = state,
+                    preset = ParchmentCarouselPreset.FULL_SCREEN,
+                    spacing = spacing.dp,
+                    options = ParchmentCarouselOptions(itemMaskParallaxFactor = 0f),
+                    overscrollEffect = null,
+                ) {
+                    items(cards.value, key = { it }) { Tile(it) }
+                }
+            }
+        }
+        compose.runOnIdle { cards.value = keys }
+        compose.runOnIdle { runBlocking { state.scrollToItem(3, -50) } }
+        assertTile(103, x = 50)
+        val original = compose.runOnIdle { state }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertNotSame(original, state)
+            assertEquals(0, state.layoutInfo.totalItemsCount)
+            spacing = 0
+            cards.value = keys.reversed()
+        }
+        // A quarter of the 200 px step becomes a quarter of the 160 px step.
+        assertTile(104, x = -120)
+        assertTile(103, x = 40)
+        compose.runOnIdle { runBlocking { state.scrollToItem(4, 40) } }
+        assertTile(103, x = -40)
+        compose.runOnIdle { spacing = 40 }
+        assertTile(103, x = -50)
+        assertTile(102, x = 150)
+    }
+
+    private fun mountList(
+        state: ParchmentState,
+        rows: () -> List<Long>,
+    ) {
+        val estimates = ParchmentItemExtentProvider { _, _ -> 64 }
+        compose.setContent {
+            Viewport {
+                LazyParchmentList(state = state, extentProvider = estimates, overscrollEffect = null) {
+                    // Read edits in the item builder so the provider sees them before the next frame.
+                    items(rows(), key = { it }) { Tile(it, Modifier.height(64.dp)) }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Viewport(content: @Composable () -> Unit) {
+        CompositionLocalProvider(
+            LocalDensity provides Density(1f),
+            LocalLayoutDirection provides LayoutDirection.Ltr,
+        ) {
+            Box(Modifier.requiredSize(160.dp, 128.dp).testTag("viewport")) { content() }
+        }
+    }
+
+    @Composable
+    private fun Tile(
+        key: Long,
+        modifier: Modifier = Modifier,
+    ) {
+        Box(modifier.fillMaxSize().testTag("tile-$key"))
+    }
+
+    private fun assertTile(
+        key: Long,
+        x: Int = 0,
+        y: Int = 0,
+    ) {
+        val viewport = compose.onNodeWithTag("viewport").fetchSemanticsNode()
+        val tile = compose.onNodeWithTag("tile-$key", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+        assertEquals("tile $key", IntOffset(x, y), (tile.positionInRoot - viewport.positionInRoot).round())
+    }
+}

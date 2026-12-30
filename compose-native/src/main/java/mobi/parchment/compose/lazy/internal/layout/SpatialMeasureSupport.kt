@@ -22,6 +22,7 @@ import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
 import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
 import mobi.parchment.compose.lazy.internal.core.MeasuredTilePlacement
+import mobi.parchment.compose.lazy.internal.core.PackedTileLimit
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
@@ -154,7 +155,8 @@ internal class SpatialMeasureFrame(
         val width = indexEngine.itemCrossSize(focusIndex)
         val height = indexEngine.itemMainSize(focusIndex)
         val left = indexEngine.itemCrossStart(focusIndex)
-        val top = (indexEngine.itemStart(focusIndex) - queryOffset).toInt()
+        val delta = indexEngine.itemStart(focusIndex) - queryOffset
+        val top = delta.boundedTileEdge(height, viewportSize.height)
         val measured = LayoutPlacementCore.measureItemSafely(this, focusIndex, Constraints.fixed(width, height))
         val primary = measured.primary
         if (primary != null) {
@@ -336,6 +338,7 @@ internal fun buildSpatialEngine(
             lanes,
             config.horizontalSpacingPx,
             config.verticalSpacingPx,
+            PackedTileLimit,
         )
     } else {
         SpatialIndexEngine.justified(
@@ -343,5 +346,6 @@ internal fun buildSpatialEngine(
             breadth,
             config.minLaneOrTargetRowPx,
             config.horizontalSpacingPx,
+            PackedTileLimit,
         )
     }

@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import mobi.parchment.compose.lazy.internal.core.CarouselPageSource
 import mobi.parchment.compose.lazy.internal.core.PendingScrollTarget
 import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
 import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
@@ -71,19 +72,24 @@ public class ParchmentState(
             candidateOverscanState = value
         }
 
-    internal val scrollEngine: SpatialScrollEngine = SpatialScrollEngine()
+    internal val scrollEngine: SpatialScrollEngine = SpatialScrollEngine(this)
     internal val pinnedItems: LazyLayoutPinnedItemList = LazyLayoutPinnedItemList()
     internal val focusMemory: ParchmentFocusMemory = ParchmentFocusMemory()
     internal var suppressOffscreenPinned: Boolean = false
     internal var hasFocusedDescendant: Boolean by mutableStateOf(false)
     internal var keyInteractionEpoch: Int by mutableIntStateOf(0)
     internal var anchor: ParchmentAnchor? = null
+    internal var carouselAnchorStep: Int = 0
+        private set
     internal var totalItemsCount: Int by mutableIntStateOf(0)
     internal var scrollCommandGeneration: Int by mutableIntStateOf(0)
     internal var programmaticJumpGeneration: Int = 0
 
     // A signed offset can leave the previous row visible, so the first visible index is ambiguous.
     internal var pendingJumpIndex: Int = -1
+        private set
+
+    internal var pendingJumpScrollOffset: Int = 0
         private set
 
     internal var targetResolver: ScrollTargetResolver? = null
@@ -169,39 +175,24 @@ public class ParchmentState(
         scrollOffset: Int = 0,
     ): Unit = requestScroll(index, scrollOffset, animate = true)
 
-    private suspend fun requestScroll(
+    internal fun applyScrollRequest(
         index: Int,
         scrollOffset: Int,
+        target: Long?,
         animate: Boolean,
     ) {
-        require(index >= 0) { "Target index must be nonnegative." }
-        scrollCommandGeneration++
-        val caller = currentCoroutineContext()[Job]
-        scroll {
-            val resolver = targetResolver?.takeIf { it.itemCount > 0 && it.viewportExtent > 0 }
-            val target = resolver?.scrollOffsetForItem(index, scrollOffset)
-            pendingRestore = null
-            pendingJumpIndex = if (target != null && !animate) index else -1
-            if (target == null) {
-                anchor = null
-                pendingTarget = PendingScrollTarget(index, scrollOffset)
-                firstVisibleItemIndex = index
-                firstVisibleItemScrollOffset = scrollOffset
-                return@scroll
-            }
-            pendingTarget = null
-            if (animate) {
-                scrollEngine.animationOwner = caller
-                try {
-                    animateToTarget(this@ParchmentState, target, resolver.viewportExtent) {
-                        targetResolver?.scrollOffsetForItem(index, scrollOffset)
-                    }
-                } finally {
-                    scrollEngine.animationOwner = null
-                }
-            } else {
-                scrollEngine.jumpTo(target)
-            }
+        pendingRestore = null
+        pendingJumpIndex = -1
+        pendingTarget = null
+        if (target == null) {
+            anchor = null
+            pendingTarget = PendingScrollTarget(index, scrollOffset)
+            firstVisibleItemIndex = index
+            firstVisibleItemScrollOffset = scrollOffset
+        } else if (!animate) {
+            pendingJumpIndex = index
+            pendingJumpScrollOffset = scrollOffset
+            scrollEngine.jumpTo(target)
         }
     }
 
@@ -241,8 +232,13 @@ public class ParchmentState(
         }
     }
 
-    internal fun prepareForMeasure() {
+    internal fun prepareForMeasure(reapplyJump: Boolean = false) {
         scrollEngine.viewportAvailable = true
+        if (reapplyJump && pendingJumpIndex >= 0) {
+            pendingTarget = PendingScrollTarget(pendingJumpIndex, pendingJumpScrollOffset)
+            pendingJumpIndex = -1
+            anchor = null
+        }
         val restore = pendingRestore ?: return
         scrollEngine.restoreSavedOffset(restore.pixels)
         anchor = restore.anchor
@@ -263,6 +259,7 @@ public class ParchmentState(
         firstVisibleItemIndex = firstIndex
         firstVisibleItemScrollOffset = firstOffset
         anchor = nextAnchor
+        carouselAnchorStep = (targetResolver as? CarouselPageSource)?.carouselStep ?: 0
     }
 
     public companion object {
@@ -273,6 +270,7 @@ public class ParchmentState(
         private const val KEY_ANCHOR_ID = "anchor_id"
         private const val KEY_ANCHOR_POSITION = "anchor_position"
         private const val KEY_ANCHOR_EDGE = "anchor_edge"
+        private const val KEY_CAROUSEL_STEP = "carousel_step"
 
         /** Saveable `Bundle` [Saver] preserving 64-bit scroll offset and stable-ID reading anchor. */
         public val Saver: Saver<ParchmentState, Bundle> =
@@ -280,8 +278,10 @@ public class ParchmentState(
                 override fun SaverScope.save(value: ParchmentState): Bundle {
                     val bundle = Bundle()
                     val restore = value.pendingRestore
-                    val target = value.pendingTarget
-                    val savedAnchor = restore?.anchor ?: value.anchor
+                    val jump = value.pendingJumpIndex
+                    val target =
+                        if (jump >= 0) PendingScrollTarget(jump, value.pendingJumpScrollOffset) else value.pendingTarget
+                    val savedAnchor = if (jump >= 0) null else restore?.anchor ?: value.anchor
                     val pixels = if (target != null && savedAnchor == null) 0L else value.scrollOffsetPixels
                     val index = restore?.firstIndex ?: target?.index ?: value.firstVisibleItemIndex
                     val offset = restore?.firstOffset ?: target?.scrollOffset ?: value.firstVisibleItemScrollOffset
@@ -293,6 +293,7 @@ public class ParchmentState(
                         bundle.putLong(KEY_ANCHOR_ID, savedAnchor.itemId)
                         bundle.putInt(KEY_ANCHOR_POSITION, savedAnchor.position)
                         bundle.putInt(KEY_ANCHOR_EDGE, savedAnchor.edgeFromPadding)
+                        if (value.carouselAnchorStep > 0) bundle.putInt(KEY_CAROUSEL_STEP, value.carouselAnchorStep)
                     }
                     return bundle
                 }
@@ -311,6 +312,7 @@ public class ParchmentState(
                                 position = value.getInt(KEY_ANCHOR_POSITION).coerceAtLeast(0),
                                 edgeFromPadding = value.getInt(KEY_ANCHOR_EDGE),
                             )
+                        state.carouselAnchorStep = value.getInt(KEY_CAROUSEL_STEP)
                         state.pendingTarget = null
                     }
                     if (state.anchor != null || state.scrollOffsetPixels > 0L) {
@@ -326,6 +328,43 @@ public class ParchmentState(
                 }
             }
     }
+}
+
+private suspend fun ParchmentState.requestScroll(
+    index: Int,
+    scrollOffset: Int,
+    animate: Boolean,
+) {
+    require(index >= 0) { "Target index must be nonnegative." }
+    scrollCommandGeneration++
+    val caller = currentCoroutineContext()[Job]
+    scroll {
+        val resolver = if (animate) refreshedResolver() else targetResolver
+        val available = resolver?.takeIf { it.itemCount > 0 && it.viewportExtent > 0 }
+        val stale = !animate && available?.needsRemeasure == true
+        val target = available?.takeUnless { stale }?.scrollOffsetForItem(index, scrollOffset)
+        applyScrollRequest(index, scrollOffset, target, animate)
+        if (stale) scrollEngine.host?.forceRemeasure()
+        if (animate && target != null) {
+            scrollEngine.animationOwner = caller
+            try {
+                animateToTarget(this@requestScroll, target, available.viewportExtent) {
+                    targetResolver?.scrollOffsetForItem(index, scrollOffset)
+                }
+            } finally {
+                scrollEngine.animationOwner = null
+            }
+        }
+    }
+}
+
+internal fun ParchmentState.refreshedResolver(): ScrollTargetResolver? {
+    val resolver = targetResolver
+    if (resolver?.needsRemeasure != true) return resolver
+    if (resolver.viewportExtent > 0 && resolver.itemCount > 0) {
+        scrollEngine.host?.forceRemeasure()
+    }
+    return targetResolver?.takeUnless { it.needsRemeasure }
 }
 
 /**

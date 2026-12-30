@@ -23,11 +23,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
@@ -45,6 +47,8 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.layout.RulerScope
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
@@ -89,6 +93,112 @@ import kotlin.coroutines.CoroutineContext
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 public class CardDeckAndCarouselHardeningTest {
+    @Test
+    public fun tapsThroughTheFannedReserveReachTheParentBeforeAndAfterUndo() {
+        verifyReserveTaps(fan = 2.5f, gapX = 342f, shape = null)
+    }
+
+    @Test
+    public fun tapsThroughTheMirroredRoundedReserveReachTheParentBeforeAndAfterUndo() {
+        verifyReserveTaps(fan = -2.5f, gapX = 18f, shape = RoundedCornerShape(20f))
+    }
+
+    private fun verifyReserveTaps(
+        fan: Float,
+        gapX: Float,
+        shape: RoundedCornerShape?,
+    ) {
+        val state = ParchmentCardDeckState()
+        val clicks = mutableListOf<Int>()
+        var parentClicks = 0
+        withComposeNativeHost(360, 360, content = {
+            Box(Modifier.fillMaxSize().clickable { parentClicks++ }) {
+                LazyParchmentCardDeck(
+                    modifier = Modifier.fillMaxSize(),
+                    state = state,
+                    visibleDepth = 3,
+                    offsetStep = with(LocalDensity.current) { 24.toDp() },
+                    fanRotationDeg = fan,
+                    cardShape = shape,
+                ) {
+                    items(4, key = { it.toLong() }) { index ->
+                        Box(Modifier.fillMaxSize().clickable { clicks += index })
+                    }
+                }
+            }
+        }) { host ->
+            // Only the transparent fourth card extends into this corner of the fan.
+            dispatchRobolectricTap(host.view, gapX, 338f)
+            assertEquals(emptyList<Int>(), clicks)
+            assertEquals(1, parentClicks)
+            assertEquals(0, state.topIndex)
+
+            state.beginInteraction()
+            state.updateDrag(180f, 0f, 360f, 360f)
+            host.stepFrames(2)
+            state.cancelActiveInteraction()
+            host.stepFrames(2)
+            dispatchRobolectricTap(host.view, gapX, 338f)
+            assertEquals(emptyList<Int>(), clicks)
+            assertEquals(2, parentClicks)
+
+            state.dismiss(ParchmentCardSwipeDirection.LEFT)
+            host.stepFrames(2)
+            dispatchRobolectricTap(host.view, 180f, 348f)
+            assertEquals("The fourth card now peeks out below the other two", 3, state.topIndex)
+            host.stepFrames(2)
+            dispatchRobolectricTap(host.view, 180f, 180f)
+            assertEquals(listOf(3), clicks)
+
+            assertTrue(state.undo())
+            host.stepFrames(2)
+            dispatchRobolectricTap(host.view, gapX, 338f)
+            assertEquals(listOf(3), clicks)
+            assertEquals(3, parentClicks)
+            assertEquals(0, state.topIndex)
+        }
+    }
+
+    @Test
+    public fun reserveStaysMeasuredAndRevealsOnEitherAxisWithoutRecomposingCards() {
+        val state = ParchmentCardDeckState()
+        var compositions = 0
+        var reserveSize = IntSize.Zero
+        val reservePlacements = mutableListOf<IntSize>()
+        withComposeNativeHost(360, 360, motionScaleFactor = 0f, content = {
+            LazyParchmentCardDeck(state = state, visibleDepth = 1) {
+                items(2) { index ->
+                    SideEffect { compositions++ }
+                    val modifier = Modifier.fillMaxSize()
+                    if (index == 1) {
+                        Box(modifier.onSizeChanged { reserveSize = it }.onPlaced { reservePlacements.add(it.size) })
+                    } else {
+                        Box(modifier)
+                    }
+                }
+            }
+        }) { host ->
+            assertEquals(IntSize(360, 360), reserveSize)
+            assertTrue(reservePlacements.isEmpty())
+            val beforeDrag = compositions
+            state.beginInteraction()
+            state.updateDrag(0f, -1f, 360f, 360f)
+            host.stepFrames(2)
+            assertEquals(IntSize(360, 360), reservePlacements.last())
+            reservePlacements.clear()
+            state.updateDrag(0f, 0f, 360f, 360f)
+            host.stepFrames(2)
+            assertTrue(state.isDragging)
+            assertTrue(reservePlacements.isEmpty())
+            state.updateDrag(180f, 0f, 360f, 360f)
+            host.stepFrames(2)
+            assertEquals(IntSize(360, 360), reservePlacements.last())
+            state.cancelActiveInteraction()
+            host.stepFrames(2)
+            assertEquals(beforeDrag, compositions)
+        }
+    }
+
     @Test
     public fun tappingPeekingBackgroundDeckCardsFocusesThemWithoutOverflowingOntoSiblingButton() {
         val deckState = ParchmentCardDeckState()

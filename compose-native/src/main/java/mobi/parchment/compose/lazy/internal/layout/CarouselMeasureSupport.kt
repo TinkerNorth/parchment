@@ -60,6 +60,7 @@ import mobi.parchment.compose.lazy.extractZIndexProvider
 import mobi.parchment.compose.lazy.internal.focus.parchmentItemFocusAndSemantics
 import mobi.parchment.engine.CarouselEngine
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 private const val HASH_MULTIPLIER = 31
 private const val INFO_STORE_PRUNE_THRESHOLD = 64
@@ -415,13 +416,39 @@ internal fun restoreCarouselScrollOffset(
             state.scrollEngine.setOffsetSilently(0L)
             state.anchor = null
         }
-        else -> {
-            val saved = state.anchor
-            val resolved = saved?.positionIn(provider)
-            if (saved != null && resolved != null && resolved >= 0) {
-                state.scrollEngine.setOffsetSilently(geometry.focalScroll(resolved) - saved.edgeFromPadding.toLong())
-            }
+        state.pendingJumpIndex >= 0 -> {
+            val bounded = state.pendingJumpIndex.coerceAtMost(provider.itemCount - 1)
+            state.scrollEngine.setOffsetSilently(geometry.focalScroll(bounded) + state.pendingJumpScrollOffset)
         }
+        else -> restoreCarouselAnchor(state, provider, geometry)
+    }
+}
+
+private fun restoreCarouselAnchor(
+    state: ParchmentState,
+    provider: ParchmentSnapshot,
+    geometry: CarouselEngine,
+) {
+    val saved = state.anchor ?: return
+    val resolved = saved.positionIn(provider) ?: return
+    val edge = geometry.reflowEdge(saved.edgeFromPadding, state.carouselAnchorStep)
+    state.scrollEngine.setOffsetSilently(geometry.focalScroll(resolved) - edge)
+}
+
+private fun CarouselEngine.reflowEdge(
+    edge: Int,
+    previousStep: Int,
+): Long {
+    val step = step()
+    if (step == previousStep || step <= 0) return edge.toLong()
+    val scaled =
+        if (previousStep > 0) (edge.toDouble() * step / previousStep).roundToLong() else edge.toLong()
+    return if (preset() == CarouselEngine.Preset.FULL_SCREEN) {
+        // Rounding must not hand focus to a neighbor or put a narrow viewport entirely in a gap.
+        val limit = minOf((step - 1) / 2, fullWidth() - 1).toLong()
+        scaled.coerceIn(-limit, limit)
+    } else {
+        scaled
     }
 }
 

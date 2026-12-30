@@ -22,6 +22,7 @@ final class JustifiedKernel extends SpatialKernel {
     private final double mTarget;
     private final int mGap;
     private final int mMaxItemsPerRow;
+    @Nullable private final TileExtentLimit mLimit;
 
     private int[] mRows = new int[INITIAL_CAPACITY];
     private int[] mRights = new int[INITIAL_CAPACITY];
@@ -41,11 +42,13 @@ final class JustifiedKernel extends SpatialKernel {
             @Nullable final SpatialIndexEngine.AspectRatioLookup lookup,
             final int width,
             final int target,
-            final int gap) {
+            final int gap,
+            @Nullable final TileExtentLimit limit) {
         super(lookup);
         if (width < 0 || target < 1 || gap < 0) {
             throw new IllegalArgumentException("Invalid justified row dimensions");
         }
+        mLimit = limit;
         mWidth = width;
         mTarget = target;
         mGap = gap;
@@ -413,18 +416,22 @@ final class JustifiedKernel extends SpatialKernel {
         }
         double sum = 0.0;
         int boundary = 0;
+        int widest = 0;
         for (int column = 0; column < size; column++) {
             final int position = mCount + column;
             sum += mLookaheadRatios[column];
             final int remaining = size - column - 1;
             final double share = underfilledTail ? sum * mTarget : sum * pixels / total;
+            final int previous = boundary;
             boundary =
-                    remaining == 0 ? pixels : roundedSize(share, boundary + 1, pixels - remaining);
+                    remaining == 0 ? pixels : roundedSize(share, previous + 1, pixels - remaining);
+            widest = Math.max(widest, boundary - previous);
             mRows[position] = mRowCount;
             mRights[position] = boundary + column * mGap;
         }
         mEnds[mRowCount] = end;
-        mBottoms[mRowCount] = rowTop(mRowCount) + roundedSize(height, 1, MAX_MEASURED_SIZE_PX);
+        final int limit = mLimit == null ? MAX_MEASURED_SIZE_PX : mLimit.maxExtentPx(widest);
+        mBottoms[mRowCount] = rowTop(mRowCount) + roundedSize(height, 1, limit);
         mMaxColumns[mRowCount] = Math.max(columnCount(), size);
         mRowHorizonEnds[mRowCount] =
                 mRowCount == 0 ? horizonEnd : Math.max(mRowHorizonEnds[mRowCount - 1], horizonEnd);

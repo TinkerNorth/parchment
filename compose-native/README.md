@@ -53,6 +53,13 @@ keeps temporary keys separate from real IDs.
 | `LazyParchmentCardDeck` | Stacked 3D deck (`ParchmentCardDeckScope`) | Lazily composes only the top `visibleDepth + 1` cards with 2D drag peels, spring settle/snap-back, multi-step undo, and peeking card tap-to-focus |
 | `ParchmentParallaxStage` + `ParchmentDepthBackdrop` | Vertical / Multi-layer | Two-plane (`ParchmentSceneList`) and multi-layer (`ParchmentParallaxLayerList` of `ParchmentParallaxLayer`) parallax stages with passive backgrounds and tabletop hinge splitting, plus zero-recomposition placement-phase `ParchmentDepthBackdrop` (`ParchmentDepthLayerList` of `ParchmentDepthLayer(speed, phaseWrapPx = 0f)`) |
 
+Compose packs both dimensions into a single `Constraints` value. Exceptionally
+long tiles keep their cross-axis size and fit the scroll axis before indexing.
+Masonry uses each lane’s width, justified grids use the widest tile in each row,
+and parallax measures each plane at its own width. If a pattern tile exceeds
+the limit, the group scales its shared edges along the scroll axis. Prefetch,
+focus, scrolling and `layoutInfo` use the resulting sizes.
+
 For parallax or a custom overlay, attach
 `Modifier.parchmentImageParallax(state, itemIndex, speed = 0.8f, maxTravelPx = 48f)`
 or draw-phase `Modifier.parchmentSlotDecoration(state, itemIndex, itemKey, decoration)`.
@@ -128,8 +135,15 @@ across two active layouts throws `IllegalStateException`), and persists both its
 - **Restoring a position.** A saved anchor survives initial empty pages, another
   save while loading, and a viewport temporarily consumed by padding. When data
   arrives, Parchment looks up the saved key before falling back to its index.
-  A new scroll request takes precedence, including a jump to the first item.
+  Turning off circular scrolling keeps the key and its signed edge within
+  finite scroll bounds. A live pager follows the keyed page across reorders.
   Clearing a populated collection resets its position.
+- **Scrolling after an edit.** Once the layout provider exposes new rows,
+  you can call `scrollToItem` before the next measurement. The new index and
+  signed pixel offset take precedence over the previous anchor, including
+  when jumping to the start. With empty data or no viewport, the latest
+  request waits for a usable layout. If the provider still exposes the old
+  nonempty collection, its bounds still apply.
 - **Deterministic programmatic reveals:** Use `scrollToItem(index, scrollOffset = 0)`,
   `animateScrollToItem(index, scrollOffset = 0)`, or
   `revealItem(key: Long, animate: Boolean = true): ParchmentScrollOutcome` which
@@ -140,12 +154,14 @@ across two active layouts throws `IllegalStateException`), and persists both its
   jumps, return an exact sum for the first `count` items from
   `getItemExtentPrefix(count, vertical)`, excluding spacing. For uniform
   rows, use `count.toLong() * rowHeightPx` to avoid integer overflow.
-  With exact prefixes, the engine stores only measured differences. Without
-  them it indexes runs of equal extents. Both paths avoid composing the
-  intermediate rows. [`ParchmentItemExtentProvider`](src/main/java/mobi/parchment/compose/lazy/ParchmentItemExtentProvider.kt)
+  With complete prefixes, a seek reads only logarithmically many sums.
+  If a requested sum is unavailable, the engine indexes per-item estimates
+  once for the current surface. Both paths retain measured sizes by key and
+  avoid composing intermediate rows. [`ParchmentItemExtentProvider`](src/main/java/mobi/parchment/compose/lazy/ParchmentItemExtentProvider.kt)
   takes no viewport argument. When migrating from the View interface
   `ItemExtentProvider`, move the density conversion into composition. Change
-  the provider or increment `getItemExtentGeneration` when estimates change.
+  the provider or increment `getItemExtentGeneration` when the estimate at
+  an existing position changes, including after a data edit.
 - **Critically-damped snap fling and tap-to-focus:** Configure snapping on any
   list, shelf, grid, pattern, or pager with
   `rememberParchmentSnapFlingBehavior(state, alignment = SnapAlignment(0.5, 0.5), maxCellsPerFling = 0, magneticPolicy = null)`
@@ -233,6 +249,10 @@ cards into view so they remain composed and ready before crossing the edge.
 
 Use `rememberParchmentCardDeckState(initialTopIndex = 0)` with
 `LazyParchmentCardDeck`. It composes up to `visibleDepth + 1` cards.
+The extra card stays composed and measured at rest. The deck places it
+only while a swipe or spring has nonzero progress, so a tap in a gap
+between visible cards can reach the parent. Placement callbacks on that
+card first run when it appears.
 
 - **Defaults:** `visibleDepth = 3`, `scaleStep = 0.05f`, `offsetStep = 18.dp`,
   `fanRotationDeg = 2.5f`, `dismissThresholdFraction = 0.38f`, and
@@ -266,7 +286,12 @@ Use `rememberParchmentCardDeckState(initialTopIndex = 0)` with
 `CENTERED_HERO`, `UNCONTAINED`, and `FULL_SCREEN`) with
 `preferredCardWidth: Dp = 180.dp`, `spacing: Dp = 0.dp`,
 `cornerRadius: Dp = 0.dp`, and `focalSnap: Boolean = false`. Enable
-`focalSnap` to settle flings at reachable focal offsets.
+`focalSnap` to settle flings at reachable focal offsets. Give cards stable
+keys to retain the reading position across reorders. On resize and restore,
+the signed distance from the saved card’s focal point scales with the card
+width plus spacing. Explicit scroll offsets remain in pixels. If a circular
+preview appears at both edges, the larger visible copy owns the card.
+Directional focus searches can select the other edge.
 
 - **`ParchmentCarouselOptions`:** Configures `orientation: Orientation = Orientation.Horizontal`
   (`Horizontal` or `Vertical`), `circular: Boolean = false`,
@@ -287,7 +312,12 @@ Use `rememberParchmentCardDeckState(initialTopIndex = 0)` with
   `WORM`, `EXPANDING_PILL` (default), `SCROLLING_DOTS` (`maxVisibleDots` in
   `5..9`, default `7`), and `SEGMENTED_BAR` (story bars driven by
   `autoPlayProgress: () -> Float`), configured via `ParchmentIndicatorColors`
-  and `ParchmentIndicatorDimensions`.
+  and `ParchmentIndicatorDimensions`. Unbounded indicators stop growing at
+  Compose’s measurement limit. The final interval of an uncontained
+  carousel can be shorter than one card. Its midpoint advances the indicator
+  and the spoken page number. The page count includes all items. The canvas
+  clip limits drawing of dots, pills and bars. For a fixed window that follows
+  the current page on large collections, use `SCROLLING_DOTS`.
 - **`rememberParchmentAutoPlayController`:** Creates a
   `ParchmentAutoPlayController` (`intervalMillis = 4_000L`, `enabled = true`,
   `loopMode = ParchmentAutoPlayLoopMode.WRAP` — `WRAP`, `PING_PONG`, or `STOP` —
@@ -438,7 +468,9 @@ internal fun Chapters() {
   `MAINTAIN_VIEWPORT_ANCHOR`, or `NONE`) and `onPrepend: ((ParchmentPrependEvent) -> Unit)?`
   (`prependedCount`, `firstNewItemIndex`, `anchorKey`) on `LazyParchmentList`,
   `LazyParchmentShelf`, `LazyParchmentGrid`, `LazyParchmentMasonryGrid`,
-  `LazyParchmentJustifiedGrid` and both pattern orientations.
+  `LazyParchmentJustifiedGrid` and both pattern orientations. The policy
+  also applies when a prepend coincides with a change to the viewport width,
+  the size provider or its generation.
 - **Autoplay video and media focus:** Coordinate single-item feed playback with
   `ParchmentPlaybackFocusState` /
   `rememberParchmentPlaybackFocusState(state, config = ParchmentPlaybackFocusConfig.Default, isPlayable = { _, _ -> true })`

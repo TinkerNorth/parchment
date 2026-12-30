@@ -17,6 +17,7 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
@@ -41,6 +42,7 @@ internal class SpatialGridController(
     private var surfaceCache: SpatialSurfaceCache? = null
     private var pendingSilentShift: Long = 0L
     private var resetPrefetch: Boolean = false
+    private var prefetchViewport: IntSize = IntSize.Zero
     private var lastPaddingTotalPx: Int = 0
     private var lastMeasureCommandGeneration: Int = 0
     private var extraFocusStart: Int = -1
@@ -92,6 +94,7 @@ internal class SpatialGridController(
                 (!prevConfig.matchesLayout(nextConfig) || !prevFlags.matchesLayout(nextFlags))
         if (changed) {
             layoutConfigVersion++
+            prefetchViewport = IntSize.Zero
         }
     }
 
@@ -241,7 +244,8 @@ internal class SpatialGridController(
                     )
                 cached.engine
             } else {
-                resolveResult = ExtentResolveResult(ExtentReuseMode.REBUILT)
+                val previous = cached?.boundary ?: PrependAnchorCore.EMPTY_BOUNDARY
+                resolveResult = previous.afterRebuild(provider, state.anchor)
                 resetPrefetch = cached != null
                 val ratios = SpatialRatioCache(currentConfig.aspectRatios)
                 val created = buildSpatialEngine(currentConfig, breadth, ratios)
@@ -273,20 +277,9 @@ internal class SpatialGridController(
             val mode = if (firstChanged < limit) ExtentReuseMode.REBUILT else ExtentReuseMode.APPENDED
             return ExtentResolveResult(mode)
         }
-        val packed = PrependAnchorCore.detectPrependPacked(provider, cached.boundary, state.anchor)
         cached.ratios.clear()
         cached.engine.invalidateFrom(0)
-        return if (packed >= 0L) {
-            ExtentResolveResult(
-                mode = ExtentReuseMode.PREPENDED,
-                prependedCount = PrependAnchorCore.unpackDelta(packed),
-                oldFirstId = PrependAnchorCore.unpackAnchorFirstId(packed, cached.boundary),
-                hasOldFirstId = true,
-                insertIndex = PrependAnchorCore.unpackInsertIndex(packed),
-            )
-        } else {
-            ExtentResolveResult(ExtentReuseMode.REBUILT)
-        }
+        return cached.boundary.afterRebuild(provider, state.anchor)
     }
 
     private fun LazyLayoutMeasureScope.placeSpatialTiles(
@@ -318,7 +311,9 @@ internal class SpatialGridController(
         animator.frame.prepare(animator, shift)
         recordSpatialState(state, frame, firstPos, firstTop, frame.infos)
 
-        if (resetPrefetch) prefetcher.cancelAll()
+        val restartPrefetch = resetPrefetch || prefetchViewport != frame.viewportSize
+        prefetchViewport = frame.viewportSize
+        if (restartPrefetch) prefetcher.cancelAll()
         if (!flags.isInspection && firstPos >= 0) {
             val window =
                 PrefetchWindow(
@@ -326,7 +321,7 @@ internal class SpatialGridController(
                     firstVisible = firstPos,
                     lastVisible = lastPos,
                     itemCount = frame.provider.itemCount,
-                    initialBind = isInitialBind || resetPrefetch,
+                    initialBind = isInitialBind || restartPrefetch,
                 )
             prefetcher.update(window, state.prefetchConfig) { pos ->
                 indexEngine.tileConstraints(pos, frame.provider.itemCount)

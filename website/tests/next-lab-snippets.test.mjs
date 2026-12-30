@@ -7,8 +7,10 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import MarkdownIt from "markdown-it";
-import { LAB_SECTIONS } from "../src/lib/lab.mjs";
+import { source as gitSource } from "../src/lib/git-source.mjs";
 import { workingTreeDocs } from "../src/lib/guides.mjs";
+import { LAB_SECTIONS } from "../src/lib/lab.mjs";
+import { nextRef } from "../src/lib/paths.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const astroPath = join(root, "website/src/components/NextMotionLabs.astro");
@@ -371,29 +373,33 @@ describe("Next lab examples and their Android sources", () => {
         );
     });
 
-    test("millionComposeCode passes extentProvider to LazyParchmentList backed by ListExtentSurface", () => {
-        const providerKt = readRepo(
-            "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentItemExtentProvider.kt",
-        );
-        const extentKt = readRepo(
-            "compose-native/src/main/java/mobi/parchment/compose/lazy/internal/core/ListExtentSurface.kt",
-        );
+    test("The million-row survey matches the pinned and current extent provider contracts", () => {
+        const lazy = "compose-native/src/main/java/mobi/parchment/compose/lazy/";
+        const provider = lazy + "ParchmentItemExtentProvider.kt";
+        const pinned = gitSource(nextRef, provider);
+        const current = readRepo(provider);
         const code = snippets.millionComposeCode;
         assert.match(code, /object\s*:\s*ParchmentItemExtentProvider\b/);
         for (const method of ["getItemExtent", "getItemExtentPrefix"]) {
-            const signature = new RegExp("fun " + method + "\\(([^)]*)\\)");
-            const parameters = (source) =>
-                source.match(signature)?.[1].replace(/\s/g, "").replace(/,$/, "");
-            const expected = parameters(providerKt);
+            const declaration = new RegExp("fun " + method + "\\([^)]*\\)\\s*:\\s*\\w+");
+            const signature = (source) =>
+                source.match(declaration)?.[0].replace(/\s/g, "").replace(",)", ")");
+            const expected = signature(pinned);
             assert.ok(expected, method);
-            assert.equal(parameters(code), expected, method);
+            assert.equal(signature(code), expected, method);
+            assert.equal(signature(current), expected, method);
         }
-        assert.match(code, /count\.toLong\(\)\s*\*\s*rowHeightPx/);
-        assert.match(extentKt, /getItemExtentPrefix\(/);
-        assert.match(
-            snippets.millionComposeCode,
-            /LazyParchmentList\([^)]*extentProvider\s*=\s*extentProvider/,
-        );
+        assert.match(code, /getItemExtent\([^)]*\): Int = rowHeightPx/);
+        assert.match(code, /getItemExtentPrefix\([^)]*\): Long = count\.toLong\(\) \* rowHeightPx/);
+        assert.match(code, /LazyParchmentList\([^)]*extentProvider\s*=\s*extentProvider/);
+        assert.match(code, /items\(count\s*=\s*1_000_000\b/);
+
+        const core = lazy + "internal/core/";
+        const surface = readRepo(core + "ListExtentSurface.kt");
+        const estimates = readRepo(core + "PositionEstimates.kt");
+        assert.match(surface, /PositionEstimates\(provider,\s*vertical,/);
+        assert.match(estimates, /provider\.getItemExtentPrefix\(position,\s*vertical\)/);
+        assert.match(estimates, /provider\.getItemExtent\(index,\s*vertical\)/);
     });
 
     test("depthViewsCode implements full ItemMotionPolicy and passes overscanPx", () => {

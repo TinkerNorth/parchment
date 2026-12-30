@@ -190,7 +190,9 @@ internal class PlacementContext(
         preferredForward: Boolean?,
     ): Int {
         val period = controller.circularPeriod
-        return if (period > 0L) {
+        val viewportMain = if (vertical) viewportSize.height else viewportSize.width
+        if (period <= 0L) return delta.boundedTileEdge(tileMain, viewportMain)
+        val edge =
             controller.activeWrapTracker.resolvePinnedMainCoord(
                 period,
                 delta,
@@ -198,9 +200,7 @@ internal class PlacementContext(
                 queryExtentPx(),
                 preferredForward,
             )
-        } else {
-            delta.toInt()
-        }
+        return edge.toLong().boundedTileEdge(tileMain, viewportMain)
     }
 
     private fun appendEdgeExtras(
@@ -263,18 +263,7 @@ internal fun classifyPatternMutation(
     if (PrependAnchorCore.detectAppendFooterCount(provider, boundary, anchor) >= 0) {
         return ExtentResolveResult(ExtentReuseMode.APPENDED)
     }
-    val packed = PrependAnchorCore.detectPrependPacked(provider, boundary, anchor)
-    return if (packed >= 0L) {
-        ExtentResolveResult(
-            mode = ExtentReuseMode.PREPENDED,
-            prependedCount = PrependAnchorCore.unpackDelta(packed),
-            oldFirstId = PrependAnchorCore.unpackAnchorFirstId(packed, boundary),
-            hasOldFirstId = true,
-            insertIndex = PrependAnchorCore.unpackInsertIndex(packed),
-        )
-    } else {
-        ExtentResolveResult(ExtentReuseMode.REBUILT)
-    }
+    return boundary.afterRebuild(provider, anchor)
 }
 
 internal fun restorePatternOffset(
@@ -393,8 +382,9 @@ internal fun queryCircularPatternTiles(
     if (!valid) return emptyList()
     val wrapped = CircularVirtualSpace.wrapCircularPosition(queryOffset, period)
     val primary = queryPatternVisibleTiles(window, wrapped, queryExtent)
-    val overflow = (wrapped + queryExtent.toLong() - period).toInt()
-    val seamTiles = if (overflow > 0) queryPatternVisibleTiles(window, 0L, overflow) else emptyList()
+    // The seam can be more than Int.MAX_VALUE pixels away. Only narrow a viewport-sized distance.
+    val seamShift = minOf(period - wrapped, queryExtent.toLong()).toInt()
+    val seamTiles = queryPatternVisibleTiles(window, 0L, queryExtent - seamShift)
     return if (seamTiles.isEmpty()) {
         primary
     } else {
@@ -404,7 +394,6 @@ internal fun queryCircularPatternTiles(
             seen.add(tile.position)
             merged.add(tile)
         }
-        val seamShift = (period - wrapped).toInt()
         for (tile in seamTiles) {
             if (seen.add(tile.position)) {
                 val shifted =

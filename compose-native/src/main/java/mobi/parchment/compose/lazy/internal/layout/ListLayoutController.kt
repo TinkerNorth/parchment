@@ -58,6 +58,9 @@ internal class ListLayoutController(
     val currentProvider: ListItemProvider
         get() = providerState.value
 
+    override val needsRemeasure: Boolean
+        get() = super.needsRemeasure || extentCache.generationChanged()
+
     override val activeItemProvider: LazyLayoutItemProvider
         get() = currentProvider
 
@@ -98,7 +101,7 @@ internal class ListLayoutController(
 
     override fun estimatedItemExtent(index: Int): Int? {
         val surface = extentCache.current ?: return null
-        return if (index in 0 until surface.itemCount) surface.extentOf(index) else null
+        return if (index in 0 until surface.itemCount) readWithCurrentBounds(surface) { extentOf(index) } else null
     }
 
     fun sync(
@@ -111,7 +114,6 @@ internal class ListLayoutController(
         val prevClip = clipToPadding
         val prevInspection = isInspection
         if (prevConfig?.circular != nextConfig.circular) {
-            circularInitialized = false
             wrapTracker.clear()
         }
         config = nextConfig
@@ -138,17 +140,17 @@ internal class ListLayoutController(
             0L
         } else {
             val bounded = index.coerceIn(0, current.itemCount - 1)
+            val target = readWithCurrentBounds(current) { startOf(bounded) } + edgeFromPadding.toLong()
             if (currentConfig.circular && current.itemCount > 1) {
                 val period = currentConfig.circularPeriod(current)
-                val targetInPeriod = current.startOf(bounded) + edgeFromPadding.toLong()
                 CircularVirtualSpace.nearestCircularOffset(
                     state.scrollEngine.offset,
                     period,
-                    targetInPeriod,
+                    target,
                     state.scrollEngine.maximum,
                 )
             } else {
-                (current.startOf(bounded) + edgeFromPadding.toLong()).coerceIn(0L, state.scrollEngine.maximum)
+                target.coerceIn(0L, state.scrollEngine.maximum)
             }
         }
     }
@@ -253,15 +255,16 @@ internal class ListLayoutController(
             pendingSilentShift = if (preserveOffset) 0L else state.scrollEngine.offset - before
             pendingAnchorPos = -1
         } else {
-            circularInitialized = false
             val restoreContext =
                 ListOffsetRestoreContext(
-                    resolveResult = resolved,
+                    resolveResult = resolved.forFiniteLayout(circularInitialized),
                     previousOffset = previousOffset,
                     previousAnchor = previousAnchor,
                     wasNearTail = wasNearTail,
+                    contentViewport = contentViewport,
                     prependOptions = currentConfig.prependOptions,
                 )
+            circularInitialized = false
             restoreListOffset(state, provider, surface, restoreContext)
             pendingSilentShift = restoreContext.silentShift
             pendingAnchorPos = restoreContext.anchorPosition
@@ -322,6 +325,26 @@ internal class ListLayoutController(
     }
 }
 
+/** A seek or snap can discover a missing prefix between measure passes. */
+private inline fun <T> ListLayoutController.readWithCurrentBounds(
+    surface: ListExtentSurface,
+    read: ListExtentSurface.() -> T,
+): T {
+    val wasPrefix = surface.usesPrefix
+    val value = surface.read()
+    if (wasPrefix && !surface.usesPrefix) {
+        val maximum =
+            if (isCircular) {
+                CircularVirtualSpace.circularVirtualMaxScroll(surface.startOf(surface.itemCount))
+            } else {
+                val info = scrollHostState.layoutInfo
+                surface.totalContentExtent() + info.beforeContentPadding + info.afterContentPadding - viewportExtent
+            }
+        scrollHostState.scrollEngine.updateBounds(maximum)
+    }
+    return value
+}
+
 private class ListTailHistory {
     private var previousCount: Int = 0
     private var previousContentViewport: Int = 0
@@ -366,6 +389,8 @@ private class ListExtentCache {
     private var vertical: Boolean = true
     private var boundary: SnapshotBoundaryMeta = PrependAnchorCore.EMPTY_BOUNDARY
 
+    fun generationChanged(): Boolean = generation != (providerRef?.getItemExtentGeneration(vertical) ?: 0L)
+
     fun clear() {
         current = null
         providerRef = null
@@ -381,12 +406,16 @@ private class ListExtentCache {
         val isVertical = config.orientation == Orientation.Vertical
         val nextGen = config.extentProvider?.getItemExtentGeneration(isVertical) ?: 0L
         val existing = current
-        if (existing != null && matchesMeta(existing, config, nextGen, breadth, isVertical)) {
-            val resolved = resolveAgainstExisting(existing, config, provider, breadth, anchor)
-            if (resolved != null) return resolved
-        }
+        val result =
+            if (existing != null && matchesMeta(existing, config, nextGen, breadth, isVertical)) {
+                val resolved = resolveAgainstExisting(existing, config, provider, breadth, anchor)
+                if (resolved != null) return resolved
+                ExtentResolveResult(ExtentReuseMode.REBUILT)
+            } else {
+                boundary.afterRebuild(provider, anchor)
+            }
         rebuild(config, provider, nextGen, breadth, isVertical)
-        return ExtentResolveResult(ExtentReuseMode.REBUILT)
+        return result
     }
 
     private fun resolveAgainstExisting(
@@ -401,11 +430,17 @@ private class ListExtentCache {
         val appendedCount = provider.itemCount - boundary.count
         val canAppend = footerCount >= 0 && existing.canInsertItemsBeforeTail(footerCount, appendedCount)
         return when {
-            unchanged -> ExtentResolveResult(ExtentReuseMode.UNCHANGED)
+            unchanged -> {
+                boundary = boundary.refreshed(provider)
+                val changed = existing.keys?.update(provider.snapshot) == true
+                ExtentResolveResult(if (changed) ExtentReuseMode.REBUILT else ExtentReuseMode.UNCHANGED)
+            }
             canAppend -> {
                 existing.insertItemsBeforeTail(footerCount, appendedCount)
+                val insertedAt = boundary.count - footerCount
+                val changed = existing.keys?.update(provider.snapshot, insertedAt, appendedCount) == true
                 boundary = PrependAnchorCore.capture(provider)
-                ExtentResolveResult(ExtentReuseMode.APPENDED)
+                ExtentResolveResult(if (changed) ExtentReuseMode.REBUILT else ExtentReuseMode.APPENDED)
             }
             else -> resolvePrependAgainstExisting(existing, config, provider, breadth, anchor)
         }
@@ -425,6 +460,7 @@ private class ListExtentCache {
         val oldFirstId = PrependAnchorCore.unpackAnchorFirstId(packed, boundary)
         val replaceLeading = PrependAnchorCore.replacesLeadingSeparator(packed)
         if (trySpliceInsert(existing, provider, insertIndex, prependedCount, replaceLeading)) {
+            existing.keys?.update(provider.snapshot, insertIndex, prependedCount, replaceLeading)
             boundary = PrependAnchorCore.capture(provider)
         } else {
             val isVertical = config.orientation == Orientation.Vertical
@@ -453,6 +489,7 @@ private class ListExtentCache {
                 spacingPx = config.spacingPx,
                 provider = config.extentProvider,
                 vertical = isVertical,
+                snapshot = provider.snapshot,
             )
         providerRef = config.extentProvider
         generation = nextGen

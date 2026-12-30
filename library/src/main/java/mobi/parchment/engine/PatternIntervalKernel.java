@@ -3,6 +3,7 @@
 
 package mobi.parchment.engine;
 
+import androidx.annotation.Nullable;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Comparator;
@@ -43,12 +44,13 @@ class PatternIntervalKernel {
             final boolean vertical,
             final int breadth,
             final int spacing,
-            final float ratio) {
+            final float ratio,
+            @Nullable final TileExtentLimit limit) {
         this(
                 breadth,
                 spacing,
                 ratio,
-                measureTiles(group, vertical, breadth, spacing, ratio),
+                measureTiles(group, vertical, breadth, spacing, ratio, limit),
                 false);
     }
 
@@ -245,7 +247,8 @@ class PatternIntervalKernel {
             final boolean vertical,
             final int breadth,
             final int spacing,
-            final float ratio) {
+            final float ratio,
+            @Nullable final TileExtentLimit limit) {
         final int count = group.itemCount();
         final MeasuredTile[] tiles = new MeasuredTile[count];
         int minimumLeft = vertical ? Integer.MAX_VALUE : 0;
@@ -285,7 +288,52 @@ class PatternIntervalKernel {
                             occupiedWidth,
                             occupiedHeight);
         }
+        if (limit != null) {
+            fitMainAxis(tiles, vertical, spacing, limit);
+        }
         return tiles;
+    }
+
+    private static void fitMainAxis(
+            final MeasuredTile[] tiles,
+            final boolean vertical,
+            final int spacing,
+            final TileExtentLimit limit) {
+        // Scale shared grid edges, including one trailing gap in each pitch. Scaling spans
+        // independently would separate adjacent tiles or move overlaps across group boundaries.
+        long numerator = 1L;
+        long denominator = 1L;
+        for (final MeasuredTile tile : tiles) {
+            final int breadth = vertical ? tile.mWidth : tile.mHeight;
+            final long allowed = (long) limit.maxExtentPx(breadth) + spacing;
+            final long requested = (long) tile.mEnd - tile.mStart + spacing;
+            if (allowed * denominator < requested * numerator) {
+                numerator = allowed;
+                denominator = requested;
+            }
+        }
+        if (numerator == denominator) {
+            return;
+        }
+        int occupied = 0;
+        for (final MeasuredTile tile : tiles) {
+            final int start = (int) (tile.mStart * numerator / denominator);
+            final long next = (tile.mEnd + (long) spacing) * numerator / denominator;
+            final int end = Math.max(start + ONE_PIXEL, (int) (next - spacing));
+            final int extent = end - start;
+            occupied = Math.max(occupied, end);
+            tiles[tile.mIndex] =
+                    new MeasuredTile(
+                            tile.mIndex,
+                            start,
+                            end,
+                            vertical ? tile.mLeft : start,
+                            vertical ? start : tile.mTop,
+                            vertical ? tile.mWidth : extent,
+                            vertical ? extent : tile.mHeight,
+                            vertical ? tile.mOccupiedWidth : occupied,
+                            vertical ? occupied : tile.mOccupiedHeight);
+        }
     }
 
     private static int[] trim(final int[] values, final int length) {

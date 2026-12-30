@@ -35,6 +35,8 @@ import mobi.parchment.compose.lazy.ParchmentPatternScope
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.PatternItemProvider
+import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
+import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
 import mobi.parchment.compose.lazy.internal.core.ParchmentPrefetcher
 import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
@@ -67,6 +69,13 @@ internal abstract class BaseParchmentLayoutController(
     protected val wrapTracker: CircularFocusWrapTracker = CircularFocusWrapTracker()
     protected var measuredViewportExtent: Int by mutableIntStateOf(0)
     internal var layoutConfigVersion: Int by mutableIntStateOf(0)
+    private var measuredVersion = 0
+    private var measuredProvider: ParchmentSnapshot? = null
+    private var measuredSize = IntSize.Zero
+    private var providerChanged = false
+
+    override val needsRemeasure: Boolean
+        get() = measuredVersion != layoutConfigVersion || measuredProvider !== activeSnapshot
 
     abstract val activeItemProvider: LazyLayoutItemProvider
 
@@ -94,6 +103,7 @@ internal abstract class BaseParchmentLayoutController(
     override fun indexForKey(key: Any): Int = activeItemProvider.getIndex(key)
 
     open fun dispose() {
+        measuredProvider = null
         prefetcher.cancelAll()
         animator.releaseAll()
     }
@@ -106,9 +116,15 @@ internal abstract class BaseParchmentLayoutController(
         state.scrollEngine.host != null && position in 0 until itemCount && measuredViewportExtent > 0
 
     override fun scrollToIndex(position: Int): Boolean {
-        val target = if (canScrollToIndex(position)) scrollOffsetForItem(position, 0) else null
-        if (target == null) return false
-        state.scrollEngine.jumpTo(target)
+        val generation = state.scrollCommandGeneration
+        val available = state.targetResolver === this && canScrollToIndex(position)
+        val stale = available && pageInput != null && needsRemeasure
+        val target = if (available && !stale) scrollOffsetForItem(position, 0) else null
+        val current = state.targetResolver === this && generation == state.scrollCommandGeneration
+        if (!current || (!stale && target == null)) return false
+        state.scrollCommandGeneration++
+        state.applyScrollRequest(position, 0, target, animate = false)
+        if (stale) state.scrollEngine.host?.forceRemeasure()
         return true
     }
 
@@ -155,9 +171,11 @@ internal abstract class BaseParchmentLayoutController(
         )
     }
 
-    protected fun anchorMovedOnResume(provider: ParchmentSnapshot): Boolean {
+    protected fun anchorMovedOnResume(data: ParchmentSnapshot): Boolean = lastScrollOffset == null && anchorMoved(data)
+
+    protected fun anchorMoved(provider: ParchmentSnapshot): Boolean {
         val saved = state.anchor
-        if (lastScrollOffset != null || saved == null) return false
+        if (!providerChanged || saved == null) return false
         return saved.position >= provider.itemCount || provider.idAt(saved.position) != saved.itemId
     }
 
@@ -177,10 +195,16 @@ internal abstract class BaseParchmentLayoutController(
         val disabled = animationsDisabled || (count > 0 && measuredViewportExtent == 0)
         animator.frame.reset(provider, disabled, animator.hasActiveAnimations)
         if (measuredViewportExtent > 0) {
-            state.prepareForMeasure()
+            val reapplyJump = state.pendingJumpIndex >= 0 && (measuredSize != viewport || needsRemeasure)
+            state.prepareForMeasure(reapplyJump)
+            providerChanged = measuredProvider !== provider
+            measuredProvider = provider
+            measuredVersion = layoutConfigVersion
+            measuredSize = viewport
             return true
         }
 
+        measuredProvider = null
         lastScrollOffset = null
         prefetcher.cancelAll()
         if (count == 0) wrapTracker.clear()
@@ -191,6 +215,10 @@ internal abstract class BaseParchmentLayoutController(
         return false
     }
 }
+
+/** An unchanged surface still needs a finite offset after leaving virtual space. */
+internal fun ExtentResolveResult.forFiniteLayout(wasCircular: Boolean): ExtentResolveResult =
+    if (wasCircular && isReusable) ExtentResolveResult(ExtentReuseMode.REBUILT) else this
 
 /** Keep content changes in the derived provider, preserving the controller and its layout caches. */
 @Composable

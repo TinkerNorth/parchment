@@ -245,7 +245,14 @@ internal class ListMeasurePass(
             val innerExtent = (viewportMain - padding.beforePx - padding.afterPx).coerceAtLeast(0)
             val unclippedEnd = offset - padding.beforePx.toLong() + viewportMain
             val queryEnd = (if (clipToPadding) offset + innerExtent else unclippedEnd) + overscan
+            val wasPrefix = surface.usesPrefix
             measureFiniteListWindow(state, this@ListMeasurePass, queryStart, queryEnd)
+            if (wasPrefix && !surface.usesPrefix) {
+                val previous = state.scrollEngine.offset
+                val span = surface.totalContentExtent() + padding.beforePx + padding.afterPx
+                state.scrollEngine.updateBounds((span - viewportMain).coerceAtLeast(0L))
+                shiftRecorded(scrollShift(layoutDirection, state.scrollEngine.offset - previous))
+            }
         }
     }
 
@@ -343,33 +350,32 @@ internal fun restoreCircularListOffset(
     alreadyInitialized: Boolean,
 ): Boolean {
     val pending = state.pendingTarget
-    val initialized =
+    if (pending == null && alreadyInitialized) return true
+    val wasPrefix = surface.usesPrefix
+    val localOffset =
         if (pending != null) {
             state.pendingTarget = null
             val bounded = pending.index.coerceIn(0, provider.itemCount - 1)
-            val target =
-                CircularVirtualSpace.circularCenterOffset(period) +
-                    surface.startOf(bounded) +
-                    pending.scrollOffset.toLong()
-            state.scrollEngine.setOffsetSilently(target)
-            true
-        } else if (!alreadyInitialized) {
+            surface.startOf(bounded) + pending.scrollOffset.toLong()
+        } else {
             val saved = state.anchor
             val resolved = saved?.positionIn(provider)?.takeIf { it >= 0 }
-            val baseOffset =
-                if (saved != null && resolved != null) {
-                    CircularVirtualSpace.circularCenterOffset(period) +
-                        surface.startOf(resolved) -
-                        saved.edgeFromPadding.toLong()
-                } else {
-                    CircularVirtualSpace.circularCenterOffset(period)
-                }
-            state.scrollEngine.setOffsetSilently(baseOffset)
-            true
-        } else {
-            true
+            if (saved != null && resolved != null) {
+                surface.startOf(resolved) - saved.edgeFromPadding.toLong()
+            } else {
+                0L
+            }
         }
-    return initialized
+    val effectivePeriod =
+        if (wasPrefix && !surface.usesPrefix) {
+            val updated = surface.startOf(surface.itemCount)
+            state.scrollEngine.updateBounds(CircularVirtualSpace.circularVirtualMaxScroll(updated))
+            updated
+        } else {
+            period
+        }
+    state.scrollEngine.setOffsetSilently(CircularVirtualSpace.circularCenterOffset(effectivePeriod) + localOffset)
+    return true
 }
 
 internal class ListOffsetRestoreContext(
@@ -377,11 +383,27 @@ internal class ListOffsetRestoreContext(
     val previousOffset: Long,
     val previousAnchor: ParchmentAnchor?,
     val wasNearTail: Boolean,
+    private val contentViewport: Int,
     val prependOptions: PrependAnchorOptions,
 ) {
     @JvmField var silentShift: Long = 0L
 
     @JvmField var anchorPosition: Int = -1
+
+    fun restoreAt(
+        state: ParchmentState,
+        surface: ListExtentSurface,
+        position: Int,
+        offset: Long,
+    ) {
+        val wasPrefix = surface.usesPrefix
+        val desired = surface.startOf(position) + offset
+        if (wasPrefix && !surface.usesPrefix) {
+            state.scrollEngine.updateBounds((surface.totalContentExtent() - contentViewport).coerceAtLeast(0L))
+        }
+        anchorPosition = position
+        state.scrollEngine.setOffsetSilently(desired)
+    }
 
     fun applyPrepend(
         state: ParchmentState,
@@ -401,15 +423,13 @@ internal class ListOffsetRestoreContext(
             state.scrollEngine.setOffsetSilently(0L)
             silentShift = state.scrollEngine.offset - before
         } else {
-            val desiredOffset = surface.startOf(target.anchorPosition) - target.anchorEdgeFromPadding.toLong()
-            state.scrollEngine.setOffsetSilently(desiredOffset)
+            restoreAt(state, surface, target.anchorPosition, -target.anchorEdgeFromPadding.toLong())
             val event = target.event
             if (event != null) {
                 state.anchor = ParchmentAnchor(event.anchorKey, target.anchorPosition, target.anchorEdgeFromPadding)
                 PrependAnchorCore.dispatchPrependEvent(prependOptions.onPrepend, event)
             }
             silentShift = state.scrollEngine.offset - before
-            anchorPosition = target.anchorPosition
         }
     }
 }
@@ -425,8 +445,7 @@ internal fun restoreListOffset(
         pending != null -> {
             state.pendingTarget = null
             val bounded = pending.index.coerceIn(0, provider.itemCount - 1)
-            context.anchorPosition = bounded
-            state.scrollEngine.setOffsetSilently(surface.startOf(bounded) + pending.scrollOffset.toLong())
+            context.restoreAt(state, surface, bounded, pending.scrollOffset.toLong())
         }
         context.wasNearTail -> state.scrollEngine.setOffsetSilently(state.scrollEngine.maximum)
         context.resolveResult.mode == ExtentReuseMode.PREPENDED -> context.applyPrepend(state, provider, surface)
@@ -435,8 +454,7 @@ internal fun restoreListOffset(
             val resolved = saved?.positionIn(provider)
             if (saved != null && resolved != null && resolved >= 0) {
                 val before = state.scrollEngine.offset
-                context.anchorPosition = resolved
-                state.scrollEngine.setOffsetSilently(surface.startOf(resolved) - saved.edgeFromPadding.toLong())
+                context.restoreAt(state, surface, resolved, -saved.edgeFromPadding.toLong())
                 context.silentShift = state.scrollEngine.offset - before
             }
         }
@@ -543,6 +561,7 @@ private class CircularListWindowMeasurer(
     private val trailLimit: Int =
         (if (clipToPadding) pass.viewportMain - pass.padding.afterPx else pass.viewportMain) + overscan
     private val initialOffset: Long = state.scrollEngine.offset
+    private val wasPrefix = pass.surface.usesPrefix
     private val oldPeriod: Long = pass.config.circularPeriod(pass.surface)
     private val cycle: Long = Math.floorDiv(initialOffset, oldPeriod)
     private val wrappedStart: Long = CircularVirtualSpace.wrapCircularPosition(initialOffset, oldPeriod)
@@ -576,7 +595,7 @@ private class CircularListWindowMeasurer(
             pass.circularAnchorIndex = pass.firstMeasured
             pass.circularAnchorMainCoord = pass.firstCircularMainCoord ?: 0
         }
-        if (anyHealed) {
+        if (anyHealed || (wasPrefix && !pass.surface.usesPrefix)) {
             rebaseCircularOffsetAfterHeal()
         }
     }

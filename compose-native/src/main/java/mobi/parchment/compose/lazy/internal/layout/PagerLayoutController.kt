@@ -24,6 +24,8 @@ import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
 import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
+import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
+import mobi.parchment.compose.lazy.internal.core.constrainPackedSize
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
 
 internal class PagerLayoutController private constructor(
@@ -58,6 +60,8 @@ internal class PagerLayoutController private constructor(
 
     val currentProvider: PatternItemProvider
         get() = providerState.value
+
+    override val pageInput = SpatialScrollEngine.PageInput(state)
 
     override val activeItemProvider: LazyLayoutItemProvider
         get() = currentProvider
@@ -95,7 +99,6 @@ internal class PagerLayoutController private constructor(
         val prevConfig = config
         val previouslySynced = hasSynced
         if (prevConfig.circular != next.circular) {
-            circularInitialized = false
             wrapTracker.clear()
         }
         config = next
@@ -110,8 +113,6 @@ internal class PagerLayoutController private constructor(
         super.dispose()
         if (ownsScope) animatorScope.cancel()
     }
-
-    override fun canScrollToIndex(position: Int): Boolean = true
 
     override fun scrollOffsetForItem(
         index: Int,
@@ -177,6 +178,7 @@ internal class PagerLayoutController private constructor(
             return layout(viewportSize.width, viewportSize.height) {}
         }
         val viewportSpec = buildViewportSpec(viewportSize, padding, vertical, count)
+        pageInput.apply()
         val pinned = FocusNav.collectPinnedIndices(state, this@PagerLayoutController)
         val frame =
             PagerMeasureFrame(
@@ -217,7 +219,7 @@ internal class PagerLayoutController private constructor(
                 previewPx,
                 config.isInspection,
             )
-        return IntSize(width, height)
+        return constraints.constrainPackedSize(width, height)
     }
 
     private fun buildViewportSpec(
@@ -231,12 +233,12 @@ internal class PagerLayoutController private constructor(
         val pageMain = (viewportMain - padding.beforePx - padding.afterPx).coerceAtLeast(1)
         val pageCross = (viewportCross - padding.crossTotalPx).coerceAtLeast(1)
         val stride = (pageMain + config.spacingPx).coerceAtLeast(1)
+        val effectiveCircular = config.circular && count > 1
         val geometryChanged = !hasMeasuredGeometry || stride != lastStridePx || count != lastItemCount
-        val restoreAnchor = geometryChanged || anchorMovedOnResume(currentProvider)
+        val restoreAnchor = geometryChanged || effectiveCircular != circularInitialized || anchorMoved(currentProvider)
         lastStridePx = stride
         lastItemCount = count
         hasMeasuredGeometry = true
-        val effectiveCircular = config.circular && count > 1
         val totalSlots = if (effectiveCircular) circularTotalSlots(count) else count.toLong()
         state.scrollEngine.updateBounds(((totalSlots - 1L) * stride.toLong()).coerceAtLeast(0L))
         val restore =
