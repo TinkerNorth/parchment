@@ -209,15 +209,34 @@ class CasesKindEnforcementTest(unittest.TestCase):
         self.assertEqual(manifest["artifacts"], meta["artifacts"])
 
 
-def pinned_android_tests(project, source):
+def pinned_android_tests(project, source, track="next"):
     with patch.object(sys, "path", [str(fixtures.ROOT / "scripts"), *sys.path]):
         from android_reports import expected_tests
 
-    ref = fixtures.load_manifest()["next"]["commit"]
+    ref = fixtures.load_manifest()[track]["commit"]
     with tempfile.TemporaryDirectory() as directory:
         text = fixtures.git_show(ref, f"{project}/{source}")
         fixtures.put(Path(directory) / source, text)
         return expected_tests(Path(directory))
+
+
+class ShelfConsumerTest(unittest.TestCase):
+    def test_pinned_shelves_cover_recreation_and_distinguish_hiding_from_forgetting(self):
+        source = "src/androidTest/java/mobi/parchment/compose/StatefulShelfTest.kt"
+        shared = (
+            "switchedAndRecreatedShelvesRetainTheirOwnSelectionAndPixel",
+            "removingTheShelfReleasesTheAdapterAndRestoresItsHistoryOnReturn",
+        )
+        lifecycle = (
+            "prependingShiftsStableIdsAndSurvivesActivityRecreation",
+            "hidingAndRecreatingWhileHiddenPreservesScrollOffsetAndSelection",
+            "forgettingShelfAndRecreatingResetsToFreshState",
+        )
+        for track, methods in (("stable", shared), ("next", shared + lifecycle)):
+            active = pinned_android_tests("examples/compose", source, track)
+            for method in methods:
+                with self.subTest(track=track, method=method):
+                    self.assertIn(f"mobi.parchment.compose.StatefulShelfTest#{method}", active)
 
 
 class ShowcaseActivityTest(unittest.TestCase):
@@ -345,14 +364,16 @@ class ShellCommandValidationTest(unittest.TestCase):
 
     def test_showcase_rejects_changed_flags_formatting_and_extra_commands(self):
         ref = self.meta["next"]["ref"]
-        for script in (
-            COMPOSE_SHOWCASE.replace(" -W", ""),
-            COMPOSE_SHOWCASE.replace(" -r", ""),
-            COMPOSE_SHOWCASE.replace(" -p", "  -p"),
-            COMPOSE_SHOWCASE + "\necho done",
-        ):
-            with self.subTest(script=script), self.assertRaisesRegex(ValueError, "Review the shell commands"):
-                fixtures.validate_shell_command("compose_showcase", script, ref)
+        for key in ("compose_showcase", "tutorial_compose_native_showcase"):
+            for script in (
+                COMPOSE_SHOWCASE.replace(" -W", ""),
+                COMPOSE_SHOWCASE.replace(" -r", ""),
+                COMPOSE_SHOWCASE.replace(" -p", "  -p"),
+                COMPOSE_SHOWCASE + "\necho done",
+            ):
+                with self.subTest(key=key, script=script):
+                    with self.assertRaisesRegex(ValueError, f"Review the shell commands for {key}"):
+                        fixtures.validate_shell_command(key, script, ref)
 
     def test_preview_rejects_the_sample_launcher_or_a_missing_showcase_root(self):
         for script in (SAMPLE_LAUNCH, COMPOSE_SHOWCASE.replace("-p examples/compose ", "")):
@@ -444,6 +465,8 @@ class ShellCommandValidationTest(unittest.TestCase):
             ("verify_companions", "scripts/verify_compose_consumer.py"),
             ("mosaic_schedule", "scripts/mosaic_schedule.py"),
             ("compose_showcase", "examples/compose/README.md"),
+            ("tutorial_compose_native_showcase", "examples/compose/README.md"),
+            ("coroutines_assemble", "coroutines/build.gradle.kts"),
             ("compose_native_assemble", "compose-native/build.gradle.kts"),
             ("verify_compose_native", "scripts/verify_compose_native_consumer.py"),
             ("compose_native_metrics", "scripts/check_compose_metrics.py"),
