@@ -148,7 +148,11 @@ internal class ViewabilityKeySnapshotTest {
 
     @Test
     fun replacingOneRowOfDenseKeysKeepsBothSnapshotAndTransitionEvents() {
-        val frames = Array(2) { offset -> frame(LongArray(24) { it + 10_000L + 3 * offset }) }
+        val frames =
+            Array(2) { offset ->
+                val firstKey = 10_000L + (3L * offset)
+                frame(LongArray(24) { firstKey + it })
+            }
         val tracker = ParchmentViewabilityTracker()
         val iterations = 4_096
         val allocated =

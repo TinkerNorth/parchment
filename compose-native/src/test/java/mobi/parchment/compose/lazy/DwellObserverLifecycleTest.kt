@@ -225,7 +225,10 @@ internal class DwellObserverLifecycleTest : DwellLifecycleHarness() {
         fun record(event: ParchmentViewabilityEvent) {
             if (event.type == EXITED) {
                 exits.add(event.key)
-                if (exits.size == 1) composition.dispose()
+                if (exits.size == 1) {
+                    composition.dispose()
+                    assertEquals(1, exits.size)
+                }
             }
         }
         bind { rememberParchmentViewabilityTracker(state, onEvent = ::record) }

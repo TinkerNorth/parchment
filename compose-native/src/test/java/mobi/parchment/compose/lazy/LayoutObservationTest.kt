@@ -19,6 +19,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 internal class LayoutObservationTest {
     private val state = ParchmentState()
@@ -163,7 +164,7 @@ internal class LayoutObservationTest {
                 }
             val apply = FutureTask { Snapshot.withMutableSnapshot { state.applyMeasureResult(first, 500, 0, null) } }
             Thread(apply).start()
-            apply.get()
+            apply.get(5, TimeUnit.SECONDS)
             assertEquals(listOf(ParchmentLayoutInfo.Empty), received)
             yield()
             assertEquals(listOf(ParchmentLayoutInfo.Empty, first), received)
@@ -193,7 +194,7 @@ internal class LayoutObservationTest {
                 }
             val burst = FutureTask { repeat(1_024) { layouts.invalidate() } }
             Thread(burst).start()
-            burst.get()
+            burst.get(5, TimeUnit.SECONDS)
             assertEquals(1, calls)
             withTimeout(5_000L) {
                 waiting.await()
