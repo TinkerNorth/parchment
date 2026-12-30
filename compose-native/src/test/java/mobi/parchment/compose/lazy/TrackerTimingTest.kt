@@ -3,8 +3,13 @@
 
 package mobi.parchment.compose.lazy
 
+import android.os.Looper
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.layout.Remeasurement
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import mobi.parchment.compose.lazy.ParchmentViewabilityEventType.EXITED
@@ -16,6 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSystemClock
 import java.util.concurrent.TimeUnit
@@ -136,5 +142,76 @@ internal class TrackerTimingTest : DwellLifecycleHarness() {
             frozen.dispose()
             scrolling.complete(Unit)
         }
+    }
+
+    @Test
+    fun queuedReversalBeforeTheNextLayoutSampleKeepsTheOriginalDwell() {
+        val events = mutableListOf<ParchmentViewabilityEvent>()
+        val view = bindGrid(events)
+        advance(490L)
+        assertEquals(630f, state.dispatchRawDelta(630f), 0f)
+        assertEquals(6, state.firstVisibleItemIndex)
+        scope.launch { state.dispatchRawDelta(-630f) }
+
+        // Drain the queued reversal before the next apply notification or timer sample.
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0L, state.scrollOffsetPixels)
+        advance(9L)
+        assertEquals(0, view.committedImpressionCount)
+        advance(1L)
+        assertEquals(24, view.committedImpressionCount)
+        assertEquals((0L..23L).toList(), events.map { it.key }.sorted())
+        assertTrue(events.all { it.type == IMPRESSION_COMMITTED && it.dwellMillis == 500L })
+    }
+
+    @Test
+    fun reversalAfterAnInterveningSampleRestartsOnlyTheReturningKeys() {
+        val events = mutableListOf<ParchmentViewabilityEvent>()
+        val view = bindGrid(events)
+        advance(490L)
+        assertEquals(630f, state.dispatchRawDelta(630f), 0f)
+        advance()
+        assertEquals((6L..29L).toSet(), view.visibleKeys)
+        assertEquals(-630f, state.dispatchRawDelta(-630f), 0f)
+        advance()
+        assertEquals((0L..23L).toSet(), view.visibleKeys)
+        events.clear()
+        advance(10L)
+        assertEquals(18, view.committedImpressionCount)
+        assertEquals((6L..23L).toList(), events.map { it.key }.sorted())
+        advance(489L)
+        assertEquals(18, view.committedImpressionCount)
+        advance(1L)
+        assertEquals(24, view.committedImpressionCount)
+        assertEquals((0L..5L).toList(), events.takeLast(6).map { it.key }.sorted())
+        assertTrue(events.all { it.type == IMPRESSION_COMMITTED && it.dwellMillis == 500L })
+    }
+
+    private fun bindGrid(events: MutableList<ParchmentViewabilityEvent>): ParchmentViewabilityTracker {
+        val host =
+            object : Remeasurement {
+                override fun forceRemeasure() {
+                    val offset = state.scrollOffsetPixels
+                    val first = (offset / 315L).toInt() * 3
+                    val items =
+                        List(24) { slot ->
+                            val index = first + slot
+                            val position = IntOffset(slot % 3 * 315, slot / 3 * 315)
+                            ParchmentItemInfo(index, index.toLong(), position, IntSize(315, 315))
+                        }
+                    val viewport = IntSize(945, 2_520)
+                    val end = offset + viewport.height
+                    val frame = ParchmentLayoutInfo(items, offset, end, 30, viewport, Orientation.Vertical)
+                    state.applyMeasureResult(frame, first, 0, null)
+                }
+            }
+        state.scrollEngine.updateBounds(630L)
+        state.scrollEngine.onRemeasurementAvailable(host)
+        host.forceRemeasure()
+        lateinit var view: ParchmentViewabilityTracker
+        bind { view = rememberParchmentViewabilityTracker(state) { events.add(it) } }
+        assertEquals((0L..23L).toSet(), view.visibleKeys)
+        events.clear()
+        return view
     }
 }
