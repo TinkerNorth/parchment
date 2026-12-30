@@ -19,17 +19,17 @@ class PatternIntervalKernel {
     private static final int ONE_COLUMN = 1;
 
     private static final int NO_NODE = -1;
-    private static final Tile[] EMPTY_TILES = new Tile[0];
+    private static final MeasuredTile[] EMPTY_TILES = new MeasuredTile[0];
     private static final int[] EMPTY_INTS = new int[0];
 
     private final int mBreadth;
     private final int mSpacing;
     private final float mRatio;
-    private final Tile[] mTiles;
-    private final Tile[] mByStart;
-    private final Tile[] mByEnd;
-    private final Tile[] mCenterByStart;
-    private final Tile[] mCenterByEnd;
+    private final MeasuredTile[] mTiles;
+    private final MeasuredTile[] mByStart;
+    private final MeasuredTile[] mByEnd;
+    private final MeasuredTile[] mCenterByStart;
+    private final MeasuredTile[] mCenterByEnd;
     private final int[] mNodeCenter;
     private final int[] mNodeLeft;
     private final int[] mNodeRight;
@@ -56,7 +56,7 @@ class PatternIntervalKernel {
             final int breadth,
             final int spacing,
             final float ratio,
-            final Tile[] tiles,
+            final MeasuredTile[] tiles,
             final boolean retainViewportOrder) {
         mBreadth = breadth;
         mSpacing = spacing;
@@ -77,9 +77,9 @@ class PatternIntervalKernel {
             mNodeSpanEnd = EMPTY_INTS;
             return;
         }
-        final Tile[] byStart = mTiles.clone();
+        final MeasuredTile[] byStart = mTiles.clone();
         Arrays.sort(byStart, StartOrder.INSTANCE);
-        final Tile[] byEnd = mTiles.clone();
+        final MeasuredTile[] byEnd = mTiles.clone();
         Arrays.sort(byEnd, EndOrder.INSTANCE);
         mByStart = retainViewportOrder ? byStart : EMPTY_TILES;
         mByEnd = retainViewportOrder ? byEnd : EMPTY_TILES;
@@ -240,14 +240,14 @@ class PatternIntervalKernel {
         return (int) bounded;
     }
 
-    private static Tile[] measureTiles(
+    private static MeasuredTile[] measureTiles(
             final PatternGroupKernel group,
             final boolean vertical,
             final int breadth,
             final int spacing,
             final float ratio) {
         final int count = group.itemCount();
-        final Tile[] tiles = new Tile[count];
+        final MeasuredTile[] tiles = new MeasuredTile[count];
         int minimumLeft = vertical ? Integer.MAX_VALUE : 0;
         int minimumTop = vertical ? 0 : Integer.MAX_VALUE;
         int maximumRight = 0;
@@ -274,7 +274,7 @@ class PatternIntervalKernel {
             final int start = vertical ? top : left;
             final int end = Math.max(start, vertical ? top + height : left + width);
             tiles[index] =
-                    new Tile(
+                    new MeasuredTile(
                             index,
                             start,
                             end,
@@ -310,7 +310,7 @@ class PatternIntervalKernel {
      * @param index group-local tile index
      * @return immutable tile in adapter order
      */
-    public Tile tile(final int index) {
+    public MeasuredTile tile(final int index) {
         return mTiles[index];
     }
 
@@ -345,7 +345,7 @@ class PatternIntervalKernel {
         final int spanEnd = mNodeSpanEnd[node];
         if (end <= center) {
             for (int index = spanStart; index < spanEnd; index++) {
-                final Tile tile = mCenterByStart[index];
+                final MeasuredTile tile = mCenterByStart[index];
                 if (tile.mStart >= end) {
                     break;
                 }
@@ -359,7 +359,7 @@ class PatternIntervalKernel {
             }
         } else if (start >= center) {
             for (int index = spanStart; index < spanEnd; index++) {
-                final Tile tile = mCenterByEnd[index];
+                final MeasuredTile tile = mCenterByEnd[index];
                 if (tile.mEnd <= start) {
                     break;
                 }
@@ -373,7 +373,7 @@ class PatternIntervalKernel {
             }
         } else {
             for (int index = spanStart; index < spanEnd; index++) {
-                final Tile tile = mCenterByStart[index];
+                final MeasuredTile tile = mCenterByStart[index];
                 if (tile.mIndex < limit) {
                     visible.set(tile.mIndex);
                 }
@@ -441,7 +441,7 @@ class PatternIntervalKernel {
         final int spanEnd = mNodeSpanEnd[node];
         if (right <= center) {
             for (int index = spanStart; index < spanEnd; index++) {
-                final Tile tile = mCenterByStart[index];
+                final MeasuredTile tile = mCenterByStart[index];
                 if (tile.mStart >= right) break;
                 if (tile.mIndex < limit) {
                     visible.set(tile.mIndex);
@@ -468,7 +468,7 @@ class PatternIntervalKernel {
         }
         if (left >= center) {
             for (int index = spanStart; index < spanEnd; index++) {
-                final Tile tile = mCenterByEnd[index];
+                final MeasuredTile tile = mCenterByEnd[index];
                 if (tile.mEnd <= left) break;
                 if (tile.mIndex < limit) {
                     visible.set(tile.mIndex);
@@ -494,7 +494,7 @@ class PatternIntervalKernel {
             return packBounds(minimumStart, maximumStart);
         }
         for (int index = spanStart; index < spanEnd; index++) {
-            final Tile tile = mCenterByStart[index];
+            final MeasuredTile tile = mCenterByStart[index];
             if (tile.mIndex < limit) {
                 visible.set(tile.mIndex);
                 final int tileMin = clampInt(1L - tile.mEnd);
@@ -637,34 +637,34 @@ class PatternIntervalKernel {
         return (int) bounds;
     }
 
-    private static final class StartOrder implements Comparator<Tile> {
+    private static final class StartOrder implements Comparator<MeasuredTile> {
         static final StartOrder INSTANCE = new StartOrder();
 
         private StartOrder() {}
 
         @Override
-        public int compare(final Tile first, final Tile second) {
+        public int compare(final MeasuredTile first, final MeasuredTile second) {
             return Integer.compare(first.mStart, second.mStart);
         }
     }
 
-    private static final class EndOrder implements Comparator<Tile> {
+    private static final class EndOrder implements Comparator<MeasuredTile> {
         static final EndOrder INSTANCE = new EndOrder();
 
         private EndOrder() {}
 
         @Override
-        public int compare(final Tile first, final Tile second) {
+        public int compare(final MeasuredTile first, final MeasuredTile second) {
             return Integer.compare(first.mEnd, second.mEnd);
         }
     }
 
     private static final class TreeBuilder {
-        private final Tile[] mWorkByStart;
-        private final Tile[] mWorkByEnd;
-        private final Tile[] mScratch;
-        private final Tile[] mCenterByStart;
-        private final Tile[] mCenterByEnd;
+        private final MeasuredTile[] mWorkByStart;
+        private final MeasuredTile[] mWorkByEnd;
+        private final MeasuredTile[] mScratch;
+        private final MeasuredTile[] mCenterByStart;
+        private final MeasuredTile[] mCenterByEnd;
         private final int[] mNodeCenter;
         private final int[] mNodeLeft;
         private final int[] mNodeRight;
@@ -675,16 +675,16 @@ class PatternIntervalKernel {
         private int mNodeCount;
         private int mSpanCursor;
 
-        private TreeBuilder(final Tile[] byStart, final Tile[] byEndAsc) {
+        private TreeBuilder(final MeasuredTile[] byStart, final MeasuredTile[] byEndAsc) {
             final int count = byStart.length;
             mWorkByStart = byStart.clone();
-            mWorkByEnd = new Tile[count];
+            mWorkByEnd = new MeasuredTile[count];
             for (int index = 0; index < count; index++) {
                 mWorkByEnd[index] = byEndAsc[count - 1 - index];
             }
-            mScratch = new Tile[count];
-            mCenterByStart = new Tile[count];
-            mCenterByEnd = new Tile[count];
+            mScratch = new MeasuredTile[count];
+            mCenterByStart = new MeasuredTile[count];
+            mCenterByEnd = new MeasuredTile[count];
             mNodeCenter = new int[count];
             mNodeLeft = new int[count];
             mNodeRight = new int[count];
@@ -705,7 +705,7 @@ class PatternIntervalKernel {
             int centerCursor = spanStart;
             int rightCount = 0;
             for (int index = from; index < to; index++) {
-                final Tile tile = mWorkByStart[index];
+                final MeasuredTile tile = mWorkByStart[index];
                 if (tile.mEnd < center) {
                     mWorkByStart[leftEnd++] = tile;
                 } else if (tile.mStart > center) {
@@ -720,7 +720,7 @@ class PatternIntervalKernel {
             int centerEndCursor = spanStart;
             int rightEndCount = 0;
             for (int index = from; index < to; index++) {
-                final Tile tile = mWorkByEnd[index];
+                final MeasuredTile tile = mWorkByEnd[index];
                 if (tile.mEnd < center) {
                     mWorkByEnd[leftEndByEnd++] = tile;
                 } else if (tile.mStart > center) {
@@ -758,7 +758,10 @@ class PatternIntervalKernel {
         }
 
         private static int medianEndpoint(
-                final Tile[] byStart, final Tile[] byEndDesc, final int from, final int to) {
+                final MeasuredTile[] byStart,
+                final MeasuredTile[] byEndDesc,
+                final int from,
+                final int to) {
             final int count = to - from;
             int low = 0;
             int high = count;
@@ -780,7 +783,7 @@ class PatternIntervalKernel {
         }
     }
 
-    public static class Tile {
+    public static class MeasuredTile {
         public final int mIndex;
         public final int mStart;
         public final int mEnd;
@@ -791,7 +794,7 @@ class PatternIntervalKernel {
         public final int mOccupiedWidth;
         public final int mOccupiedHeight;
 
-        public Tile(
+        public MeasuredTile(
                 final int index,
                 final int start,
                 final int end,

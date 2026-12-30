@@ -52,7 +52,7 @@ final class PatternChapterIndex extends PatternViewportEngine.Chapters {
     }
 
     // Keep the exact nested return type used by the 3.1.0 RecyclerView bridge.
-    static final class PinnedHeader extends PatternViewportEngine.Chapters.PinnedHeader {
+    static final class PinnedHeader extends PatternViewportEngine.Chapters.HeaderBounds {
         private PinnedHeader(
                 final int group,
                 final int position,

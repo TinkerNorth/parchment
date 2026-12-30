@@ -7,7 +7,7 @@ import androidx.annotation.RestrictTo;
 
 /** Immutable pinned header descriptor in content coordinates along the scroll axis. */
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-public final class PatternPinnedHeader extends PatternChapterKernel.PinnedHeader {
+public final class PatternPinnedHeader extends PatternChapterKernel.HeaderBounds {
     PatternPinnedHeader(
             final int group,
             final int position,

@@ -28,7 +28,7 @@ final class PatternGeometry extends PatternViewportEngine.Intervals {
     }
 
     // The 3.1.0 RecyclerView bridge links against this exact nested type and return descriptor.
-    static final class Tile extends PatternViewportEngine.Intervals.Tile {
+    static final class Tile extends PatternViewportEngine.Intervals.MeasuredTile {
         private Tile(
                 final int index,
                 final int start,

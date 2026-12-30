@@ -665,20 +665,20 @@ class PatternChapterKernel {
         }
 
         int extent(final int group, final int tile) {
-            final PatternIntervalKernel.Tile occupied = mGeometry[group].tile(tile);
+            final PatternIntervalKernel.MeasuredTile occupied = mGeometry[group].tile(tile);
             return mVertical ? occupied.mOccupiedHeight : occupied.mOccupiedWidth;
         }
     }
 
     /** A heading in the measured snapshot, in content coordinates along the scroll axis. */
-    public static class PinnedHeader {
+    public static class HeaderBounds {
         public final int mGroup;
         public final int mPosition;
         public final long mNaturalStart;
         public final long mOccupiedEnd;
         public final int mExtent;
 
-        protected PinnedHeader(
+        protected HeaderBounds(
                 final int group,
                 final int position,
                 final long start,
@@ -712,7 +712,7 @@ class PatternChapterKernel {
      * @param extent scroll-axis heading size in pixels
      * @return header descriptor for the host snapshot
      */
-    protected PinnedHeader createHeader(
+    protected HeaderBounds createHeader(
             final int group,
             final int position,
             final long start,
@@ -746,12 +746,12 @@ class PatternChapterKernel {
     }
 
     public abstract static class PixelIndex<R> {
-        private static final PinnedHeader[] NO_HEADERS = new PinnedHeader[0];
+        private static final HeaderBounds[] NO_HEADERS = new HeaderBounds[0];
 
         private final PatternChapterKernel mIndex;
         private final MeasuredTemplate[] mMeasured;
         private final long[] mChapterStarts;
-        private final PinnedHeader[] mHeaders;
+        private final HeaderBounds[] mHeaders;
         private final R[] mRanges;
 
         protected PixelIndex(
@@ -783,14 +783,14 @@ class PatternChapterKernel {
                             : NO_HEADERS;
         }
 
-        private PinnedHeader[] measureHeaders(final Sections sections) {
-            final PinnedHeader[] headers = new PinnedHeader[mChapterStarts.length - 1];
+        private HeaderBounds[] measureHeaders(final Sections sections) {
+            final HeaderBounds[] headers = new HeaderBounds[mChapterStarts.length - 1];
             for (int section = 0; section < sectionCount(); section++) {
                 final int first = firstRun(section);
                 if (sections.mBands[first] != Band.PINNED) {
                     continue;
                 }
-                final PinnedHeader header =
+                final HeaderBounds header =
                         mIndex.createHeader(
                                 mIndex.mChapterGroups[first],
                                 mIndex.mChapterItems[first],
@@ -843,7 +843,7 @@ class PatternChapterKernel {
             return Math.max(0L, Math.min(maximum, tileStart - edgeFromPadding));
         }
 
-        protected final PinnedHeader headerAt(final long leading) {
+        protected final HeaderBounds headerAt(final long leading) {
             if (mHeaders.length == 0 || leading < 0L) {
                 return null;
             }
@@ -851,7 +851,7 @@ class PatternChapterKernel {
             if (run >= mHeaders.length) {
                 return null;
             }
-            final PinnedHeader header = mHeaders[run];
+            final HeaderBounds header = mHeaders[run];
             return header != null && leading < header.mOccupiedEnd ? header : null;
         }
 

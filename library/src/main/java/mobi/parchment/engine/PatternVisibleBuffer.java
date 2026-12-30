@@ -44,7 +44,7 @@ final class PatternVisibleBuffer {
             final int basePosition = chapters.first(group);
             int index = mScratchMatches.nextSetBit(0);
             while (index >= 0) {
-                final PatternIntervalKernel.Tile tile = geometry.tile(index);
+                final PatternIntervalKernel.MeasuredTile tile = geometry.tile(index);
                 final int slot = mCount++;
                 ensureCapacity(mCount);
                 mPositions[slot] = basePosition + index;
@@ -92,7 +92,7 @@ final class PatternVisibleBuffer {
         boolean found = false;
         long best = forward ? Long.MAX_VALUE : Long.MIN_VALUE;
         for (int index = 0; index < count; index++) {
-            final PatternIntervalKernel.Tile tile = geometry.tile(index);
+            final PatternIntervalKernel.MeasuredTile tile = geometry.tile(index);
             final long candidate = forward ? origin + tile.mStart : origin + tile.mEnd - 1L;
             final boolean matches =
                     forward

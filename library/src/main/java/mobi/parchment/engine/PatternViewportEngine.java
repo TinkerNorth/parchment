@@ -35,7 +35,10 @@ public final class PatternViewportEngine {
          * @param tiles measured tiles in adapter order
          */
         protected Intervals(
-                final int breadth, final int spacing, final float ratio, final Tile[] tiles) {
+                final int breadth,
+                final int spacing,
+                final float ratio,
+                final MeasuredTile[] tiles) {
             super(breadth, spacing, ratio, tiles, true);
         }
     }
@@ -681,7 +684,7 @@ public final class PatternViewportEngine {
      * @return tile width in pixels
      */
     public int tileWidth(final int position) {
-        final PatternIntervalKernel.Tile tile = tileOrNull(position);
+        final PatternIntervalKernel.MeasuredTile tile = tileOrNull(position);
         return tile == null ? 0 : tile.mWidth;
     }
 
@@ -692,7 +695,7 @@ public final class PatternViewportEngine {
      * @return tile height in pixels
      */
     public int tileHeight(final int position) {
-        final PatternIntervalKernel.Tile tile = tileOrNull(position);
+        final PatternIntervalKernel.MeasuredTile tile = tileOrNull(position);
         return tile == null ? 0 : tile.mHeight;
     }
 
@@ -704,7 +707,7 @@ public final class PatternViewportEngine {
      * @return cross-axis pixel coordinate
      */
     public int tileCrossStart(final int position) {
-        final PatternIntervalKernel.Tile tile = tileOrNull(position);
+        final PatternIntervalKernel.MeasuredTile tile = tileOrNull(position);
         return tile == null ? 0 : (mVertical ? tile.mLeft : tile.mTop);
     }
 
@@ -913,7 +916,7 @@ public final class PatternViewportEngine {
     }
 
     @Nullable
-    private PatternIntervalKernel.Tile tileOrNull(final int position) {
+    private PatternIntervalKernel.MeasuredTile tileOrNull(final int position) {
         if (position < 0 || position >= mChapters.itemCount()) {
             return null;
         }
