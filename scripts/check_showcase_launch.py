@@ -61,7 +61,7 @@ def _node_text(node):
     texts = [
         elem.get("text", "")
         for elem in node.iter("node")
-        if elem.get("package") in (None, "", PACKAGE) and elem.get("text")
+        if elem.get("package") in (None, "", PACKAGE) and elem.get("text") and _has_visible_bounds(elem)
     ]
     return " ".join(texts)
 
@@ -84,6 +84,18 @@ def showcase_visible(dump):
     return has_header and has_hero
 
 
+def _matches_engine(node, expected):
+    # Compose can expose the label, the accessibility description or both.
+    # If both are present, a stale one must not certify the restored selection.
+    description = node.get("content-desc", "")
+    label = _node_text(node)
+    return (
+        bool(description or label)
+        and description in ("", f"Engine {expected}. Tap to switch")
+        and label in ("", expected)
+    )
+
+
 def _wait_for_engine(device, expected):
     for attempt in range(5):
         dump = device("exec-out", "uiautomator", "dump", "/dev/tty")
@@ -94,10 +106,7 @@ def _wait_for_engine(device, expected):
                     node.get("package") == PACKAGE
                     and node.get("resource-id") == "home:engine_pill"
                     and _has_visible_bounds(node)
-                    and (
-                        node.get("content-desc") == f"Engine {expected}. Tap to switch"
-                        or _node_text(node) == expected
-                    )
+                    and _matches_engine(node, expected)
                 ):
                     left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
                     return str((left + right) // 2), str((top + bottom) // 2)
