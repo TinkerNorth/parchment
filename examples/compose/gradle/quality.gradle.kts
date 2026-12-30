@@ -24,6 +24,7 @@ val consumerSources =
         val required =
             mapOf(
                 "app" to listOf("main", "test"),
+                "coexist" to listOf("main", "test"),
                 "client" to listOf("main", "core", "bridge", "pre31", "v31Core", "v31Bridge"),
             )
         val upgrades =
@@ -56,6 +57,7 @@ val consumerSources =
                         "artifacts.gradle.kts",
                         "app/build.gradle.kts",
                         "client/build.gradle.kts",
+                        "coexist/build.gradle.kts",
                     ),
                 "compose" to
                     listOf(

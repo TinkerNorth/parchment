@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -281,7 +282,7 @@ class CompileAndRunTest(unittest.TestCase):
         self, root, *, xml_attrs=None, suite_counts=None, mapping_text="a -> b\n"
     ):
         xml_attrs = xml_attrs or {"skipped": "0", "errors": "0", "failures": "0"}
-        suite_counts = suite_counts or dict(check.EXPECTED_HOST_SUITES)
+        suite_counts = suite_counts or {"UpgradeTest": 6, "RecreationTrackerTest": 42}
         build = root / "build"
         clients = {}
         for surface in ("core", "bridge"):
@@ -294,9 +295,18 @@ class CompileAndRunTest(unittest.TestCase):
                     build / "test-results" / task / f"TEST-test.parchment.runner.{suite_name}.xml"
                 )
                 xml_path.parent.mkdir(parents=True, exist_ok=True)
-                cases = "".join(f'<testcase name="t{i}"/>' for i in range(testcase_count))
+                source = Path(HERE) / "app/src/test/java/test/parchment/runner" / f"{suite_name}.kt"
+                kotlin = source.read_text(encoding="utf-8")
+                # Robolectric omits the suffix for the last SDK in the fixture.
+                self.assertIn("@Config(sdk=[24,35,37])", "".join(kotlin.split()))
+                methods = re.findall(r"@Test\s+fun\s+(\w+)\(", kotlin)
+                names = [method + suffix for suffix in ("[24]", "[35]", "") for method in methods]
+                classname = f"test.parchment.runner.{suite_name}"
+                cases = "".join(
+                    f'<testcase name="{name}" classname="{classname}"/>' for name in names[:testcase_count]
+                )
                 xml = (
-                    f'<testsuite tests="{testcase_count}" '
+                    f'<testsuite name="{classname}" tests="{testcase_count}" '
                     f'skipped="{xml_attrs["skipped"]}" '
                     f'errors="{xml_attrs["errors"]}" '
                     f'failures="{xml_attrs["failures"]}">{cases}</testsuite>'
@@ -319,7 +329,9 @@ class CompileAndRunTest(unittest.TestCase):
             apk = root / "adpf.apk"
             abis = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
             with ZipFile(aar, "w") as archive:
+                archive.writestr("jni/", b"")
                 for abi in abis:
+                    archive.writestr(f"jni/{abi}/", b"")
                     archive.writestr(f"jni/{abi}/libparchment_adpf.so", abi.encode())
             records = f"adpfReleaseRuntimeClasspath\tparchment-adpf\ttrial\t{aar}"
             for scenario in ("complete", "missing", "changed", "empty"):
@@ -339,6 +351,24 @@ class CompileAndRunTest(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(ValueError, "ADPF native"):
                             check.verify_adpf_payload(apk, records, "adpfRelease")
+
+    def test_adpf_rejects_extra_abis_libraries_and_duplicate_entries_in_either_archive(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            aar, apk = Path(scratch) / "adpf.aar", Path(scratch) / "adpf.apk"
+            records = f"adpfDebugRuntimeClasspath\tparchment-adpf\ttrial\t{aar}"
+            for target in (aar, apk):
+                for extra in ("riscv64/libparchment_adpf.so", "x86/libother.so", "x86/libparchment_adpf.so"):
+                    with self.subTest(target=target.name, extra=extra):
+                        for path, prefix in ((aar, "jni"), (apk, "lib")):
+                            with ZipFile(path, "w") as archive:
+                                for abi in ("arm64-v8a", "armeabi-v7a", "x86", "x86_64"):
+                                    archive.writestr(f"{prefix}/{abi}/libparchment_adpf.so", abi.encode())
+                                if path == target:
+                                    with warnings.catch_warnings():
+                                        warnings.filterwarnings("ignore", message="Duplicate name:")
+                                        archive.writestr(f"{prefix}/{extra}", b"x86")
+                        with self.assertRaisesRegex(ValueError, "ADPF native"):
+                            check.verify_adpf_payload(apk, records, "adpfDebug")
 
     def test_adpf_phase_rejects_missing_frozen_adpf_client(self):
         args = argparse.Namespace(offline=True, output=None, serial=[])
@@ -361,6 +391,38 @@ class CompileAndRunTest(unittest.TestCase):
                         args,
                     )
 
+    def test_run_apps_requires_each_robolectric_method_and_sdk_once(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            build, clients = self._prepare_app_build(root)
+            args = argparse.Namespace(offline=True, output=None, serial=[])
+            library = ("2.4.0", dict(check.BASELINES[0][2]), None)
+            with patch("check.project", return_value=build):
+                check.run_apps(root / "control-2.4.0", library, clients, args)
+                for suite, method in (
+                    ("UpgradeTest", "layoutAndRestorationSurviveRecreation"),
+                    ("RecreationTrackerTest", "tracksRealRobolectricRecreation"),
+                ):
+                    path = build / "test-results/testBridgeDebugUnitTest" / f"TEST-test.parchment.runner.{suite}.xml"
+                    xml = path.read_text(encoding="utf-8")
+                    for original, replacement in (
+                        (method + "[24]", method + "[35]"),
+                        (method + "[35]", method + "[36]"),
+                        (method + '"', 'unexpectedMethod"'),
+                        ('<testsuite name="', '<testsuite name="other.'),
+                        ('classname="', 'classname="other.'),
+                        ('tests="', 'tests="1'),
+                        ("/>", "><skipped/></testcase>"),
+                        ("/>", "><error/></testcase>"),
+                        ("/>", "><failure/></testcase>"),
+                    ):
+                        with self.subTest(suite=suite, replacement=replacement):
+                            self.assertIn(original, xml)
+                            path.write_text(xml.replace(original, replacement, 1), encoding="utf-8")
+                            with self.assertRaisesRegex(ValueError, "Incomplete API 24, 35, 37 suite"):
+                                check.run_apps(root / "control-2.4.0", library, clients, args)
+                    path.write_text(xml, encoding="utf-8")
+
     def test_run_apps_rejects_failed_xml_test_case(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
@@ -380,8 +442,7 @@ class CompileAndRunTest(unittest.TestCase):
     def test_run_apps_rejects_incomplete_testcase_count(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
-            counts = dict(check.EXPECTED_HOST_SUITES)
-            counts["UpgradeTest"] -= 1
+            counts = {"UpgradeTest": 5, "RecreationTrackerTest": 42}
             build, clients = self._prepare_app_build(root, suite_counts=counts)
             args = argparse.Namespace(offline=True, output=None, serial=[])
             with patch("check.project", return_value=build):
@@ -396,8 +457,7 @@ class CompileAndRunTest(unittest.TestCase):
     def test_run_apps_rejects_incomplete_recreation_tracker_suite(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
-            counts = dict(check.EXPECTED_HOST_SUITES)
-            counts["RecreationTrackerTest"] -= 1
+            counts = {"UpgradeTest": 6, "RecreationTrackerTest": 41}
             build, clients = self._prepare_app_build(root, suite_counts=counts)
             args = argparse.Namespace(offline=True, output=None, serial=[])
             with patch("check.project", return_value=build):
@@ -1334,7 +1394,9 @@ class DeviceTest(unittest.TestCase):
 
 class ShardedUpgradeTest(unittest.TestCase):
     @staticmethod
-    def _create_staged_dir(root, version="0.0.0-upgrade"):
+    def _create_staged_dir(root, version=None):
+        if version is None:
+            version = check.rehearsal_version()
         staged_dir = root / "staged-out"
         repo = staged_dir / "repo"
         hashes = {}
@@ -1398,6 +1460,17 @@ class ShardedUpgradeTest(unittest.TestCase):
         self.assertIn("--no-configuration-cache", cmd)
         self.assertIn("--offline", cmd)
 
+    def test_upgrade_uses_the_release_candidate_and_checks_the_release_tag(self):
+        self.assertEqual("3.2.0", check.candidate_version("3.2.0-local"))
+        self.assertEqual("3.2.0", check.candidate_version("3.2.0-local", "3.2.0"))
+        for invalid in ("3.2.0", "3x2x0-local", "3.2.0-local-local", "../3.2.0-local",
+                        "3.2.0-local\n", "3.1.0-local", "2.4.0-local", "0.0.0-local", None):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                check.candidate_version(invalid)
+        for tag in ("3.1.0", "3.2.1", "v3.2.0", ""):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                check.candidate_version("3.2.0-local", tag)
+
     def test_stage_only_and_load_staged_round_trip_and_reject_tampering(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
@@ -1417,7 +1490,7 @@ class ShardedUpgradeTest(unittest.TestCase):
                 check.main(["--stage-only", "--offline", "--output", str(output)])
 
             version, hashes, repo = check.load_staged(output)
-            self.assertEqual(version, "0.0.0-upgrade")
+            self.assertEqual(check.rehearsal_version(), version)
             self.assertEqual(repo, (output / "repo").resolve())
             self.assertEqual(set(hashes), set(check.ARTIFACTS))
 
@@ -1429,7 +1502,7 @@ class ShardedUpgradeTest(unittest.TestCase):
                 check.load_staged(output)
             compiler.write_bytes(original_jar)
             # Tampering with a staged AAR fails closed on re-hash.
-            target_aar = repo / "mobi/parchment/parchment/0.0.0-upgrade/parchment-0.0.0-upgrade.aar"
+            target_aar = staged_file(repo, "parchment", version)
             original_bytes = target_aar.read_bytes()
             target_aar.write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "Staged AAR digest mismatch"):
@@ -1526,13 +1599,26 @@ class ShardedUpgradeTest(unittest.TestCase):
             prep.assert_called_once_with("emulator-5554", 35)
             self.assertEqual(verify.call_count, 34)
 
+    def test_merge_rejects_matching_parts_for_a_stale_candidate(self):
+        hashes = {name: "1" * 64 for name in check.ARTIFACTS}
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            parts = root / "parts"
+            for group in check.GROUPS:
+                self._populate_part_dir(parts, group, "3.1.0", hashes)
+            out = root / "out"
+            out.mkdir()
+            with self.assertRaisesRegex(ValueError, "Unexpected candidate version"):
+                check.merge_parts(parts, out)
+            self.assertEqual([], list(out.iterdir()))
+
     def test_merge_rejects_rebuilt_adpf_without_its_client_digest(self):
         hashes = {name: "1" * 64 for name in check.ARTIFACTS}
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
             parts = root / "parts"
             for group in check.GROUPS:
-                self._populate_part_dir(parts, group, "0.0.0-upgrade", hashes)
+                self._populate_part_dir(parts, group, check.rehearsal_version(), hashes)
             path = parts / "source/part.json"
             data = json.loads(path.read_text(encoding="utf-8"))
             clients = data["phases"]["source"]["clients"]
@@ -1556,7 +1642,7 @@ class ShardedUpgradeTest(unittest.TestCase):
         def make_valid_parts(root):
             parts = root / "parts"
             for group in check.GROUPS:
-                self._populate_part_dir(parts, group, "0.0.0-upgrade", cand_hashes)
+                self._populate_part_dir(parts, group, check.rehearsal_version(), cand_hashes)
             return parts
 
         # 1. Missing group directory
@@ -1588,7 +1674,7 @@ class ShardedUpgradeTest(unittest.TestCase):
             self._populate_part_dir(
                 parts,
                 "source",
-                "0.0.0-upgrade",
+                check.rehearsal_version(),
                 {**cand_hashes, "parchment-layout-compiler": "a" * 64},
             )
             out = root / "out"
@@ -1690,7 +1776,13 @@ class ShardedUpgradeTest(unittest.TestCase):
             "python3 -Bu checks/upgrade/check.py --staged-repo build/upgrade-staged --group ${{ matrix.group }} --output build/upgrade-apks-${{ matrix.group }}",
             "name: consumer-upgrade-apks-${{ matrix.group }}",
             "  installed:\n",
-            "needs: clients",
+            "needs: [clients, coexist]",
+            '"checks/consumers/**"', '"scripts/parchment_verify/**"', '"scripts/verify_bom_consumer.py"',
+            "  coexist:\n",
+            "python3 -Bu checks/upgrade/coexist.py --staged-repo build/upgrade-staged --output build/upgrade-coexist",
+            "name: consumer-upgrade-coexist",
+            "if: matrix.sdk >= 24",
+            'if [ "${{ matrix.sdk }}" -ge 24 ]; then python3 -B checks/upgrade/coexist.py --bundle build/upgrade-coexist --serial emulator-5554 --api ${{ matrix.sdk }}; fi',
             "name: consumer-upgrade-apks-2.4.0",
             "name: consumer-upgrade-apks-3.0.0",
             "name: consumer-upgrade-apks-3.1.0",
@@ -1701,6 +1793,15 @@ class ShardedUpgradeTest(unittest.TestCase):
             with self.subTest(snippet=snippet):
                 self.assertIn(snippet, upgrade_yml)
 
+    def test_load_staged_rejects_validly_hashed_artifacts_for_other_candidates(self):
+        major, minor, patch_number = check.rehearsal_version().split(".")
+        future = f"{major}.{minor}.{int(patch_number) + 1}"
+        for candidate in ("0.0.0-upgrade", "3.1.0", future):
+            with self.subTest(candidate=candidate), tempfile.TemporaryDirectory() as scratch:
+                stage, _, _, _ = self._create_staged_dir(Path(scratch), candidate)
+                with self.assertRaisesRegex(ValueError, "Unexpected staged candidate"):
+                    check.load_staged(stage)
+
     def test_load_staged_resolves_relative_staged_dir_for_file_uri_usage(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
@@ -1708,12 +1809,12 @@ class ShardedUpgradeTest(unittest.TestCase):
             repo = staged / "repo"
             hashes = {}
             for artifact in check.ARTIFACTS:
-                aar = staged_file(repo, artifact, "0.0.0-upgrade")
+                aar = staged_file(repo, artifact, check.rehearsal_version())
                 aar.parent.mkdir(parents=True, exist_ok=True)
                 aar.write_bytes(f"bytes-{artifact}".encode("utf-8"))
                 hashes[artifact] = check.digest(aar)
             (staged / "staged.json").write_text(
-                json.dumps({"version": "0.0.0-upgrade", "hashes": hashes}),
+                json.dumps({"version": check.rehearsal_version(), "hashes": hashes}),
                 encoding="utf-8",
             )
             previous_cwd = Path.cwd()
@@ -1722,7 +1823,7 @@ class ShardedUpgradeTest(unittest.TestCase):
                 version, verified, resolved_repo = check.load_staged(Path("build/upgrade-staged"))
             finally:
                 os.chdir(previous_cwd)
-            self.assertEqual(version, "0.0.0-upgrade")
+            self.assertEqual(check.rehearsal_version(), version)
             self.assertEqual(verified, hashes)
             self.assertTrue(resolved_repo.is_absolute())
             self.assertTrue(resolved_repo.as_uri().startswith("file://"))

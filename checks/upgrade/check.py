@@ -76,8 +76,26 @@ PHASES = (
 )
 TYPES = ("Debug", "Release")
 EXPECTED_HOST_SUITES = {
-    "UpgradeTest": 6,
-    "RecreationTrackerTest": 42,
+    "UpgradeTest": (
+        "configurationRotationPreservesVisibleAnchor",
+        "layoutAndRestorationSurviveRecreation",
+    ),
+    "RecreationTrackerTest": (
+        "clearsResumedReplacementIfDestroyedBeforeOriginalDestroys",
+        "discardsReplacementDestroyedBeforeResumeAndAcceptsNext",
+        "failsFastWhenRecreatedWithNullSavedState",
+        "ignoresDestroyedForUnrelatedInstanceOfTrackedType",
+        "ignoresOriginalActivityCreatedEvent",
+        "ignoresOriginalActivityEventsAndWaitsForDistinctResumedInstance",
+        "ignoresResumedForUntrackedInstanceOfTrackedType",
+        "ignoresUnrelatedActivityClasses",
+        "propagatesInterruptionAndPreservesInterruptFlag",
+        "rejectsNonPositiveTimeout",
+        "timeoutIncludesDiagnosticLifecycleState",
+        "tracksRealRobolectricRecreation",
+        "waitsForOriginalDestroyEvenWhenReplacementResumesFirst",
+        "wakesBlockedWaiterFastWhenRecreatedWithNullSavedState",
+    ),
 }
 MAX_GRADLE_ATTEMPTS = 5
 RETRY_BASE_DELAY_SECONDS = 30
@@ -216,9 +234,28 @@ def artifact_path(repo, artifact, version):
     return repo / "mobi/parchment" / artifact / version / filename
 
 
+def candidate_version(local, tag=None):
+    """Keep private upgrade coordinates identical to the publication rehearsal."""
+    if not isinstance(local, str) or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}-local", local):
+        raise ValueError(f"Invalid preview version: {local!r}")
+    version = local.removesuffix("-local")
+    newest = max(tuple(map(int, name.split("."))) for name in BASELINE_BY_VERSION)
+    if tuple(map(int, version.split("."))) <= newest:
+        raise ValueError(f"Upgrade version {version} must follow the published baselines")
+    if tag is not None and tag != version:
+        raise ValueError(f"Upgrade version {version} does not match the release tag {tag!r}")
+    return version
+
+
+def rehearsal_version():
+    versions = json.loads((ROOT / "website/versions.json").read_text(encoding="utf-8"))
+    tag = os.environ["GITHUB_REF_NAME"] if os.environ.get("GITHUB_REF_TYPE") == "tag" else None
+    return candidate_version(versions["next"]["localVersion"], tag)
+
+
 def stage(work, offline, repo=None):
     repo = (work / "staged" if repo is None else Path(repo)).resolve()
-    version = "0.0.0-upgrade"
+    version = rehearsal_version()
     gradle(ROOT, offline, f"-Dmaven.repo.local={repo}", f"-PVERSION_NAME={version}",
            ":library:publishToMavenLocal", ":recyclerview:publishToMavenLocal",
            ":adpf:publishToMavenLocal", ":layout-compiler:publishToMavenLocal")
@@ -254,6 +291,8 @@ def load_staged(staged_dir):
         or ".." in version
     ):
         raise ValueError(f"Invalid staged version in {manifest_path}: {version!r}")
+    if version != rehearsal_version():
+        raise ValueError(f"Unexpected staged candidate in {manifest_path}: {version!r}")
     if not isinstance(hashes, dict) or set(hashes.keys()) != set(ARTIFACTS):
         raise ValueError(f"Unexpected staged artifacts in {manifest_path}: expected {list(ARTIFACTS)}")
     repo = staged_dir / "repo"
@@ -396,15 +435,37 @@ def verify_adpf_payload(apk, records, key):
         path for config, name, _, path in rows if config == key + "RuntimeClasspath" and name == ADPF
     )
     with ZipFile(runtime) as aar, ZipFile(apk) as packaged:
-        for abi in ("arm64-v8a", "armeabi-v7a", "x86", "x86_64"):
-            name = f"{abi}/libparchment_adpf.so"
-            try:
-                expected = aar.read("jni/" + name)
-                actual = packaged.read("lib/" + name)
-            except KeyError as error:
-                raise ValueError(f"Missing ADPF native library {name} for {apk}") from error
-            if not expected or actual != expected:
+        abis = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+        names = sorted(f"{abi}/libparchment_adpf.so" for abi in abis)
+        for archive, prefix in ((aar, "jni/"), (packaged, "lib/")):
+            # Keep duplicates visible before reading ZIP entries by name.
+            files = sorted(
+                entry.filename.removeprefix(prefix) for entry in archive.infolist()
+                if entry.filename.startswith(prefix) and not entry.is_dir()
+            )
+            if files != names:
+                raise ValueError(f"Unexpected ADPF native files in {archive.filename}: {files}")
+        for name in names:
+            expected = aar.read("jni/" + name)
+            if not expected or packaged.read("lib/" + name) != expected:
                 raise ValueError(f"Unexpected ADPF native library {name} in {apk}")
+
+
+def verify_host_suite(path, suite_name):
+    suite = ET.parse(path).getroot()
+    cases = suite.findall("testcase")
+    classname = f"test.parchment.runner.{suite_name}"
+    # Robolectric omits the suffix for the last configured SDK (37).
+    expected = sorted(method + sdk for method in EXPECTED_HOST_SUITES[suite_name] for sdk in ("[24]", "[35]", ""))
+    if (
+        suite.get("name") != classname
+        or suite.get("tests") != str(len(expected))
+        or any(suite.get(key) != "0" for key in ("skipped", "errors", "failures"))
+        or sorted(case.get("name", "") for case in cases) != expected
+        or any(case.get("classname") != classname for case in cases)
+        or any(case.find(tag) is not None for case in cases for tag in ("skipped", "error", "failure"))
+    ):
+        raise ValueError(f"Incomplete API 24, 35, 37 suite in {path}")
 
 
 def run_apps(work, library, clients, args):
@@ -415,14 +476,9 @@ def run_apps(work, library, clients, args):
     results = {"versions": library[1], "clients": {s: digest(a) for s, a in clients.items()}}
     for surface in expected:
         task = f"test{surface.capitalize()}DebugUnitTest"
-        for suite_name, expected_cases in EXPECTED_HOST_SUITES.items():
+        for suite_name in EXPECTED_HOST_SUITES:
             path = build / "test-results" / task / f"TEST-test.parchment.runner.{suite_name}.xml"
-            suite = ET.parse(path).getroot()
-            cases = suite.findall("testcase")
-            if len(cases) != expected_cases or any(
-                int(suite.get(k)) for k in ("skipped", "errors", "failures")
-            ):
-                raise ValueError(f"Incomplete API 24, 35, 37 suite in {path}")
+            verify_host_suite(path, suite_name)
         for variant in TYPES:
             key = surface + variant
             outputs = build / "outputs"
@@ -497,8 +553,8 @@ def _validate_candidate_block(candidate, label):
         raise ValueError(f"Malformed candidate metadata in {label}")
     version = candidate["version"]
     hashes = candidate["hashes"]
-    if not isinstance(version, str) or not version.strip():
-        raise ValueError(f"Invalid candidate version in {label}: {version!r}")
+    if version != rehearsal_version():
+        raise ValueError(f"Unexpected candidate version in {label}: {version!r}")
     if not isinstance(hashes, dict) or set(hashes.keys()) != set(ARTIFACTS):
         raise ValueError(f"Unexpected candidate artifacts in {label}")
     for artifact, sha in hashes.items():

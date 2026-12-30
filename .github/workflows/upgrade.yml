@@ -7,6 +7,9 @@ on:
     branches: [main]
     paths:
       - "checks/upgrade/**"
+      - "checks/consumers/**"
+      - "scripts/parchment_verify/**"
+      - "scripts/verify_bom_consumer.py"
       - "library/**"
       - "adpf/**"
       - "layout-compiler/**"
@@ -20,6 +23,7 @@ on:
       - "lint/**"
       - "gradle/**"
       - "gradle.properties"
+      - "website/versions.json"
       - "gradlew"
       - "build.gradle.kts"
       - "settings.gradle.kts"
@@ -85,9 +89,36 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  coexist:
+    name: Verify frozen 3.1.0 client with the staged BOM and Kotlin companions
+    needs: stage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: consumer-upgrade-staged
+          path: build/upgrade-staged
+      - name: Build POM-only and module-only consumers
+        run: python3 -Bu checks/upgrade/coexist.py --staged-repo build/upgrade-staged --output build/upgrade-coexist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: consumer-upgrade-coexist
+          path: build/upgrade-coexist
+          if-no-files-found: error
+          retention-days: 3
+
   installed:
     name: Unmodified and recompiled Android clients (API ${{ matrix.sdk }})
-    needs: clients
+    needs: [clients, coexist]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -122,6 +153,11 @@ jobs:
         with:
           name: consumer-upgrade-apks-source
           path: build/upgrade-apks-parts/source
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.sdk >= 24
+        with:
+          name: consumer-upgrade-coexist
+          path: build/upgrade-coexist
       - name: Merge and verify upgrade APK bundle
         run: python3 -Bu checks/upgrade/check.py --merge-parts build/upgrade-apks-parts --output build/upgrade-apks
       - name: Enable KVM
@@ -160,3 +196,4 @@ jobs:
             python3 -B checks/upgrade/device.py --prepare-avd test --image ${{ matrix.image }} --min-ram-mb ${{ matrix.min_ram_mb }} --min-heap-mb ${{ matrix.min_heap_mb }}
           script: |
             python3 -B checks/upgrade/device.py build/upgrade-apks --serial emulator-5554 --api ${{ matrix.sdk }}
+            if [ "${{ matrix.sdk }}" -ge 24 ]; then python3 -B checks/upgrade/coexist.py --bundle build/upgrade-coexist --serial emulator-5554 --api ${{ matrix.sdk }}; fi

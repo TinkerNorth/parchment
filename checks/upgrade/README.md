@@ -50,7 +50,9 @@ Keep these baselines fixed when changing a release version. Add a separate basel
 intentionally if the supported upgrade policy changes.
 
 The candidate comes from all four modules' local Maven tasks in an isolated temporary
-repository. It uses a distinct local version and POM resolution. Parchment
+repository. It uses POM resolution and the exact publication candidate from
+`website/versions.json` with the `-local` suffix removed. Tag runs fail if that
+version differs from the release tag. Parchment
 dependencies are restricted to that repository in candidate builds. No release
 credentials, tags or uploads to Maven Central are involved.
 
@@ -181,6 +183,11 @@ depend on the minimum SDK of a test framework. Before each probe, `device.py` cl
 device logcat and captures crash/tombstone logcat lines automatically if instrumentation
 fails. Each device runs 17 debug and 17 R8-minified, resource-shrunk APKs. All APKs
 are disposable test applications signed with a debug key.
+
+See [Kotlin companion upgrades](coexist/README.md) for four additional APKs
+covering the frozen 3.1.0 core client and all three versionless Kotlin companions.
+These APKs use the staged BOM and exercise POM-only and Gradle metadata-only
+resolution on API 24 and later.
 
 ### Kotlin nullability control
 
