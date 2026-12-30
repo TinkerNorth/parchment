@@ -600,6 +600,7 @@ repo=$(mktemp -d) || exit 1
   :library:publishToMavenLocal :recyclerview:publishToMavenLocal :adpf:publishToMavenLocal \
   :layout-compiler:publishToMavenLocal :bom:publishToMavenLocal
 ./gradlew -p examples/compose "-Dmaven.repo.local=$repo" -PVERSION_NAME=3.2.0 \
+  -PparchmentComposeMetrics=true :parchment-compose-native:compileReleaseKotlin --rerun \
   :parchment-compose:publishToMavenLocal :parchment-compose-native:publishToMavenLocal \
   :parchment-coroutines:publishToMavenLocal
 ```
@@ -628,16 +629,26 @@ proceeding.
 ```sh
 python3 -B scripts/check_release_inventory.py build/release-bundle --version 3.2.0 \
   --compare-rebuilt build/release-inputs
-python3 -B scripts/rehearse_release_gates.py --repo "$repo" --version 3.2.0 \
-  --release-bundle build/release-bundle --abi-baseline-dir checks/abi/3.1.0 --abi-compat \
-  --require-profile --require-lint --compose-metrics-dir compose-native/build/compose-metrics \
-  --compose-metrics-archive compose-native/build/outputs/aar/parchment-compose-native-release.aar \
-  --compose-metrics-allowlist checks/compose-metrics/allowlist.txt \
+python3 -B scripts/rehearse_release_gates.py --full --repo "$repo" --version 3.2.0 \
+  --release-bundle build/release-bundle --compose-metrics-dir compose-native/build/compose-metrics \
   --report-json build/release-report.json
 ```
 
-Check for eight staged modules, ten automated passes, zero failures and
-**zero skips**. The summary alone can pass with skipped gates. Run the
+Require exit 0 and `PASS_AUTOMATED_PENDING_MANUAL` with eight staged modules,
+ten automated passes and zero skips. Full mode uses the Stable ABI snapshots,
+checks the staged Compose Native archive against the compiler report, requires
+the applicable ART profiles and lint rules, and runs the checked-in footprint
+budgets with D8. The release-only build above writes metrics alongside the
+rebuilt AAR. The host gate and full rehearsal both use `--require-complete`
+to compare those reports with the archive. Confirm the source revision and
+build inputs separately. Matching declaration counts and names alone cannot
+establish where a report came from.
+
+Without `--full`, a successful run exits 0 with `PASS_DIAGNOSTIC_ONLY` even
+when all requested checks pass. Use `checks_passed` for targeted automation.
+Only a successful full run sets `automated_passed` to true.
+
+Run the
 [upgrade matrix](checks/upgrade/README.md) and [coexistence checks](checks/upgrade/coexist/README.md)
 separately. A host report leaves emulator runs, [physical cadence trials](benchmark/README.md)
 and [human accessibility review](docs/testing/A5_HUMAN_ACCESSIBILITY_PROTOCOL.md)

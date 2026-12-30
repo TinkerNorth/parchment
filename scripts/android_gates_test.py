@@ -286,7 +286,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_aar_extras --aar compose/build/outputs/aar/parchment-compose-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar compose-native/build/outputs/aar/parchment-compose-native-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar coroutines/build/outputs/aar/parchment-coroutines-release.aar --require-profile --require-lint",
-                "check_compose_metrics compose-native/build/compose-metrics --archive compose-native/build/outputs/aar/parchment-compose-native-release.aar --allowlist checks/compose-metrics/allowlist.txt",
+                "check_compose_metrics compose-native/build/compose-metrics --archive compose-native/build/outputs/aar/parchment-compose-native-release.aar --allowlist checks/compose-metrics/allowlist.txt --require-complete",
                 "check_compose_metrics examples/compose/showcase/build/compose-metrics --include-non-public",
                 "check_footprint_budgets --check",
                 "verify_compose_native_consumer",

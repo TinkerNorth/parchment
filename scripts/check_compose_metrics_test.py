@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
 import io
+import json
 from pathlib import Path
 import struct
 import subprocess
@@ -428,3 +429,146 @@ class ComposeMetricsTest(unittest.TestCase):
         self.assertEqual(failed.violations, check_metrics(report, allowlist=checked_in_allowlist).violations)
         passed = check_metrics(report, allowlist=frozenset({deck}))
         self.assertEqual(passed.violations, ())
+
+
+def _compose_class(name: str, *, public: bool) -> bytes:
+    """Minimal Kotlin class with a Compose stability field and two overloads on the public type."""
+    pool: list[bytes] = []
+
+    def utf8(value: str) -> int:
+        raw = value.encode("utf-8")
+        pool.append(struct.pack(">BH", 1, len(raw)) + raw)
+        return len(pool)
+
+    pool.append(struct.pack(">BH", 7, utf8(name)))
+    members = bytearray(struct.pack(">HHHHH", 1, 0x19, utf8("$stable"), utf8("I"), 0))
+    methods = ("", "[ILjava/lang/String;") if public else ()
+    members.extend(struct.pack(">H", len(methods)))
+    for args in methods:
+        desc = f"({args}Landroidx/compose/runtime/Composer;I)V"
+        members.extend(struct.pack(">HHHH", 0x09, utf8("Tile-abc"), utf8(desc), 0))
+    attr = utf8("RuntimeVisibleAnnotations")
+    annotation = utf8("Lkotlin/Metadata;")
+    members.extend(struct.pack(">HHIHHH", 1, attr, 6, 1, annotation, 0))
+    return (
+        struct.pack(">IHHH", 0xCAFEBABE, 0, 61, len(pool) + 1)
+        + b"".join(pool)
+        + struct.pack(">HHHH", 0x21 if public else 0x20, 2, 0, 0)
+        + members
+    )
+
+
+class CompleteComposeMetricsTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.archive = self.root / "compose-native.aar"
+        classes = io.BytesIO()
+        with ZipFile(classes, "w") as jar:
+            for name in ("demo/Style", "demo/Scratch"):
+                jar.writestr(f"{name}.class", _compose_class(name, public=name == "demo/Style"))
+        with ZipFile(self.archive, "w") as aar:
+            aar.writestr("classes.jar", classes.getvalue())
+
+        self.classes = self.root / "parchment-compose-native-classes.txt"
+        self.composables = self.root / "parchment-compose-native-composables.txt"
+        self.csv = self.root / "parchment-compose-native-composables.csv"
+        self.module = self.root / "release/parchment-compose-native-module.json"
+        self.module.parent.mkdir()
+        self.class_text = "stable class demo.Style {\n}\nunstable class demo.Scratch {\n}\n"
+        self.first = "restartable skippable fun demo.Style.Tile()\n"
+        self.second = "fun demo.Style.Tile(stable ids: IntArray, stable title: String)\n"
+        self.classes.write_text(self.class_text, encoding="utf-8")
+        self.composables.write_text(self.first + self.second, encoding="utf-8")
+        self.csv.write_text(
+            "package,name,composable,skippable,restartable,readonly,inline,isLambda,\n"
+            "demo.Style.Tile,Tile,1,1,1,0,0,0,\n"
+            "demo.Style.Tile,Tile,1,0,0,0,0,0,\n", encoding="utf-8",
+        )
+        self.totals = {
+            "totalClasses": 2, "effectivelyStableClasses": 1,
+            "inferredUnstableClasses": 1, "inferredUncertainClasses": 0,
+            "totalComposables": 3,  # Includes lambdas absent from the named reports.
+            "skippableComposables": 1, "restartableComposables": 2, "readonlyComposables": 0,
+        }
+        self.module.write_text(json.dumps(self.totals), encoding="utf-8")
+
+    def run_checker(self, *extra, complete=True, archive=True):
+        command = [sys.executable, "-I", "-B", str(SCRIPT_PATH), str(self.root)]
+        if archive:
+            command.extend(["--archive", str(self.archive)])
+        if complete:
+            command.append("--require-complete")
+        return subprocess.run([*command, *extra], text=True, capture_output=True, timeout=15)
+
+    def assert_incomplete(self, reason, *args, **kwargs):
+        process = self.run_checker(*args, **kwargs)
+        self.assertEqual(process.returncode, 1, process.stderr)
+        self.assertIn(reason, process.stderr)
+
+    def test_complete_report_checks_all_class_names_and_public_overloads(self):
+        process = self.run_checker()
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertIn("classes 1 (0 unstable) | composables 2", process.stdout)
+
+    def test_partial_reports_only_pass_without_complete_mode(self):
+        self.classes.write_text("stable class demo.Style {\n}\n", encoding="utf-8")
+        self.composables.write_text(self.first, encoding="utf-8")
+        process = self.run_checker(complete=False)
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assert_incomplete("totalClasses")
+
+    def test_release_metadata_must_match_actual_class_counts(self):
+        for key, value in (
+            ("totalClasses", 2.0), ("totalClasses", 3), ("effectivelyStableClasses", True),
+            ("inferredUnstableClasses", 0), ("inferredUncertainClasses", -1),
+        ):
+            with self.subTest(key=key, value=value):
+                self.module.write_text(json.dumps({**self.totals, key: value}), encoding="utf-8")
+                self.assert_incomplete(key)
+        for value in (True, 1, 3.0):
+            with self.subTest(totalComposables=value):
+                metrics = {**self.totals, "totalComposables": value}
+                self.module.write_text(json.dumps(metrics), encoding="utf-8")
+                self.assert_incomplete("totalComposables")
+        self.module.rename(self.root / self.module.name)
+        self.assert_incomplete("release")
+
+    def test_composable_flags_must_be_possible_with_unnamed_lambdas(self):
+        for key, value in (
+            ("skippableComposables", 0), ("skippableComposables", 3),
+            ("restartableComposables", 0), ("readonlyComposables", 2),
+            ("readonlyComposables", False), ("restartableComposables", None),
+        ):
+            with self.subTest(key=key, value=value):
+                self.module.write_text(json.dumps({**self.totals, key: value}), encoding="utf-8")
+                self.assert_incomplete(key)
+
+    def test_replaced_duplicate_and_hidden_class_entries_fail(self):
+        for replacement in ("demo.Other", "demo.Style"):
+            with self.subTest(replacement=replacement):
+                self.classes.write_text(self.class_text.replace("demo.Scratch", replacement), encoding="utf-8")
+                self.assert_incomplete("demo.Scratch")
+        self.classes.write_text("private " + self.class_text, encoding="utf-8")
+        self.assert_incomplete("demo.Style")
+
+    def test_missing_overload_or_same_name_replacement_fails_even_when_csv_agrees(self):
+        self.composables.write_text(self.first, encoding="utf-8")
+        self.csv.write_text("\n".join(self.csv.read_text(encoding="utf-8").splitlines()[:2]), encoding="utf-8")
+        self.assert_incomplete("demo.Style.Tile")
+        self.composables.write_text(self.first + "fun demo.Style.Tile()\n", encoding="utf-8")
+        with self.csv.open("a", encoding="utf-8") as output:
+            output.write("\ndemo.Style.Tile,Tile,1,0,0,0,0,0,\n")
+        self.assert_incomplete("demo.Style.Tile")
+
+    def test_wrong_named_report_or_csv_is_rejected(self):
+        self.csv.write_text(self.csv.read_text(encoding="utf-8").replace("1,1,1", "1,0,1"), encoding="utf-8")
+        self.assert_incomplete("csv")
+        self.classes.rename(self.root / "showcase-classes.txt")
+        self.assert_incomplete("parchment-compose-native-classes.txt")
+
+    def test_complete_mode_cannot_narrow_or_omit_archive_checks(self):
+        self.assert_incomplete("--archive", archive=False)
+        self.assert_incomplete("--public-classes", "--public-classes", str(self.classes))
+        self.assert_incomplete("--include-non-public", "--include-non-public")

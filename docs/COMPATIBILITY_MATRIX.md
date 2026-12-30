@@ -125,7 +125,8 @@ gamepads and TV TalkBack still require the
 
 The [release runbook](../CONTRIBUTING.md#preparing-a-release) distinguishes
 local staging, the PR hardening dry run and maintainer publication.
-`scripts/rehearse_release_gates.py` reports skipped checks and leaves signing,
+Use `scripts/rehearse_release_gates.py --full` for all automated checks.
+Diagnostic runs report partial coverage. Both modes leave signing,
 publication, Stable promotion, physical cadence trials and human accessibility
 review pending. Keep the Kotlin libraries and BOM out of Stable installation
 examples until Central serves all eight modules and the compiler plugin marker
