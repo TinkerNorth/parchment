@@ -192,12 +192,12 @@ public final class PlaybackFocusConfig {
          */
         public Builder(@NonNull final PlaybackFocusConfig source) {
             Objects.requireNonNull(source, "source");
-            mMinVisibleFraction = source.mMinVisibleFraction;
-            mTargetFocusFraction = source.mTargetFocusFraction;
-            mMaxScrollVelocityPxPerSec = source.mMaxScrollVelocityPxPerSec;
-            mDwellMillis = source.mDwellMillis;
-            mHysteresisFraction = source.mHysteresisFraction;
-            mPreferFocusedItem = source.mPreferFocusedItem;
+            mMinVisibleFraction = source.getMinVisibleFraction();
+            mTargetFocusFraction = source.getTargetFocusFraction();
+            mMaxScrollVelocityPxPerSec = source.getMaxScrollVelocityPxPerSec();
+            mDwellMillis = source.getDwellMillis();
+            mHysteresisFraction = source.getHysteresisFraction();
+            mPreferFocusedItem = source.isPreferFocusedItem();
         }
 
         /**

@@ -711,16 +711,16 @@ class PatternIntervalKernel {
         private final MeasuredTile[] mWorkByStart;
         private final MeasuredTile[] mWorkByEnd;
         private final MeasuredTile[] mScratch;
-        private final MeasuredTile[] mCenterByStart;
-        private final MeasuredTile[] mCenterByEnd;
-        private final int[] mNodeCenter;
-        private final int[] mNodeLeft;
-        private final int[] mNodeRight;
-        private final int[] mNodeMinStart;
-        private final int[] mNodeMaxEnd;
-        private final int[] mNodeSpanStart;
-        private final int[] mNodeSpanEnd;
-        private int mNodeCount;
+        final MeasuredTile[] mCenterByStart;
+        final MeasuredTile[] mCenterByEnd;
+        final int[] mNodeCenter;
+        final int[] mNodeLeft;
+        final int[] mNodeRight;
+        final int[] mNodeMinStart;
+        final int[] mNodeMaxEnd;
+        final int[] mNodeSpanStart;
+        final int[] mNodeSpanEnd;
+        int mNodeCount;
         private int mSpanCursor;
 
         private TreeBuilder(final MeasuredTile[] byStart, final MeasuredTile[] byEndAsc) {
@@ -742,7 +742,7 @@ class PatternIntervalKernel {
             mNodeSpanEnd = new int[count];
         }
 
-        private int build(final int from, final int to) {
+        int build(final int from, final int to) {
             if (from >= to) {
                 return NO_NODE;
             }

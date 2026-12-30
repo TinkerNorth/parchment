@@ -347,8 +347,8 @@ public final class TileExposureSubscription implements AutoCloseable {
     }
 
     private static final class Transition {
-        private final TileExposure mTile;
-        private final boolean mEntered;
+        final TileExposure mTile;
+        final boolean mEntered;
 
         Transition(final TileExposure tile, final boolean entered) {
             mTile = tile;
@@ -357,14 +357,14 @@ public final class TileExposureSubscription implements AutoCloseable {
     }
 
     private static final class Visit {
-        private final boolean mHasId;
-        private final long mId;
-        private final Rect mBounds = new Rect();
-        private long mSince = -1;
-        private long mPass;
-        private boolean mEntered;
-        private int mPosition;
-        private double mFraction;
+        final boolean mHasId;
+        final long mId;
+        final Rect mBounds = new Rect();
+        long mSince = -1;
+        long mPass;
+        boolean mEntered;
+        int mPosition;
+        double mFraction;
 
         Visit(final boolean hasId, final long id) {
             mHasId = hasId;

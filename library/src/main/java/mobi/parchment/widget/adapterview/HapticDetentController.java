@@ -181,7 +181,7 @@ public final class HapticDetentController {
 
     @RequiresApi(30)
     private static final class Api30Haptics {
-        private static int constantFor(@NonNull final HapticDetentType type) {
+        static int constantFor(@NonNull final HapticDetentType type) {
             switch (type) {
                 case SNAP_TICK:
                 case SCRUB_TICK:
@@ -200,7 +200,7 @@ public final class HapticDetentController {
 
     @RequiresApi(34)
     private static final class Api34Haptics {
-        private static int constantFor(@NonNull final HapticDetentType type) {
+        static int constantFor(@NonNull final HapticDetentType type) {
             switch (type) {
                 case SNAP_TICK:
                     return HapticFeedbackConstants.SEGMENT_TICK;

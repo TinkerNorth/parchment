@@ -233,14 +233,14 @@ public final class CellDivider {
     }
 
     private static final class CachedCellPair {
-        private final DividerGeometry.Rectangles mSegments = new DividerGeometry.Rectangles();
+        final DividerGeometry.Rectangles mSegments = new DividerGeometry.Rectangles();
         private Object mGeometry;
         private Object mNextGeometry;
         private int mCount;
         private int mNextCount;
         private int mOffset;
 
-        private void set(
+        void set(
                 final Object geometry,
                 final Object nextGeometry,
                 final int count,
@@ -253,7 +253,7 @@ public final class CellDivider {
             mOffset = offset;
         }
 
-        private boolean matches(
+        boolean matches(
                 final Object geometry,
                 final Object nextGeometry,
                 final int count,

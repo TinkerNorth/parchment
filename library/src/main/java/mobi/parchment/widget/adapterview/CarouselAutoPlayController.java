@@ -729,7 +729,7 @@ public final class CarouselAutoPlayController implements AutoCloseable {
                     SystemEnvironmentHub.Listener,
                     ScrollCompletion,
                     Runnable {
-        @Nullable private CarouselAutoPlayController mController;
+        @Nullable CarouselAutoPlayController mController;
 
         HostCallbacks(final CarouselAutoPlayController controller) {
             mController = controller;

@@ -27,7 +27,7 @@ final class PrefetchExecutors {
     }
 
     private static final class Holder {
-        private static final Executor EXECUTOR = createExecutor();
+        static final Executor EXECUTOR = createExecutor();
 
         private static Executor createExecutor() {
             final ThreadPoolExecutor executor =
