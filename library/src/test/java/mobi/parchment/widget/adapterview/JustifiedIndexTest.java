@@ -3,6 +3,8 @@
 
 package mobi.parchment.widget.adapterview;
 
+import static mobi.parchment.engine.SpatialIndexEngine.JUSTIFIED_HORIZON_ROWS;
+import static mobi.parchment.engine.SpatialIndexEngine.JUSTIFIED_MAX_HORIZON_ITEMS;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -185,6 +187,26 @@ public final class JustifiedIndexTest {
     }
 
     @Test
+    public void rangeEditsDiscardVisibleSlotsAndRepackRowsThatReadAhead() {
+        final Lookup lookup = new Lookup(1, 1, 7, 1, 1, 1, 3, 1, 1, 1);
+        final JustifiedIndex index = new JustifiedIndex(lookup, 60, 20, 0);
+        assertVisible(index, 0, 1, 10, 0, 1);
+        assertEquals(2, index.mEngine.visibleCount());
+
+        lookup.mRatios[2] = 1;
+        index.invalidateRange(2, 3, false);
+        assertEquals(0, index.mEngine.visibleCount());
+        assertVisible(index, 0, 1, 10, 0, 1, 2);
+        assertEquals(3, index.endOfRow(0, 10));
+        assertMatchesFresh(index, lookup, 10);
+
+        index.invalidateRange(5, 10, true);
+        assertEquals(0, index.mEngine.visibleCount());
+        assertMatchesFresh(index, lookup, 5);
+        assertVisible(index, 0, Long.MAX_VALUE, 5, 0, 1, 2, 3, 4);
+    }
+
+    @Test
     public void changeAtNextRowStartReconsidersTheRejectedPhotoAndDropsStaleBreadth() {
         final Lookup lookup = new Lookup(1, 1, 7, 1, 1, 1, 3, 1, 1, 1);
         final JustifiedIndex index = new JustifiedIndex(lookup, 60, 20, 0);
@@ -262,7 +284,7 @@ public final class JustifiedIndexTest {
         assertEquals(expected.mTops[distant], index.top(distant));
         final int warmReads = lookup.mReads;
         assertTrue(warmReads < count);
-        assertTrue(warmReads <= index.packedCount() + JustifiedIndex.MAX_HORIZON_ITEMS);
+        assertTrue(warmReads <= index.packedCount() + JUSTIFIED_MAX_HORIZON_ITEMS);
         for (int run = 0; run < 100; run++) {
             final int p = random.nextInt(distant - 150);
             final long start = expected.mTops[p] + random.nextInt(160) - 80;
@@ -556,7 +578,7 @@ public final class JustifiedIndexTest {
         private Oracle(final float[] ratios, final int width, final int target, final int gap) {
             final int count = ratios.length;
             final int maxItemsPerRow = (int) (((long) width + gap) / (1L + gap));
-            final double horizonRatio = JustifiedIndex.HORIZON_ROWS * ((double) width / target);
+            final double horizonRatio = JUSTIFIED_HORIZON_ROWS * ((double) width / target);
             mRows = new int[count];
             mColumns = new int[count];
             mLefts = new int[count];
@@ -567,7 +589,7 @@ public final class JustifiedIndexTest {
             int row = 0;
             long top = 0;
             while (start < count) {
-                final int maxWindow = Math.min(JustifiedIndex.MAX_HORIZON_ITEMS, count - start);
+                final int maxWindow = Math.min(JUSTIFIED_MAX_HORIZON_ITEMS, count - start);
                 int window = 0;
                 double windowSum = 0;
                 while (window < maxWindow && (window == 0 || windowSum < horizonRatio)) {

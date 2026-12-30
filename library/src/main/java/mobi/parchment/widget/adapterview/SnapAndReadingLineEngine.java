@@ -38,9 +38,10 @@ final class SnapAndReadingLineEngine<Cell> {
         mViewGroup = viewGroup;
         mAttributes = attributes;
         mSnapPositionInterface =
-                layout.resolveSnapStrategy(
+                SnapStrategyFactory.resolveSnapStrategy(
                         getEffectiveSnapPosition(), attributes.scrollWithinContent());
-        mPageIntervalInterface = layout.resolvePageInterval(attributes.getViewPagerInterval());
+        mPageIntervalInterface =
+                SnapStrategyFactory.resolvePageInterval(attributes.getViewPagerInterval());
     }
 
     SnapAlignment alignment() {
@@ -105,8 +106,9 @@ final class SnapAndReadingLineEngine<Cell> {
         final boolean bounded = !mLayout.isCircular() && mAttributes.scrollWithinContent();
         mSnapPositionInterface =
                 mAlignment == null
-                        ? mLayout.resolveSnapStrategy(getEffectiveSnapPosition(), bounded)
-                        : mLayout.resolveAlignmentStrategy(mAlignment, bounded);
+                        ? SnapStrategyFactory.resolveSnapStrategy(
+                                getEffectiveSnapPosition(), bounded)
+                        : SnapStrategyFactory.resolveAlignmentStrategy(mAlignment, bounded);
     }
 
     void rememberAlignmentTarget(final int size) {
@@ -146,7 +148,8 @@ final class SnapAndReadingLineEngine<Cell> {
     void alignCircularItems() {
         if (!mLayout.isCircular()) return;
         mAlignCircularItems = true;
-        mSnapPositionInterface = mLayout.resolveSnapStrategy(getEffectiveSnapPosition(), false);
+        mSnapPositionInterface =
+                SnapStrategyFactory.resolveSnapStrategy(getEffectiveSnapPosition(), false);
     }
 
     SnapPosition getEffectiveSnapPosition() {
@@ -312,7 +315,7 @@ final class SnapAndReadingLineEngine<Cell> {
         if (hasConfiguredReadingLine()) return getSnapToPixelDistance(size, cell);
         final boolean bounded = !mLayout.isCircular() && mAttributes.scrollWithinContent();
         final SnapStrategyPort<Cell> fallback =
-                mLayout.resolveSnapStrategy(SnapPosition.center, bounded);
+                SnapStrategyFactory.resolveSnapStrategy(SnapPosition.center, bounded);
         return fallback.getSnapToPixelDistance(mLayout, mLayout.mCells, size, cell);
     }
 
@@ -353,7 +356,7 @@ final class SnapAndReadingLineEngine<Cell> {
         final SnapStrategyPort<Cell> snapInterface =
                 hasConfiguredReadingLine()
                         ? mSnapPositionInterface
-                        : mLayout.resolveSnapStrategy(
+                        : SnapStrategyFactory.resolveSnapStrategy(
                                 SnapPosition.start,
                                 !mLayout.isCircular() && mAttributes.scrollWithinContent());
         final int size = mLayout.getSizeInsidePadding(viewGroup);
@@ -734,7 +737,10 @@ final class SnapAndReadingLineEngine<Cell> {
 
     void setSeekLine(final SnapAlignment alignment) {
         final boolean bounded = !mLayout.isCircular() && mAttributes.scrollWithinContent();
-        mSeekLine = alignment == null ? null : mLayout.resolveAlignmentStrategy(alignment, bounded);
+        mSeekLine =
+                alignment == null
+                        ? null
+                        : SnapStrategyFactory.resolveAlignmentStrategy(alignment, bounded);
     }
 
     int getScrollDistanceToADrawnCell(final int size, final long cellIndex) {

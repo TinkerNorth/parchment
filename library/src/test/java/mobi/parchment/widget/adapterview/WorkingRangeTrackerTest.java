@@ -536,7 +536,7 @@ public final class WorkingRangeTrackerTest {
         }
     }
 
-    private static final class SimplePlane implements ParallaxProjection.Plane {
+    private static final class SimplePlane implements ParallaxProjection.ViewPlane {
         private final int mViewport;
         private final boolean mCircular;
         private final long[] mExtents;

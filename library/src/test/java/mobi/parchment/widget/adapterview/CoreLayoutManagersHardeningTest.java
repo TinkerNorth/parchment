@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Executor;
+import mobi.parchment.engine.SpatialIndexEngine;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroup;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
@@ -537,12 +538,9 @@ public final class CoreLayoutManagersHardeningTest {
         final JustifiedIndex index = new JustifiedIndex(lookup, 500, 100, 0);
         index.ensurePosition(139, ratios.length);
 
-        final Field engineField = JustifiedIndex.class.getDeclaredField("mEngine");
-        engineField.setAccessible(true);
-        final Object engine = engineField.get(index);
-        final Field kernelField = engine.getClass().getDeclaredField("mKernel");
+        final Field kernelField = SpatialIndexEngine.class.getDeclaredField("mKernel");
         kernelField.setAccessible(true);
-        final Object kernel = kernelField.get(engine);
+        final Object kernel = kernelField.get(index.mEngine);
         final Field horizonField = kernel.getClass().getDeclaredField("mRowHorizonEnds");
         horizonField.setAccessible(true);
         final Field rowCountField = kernel.getClass().getDeclaredField("mRowCount");
@@ -560,7 +558,7 @@ public final class CoreLayoutManagersHardeningTest {
         final MutableRatios smallLookup = new MutableRatios(smallRatios);
         final JustifiedIndex prefixIndex = new JustifiedIndex(smallLookup, 100, 50, 0);
         prefixIndex.ensurePosition(1, smallRatios.length);
-        final Object prefixKernel = kernelField.get(engineField.get(prefixIndex));
+        final Object prefixKernel = kernelField.get(prefixIndex.mEngine);
         assertThat(rowCountField.getInt(prefixKernel)).isEqualTo(1);
 
         final int[] prefixHorizons = (int[]) horizonField.get(prefixKernel);

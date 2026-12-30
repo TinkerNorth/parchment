@@ -128,12 +128,16 @@ A second 60 Hz pass separated the changing MOVEs by 120 ms. All four arms receiv
 A warmed ARM64 HotSpot 25.0.4 thread performed two million resolutions with 4,096 scenes. The ordinal and stable-key runs each allocated **0 bytes** and produced the same checksum, 381432184312. The measured loops consumed 74,179,000 ns and 98,121,000 ns of host thread CPU time, or 37 ns and 49 ns per resolution respectively. The probe uses a real projector and constant-time test planes. It includes lookup of the warmed key map. Adapter binding, Android drawing and construction of a changed key map occur outside this measurement. [Allocation probe source](ProjectionAllocations.java)
 
 ```sh
+./gradlew :library:assembleRelease
 classes=$(mktemp -d)
-src=library/src/main/java/mobi/parchment/widget/adapterview
-javac -d "$classes" "$src"/ParallaxProjection.java "$src"/ParallaxSceneMap.java \
-    "$src"/ParallaxOptions.java "$src"/SnapPosition.java \
-    benchmark/results/paired-parallax/ProjectionAllocations.java
-java -cp "$classes" mobi.parchment.widget.adapterview.ProjectionAllocations
+unzip -p library/build/outputs/aar/library-release.aar classes.jar > "$classes/library.jar"
+cache="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
+annotation=$(sed -n 's/^androidxAnnotation = "\([^"]*\)"$/\1/p' gradle/libs.versions.toml)
+annotations=$(find "$cache/androidx.annotation/annotation-jvm/$annotation" -name "annotation-jvm-$annotation.jar" -print -quit)
+kotlin=$(sed -n 's/^kotlin = "\([^"]*\)"$/\1/p' gradle/libs.versions.toml)
+stdlib=$(find "$cache/org.jetbrains.kotlin/kotlin-stdlib/$kotlin" -name "kotlin-stdlib-$kotlin.jar" -print -quit)
+javac -Xlint:all -Werror -cp "$classes/library.jar:$annotations:$stdlib" -d "$classes" benchmark/results/paired-parallax/ProjectionAllocations.java &&
+java -cp "$classes:$classes/library.jar" mobi.parchment.widget.adapterview.ProjectionAllocations
 ```
 
 ## Pixel 8 sample gallery

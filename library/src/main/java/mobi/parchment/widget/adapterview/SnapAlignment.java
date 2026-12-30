@@ -3,13 +3,8 @@
 
 package mobi.parchment.widget.adapterview;
 
-import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import java.util.List;
-import mobi.parchment.widget.adapterview.snapposition.ScrollWithinContentSnapPosition;
-import mobi.parchment.widget.adapterview.snapposition.SnapPositionInterface;
-import mobi.parchment.widget.adapterview.snapposition.SnapPositionSelector;
 
 /** A reading line for a list cell, grid row or pattern group. */
 public final class SnapAlignment {
@@ -154,83 +149,5 @@ public final class SnapAlignment {
         final long leadingLimit = extent > 0 ? 1L - extent : 0;
         final long trailingLimit = extent > 0 ? size - 1L : size;
         return Math.max(leadingLimit, Math.min(trailingLimit, distance + mOffsetPx));
-    }
-
-    <C> SnapPositionInterface<C> strategy(final boolean withinContent) {
-        if (mViewportFraction == .5 && mCellFraction == .5 && mOffsetPx == 0) {
-            return SnapPositionSelector.getSnapPositionInterface(
-                    SnapPosition.center, withinContent);
-        }
-        final Position<C> position = new Position<>(this);
-        return withinContent ? new ScrollWithinContentSnapPosition<>(position) : position;
-    }
-
-    private static final class Position<C> implements SnapPositionInterface<C> {
-        private final SnapAlignment mAlignment;
-
-        Position(final SnapAlignment alignment) {
-            mAlignment = alignment;
-        }
-
-        @Override
-        public int getDrawLimitMoveForwardOverDrawAdjust(
-                final LayoutManager<C> layout, final List<C> cells, final int size, final C cell) {
-            final int extent = layout.getCellSize(cell);
-            return getAbsoluteSnapPosition(layout, size, extent, Move.none) + extent;
-        }
-
-        @Override
-        public int getDrawLimitMoveBackwardOverDrawAdjust(
-                final LayoutManager<C> layout, final List<C> cells, final int size, final C cell) {
-            return getAbsoluteSnapPosition(layout, size, layout.getCellSize(cell), Move.none);
-        }
-
-        @Override
-        public int getCellDistanceFromSnapPosition(
-                final LayoutManager<C> layout, final int size, final C cell) {
-            return Math.abs(getUnboundedSnapToPixelDistance(layout, size, cell));
-        }
-
-        @Override
-        public int getCellSettleDistance(
-                final LayoutManager<C> layout, final List<C> cells, final int size, final C cell) {
-            return getCellDistanceFromSnapPosition(layout, size, cell);
-        }
-
-        @Override
-        public int getSnapToPixelDistance(
-                final LayoutManager<C> layout, final List<C> cells, final int size, final C cell) {
-            return getUnboundedSnapToPixelDistance(layout, size, cell);
-        }
-
-        @Override
-        public int getUnboundedSnapToPixelDistance(
-                final LayoutManager<C> layout, final int size, final C cell) {
-            return getAbsoluteSnapPosition(layout, size, layout.getCellSize(cell), Move.none)
-                    - layout.getCellStart(cell);
-        }
-
-        @Override
-        public int getRedrawOffset(
-                final ScrollDirectionManager axis, final View incoming, final View outgoing) {
-            final int sizeDifference = axis.getViewSize(outgoing) - axis.getViewSize(incoming);
-            return axis.getViewStart(outgoing)
-                    + (int)
-                            (sizeDifference
-                                    * (axis.reversedFromReadingLine()
-                                            ? 1 - mAlignment.mCellFraction
-                                            : mAlignment.mCellFraction));
-        }
-
-        @Override
-        public int getAbsoluteSnapPosition(
-                final LayoutManager<C> layout, final int size, final int extent, final Move move) {
-            final long physical = mAlignment.start(size, extent);
-            final long logical =
-                    layout.getScrollDirectionManager().reversedFromReadingLine()
-                            ? size - extent - physical
-                            : physical;
-            return layout.getStartSizePadding() + (int) logical;
-        }
     }
 }

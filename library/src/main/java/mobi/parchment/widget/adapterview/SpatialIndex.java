@@ -5,7 +5,7 @@ package mobi.parchment.widget.adapterview;
 
 import mobi.parchment.engine.SpatialIndexEngine;
 
-/** Geometry in content coordinates for the adapter prefix needed by a spatial viewport. */
+/** Shared view coordinates for the masonry and justified layout managers. */
 abstract class SpatialIndex {
     private static final class AspectRatioBridge implements SpatialIndexEngine.AspectRatioLookup {
         private final ItemAspectRatios mLookup;
@@ -20,63 +20,82 @@ abstract class SpatialIndex {
         }
     }
 
-    private final ItemAspectRatios mLookup;
+    final SpatialIndexEngine mEngine;
 
-    SpatialIndex(final ItemAspectRatios lookup) {
-        mLookup = lookup;
+    SpatialIndex(final SpatialIndexEngine engine) {
+        mEngine = engine;
     }
 
     static SpatialIndexEngine.AspectRatioLookup bridgeLookup(final ItemAspectRatios lookup) {
         return lookup == null ? null : new AspectRatioBridge(lookup);
     }
 
-    final float aspectRatio(final int position) {
-        final float ratio = mLookup == null ? 1f : mLookup.getItemAspectRatio(position);
-        if (!(ratio > 0f) || Float.isInfinite(ratio)) {
-            throw new IllegalArgumentException(
-                    "Aspect ratio "
-                            + ratio
-                            + " at position "
-                            + position
-                            + " must be positive and finite");
-        }
-        return ratio;
+    final void ensurePosition(final int position, final int itemCount) {
+        mEngine.ensurePosition(position, itemCount);
     }
 
-    abstract void ensurePosition(int position, int itemCount);
+    final void ensureThrough(final long end, final int itemCount) {
+        mEngine.ensureThrough(end, itemCount);
+    }
 
-    abstract void ensureThrough(long end, int itemCount);
+    final int collectVisible(final long start, final long end, final int itemCount) {
+        return mEngine.queryVisible(start, end, itemCount);
+    }
 
-    abstract int collectVisible(long start, long end, int itemCount);
+    final int visiblePosition(final int index) {
+        return mEngine.visiblePosition(index);
+    }
 
-    abstract int visiblePosition(int index);
+    final int gapAnchor(final long y, final int itemCount) {
+        return mEngine.gapAnchor(y, itemCount);
+    }
 
-    abstract int gapAnchor(long y, int itemCount);
+    final int packedCount() {
+        return mEngine.packedCount();
+    }
 
-    abstract int packedCount();
+    final long knownHeight() {
+        return mEngine.totalExtent();
+    }
 
-    abstract long knownHeight();
+    final int knownRowCount() {
+        return mEngine.knownRowCount();
+    }
 
-    abstract int knownRowCount();
+    final int columnCount() {
+        return mEngine.columnCount();
+    }
 
-    abstract int columnCount();
+    final long top(final int position) {
+        return mEngine.itemStart(position);
+    }
 
-    abstract long top(int position);
+    final long bottom(final int position) {
+        return mEngine.itemEnd(position);
+    }
 
-    abstract long bottom(int position);
+    final int left(final int position) {
+        return mEngine.itemCrossStart(position);
+    }
 
-    abstract int left(int position);
+    final int width(final int position) {
+        return mEngine.itemCrossSize(position);
+    }
 
-    abstract int width(int position);
+    final int row(final int position) {
+        return mEngine.itemRow(position);
+    }
 
-    abstract int row(int position);
+    final int lane(final int position) {
+        return mEngine.itemLane(position);
+    }
 
-    abstract int lane(int position);
+    final void invalidateFrom(final int position) {
+        mEngine.invalidateFrom(position);
+    }
 
-    abstract void invalidateFrom(int position);
-
-    void invalidateRange(
+    final void invalidateRange(
             final int firstPosition, final int endPosition, final boolean structureChanged) {
-        invalidateFrom(firstPosition);
+        mEngine.invalidateRange(firstPosition, endPosition, structureChanged);
     }
 }

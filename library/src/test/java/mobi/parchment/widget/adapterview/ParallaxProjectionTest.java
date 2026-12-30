@@ -367,7 +367,7 @@ public final class ParallaxProjectionTest {
         assertEquals(expected, observed);
     }
 
-    private static final class WidePlane implements ParallaxProjection.Plane {
+    private static final class WidePlane implements ParallaxProjection.ViewPlane {
         @Override
         public int count() {
             return Integer.MAX_VALUE;
@@ -449,7 +449,7 @@ public final class ParallaxProjectionTest {
                 reduced);
     }
 
-    private static final class Plane implements ParallaxProjection.Plane {
+    private static final class Plane implements ParallaxProjection.ViewPlane {
         final int mViewport;
         final int mGap;
         final int[] mExtents;

@@ -17,10 +17,6 @@ import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import mobi.parchment.widget.adapterview.pageinterval.PageIntervalInterface;
-import mobi.parchment.widget.adapterview.pageinterval.PageIntervalSelector;
-import mobi.parchment.widget.adapterview.snapposition.SnapPositionInterface;
-import mobi.parchment.widget.adapterview.snapposition.SnapPositionSelector;
 
 /**
  * Abstract cell-based layout engine powering native Parchment collection views.
@@ -2995,22 +2991,6 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mRequests.clearReveal();
     }
 
-    final SnapStrategyPort<Cell> resolveSnapStrategy(
-            final SnapPosition snapPosition, final boolean bounded) {
-        return new SnapPositionAdapter<Cell>(
-                SnapPositionSelector.getSnapPositionInterface(snapPosition, bounded));
-    }
-
-    final SnapStrategyPort<Cell> resolveAlignmentStrategy(
-            final SnapAlignment alignment, final boolean bounded) {
-        return new SnapPositionAdapter<Cell>(alignment.<Cell>strategy(bounded));
-    }
-
-    final SnapStrategyPort.PageInterval<Cell> resolvePageInterval(final int interval) {
-        return new PageIntervalAdapter<Cell>(
-                PageIntervalSelector.<Cell>getPageIntervalInterface(interval));
-    }
-
     /**
      * Selects {@code requestedPosition} and schedules a viewport jump when snap mode is active.
      *
@@ -3336,130 +3316,6 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         public void run() {
             if (mUnsetPressed) mLayoutManager.clearPressedView();
             else mLayoutManager.mViewGroup.requestLayout();
-        }
-    }
-
-    private static final class SnapPositionAdapter<Cell> implements SnapStrategyPort<Cell> {
-        private final SnapPositionInterface<Cell> mDelegate;
-
-        SnapPositionAdapter(final SnapPositionInterface<Cell> delegate) {
-            mDelegate = delegate;
-        }
-
-        @Override
-        public boolean needsIncomingViewForRedrawOffset() {
-            return mDelegate.needsIncomingViewForRedrawOffset();
-        }
-
-        @Override
-        public int getRedrawOffset(
-                final ScrollDirectionManager scrollDirectionManager,
-                final View incoming,
-                final View outgoing) {
-            return mDelegate.getRedrawOffset(scrollDirectionManager, incoming, outgoing);
-        }
-
-        @Override
-        public int getAbsoluteSnapPosition(
-                final LayoutManager<Cell> layout,
-                final int size,
-                final int cellSize,
-                final Move move) {
-            return mDelegate.getAbsoluteSnapPosition(layout, size, cellSize, move);
-        }
-
-        @Override
-        public int getDrawLimitMoveBackwardOverDrawAdjust(
-                final LayoutManager<Cell> layout,
-                final List<Cell> cells,
-                final int size,
-                final Cell cell) {
-            return mDelegate.getDrawLimitMoveBackwardOverDrawAdjust(layout, cells, size, cell);
-        }
-
-        @Override
-        public int getDrawLimitMoveForwardOverDrawAdjust(
-                final LayoutManager<Cell> layout,
-                final List<Cell> cells,
-                final int size,
-                final Cell cell) {
-            return mDelegate.getDrawLimitMoveForwardOverDrawAdjust(layout, cells, size, cell);
-        }
-
-        @Override
-        public int getUnboundedSnapToPixelDistance(
-                final LayoutManager<Cell> layout, final int size, final Cell cell) {
-            return mDelegate.getUnboundedSnapToPixelDistance(layout, size, cell);
-        }
-
-        @Override
-        public int getFittedContentSize(
-                final LayoutManager<Cell> layout, final List<Cell> cells, final int size) {
-            return mDelegate.getFittedContentSize(layout, cells, size);
-        }
-
-        @Override
-        public int getCellSettleDistance(
-                final LayoutManager<Cell> layout,
-                final List<Cell> cells,
-                final int size,
-                final Cell cell,
-                final int fittedSize) {
-            return mDelegate.getCellSettleDistance(layout, cells, size, cell, fittedSize);
-        }
-
-        @Override
-        public int getCellDistanceFromSnapPosition(
-                final LayoutManager<Cell> layout, final int size, final Cell cell) {
-            return mDelegate.getCellDistanceFromSnapPosition(layout, size, cell);
-        }
-
-        @Override
-        public int getSnapToPixelDistance(
-                final LayoutManager<Cell> layout,
-                final List<Cell> cells,
-                final int size,
-                final Cell cell,
-                final int fittedSize) {
-            return mDelegate.getSnapToPixelDistance(layout, cells, size, cell, fittedSize);
-        }
-
-        @Override
-        public int getSnapToPixelDistance(
-                final LayoutManager<Cell> layout,
-                final List<Cell> cells,
-                final int size,
-                final Cell cell) {
-            return mDelegate.getSnapToPixelDistance(layout, cells, size, cell);
-        }
-    }
-
-    private static final class PageIntervalAdapter<Cell>
-            implements SnapStrategyPort.PageInterval<Cell> {
-        private final PageIntervalInterface<Cell> mDelegate;
-
-        PageIntervalAdapter(final PageIntervalInterface<Cell> delegate) {
-            mDelegate = delegate;
-        }
-
-        @Override
-        public long getPageCellIndexForward(
-                final LayoutManager<Cell> layout,
-                final int maximumPageSize,
-                final int anchorIndex,
-                final int anchorStart) {
-            return mDelegate.getPageCellIndexForward(
-                    layout, maximumPageSize, anchorIndex, anchorStart);
-        }
-
-        @Override
-        public long getPageCellIndexBack(
-                final LayoutManager<Cell> layout,
-                final int maximumPageSize,
-                final int anchorIndex,
-                final int anchorStart) {
-            return mDelegate.getPageCellIndexBack(
-                    layout, maximumPageSize, anchorIndex, anchorStart);
         }
     }
 }

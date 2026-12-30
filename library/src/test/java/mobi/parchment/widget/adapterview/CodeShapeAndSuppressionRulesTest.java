@@ -235,7 +235,7 @@ public final class CodeShapeAndSuppressionRulesTest {
         map.put(
                 "library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java",
                 3096);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java", 3465);
+        map.put("library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java", 3321);
         return Collections.unmodifiableMap(map);
     }
 
