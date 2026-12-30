@@ -1,3 +1,4 @@
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -8,6 +9,7 @@ from unittest import mock
 from zipfile import ZipFile
 
 from verify_consumer_archives import (
+    BINARY_ARTIFACTS,
     _find_android_jar,
     _kotlin_string,
     _run_consumer,
@@ -17,6 +19,7 @@ from verify_consumer_archives import (
     gradle_plugin_consumer_settings_script,
     metadata_consumer_build_script,
     pom_consumer_build_script,
+    prepare_pom_repository,
     verify_consumer_resolution,
     verify_generated_factory,
     verify_manifest,
@@ -95,24 +98,63 @@ class VerifyConsumerArchivesTest(unittest.TestCase):
         self.assertIn('layout("sample_row", "SampleRowFactory")', plugin_build)
         self.assertIn("GenerateLayoutFactoriesTask", plugin_build)
 
-    def test_offline_pom_fixture_requires_the_pinned_compose_bom(self):
-        from verify_consumer_archives import copy_imported_bom
-        import hashlib
-
-        cache = self.root / "caches/modules-2/files-2.1/androidx.compose/compose-bom/1.0/hash"
-        cache.mkdir(parents=True)
-        target = self.root / "isolated"
-        data = b"<project/>"
-        digest = hashlib.sha256(data).hexdigest()
-        with self.assertRaisesRegex(ValueError, "compose-bom"):
-            copy_imported_bom(self.root, target, "1.0", digest)
-        pom = cache / "compose-bom-1.0.pom"
-        pom.write_bytes(b"stale")
-        with self.assertRaisesRegex(ValueError, "compose-bom"):
-            copy_imported_bom(self.root, target, "1.0", digest)
+    def _stage_compose_bom(self):
+        catalog = self.root / "gradle/libs.versions.toml"
+        catalog.parent.mkdir()
+        catalog.write_text('[versions]\ncomposeBom = "1.0"\n', encoding="utf-8")
+        pom = self.repo / "consumer-inputs/compose-bom-1.0.pom"
+        pom.parent.mkdir(parents=True)
+        data = b"<project/>\r\n"
         pom.write_bytes(data)
-        copy_imported_bom(self.root, target, "1.0", digest)
-        self.assertEqual((target / "androidx/compose/compose-bom/1.0" / pom.name).read_bytes(), data)
+        pin = self.root / "checks/consumers/compose-bom.sha256"
+        pin.parent.mkdir(parents=True)
+        pin.write_text(f"{hashlib.sha256(data).hexdigest()}  {pom.name}\n", encoding="utf-8")
+        return pom, pin
+
+    def test_offline_pom_repository_uses_only_staged_inputs_with_an_empty_gradle_home(self):
+        pom, _ = self._stage_compose_bom()
+        pom.with_suffix(".module").write_bytes(b"metadata")
+        pom.with_name("compose-bom-0.9.pom").write_bytes(b"stale")
+        expected = {Path("androidx/compose/compose-bom/1.0") / pom.name: pom.read_bytes()}
+        for spec in BINARY_ARTIFACTS:
+            for suffix in spec.all_suffixes:
+                data = f"{spec.artifact_id}{suffix}".encode()
+                staged = self._stage_file(spec.artifact_id, suffix, data)
+                if suffix != ".module":
+                    expected[staged.relative_to(self.repo)] = data
+
+        target = self.root / "isolated"
+        with mock.patch.dict(os.environ, {"GRADLE_USER_HOME": str(self.root / "empty")}):
+            prepare_pom_repository(self.repo, self.version, self.root, target)
+        actual = {path.relative_to(target): path.read_bytes() for path in target.rglob("*") if path.is_file()}
+        self.assertEqual(actual, expected)
+
+    def test_missing_or_tampered_staged_compose_bom_cannot_fall_back_to_a_valid_cache(self):
+        pom, _ = self._stage_compose_bom()
+        home = self.root / "gradle-home"
+        cache = home / "caches/modules-2/files-2.1/androidx.compose/compose-bom/1.0/hash"
+        cache.mkdir(parents=True)
+        pom.rename(cache / pom.name)
+        target = self.root / "isolated"
+        with mock.patch.dict(os.environ, {"GRADLE_USER_HOME": str(home)}):
+            with self.assertRaisesRegex(ValueError, "Missing staged .*compose-bom"):
+                prepare_pom_repository(self.repo, self.version, self.root, target)
+            self.assertFalse(target.exists())
+            pom.write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch .*compose-bom"):
+                prepare_pom_repository(self.repo, self.version, self.root, target)
+            self.assertFalse(target.exists())
+
+    def test_offline_pom_pin_requires_a_digest_and_the_catalog_version(self):
+        pom, pin = self._stage_compose_bom()
+        digest = pin.read_text(encoding="utf-8").split()[0]
+        target = self.root / "isolated"
+        for invalid in (pom.name, f"invalid  {pom.name}", f"{digest}  compose-bom-0.9.pom"):
+            with self.subTest(pin=invalid):
+                pin.write_text(invalid, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "POM pin .*compose-bom:1.0"):
+                    prepare_pom_repository(self.repo, self.version, self.root, target)
+                self.assertFalse(target.exists())
 
     def test_verify_manifest_accepts_matching_digests_and_invokes_archive_checker(self):
         manifest = self._stage_and_resolve()
