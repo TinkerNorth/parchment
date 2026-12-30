@@ -10,6 +10,11 @@ import androidx.annotation.NonNull;
  * Observes changes to a collection's concentric speculative working ranges ({@link
  * WorkingRangeTier#PRELOAD}, {@link WorkingRangeTier#DISPLAY}, and {@link
  * WorkingRangeTier#TRAILING}) and predicted fling landing zones.
+ *
+ * <p>Each subscription tracks its own positions per tier. If a callback changes the range,
+ * remaining transitions reflect the latest bounds and the events already delivered to that
+ * listener. Closing a subscription stops callbacks immediately. Release any active work on close
+ * because no final exits are sent.
  */
 public interface OnWorkingRangeListener {
     /**

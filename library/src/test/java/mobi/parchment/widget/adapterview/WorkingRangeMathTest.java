@@ -304,6 +304,26 @@ public final class WorkingRangeMathTest {
         assertThat(aborting.mEvents).containsExactly("ENTER:0", "ENTER:1");
     }
 
+    @Test
+    public void inclusiveDiffAtMaximumPositionStopsWithoutOverflow() {
+        final RecordingDiffConsumer consumer = new RecordingDiffConsumer(2);
+        assertThat(
+                        WorkingRangeMath.dispatchTierDiff(
+                                consumer,
+                                WorkingRangeMath.TIER_TRAILING,
+                                Integer.MAX_VALUE,
+                                Integer.MAX_VALUE,
+                                -1,
+                                -1,
+                                -1,
+                                -1,
+                                -1,
+                                -1,
+                                true))
+                .isTrue();
+        assertThat(consumer.mEvents).containsExactly("ENTER:" + Integer.MAX_VALUE);
+    }
+
     private static final class RecordingDiffConsumer implements WorkingRangeMath.DiffConsumer {
         final List<String> mEvents = new ArrayList<>();
         private final int mAbortAfter;

@@ -330,11 +330,15 @@ public final class WorkingRangeTrackerTest {
     public void nestedIdenticalPublishPreservesAllRemainingExitAndEnterEvents() {
         final WorkingRangeTracker tracker = new WorkingRangeTracker();
         final View host = new View(ApplicationProvider.getApplicationContext());
-        tracker.publish(host, 1, 1, 2, 2, 2, 3, 0, 0, -1, -1, 1);
         final RecordingListener listener = new RecordingListener();
-        tracker.subscribe((view, snapshot) ->
-                assertThat(tracker.publish(view, 2, 2, 3, 3, 3, 4, 1, 1, -1, -1, 1)).isFalse());
+        tracker.subscribe((view, snapshot) -> {
+            if (snapshot.getVisibleFirst() == 2) {
+                assertThat(tracker.publish(view, 2, 2, 3, 3, 3, 4, 1, 1, -1, -1, 1)).isFalse();
+            }
+        });
         tracker.subscribe(listener);
+        tracker.publish(host, 1, 1, 2, 2, 2, 3, 0, 0, -1, -1, 1);
+        listener.clear();
         tracker.publish(host, 2, 2, 3, 3, 3, 4, 1, 1, -1, -1, 1);
         assertThat(listener.mExits).containsExactly("PRELOAD:2", "DISPLAY:2", "TRAILING:0");
         assertThat(listener.mEnters).containsExactly("PRELOAD:4", "DISPLAY:3", "TRAILING:1");
@@ -367,8 +371,7 @@ public final class WorkingRangeTrackerTest {
         assertThat(survivor.mChanges).hasSize(2);
         assertThat(survivor.mChanges.get(1)).isSameAs(WorkingRangeSnapshot.EMPTY);
         assertThat(survivor.mEnters).isEmpty();
-        assertThat(survivor.mExits)
-                .containsExactly("PRELOAD:2", "PRELOAD:3", "DISPLAY:2", "TRAILING:0");
+        assertThat(survivor.mExits).isEmpty();
         assertThat(first[0].activeListener()).isNull();
         assertThat(tracker.subscriberCount()).isEqualTo(1);
         final Field activeDiff = WorkingRangeTracker.class.getDeclaredField("mDiffSubscribers");

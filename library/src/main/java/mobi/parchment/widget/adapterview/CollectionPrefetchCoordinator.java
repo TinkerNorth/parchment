@@ -72,7 +72,13 @@ final class CollectionPrefetchCoordinator {
         }
         final WorkingRangeSubscription subscription = mWorkingRangeTracker.subscribe(listener);
         if (laidOut) {
-            mWorkingRangeTracker.deliverInitialSnapshot(subscription, mHost);
+            try {
+                mWorkingRangeTracker.deliverInitialSnapshot(subscription, mHost);
+            } catch (final Throwable failure) {
+                // The caller never received this subscription and cannot close it.
+                subscription.close();
+                throw failure;
+            }
         }
         return subscription;
     }
@@ -102,7 +108,7 @@ final class CollectionPrefetchCoordinator {
     }
 
     void clearTracker() {
-        mWorkingRangeTracker.clear(mHost);
+        mWorkingRangeTracker.resetBeforeLayout(mHost);
     }
 
     void cancelPrefetch() {

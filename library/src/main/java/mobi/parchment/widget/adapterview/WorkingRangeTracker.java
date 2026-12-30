@@ -17,7 +17,6 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
     static final float MODERATE_MAX_TRAILING_SCREENS =
             WorkingRangeMath.MODERATE_MAX_TRAILING_SCREENS;
 
-    private static final int EMPTY = WorkingRangeSnapshot.EMPTY_POSITION;
     private static final WorkingRangeSubscription[] EMPTY_SUBSCRIPTIONS =
             new WorkingRangeSubscription[0];
     private static final WorkingRangeTier[] TIER_BY_CODE =
@@ -37,6 +36,11 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
     private WorkingRangeSubscription[] mDiffSubscribers;
     private int mDiffGeneration;
     private int mDispatchGeneration;
+    private int mPendingInitial;
+    private boolean mDispatching;
+    private boolean mInterrupted;
+    private boolean mSettled;
+    private InitialDrain mDeferred;
 
     WorkingRangeTracker() {}
 
@@ -202,6 +206,7 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
         final WorkingRangeSubscription[] next = Arrays.copyOf(current, current.length + 1);
         next[current.length] = subscription;
         mSubscriptions = next;
+        mPendingInitial++;
         return subscription;
     }
 
@@ -212,6 +217,7 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
             if (current[i] != subscription) {
                 continue;
             }
+            markInitialized(subscription);
             if (length == 1) {
                 mSubscriptions = EMPTY_SUBSCRIPTIONS;
             } else {
@@ -350,12 +356,12 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
                 circular,
                 mRangeScratch,
                 mNextBounds);
-        return commitBounds(host);
+        return commitBounds(host, true);
     }
 
     boolean clear(final View host) {
         mNextBounds.clear();
-        return commitBounds(host);
+        return commitBounds(host, true);
     }
 
     boolean publish(
@@ -383,12 +389,24 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
                 landingFirst,
                 landingLast,
                 scrollDirection);
-        return commitBounds(host);
+        return commitBounds(host, true);
     }
 
-    private boolean commitBounds(final View host) {
+    /** Retire old adapter work without announcing an initial layout to pending observers. */
+    void resetBeforeLayout(final View host) {
+        mNextBounds.clear();
+        commitBounds(host, false);
+    }
+
+    private boolean commitBounds(final View host, final boolean settled) {
+        // Even an empty-to-empty adapter reset invalidates a queued first snapshot.
+        mSettled = settled;
+        mDeferred = null;
         final boolean primaryMatches = mBounds.primaryMatches(mNextBounds);
         if (primaryMatches && mBounds.wrapMatches(mNextBounds)) {
+            if (!mDispatching && (mInterrupted || (settled && mPendingInitial > 0))) {
+                dispatchCurrent(host);
+            }
             return false;
         }
 
@@ -399,21 +417,92 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
         mBounds = mNextBounds;
         mNextBounds = scratch;
 
-        final int generation = ++mDispatchGeneration;
+        mDispatchGeneration++;
         if (!primaryMatches) {
             mSnapshotDirty = !mBounds.matchesEmptySnapshot();
             if (!mSnapshotDirty) mCurrentSnapshot = WorkingRangeSnapshot.EMPTY;
         }
-        final WorkingRangeSubscription[] subscribers = mSubscriptions;
-        if (subscribers.length == 0) return true;
+        dispatchCurrent(host);
+        return true;
+    }
 
-        final WorkingRangeSnapshot snapshot = getCurrentSnapshot();
-        if (host != null && !notifyChanged(subscribers, host, snapshot, generation)) {
-            return true;
+    private void dispatchCurrent(final View host) {
+        // A callback may subscribe after a nested update. The outermost pass drains new
+        // observers against the latest settled bounds. Yield long chains to the next frame
+        // instead of recursing or waiting for an unrelated scroll.
+        int remaining = 4;
+        do {
+            dispatchPass(host);
+            if (mDispatching || !mSettled || mPendingInitial == 0) return;
+        } while (remaining-- > 0);
+        if (host != null && mDeferred == null) {
+            mDeferred = new InitialDrain(this, host);
+            host.postOnAnimation(mDeferred);
+        }
+    }
+
+    private static final class InitialDrain implements Runnable {
+        private final WorkingRangeTracker mTracker;
+        private final View mHost;
+
+        InitialDrain(final WorkingRangeTracker tracker, final View host) {
+            mTracker = tracker;
+            mHost = host;
         }
 
-        final WorkingRangeSubscription[] prevSubscribers = mDiffSubscribers;
-        final int prevGeneration = mDiffGeneration;
+        @Override
+        public void run() {
+            if (mTracker.mDeferred != this) return;
+            mTracker.mDeferred = null;
+            if (mTracker.mPendingInitial > 0 && !mHost.isLayoutRequested()) {
+                mTracker.dispatchCurrent(mHost);
+            }
+        }
+    }
+
+    private void dispatchPass(final View host) {
+        final WorkingRangeSubscription[] subscribers = mSubscriptions;
+        if (subscribers.length == 0) {
+            mInterrupted = false;
+            return;
+        }
+        final int generation = mDispatchGeneration;
+        final boolean wasDispatching = mDispatching;
+        final boolean reconcile = wasDispatching || mInterrupted || mPendingInitial > 0;
+        mDispatching = true;
+        try {
+            if (!notifyChanged(subscribers, host, getCurrentSnapshot(), generation)) return;
+            if (reconcile) {
+                // A reentrant change may interrupt different observers at different positions.
+                // Pending observers have seen no tier callbacks, even if the host has old bounds.
+                if (!reconcileAll(subscribers, generation, false)) return;
+                if (!reconcileAll(subscribers, generation, true)) return;
+            } else {
+                dispatchSharedDiff(subscribers, generation);
+            }
+            if (isDispatchGenerationCurrent(generation)) mInterrupted = false;
+        } catch (final Throwable failure) {
+            // If the caller recovers, complete undelivered work even on an identical retry.
+            mInterrupted = true;
+            throw failure;
+        } finally {
+            mDispatching = wasDispatching;
+        }
+    }
+
+    private boolean reconcileAll(
+            final WorkingRangeSubscription[] subscribers,
+            final int generation,
+            final boolean entering) {
+        for (final WorkingRangeSubscription subscription : subscribers) {
+            subscription.reconcile(mPrevBounds, mBounds, generation, entering);
+            if (!isDispatchGenerationCurrent(generation)) return false;
+        }
+        return true;
+    }
+
+    private void dispatchSharedDiff(
+            final WorkingRangeSubscription[] subscribers, final int generation) {
         mDiffSubscribers = subscribers;
         mDiffGeneration = generation;
         try {
@@ -421,10 +510,8 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
                 dispatchBoundsDiff(mBounds, mPrevBounds, true);
             }
         } finally {
-            mDiffSubscribers = prevSubscribers;
-            mDiffGeneration = prevGeneration;
+            mDiffSubscribers = null;
         }
-        return true;
     }
 
     private boolean dispatchBoundsDiff(
@@ -469,81 +556,19 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
                         entering);
     }
 
+    private void markInitialized(final WorkingRangeSubscription subscription) {
+        if (subscription.awaitsInitial()) {
+            subscription.markInitialized();
+            mPendingInitial--;
+        }
+    }
+
     void deliverInitialSnapshot(final WorkingRangeSubscription subscription, final View host) {
-        if (subscription == null || host == null) {
+        // An enclosing pass will pick up a new subscriber after finishing its captured array.
+        if (mDispatching || host == null || subscription == null || !subscription.awaitsInitial())
             return;
-        }
-        final OnWorkingRangeListener listener = subscription.activeListener();
-        if (listener == null) {
-            return;
-        }
-        final WorkingRangeSnapshot snapshot = getCurrentSnapshot();
-        final WorkingRangeMath.Bounds bounds = mBounds;
-        final int generation = mDispatchGeneration;
-        listener.onWorkingRangeChanged(host, snapshot);
-        if (!isDispatchGenerationCurrent(generation)) {
-            return;
-        }
-        if (!deliverInitialTier(
-                        subscription,
-                        WorkingRangeTier.PRELOAD,
-                        bounds.mPreloadFirst,
-                        bounds.mPreloadLast,
-                        bounds.mPreloadWrapFirst,
-                        bounds.mPreloadWrapLast,
-                        generation)
-                || !deliverInitialTier(
-                        subscription,
-                        WorkingRangeTier.DISPLAY,
-                        bounds.mDisplayFirst,
-                        bounds.mDisplayLast,
-                        bounds.mDisplayWrapFirst,
-                        bounds.mDisplayWrapLast,
-                        generation)) {
-            return;
-        }
-        deliverInitialTier(
-                subscription,
-                WorkingRangeTier.TRAILING,
-                bounds.mTrailingFirst,
-                bounds.mTrailingLast,
-                bounds.mTrailingWrapFirst,
-                bounds.mTrailingWrapLast,
-                generation);
-    }
-
-    private boolean deliverInitialTier(
-            final WorkingRangeSubscription subscription,
-            final WorkingRangeTier tier,
-            final int first,
-            final int last,
-            final int wrapFirst,
-            final int wrapLast,
-            final int generation) {
-        return deliverInitialEnters(subscription, tier, first, last, generation)
-                && deliverInitialEnters(subscription, tier, wrapFirst, wrapLast, generation);
-    }
-
-    private boolean deliverInitialEnters(
-            final WorkingRangeSubscription subscription,
-            final WorkingRangeTier tier,
-            final int first,
-            final int last,
-            final int generation) {
-        if (first == EMPTY || last < first) {
-            return true;
-        }
-        for (int pos = first; pos <= last; pos++) {
-            final OnWorkingRangeListener listener = subscription.activeListener();
-            if (listener == null) {
-                return false;
-            }
-            listener.onItemEnteredRange(pos, tier);
-            if (!isDispatchGenerationCurrent(generation)) {
-                return false;
-            }
-        }
-        return true;
+        mSettled = true;
+        dispatchCurrent(host);
     }
 
     boolean isDispatchGenerationCurrent(final int generation) {
@@ -556,11 +581,14 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
             final WorkingRangeSnapshot snapshot,
             final int generation) {
         for (int i = 0; i < subscribers.length; i++) {
+            if (!mSettled && subscribers[i].awaitsInitial()) continue;
             final OnWorkingRangeListener listener = subscribers[i].activeListener();
             if (listener == null) {
                 continue;
             }
-            listener.onWorkingRangeChanged(host, snapshot);
+            if (!subscribers[i].beginSnapshot(generation)) continue;
+            markInitialized(subscribers[i]);
+            if (host != null) listener.onWorkingRangeChanged(host, snapshot);
             if (!isDispatchGenerationCurrent(generation)) {
                 return false;
             }
@@ -574,10 +602,7 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
         final WorkingRangeTier rangeTier = TIER_BY_CODE[tier];
         final int generation = mDiffGeneration;
         for (int i = 0; i < subscribers.length; i++) {
-            final OnWorkingRangeListener listener = subscribers[i].activeListener();
-            if (listener == null) continue;
-            if (entering) listener.onItemEnteredRange(position, rangeTier);
-            else listener.onItemExitedRange(position, rangeTier);
+            subscribers[i].send(rangeTier, position, entering);
             if (mDispatchGeneration != generation) return false;
         }
         return true;

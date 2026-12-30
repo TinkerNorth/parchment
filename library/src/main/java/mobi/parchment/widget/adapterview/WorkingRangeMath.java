@@ -462,6 +462,7 @@ final class WorkingRangeMath {
             if (!consumer.onPosition(pos, tier, entering)) {
                 return false;
             }
+            if (pos == end) break;
         }
         return true;
     }

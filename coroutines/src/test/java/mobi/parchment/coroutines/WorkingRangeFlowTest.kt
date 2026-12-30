@@ -32,6 +32,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -43,6 +44,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import java.io.IOException
 import java.util.concurrent.Executors
 
 @RunWith(RobolectricTestRunner::class)
@@ -147,31 +149,147 @@ internal class WorkingRangeFlowTest {
         host.adapter = null
         layoutHost()
 
+        assertBalancedTransitions(events)
+        job.cancel()
+        drain()
+        assertTrue(host.subscriptions.single().isClosed)
+    }
+
+    @Test
+    fun workingRangeEventsKeepsPendingExitsWhenAnEarlierObserverDisablesPreloadDuringExit() {
+        val preloadOnly =
+            host.workingRangeSpec
+                .toBuilder()
+                .displayLeadingScreens(0f)
+                .build()
+        val disabled =
+            preloadOnly
+                .toBuilder()
+                .preloadLeadingScreens(0f)
+                .trailingScreens(0f)
+                .build()
+        var disabledPreload = false
+        val earlier =
+            host.observeWorkingRange(
+                object : OnWorkingRangeListener {
+                    override fun onWorkingRangeChanged(
+                        view: View,
+                        snapshot: WorkingRangeSnapshot,
+                    ) = Unit
+
+                    override fun onItemExitedRange(
+                        position: Int,
+                        tier: WorkingRangeTier,
+                    ) {
+                        if (!disabledPreload && tier == WorkingRangeTier.DISPLAY) {
+                            disabledPreload = true
+                            host.workingRangeSpec = disabled
+                        }
+                    }
+                },
+            )
+        val events = mutableListOf<WorkingRangeEvent>()
+        val job = scope.launch { host.workingRangeEvents().collect(events::add) }
+        drain()
+        val initial = events.filterIsInstance<WorkingRangeEvent.ItemEntered>()
+        assertTrue(initial.any { it.tier == WorkingRangeTier.DISPLAY })
+        assertTrue(initial.any { it.tier == WorkingRangeTier.PRELOAD })
+
+        // The nested update removes PRELOAD while DISPLAY exits are still in progress.
+        host.workingRangeSpec = preloadOnly
+        assertTrue(disabledPreload)
+        drain()
+        assertBalancedTransitions(events)
+
+        job.cancel()
+        drain()
+        assertTrue(host.subscriptions.last().isClosed)
+        assertFalse(earlier.isClosed)
+        earlier.close()
+    }
+
+    @Test
+    fun checkedExceptionDuringInitialSnapshotReleasesTheUnreturnedSubscription() {
+        val failure = IOException("Initial snapshot failed")
+        var callbacks = 0
+        val thrown =
+            assertThrows(IOException::class.java) {
+                host.observeWorkingRange { _, _ ->
+                    callbacks++
+                    if (callbacks == 1) throw failure
+                }
+            }
+        assertSame(failure, thrown)
+
+        assertTrue(host.scrollByPixels(120) > 0)
+        layoutHost()
+        assertEquals(1, callbacks)
+    }
+
+    @Test
+    fun checkedExceptionDuringExitLetsTheFlowRecoverOnAnIdenticalRetry() {
+        val disabled =
+            host.workingRangeSpec
+                .toBuilder()
+                .displayLeadingScreens(0f)
+                .preloadLeadingScreens(0f)
+                .trailingScreens(0f)
+                .build()
+        val failure = IOException("Exit failed")
+        val earlier =
+            host.observeWorkingRange(
+                object : OnWorkingRangeListener {
+                    override fun onWorkingRangeChanged(
+                        view: View,
+                        snapshot: WorkingRangeSnapshot,
+                    ) = Unit
+
+                    override fun onItemExitedRange(
+                        position: Int,
+                        tier: WorkingRangeTier,
+                    ): Unit = throw failure
+                },
+            )
+        val events = mutableListOf<WorkingRangeEvent>()
+        val job = scope.launch { host.workingRangeEvents().collect(events::add) }
+        drain()
+        assertTrue(events.any { it is WorkingRangeEvent.ItemEntered })
+
+        val thrown = assertThrows(IOException::class.java) { host.workingRangeSpec = disabled }
+        assertSame(failure, thrown)
+        earlier.close()
+        host.workingRangeSpec = disabled
+        drain()
+        assertBalancedTransitions(events)
+        job.cancel()
+    }
+
+    private fun assertBalancedTransitions(events: List<WorkingRangeEvent>) {
         val active = LinkedHashSet<Pair<Int, WorkingRangeTier>>()
         var snapshotCount = 0
         var enteredCount = 0
         var exitedCount = 0
         for (event in events) {
             when (event) {
-                is WorkingRangeEvent.SnapshotChanged -> snapshotCount++
+                is WorkingRangeEvent.SnapshotChanged -> {
+                    snapshotCount++
+                }
+
                 is WorkingRangeEvent.ItemEntered -> {
                     enteredCount++
-                    assertTrue(active.add(event.position to event.tier))
+                    assertTrue("Duplicate $event", active.add(event.position to event.tier))
                 }
+
                 is WorkingRangeEvent.ItemExited -> {
                     exitedCount++
-                    assertTrue(active.remove(event.position to event.tier))
+                    assertTrue("Unmatched $event", active.remove(event.position to event.tier))
                 }
             }
         }
         assertTrue(snapshotCount >= 2)
         assertTrue(enteredCount > 0)
+        assertTrue("Missing exits for $active", active.isEmpty())
         assertEquals(enteredCount, exitedCount)
-        assertTrue(active.isEmpty())
-
-        job.cancel()
-        drain()
-        assertTrue(host.subscriptions.single().isClosed)
     }
 
     @Test
