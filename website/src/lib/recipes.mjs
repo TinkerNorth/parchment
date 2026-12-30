@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { source, uniqueSource } from "./git-source.mjs";
 import { repo } from "./paths.mjs";
 
 const studies = {
@@ -148,7 +148,7 @@ const studies = {
             'parchment_snapPosition="center"',
         ],
         intro: "Swipe horizontally across the centered cards. Side cards angle inward around the vertical axis with depth dimming while the focal print lifts in front.",
-        check: 'Keep android:clipChildren="false" and android:clipToPadding="false" on the ListView so 3D-tilted card corners never clip against parent padding. CardTransformPresets.coverFlow3D() writes into a reused MotionTransform3D container with zero per-frame allocations, applies density-squared camera distance and SRC_ATOP depth shading inside rounded card bounds, routes touch hits by sibling zOrder, and falls back to flat neutral identity transforms whenever system reduced motion is enabled.',
+        check: 'Keep android:clipChildren="false" and android:clipToPadding="false" on the ListView so 3D-tilted card corners never clip against parent padding. CardTransformPresets.coverFlow3D() writes into a reused MotionTransform3D container with zero per-frame allocations, uses clipped SRC_OVER shading for supported outlines and SRC_ATOP for transparent cutouts, routes touch hits by sibling zOrder, and falls back to flat neutral identity transforms whenever system reduced motion is enabled.',
     },
     deck: {
         preview: true,
@@ -196,13 +196,13 @@ const studies = {
             "CarouselIndicatorView.Style.EXPANDING_PILL",
         ],
         intro: "Swipe through the circular Centered Hero strip. The active card stays framed by symmetric previews with inner mask parallax while the expanding pill indicator tracks scroll progress.",
-        check: "MaskedCarouselView measures every card at its full hero width and clips the exposed slice using analytic AGSL rounded-rectangle shaders on Android 13+ (falling back to outline/path clipping on older APIs) so text never reflows while resizing. CarouselIndicatorView pre-allocates its Paint and RectF objects for zero per-frame allocations in onDraw; detach it in onDestroy().",
+        check: "MaskedCarouselView clips each full-width card so its text stays in place as the preview opens. The AGSL mask needs API 33+, a positive corner radius, hardware acceleration, no software layer on the carousel or any ancestor, and successful shader compilation. The default policy prefers outlines on TVs, on low-RAM devices and during moderate or severe thermal throttling. You can override the preference with setHardwareShaderMaskingEnabled(true). Check isHardwareShaderMaskingActive() for the result. When the shader is unavailable or disabled, the carousel uses outline clipping on hardware and path clipping on software canvases. Detach the indicator in onDestroy().",
     },
     "tv-browse": {
         preview: true,
         className: "TvBrowse",
         layout: "tv_browse",
-        rows: ["card"],
+        rows: ["tv_card"],
         paired: false,
         apis: [
             "ListView",
@@ -218,9 +218,10 @@ const studies = {
             "SharedRowPoolProvider",
             "PlaybackFocusConfig.Builder().preferFocusedItem(true)",
             'android:paddingStart="48dp"',
+            'android:focusable="true"',
         ],
-        intro: "Step along a 10-foot browse rail with a D-pad or gamepad inside the 5% TV overscan safe zone. Focused cards align cleanly to the 16% keyline, share detached views across rails, remember their card per shelf, and drive focus-aware hero or trailer playback.",
-        check: 'Keep android:clipChildren="false" and android:clipToPadding="false" with 48dp horizontal and 27dp vertical overscan padding so focused TV cards can scale and glow without clipping. AbstractAdapterView defaults to FOCUS_AFTER_DESCENDANTS when XML omits android:descendantFocusability, ShelfStateStore.bind(..., true) preserves typed scrap across compatible rails sharing a SharedRowPool, and PlaybackFocusConfig.Builder().preferFocusedItem(true) prioritizes the focused card in non-touch TV mode while honoring dwellMillis. Close both ActivePlaybackFocusController and SharedRowPool in onDestroy().',
+        intro: "This example builds one horizontal rail of text cards. Use the D-pad to move focus along the rail. The 16% keyline sets the target for the focused card. To show a preview like the one in the video, update your artwork or player in the empty playback callback.",
+        check: 'Keep android:clipChildren="false" and android:clipToPadding="false" with 48dp horizontal and 27dp vertical overscan padding so focused TV cards have room to grow. If you add more rails, give each one a distinct shelf ID and share the ShelfStateStore to remember focus per rail. Use ShelfStateStore.bind(..., true) to reuse detached views across compatible rails sharing a SharedRowPool. PlaybackFocusConfig.Builder().preferFocusedItem(true) prioritizes the focused card in non-touch TV mode while honoring dwellMillis. Close both ActivePlaybackFocusController and SharedRowPool in onDestroy().',
     },
 };
 
@@ -302,26 +303,20 @@ const walkSourceConfigs = {
     ],
 };
 
-const lineCache = new Map();
 function anchorLine(ref, file, patterns) {
-    const key = ref + ":" + file;
-    let lines = lineCache.get(key);
-    if (!lines) {
-        lines = execFileSync("git", ["show", key], { encoding: "utf8" }).split("\n");
-        lineCache.set(key, lines);
-    }
+    const lines = source(ref, file).split("\n");
     for (const pattern of patterns) {
         const index = lines.findIndex((line) => pattern.test(line));
         if (index !== -1) return index + 1;
     }
-    throw Error(`Missing source anchor ${patterns.join(" | ")} in ${key}`);
+    throw Error(`Missing source anchor ${patterns.join(" | ")} in ${ref}:${file}`);
 }
 
 export function pairedSourcesFor(sampleId, ref) {
     const entries = walkSourceConfigs[sampleId];
     if (!entries) return [];
     return entries.map(({ name, patterns, note }) => {
-        const file = sampleBase + name + ".java";
+        const file = uniqueSource(ref, sampleBase, name + ".java");
         const line = anchorLine(ref, file, patterns);
         return {
             name: name + ".java",

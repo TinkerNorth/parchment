@@ -69,7 +69,7 @@ public final class TvBrowseJavaActivity extends Activity {
         private final SharedRowPool mPool;
 
         RailAdapter(final Context context, final String[] items, final SharedRowPool pool) {
-            super(context, R.layout.motion_card, items);
+            super(context, R.layout.motion_tv_card, items);
             mPool = pool;
         }
 
