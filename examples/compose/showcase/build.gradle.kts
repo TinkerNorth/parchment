@@ -167,6 +167,10 @@ composeCompiler {
 }
 
 dependencies {
+    constraints {
+        // Keep Robolectric's test runtime aligned with the Paging checks.
+        testImplementation("com.google.guava:guava:33.8.0-jre")
+    }
     implementation(project(":parchment-compose-native"))
     implementation(project(":parchment-compose"))
     implementation(platform(libs.compose.bom))
