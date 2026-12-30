@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import android.app.Activity;
 import android.content.Context;
 import android.database.DataSetObserver;
+import android.graphics.Canvas;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
@@ -68,6 +69,26 @@ public class LayoutManagerExtensionTest {
         assertThat(count).isGreaterThan(1);
         assertThat(mList.getPositionForView(mList.getChildAt(0))).isEqualTo(count - 1);
         assertThat(mList.getPositionForView(mList.getChildAt(count - 1))).isZero();
+    }
+
+    @Test
+    public void plainChildDrawSkipsMotionAndPinnedHeadingQueries() {
+        final View child = mList.mManager.getViewForPosition(0);
+        final int countQueries = mList.mChildCountQueries;
+        final int headingQueries = mList.mManager.mHeadingQueries;
+        mList.drawChild(new Canvas(), child, 0L);
+        assertThat(mList.mChildCountQueries).isEqualTo(countQueries);
+        assertThat(mList.mManager.mHeadingQueries).isEqualTo(headingQueries);
+    }
+
+    @Test
+    public void offsetChildDrawConsultsTheCustomPinnedHeading() {
+        final AbstractAdapterView<?, ?> host = mList;
+        final View heading = mList.mManager.getViewForPosition(0);
+        mList.mManager.mHeading = heading;
+        host.applySubpixelOffsetForTest(0.25f);
+        mList.drawChild(new Canvas(), heading, 0L);
+        assertThat(mList.mManager.mHeadingOffset).isEqualTo(0.25f);
     }
 
     @Test
@@ -198,6 +219,13 @@ public class LayoutManagerExtensionTest {
     private static final class OrderedList extends ListView<ArrayAdapter<String>> {
         private OrderedLayout mManager;
         private ChildTouchGestureListener mGestures;
+        private int mChildCountQueries;
+
+        @Override
+        public int getChildCount() {
+            mChildCountQueries++;
+            return super.getChildCount();
+        }
 
         private void dragBy(final int distance) {
             final MotionEvent down = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 100, 100, 0);
@@ -231,6 +259,21 @@ public class LayoutManagerExtensionTest {
         private int mRequestedPosition;
         private int mClientSelections;
         private long mClientRequest;
+        private int mHeadingQueries;
+        private View mHeading;
+        private float mHeadingOffset;
+
+        @Override
+        protected View getPinnedHeading() {
+            mHeadingQueries++;
+            return mHeading;
+        }
+
+        @Override
+        protected float getPinnedHeadingVisualDelta(final float renderOffset) {
+            mHeadingOffset = renderOffset;
+            return 0f;
+        }
 
         long selectionRequest() {
             return selectionRequest(this);
