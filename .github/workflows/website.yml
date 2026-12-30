@@ -205,6 +205,12 @@ jobs:
           npm run sources
       - name: Verify consumer block fixtures and shell checks
         run: python3 -B -m unittest discover -s website/tests/consumer -p '*_test.py'
+      - name: Restore Robolectric's native runtime from Android CI
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2/files-2.1/org.robolectric/nativeruntime-dist-compat/1.0.20/*/nativeruntime-dist-compat-1.0.20.jar
+          key: robolectric-native-${{ runner.os }}-1.0.20
       - name: Compile published examples and exercise layouts
         run: python3 -B website/tests/consumer/check.py
       - name: Run preview examples and verify the pinned Kotlin companions
