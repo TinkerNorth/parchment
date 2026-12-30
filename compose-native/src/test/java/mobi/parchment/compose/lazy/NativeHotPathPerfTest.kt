@@ -101,7 +101,13 @@ public class NativeHotPathPerfTest {
             for (pose in poses) {
                 val expected = policy.evaluate(pose)
                 val layer = GraphicsLayerScope()
-                direct.applyDirect(layer, pose.centerDistancePx, pose.normalizedProgress)
+                val scratch = MutableSpatialPose()
+                scratch.centerDistancePx = pose.centerDistancePx
+                scratch.normalizedProgress = pose.normalizedProgress
+                val transform = ParchmentMotionTransformScope()
+                with(direct) { transform.evaluateDirect(scratch) }
+                applyScopeToLayer(layer, transform)
+                assertEquals(expected.zIndex, transform.zIndex, 0f)
                 assertLayerMatchesResult(expected, layer)
             }
         }
@@ -481,7 +487,7 @@ private fun syntheticVerticalInfo(
         orientation = Orientation.Vertical,
     )
 
-private class RecordingHotPathPlaceable(
+internal class RecordingHotPathPlaceable(
     width: Int,
     height: Int,
 ) : Placeable() {
@@ -513,7 +519,7 @@ private class RecordingHotPathPlaceable(
     }
 }
 
-private class RecordingHotPathMeasurable(
+internal class RecordingHotPathMeasurable(
     private val placeable: RecordingHotPathPlaceable,
 ) : Measurable {
     override val parentData: Any? = null

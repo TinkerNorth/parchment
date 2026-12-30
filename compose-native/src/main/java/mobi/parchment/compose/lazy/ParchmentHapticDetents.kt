@@ -334,24 +334,13 @@ internal fun resolveHapticBoundaryIndex(
     info: ParchmentLayoutInfo,
 ): Int = ViewportItemMetrics.findCenterMostItemIndex(info, fallbackIndex = state.firstVisibleItemIndex)
 
-private class HapticScrollSample(
-    val boundaryIndex: Int,
-    val scrollOffsetPixels: Long,
-    val isScrolling: Boolean,
-) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        return other is HapticScrollSample &&
-            boundaryIndex == other.boundaryIndex &&
-            scrollOffsetPixels == other.scrollOffsetPixels &&
-            isScrolling == other.isScrolling
-    }
-
-    override fun hashCode(): Int {
-        var result = boundaryIndex
-        result = HASH_MULTIPLIER * result + scrollOffsetPixels.hashCode()
-        return HASH_MULTIPLIER * result + isScrolling.hashCode()
-    }
+// Valid adapter positions are nonnegative and strictly below Int.MAX_VALUE. Invert the
+// bits for idle positions and reserve Int.MIN_VALUE for the absence of a boundary.
+internal fun hapticSignal(state: ParchmentState): Int {
+    val info = state.layoutInfo
+    if (info.totalItemsCount == 0) return Int.MIN_VALUE
+    val index = resolveHapticBoundaryIndex(state, info)
+    return if (state.isScrollInProgress) index else index.inv()
 }
 
 private class ParchmentHapticDetentsElement(
@@ -429,27 +418,26 @@ internal class ParchmentHapticDetentsNode(
                 var lastBoundary = -1
                 var lastOffset = observedState.scrollOffsetPixels
                 var lastNanos = SystemClock.elapsedRealtimeNanos()
-                snapshotFlow {
-                    val info = observedState.layoutInfo
-                    HapticScrollSample(
-                        boundaryIndex = resolveHapticBoundaryIndex(observedState, info),
-                        scrollOffsetPixels = observedState.scrollOffsetPixels,
-                        isScrolling = observedState.isScrollInProgress,
-                    )
-                }.collect { sample ->
+                snapshotFlow { hapticSignal(observedState) }.collect { signal ->
+                    val scrolling = signal >= 0
+                    val boundary =
+                        when {
+                            signal == Int.MIN_VALUE -> -1
+                            scrolling -> signal
+                            else -> signal.inv()
+                        }
+                    val offset = observedState.scrollOffsetPixels
                     val nowNanos = SystemClock.elapsedRealtimeNanos()
-                    val crossed = lastBoundary >= 0 && sample.boundaryIndex != lastBoundary && sample.boundaryIndex >= 0
-                    if (sample.isScrolling && crossed) {
-                        val deltaOffset = sample.scrollOffsetPixels - lastOffset
-                        val velocity = computeBoundaryVelocityPxPerSec(deltaOffset, nowNanos - lastNanos)
+                    if (scrolling && lastBoundary >= 0 && boundary != lastBoundary) {
+                        val velocity = computeBoundaryVelocityPxPerSec(offset - lastOffset, nowNanos - lastNanos)
                         activeController.dispatch(
                             currentValueOf(LocalView),
                             ParchmentHapticDetentType.SNAP_TICK,
-                            velocity,
+                            maxOf(velocity, abs(observedState.scrollEngine.velocityTracker.current(true))),
                         )
                     }
-                    lastBoundary = sample.boundaryIndex
-                    lastOffset = sample.scrollOffsetPixels
+                    lastBoundary = boundary
+                    lastOffset = offset
                     lastNanos = nowNanos
                 }
             }

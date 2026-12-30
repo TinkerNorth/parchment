@@ -219,7 +219,7 @@ public class NativeTvFocusHardeningTest {
     @Test
     public fun expandableSectionCollapseTransfersFocusToSectionHeaderOnlyWhenChildFocused() {
         val state = ParchmentState()
-        val accordion = ParchmentAccordionState(initialExpandedKeys = setOf(10L, 20L))
+        val accordion = ParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(10L, 20L))
         val childReq = FocusRequester()
         var focusedLabel = ""
 
@@ -531,9 +531,9 @@ private fun TvAccordionHarness(
         expandableSection(
             sectionKey = 10L,
             accordionState = accordion,
-            header = {
+            header = { _, headerModifier ->
                 Box(
-                    Modifier
+                    headerModifier
                         .fillMaxWidth()
                         .height(rowH)
                         .onFocusChanged { if (it.isFocused) onFocused("header-10") }
@@ -555,9 +555,9 @@ private fun TvAccordionHarness(
         expandableSection(
             sectionKey = 20L,
             accordionState = accordion,
-            header = {
+            header = { _, headerModifier ->
                 Box(
-                    Modifier
+                    headerModifier
                         .fillMaxWidth()
                         .height(rowH)
                         .onFocusChanged { if (it.isFocused) onFocused("header-20") }

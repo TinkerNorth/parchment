@@ -10,6 +10,10 @@ internal const val DEFAULT_PREFETCH_LOOKAHEAD_COUNT = 2
 
 /**
  * Snapshot of the active prefetch working range ahead of the visible viewport.
+ *
+ * @param firstIndex inclusive start of the prefetch range
+ * @param lastIndex inclusive end, smaller than the start for an empty range
+ * @param direction direction of travel in item order
  */
 @Immutable
 public class ParchmentWorkingRange(
@@ -58,6 +62,9 @@ public fun interface ParchmentWorkingRangeObserver {
 
 /**
  * Immutable lookahead prefetch configuration applied to a [ParchmentState].
+ *
+ * @param lookaheadCount number of items to prepare beyond the viewport
+ * @param workingRangeObserver optional callback for changes to the active prefetch range
  */
 @Immutable
 public class ParchmentPrefetchConfig(

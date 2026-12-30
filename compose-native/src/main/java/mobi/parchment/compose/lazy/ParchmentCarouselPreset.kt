@@ -9,6 +9,8 @@ import mobi.parchment.engine.CarouselEngine
 /**
  * Material 3 carousel sizing preset controlling focal slot count, preview peek arrangement, and
  * masking geometry in [LazyParchmentCarousel].
+ *
+ * @param enginePreset corresponding sizing policy in the shared carousel engine
  */
 @Immutable
 public enum class ParchmentCarouselPreset(

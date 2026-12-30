@@ -46,6 +46,10 @@ public class ParchmentSection(
  * [LazyParchmentList] or [LazyParchmentShelf].
  *
  * Decorations contribute no semantics nodes and intercept no pointer or focus input.
+ *
+ * @param background optional drawing behind the section content
+ * @param overlay optional drawing above the section content
+ * @param divider optional drawing along the section boundary
  */
 @Immutable
 public class ParchmentSectionDecoration(

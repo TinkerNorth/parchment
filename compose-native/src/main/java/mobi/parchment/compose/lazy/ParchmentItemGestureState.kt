@@ -7,7 +7,6 @@ import android.view.View
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -15,23 +14,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
-import mobi.parchment.compose.lazy.internal.core.CriticalSpringDriver
-import mobi.parchment.compose.lazy.internal.core.ViewportItemMetrics
+import kotlinx.coroutines.CoroutineScope
+import mobi.parchment.compose.lazy.internal.interactions.EdgeAutoScroller
+import mobi.parchment.compose.lazy.internal.interactions.ParchmentGridNavigation
 
 private const val HASH_MULTIPLIER = 31
 private const val DEFAULT_SWIPE_THRESHOLD_DP = 72
 private const val DEFAULT_AUTO_SCROLL_ZONE_DP = 56
 private const val DEFAULT_MAX_AUTO_SCROLL_SPEED_DP = 640
 private const val DEFAULT_MAX_AUTO_SCROLL_SPEED_PX = 640f
-private const val MAX_AUTO_SCROLL_FRAME_NANOS = 32_000_000L
-private const val NANOS_PER_SECOND = 1_000_000_000f
 private const val HALF = 0.5f
 
 /**
@@ -52,8 +48,8 @@ public class ParchmentItemGestureConfig(
     public val autoScrollZone: Dp = DEFAULT_AUTO_SCROLL_ZONE_DP.dp,
 ) {
     init {
-        require(swipeThreshold > 0.dp) { "swipeThreshold must be positive." }
-        require(autoScrollZone >= 0.dp) { "autoScrollZone must be nonnegative." }
+        require(swipeThreshold.value.isFinite() && swipeThreshold > 0.dp) { "swipeThreshold must be positive." }
+        require(autoScrollZone.value.isFinite() && autoScrollZone >= 0.dp) { "autoScrollZone must be nonnegative." }
     }
 
     override fun equals(other: Any?): Boolean {
@@ -82,7 +78,7 @@ public class ParchmentItemGestureConfig(
 }
 
 /**
- * Action callbacks for [Modifier.parchmentItemGestures].
+ * Action callbacks for [parchmentItemGestures].
  *
  * @property onMove Callback invoked with source and target indices when a dragged item swaps slots.
  * @property onSwipeStart Callback invoked with live item index and key when a start-direction swipe commits.
@@ -158,6 +154,7 @@ public class ParchmentItemGestureState(
     internal var activeSwipeThresholdPx: Float = 0f
     internal var hapticHostView: View? = null
 
+    private val edge = EdgeAutoScroller { stepDragAutoScroll(it) }
     private var activeDragOnMove: ((Int, Int) -> Unit)? = null
     private var swipeThresholdTriggered: Boolean = false
 
@@ -175,7 +172,7 @@ public class ParchmentItemGestureState(
         activeDragLayoutDirection = layoutDirection
         activeDragOnMove = onMove
         val info = state.layoutInfo
-        val item = info.visibleItemsInfo.firstOrNull { it.key == key }
+        val item = info.visibleKey(key)
         activeDragMainCenterPx =
             if (item != null) {
                 val vertical = info.orientation == Orientation.Vertical
@@ -190,18 +187,6 @@ public class ParchmentItemGestureState(
         hapticController?.dispatch(hapticHostView, ParchmentHapticDetentType.DRAG_START)
     }
 
-    internal fun advanceDrag(
-        key: Long,
-        deltaPx: Float,
-        autoScrollZonePx: Float,
-        onMove: ((Int, Int) -> Unit)?,
-    ) {
-        val vertical = state.layoutInfo.orientation == Orientation.Vertical
-        val dx = if (vertical) 0f else deltaPx
-        val dy = if (vertical) deltaPx else 0f
-        advanceDrag2D(key, dx, dy, autoScrollZonePx, onMove)
-    }
-
     internal fun advanceDrag2D(
         key: Long,
         deltaX: Float,
@@ -209,13 +194,15 @@ public class ParchmentItemGestureState(
         autoScrollZonePx: Float,
         onMove: ((Int, Int) -> Unit)?,
     ) {
-        if (activeDragKey != key) return
-        dragOffsetX += deltaX
-        dragOffsetY += deltaY
+        val nextX = dragOffsetX + deltaX
+        val nextY = dragOffsetY + deltaY
+        if (activeDragKey != key || !nextX.isFinite() || !nextY.isFinite()) return
+        dragOffsetX = nextX
+        dragOffsetY = nextY
         activeAutoScrollZonePx = autoScrollZonePx.coerceAtLeast(0f)
         activeDragOnMove = onMove
         val info = state.layoutInfo
-        val currentItem = info.visibleItemsInfo.firstOrNull { it.key == key }
+        val currentItem = info.visibleKey(key)
         if (currentItem == null) {
             clearDragState()
             return
@@ -226,59 +213,37 @@ public class ParchmentItemGestureState(
         evaluateDragSwap(info, key, currentItem, onMove)
     }
 
+    internal fun updateEdge(scope: CoroutineScope) {
+        if (activeDragKey != null) edge.update(scope, edgeSpeed)
+    }
+
+    private val edgeSpeed: Float
+        get() =
+            EdgeAutoScroller.speed(
+                state,
+                activeDragMainCenterPx,
+                activeAutoScrollZonePx,
+                activeMaxAutoScrollSpeedPxPerSec,
+            )
+
     internal fun stepDragAutoScroll(deltaNanos: Long): Float {
         val key = activeDragKey
-        val info = state.layoutInfo
-        val currentItem = if (key != null) info.visibleItemsInfo.firstOrNull { it.key == key } else null
-        if (key != null && currentItem == null) {
-            clearDragState()
+        if (key == null || state.layoutInfo.visibleKey(key) == null) {
+            if (key != null) clearDragState()
+            return 0f
         }
-        if (key == null || currentItem == null) return 0f
-        val vertical = info.orientation == Orientation.Vertical
-        val pointerMain =
-            resolveDragMainCenter(currentItem, vertical, activeDragMainCenterPx, dragOffsetX, dragOffsetY)
-        val rawDelta =
-            computeFrameAutoScrollDelta(
-                info = info,
-                pointerMain = pointerMain,
-                zonePx = activeAutoScrollZonePx,
-                maxSpeedPxPerSec = activeMaxAutoScrollSpeedPxPerSec,
-                deltaNanos = deltaNanos,
-            )
-        var consumed = 0f
-        if (rawDelta != 0f) {
-            val mirrored =
-                CircularVirtualSpace.isEffectiveReverseScrolling(
-                    info.orientation,
-                    info.reverseLayout,
-                    activeDragLayoutDirection,
-                )
-            val signedDelta = if (mirrored) -rawDelta else rawDelta
-            consumed = state.dispatchRawDelta(signedDelta)
-            if (consumed != 0f) {
-                val visualShift = if (mirrored) -consumed else consumed
-                dragOffsetX += if (vertical) 0f else visualShift
-                dragOffsetY += if (vertical) visualShift else 0f
-                evaluateDragSwap(state.layoutInfo, key, currentItem, activeDragOnMove)
+        val consumed = EdgeAutoScroller.scroll(state, activeDragLayoutDirection, edgeSpeed, deltaNanos)
+        if (consumed != 0f && activeDragKey == key) {
+            val info = state.layoutInfo
+            val latestItem = info.visibleKey(key)
+            if (latestItem == null) {
+                clearDragState()
+            } else {
+                if (info.orientation == Orientation.Vertical) dragOffsetY += consumed else dragOffsetX += consumed
+                evaluateDragSwap(info, key, latestItem, activeDragOnMove)
             }
         }
         return consumed
-    }
-
-    internal suspend fun runDragAutoScrollLoop() {
-        var lastFrameNanos = CriticalSpringDriver.NO_FRAME_NANOS
-        while (activeDragKey != null) {
-            val frameNanos = withFrameNanos { it }
-            val deltaNanos =
-                if (lastFrameNanos != CriticalSpringDriver.NO_FRAME_NANOS) {
-                    (frameNanos - lastFrameNanos).coerceAtLeast(0L)
-                } else {
-                    0L
-                }
-            val consumed = stepDragAutoScroll(deltaNanos)
-            check(consumed.isFinite())
-            lastFrameNanos = frameNanos
-        }
     }
 
     internal fun endDrag(key: Long) {
@@ -295,13 +260,15 @@ public class ParchmentItemGestureState(
         layoutDirection: LayoutDirection = LayoutDirection.Ltr,
     ) {
         if (activeDragKey != null || (activeSwipeKey != null && activeSwipeKey != key)) return
-        activeSwipeKey = key
+        val candidate = swipeOffsetPx + deltaPx
+        if (!candidate.isFinite()) return
+        if (activeSwipeKey == null) activeSwipeKey = key
         val isRtl = layoutDirection == LayoutDirection.Rtl
         val allowNegative = if (isRtl) allowEnd else allowStart
         val allowPositive = if (isRtl) allowStart else allowEnd
         val min = if (allowNegative) Float.NEGATIVE_INFINITY else 0f
         val max = if (allowPositive) Float.POSITIVE_INFINITY else 0f
-        val next = (swipeOffsetPx + deltaPx).coerceIn(min, max)
+        val next = candidate.coerceIn(min, max)
         swipeOffsetPx = next
         val threshold = activeSwipeThresholdPx
         if (threshold > 0f && !swipeThresholdTriggered && kotlin.math.abs(next) >= threshold) {
@@ -319,19 +286,27 @@ public class ParchmentItemGestureState(
     ) {
         if (activeSwipeKey != key) return
         val offset = swipeOffsetPx
+        val host = hapticHostView
+        cancelSwipe(key)
+        if (thresholdPx <= 0f || !thresholdPx.isFinite() || kotlin.math.abs(offset) < thresholdPx) return
+        val info = state.layoutInfo
+        val visible = info.findVisibleItem(index)?.takeIf { it.key == key } ?: info.visibleKey(key)
+        val resolvedIndex = visible?.index ?: state.targetResolver?.indexForKey(key) ?: -1
+        val start = (offset < 0f) xor (layoutDirection == LayoutDirection.Rtl)
+        val action = if (start) callbacks.onSwipeStart else callbacks.onSwipeEnd
+        if (action != null && resolvedIndex in 0 until state.currentItemCount) {
+            hapticController?.dispatch(host, ParchmentHapticDetentType.CONFIRM)
+            action(resolvedIndex, key)
+        }
+    }
+
+    internal fun cancelSwipe(key: Long) {
+        if (activeSwipeKey != key) return
         activeSwipeKey = null
         swipeOffsetPx = 0f
         swipeThresholdTriggered = false
-        val visible = state.layoutInfo.visibleItemsInfo
-        val resolvedIndex = visible.firstOrNull { it.key == key }?.index ?: index
-        val logicalOffset = if (layoutDirection == LayoutDirection.Rtl) -offset else offset
-        if (logicalOffset <= -thresholdPx) {
-            hapticController?.dispatch(hapticHostView, ParchmentHapticDetentType.CONFIRM)
-            callbacks.onSwipeStart?.invoke(resolvedIndex, key)
-        } else if (logicalOffset >= thresholdPx) {
-            hapticController?.dispatch(hapticHostView, ParchmentHapticDetentType.CONFIRM)
-            callbacks.onSwipeEnd?.invoke(resolvedIndex, key)
-        }
+        activeSwipeThresholdPx = 0f
+        hapticHostView = null
     }
 
     private fun evaluateDragSwap(
@@ -358,60 +333,29 @@ public class ParchmentItemGestureState(
         activeAutoScrollZonePx = 0f
         activeDragMainCenterPx = Float.NaN
         activeDragOnMove = null
+        edge.stop()
+        hapticHostView = null
     }
 }
 
-private fun resolveDragMainCenter(
-    item: ParchmentItemInfo,
-    vertical: Boolean,
-    trackedCenter: Float,
-    dragOffsetX: Float,
-    dragOffsetY: Float,
-): Float =
-    when {
-        trackedCenter.isFinite() -> trackedCenter
-        vertical -> item.offset.y.toFloat() + dragOffsetY + item.size.height.toFloat() * HALF
-        else -> item.offset.x.toFloat() + dragOffsetX + item.size.width.toFloat() * HALF
-    }
-
-private fun computeFrameAutoScrollDelta(
-    info: ParchmentLayoutInfo,
-    pointerMain: Float,
-    zonePx: Float,
-    maxSpeedPxPerSec: Float,
-    deltaNanos: Long,
-): Float {
-    if (deltaNanos <= 0L) return 0f
-    val viewportExtent = ViewportItemMetrics.viewportMainExtent(info)
-    val speed = computeQuadraticEdgeAutoScrollSpeed(pointerMain, viewportExtent, zonePx, maxSpeedPxPerSec)
-    val dtSec = deltaNanos.coerceIn(0L, MAX_AUTO_SCROLL_FRAME_NANOS).toFloat() / NANOS_PER_SECOND
-    return speed * dtSec
+internal fun ParchmentItemGestureState.advanceDrag(
+    key: Long,
+    deltaPx: Float,
+    autoScrollZonePx: Float,
+    onMove: ((Int, Int) -> Unit)?,
+) {
+    val vertical = state.layoutInfo.orientation == Orientation.Vertical
+    val dx = if (vertical) 0f else deltaPx
+    val dy = if (vertical) deltaPx else 0f
+    advanceDrag2D(key, dx, dy, autoScrollZonePx, onMove)
 }
 
-internal fun computeQuadraticEdgeAutoScrollSpeed(
-    positionPx: Float,
-    viewportExtentPx: Int,
-    zonePx: Float,
-    maxSpeedPxPerSec: Float,
-): Float {
-    val invalid =
-        zonePx <= 0f || viewportExtentPx <= 0 || maxSpeedPxPerSec <= 0f || !positionPx.isFinite()
-    if (invalid) return 0f
-    val viewportFloat = viewportExtentPx.toFloat()
-    val effectiveZone = minOf(zonePx, viewportFloat * HALF)
-    return when {
-        positionPx < effectiveZone -> {
-            val dist = positionPx.coerceAtLeast(0f)
-            val ratio = ((effectiveZone - dist) / effectiveZone).coerceIn(0f, 1f)
-            -maxSpeedPxPerSec * ratio * ratio
-        }
-        positionPx > viewportFloat - effectiveZone -> {
-            val dist = (viewportFloat - positionPx).coerceAtLeast(0f)
-            val ratio = ((effectiveZone - dist) / effectiveZone).coerceIn(0f, 1f)
-            maxSpeedPxPerSec * ratio * ratio
-        }
-        else -> 0f
+private fun ParchmentLayoutInfo.visibleKey(key: Long): ParchmentItemInfo? {
+    for (index in visibleItemsInfo.indices) {
+        val item = visibleItemsInfo[index]
+        if (item.key == key) return item
     }
+    return null
 }
 
 private fun resolveDragTarget(
@@ -421,26 +365,11 @@ private fun resolveDragTarget(
     centerY: Float,
 ): Int {
     val vertical = info.orientation == Orientation.Vertical
-    return if (isMultiColumnLayout(info)) {
+    return if (ParchmentGridNavigation.laneCount(info) > 1) {
         resolveDropTargetIndex2D(info, key, centerX, centerY)
     } else {
         resolveDropTargetIndex(info, key, if (vertical) centerY else centerX)
     }
-}
-
-private fun isMultiColumnLayout(info: ParchmentLayoutInfo): Boolean {
-    val visible = info.visibleItemsInfo
-    val vertical = info.orientation == Orientation.Vertical
-    val firstCross = visible.firstOrNull()?.let { if (vertical) it.offset.x else it.offset.y }
-    var multiColumn = false
-    for (i in 1 until visible.size) {
-        val cross = if (vertical) visible[i].offset.x else visible[i].offset.y
-        if (cross != firstCross) {
-            multiColumn = true
-            break
-        }
-    }
-    return multiColumn
 }
 
 internal fun resolveDropTargetIndex(
@@ -449,7 +378,8 @@ internal fun resolveDropTargetIndex(
     draggedCenterPx: Float,
 ): Int {
     val vertical = layoutInfo.orientation == Orientation.Vertical
-    for (item in layoutInfo.visibleItemsInfo) {
+    for (index in layoutInfo.visibleItemsInfo.indices) {
+        val item = layoutInfo.visibleItemsInfo[index]
         if (item.key == draggedKey) continue
         val start = if (vertical) item.offset.y.toFloat() else item.offset.x.toFloat()
         val end = start + (if (vertical) item.size.height else item.size.width).toFloat()
@@ -489,10 +419,5 @@ public fun rememberParchmentItemGestureState(
     val gestureState = remember(state, reducedMotion) { ParchmentItemGestureState(state, reducedMotion) }
     gestureState.activeMaxAutoScrollSpeedPxPerSec = maxSpeedPx
     gestureState.hapticController = hapticController
-    LaunchedEffect(gestureState, gestureState.activeDragKey) {
-        if (gestureState.activeDragKey != null) {
-            gestureState.runDragAutoScrollLoop()
-        }
-    }
     return gestureState
 }

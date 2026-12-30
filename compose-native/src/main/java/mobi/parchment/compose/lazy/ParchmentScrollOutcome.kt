@@ -33,6 +33,10 @@ public enum class ParchmentScrollOutcome {
  * Reveals the item identified by stable [key] inside the visible viewport, returning a
  * deterministic [ParchmentScrollOutcome] distinguishing completion, user interruption,
  * programmatic replacement, and target removal.
+ *
+ * @param key stable ID of the item to reveal
+ * @param animate whether to scroll smoothly to the target
+ * @return the completion, interruption, replacement or removal outcome
  */
 public suspend fun ParchmentState.revealItem(
     key: Long,

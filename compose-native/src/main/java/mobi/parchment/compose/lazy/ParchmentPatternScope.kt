@@ -29,14 +29,27 @@ public annotation class ParchmentScopeMarker
 @ParchmentScopeMarker
 @Stable
 public interface ParchmentPatternScope {
-    /** Adds a single item with optional stable [key] and [contentType]. */
+    /**
+     * Adds a single item with optional stable [key] and [contentType].
+     *
+     * @param key stable item ID, or null to use its absolute position
+     * @param contentType optional reuse category for compatible item content
+     * @param content composable content for this item
+     */
     public fun item(
         key: Long? = null,
         contentType: Any? = null,
         content: @Composable ParchmentItemScope.() -> Unit,
     )
 
-    /** Adds [count] indexed items with optional stable [key] and [contentType] providers. */
+    /**
+     * Adds [count] indexed items with optional stable [key] and [contentType] providers.
+     *
+     * @param count number of positions in this segment
+     * @param key stable ID provider, or null to use absolute positions
+     * @param contentType reuse category for each index
+     * @param itemContent content to compose for each position
+     */
     public fun items(
         count: Int,
         key: ((index: Int) -> Long)? = null,
@@ -44,7 +57,13 @@ public interface ParchmentPatternScope {
         itemContent: @Composable ParchmentItemScope.(index: Int) -> Unit,
     )
 
-    /** Binds an immutable [snapshot] providing O(1) stable-ID lookup without rebuilding keys. */
+    /**
+     * Binds an immutable [snapshot] providing O(1) stable-ID lookup without rebuilding keys.
+     *
+     * @param snapshot immutable data and stable ID lookup for the segment
+     * @param contentType reuse category for each snapshot position
+     * @param itemContent content to compose for each position
+     */
     public fun snapshot(
         snapshot: ParchmentSnapshot,
         contentType: (position: Int) -> Any? = { null },
@@ -66,7 +85,15 @@ internal fun <T> List<T>.indexedItemKey(key: ((Int, T) -> Long)?): ((Int) -> Lon
     return { index -> key(index, this[index]) }
 }
 
-/** Convenience overload adding all elements of [items] with optional stable [key] and [contentType]. */
+/**
+ * Convenience overload adding all elements of [items] with optional stable [key] and [contentType].
+ *
+ * @param T element type in the source list
+ * @param items source elements in display order
+ * @param key stable ID provider, or null to use absolute positions
+ * @param contentType reuse category for each element
+ * @param itemContent content to compose for each element
+ */
 public inline fun <T> ParchmentPatternScope.items(
     items: List<T>,
     noinline key: ((item: T) -> Long)? = null,
@@ -82,7 +109,15 @@ public inline fun <T> ParchmentPatternScope.items(
     }
 }
 
-/** Convenience overload adding all elements of [items] along with their ordinal indices. */
+/**
+ * Convenience overload adding all elements of [items] along with their ordinal indices.
+ *
+ * @param T element type in the source list
+ * @param items source elements in display order
+ * @param key stable ID provider, or null to use absolute positions
+ * @param contentType reuse category for each element
+ * @param itemContent content to compose for each element
+ */
 public inline fun <T> ParchmentPatternScope.itemsIndexed(
     items: List<T>,
     noinline key: ((index: Int, item: T) -> Long)? = null,

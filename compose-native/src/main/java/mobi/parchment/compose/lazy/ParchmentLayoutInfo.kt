@@ -7,11 +7,17 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
 
 private const val HASH_MULTIPLIER = 31
 
 /**
  * Immutable layout measurement for one visible item inside a native Parchment lazy layout.
+ *
+ * @param index zero-based adapter index
+ * @param key stable item identifier
+ * @param offset top-left position in viewport pixels before applying item transforms
+ * @param size measured width and height in pixels
  */
 @Immutable
 public class ParchmentItemInfo(
@@ -41,13 +47,54 @@ public class ParchmentItemInfo(
 }
 
 @Immutable
-internal class ParchmentAxisConfig(
+internal class ParchmentAxisConfig private constructor(
     val orientation: Orientation,
-    val reverseLayout: Boolean = false,
-    val beforeContentPadding: Int = 0,
-    val afterContentPadding: Int = 0,
-    val viewportOriginPx: Int = 0,
+    val reverseLayout: Boolean,
+    mainPadding: IntOffset,
+    val viewportOriginPx: Int,
+    val clipToPadding: Boolean,
+    val crossPadding: IntOffset,
 ) {
+    val beforeContentPadding: Int = mainPadding.x
+    val afterContentPadding: Int = mainPadding.y
+
+    constructor(
+        orientation: Orientation,
+        reverseLayout: Boolean = false,
+        beforeContentPadding: Int = 0,
+        afterContentPadding: Int = 0,
+        viewportOriginPx: Int = 0,
+        clipToPadding: Boolean = false,
+    ) : this(
+        orientation,
+        reverseLayout,
+        IntOffset(beforeContentPadding, afterContentPadding),
+        viewportOriginPx,
+        clipToPadding,
+        IntOffset.Zero,
+    )
+
+    constructor(
+        orientation: Orientation,
+        reverseLayout: Boolean,
+        padding: ResolvedContentPadding,
+        clipToPadding: Boolean,
+    ) : this(
+        orientation,
+        reverseLayout,
+        IntOffset(padding.beforePx, padding.afterPx),
+        viewportOriginPx = 0,
+        clipToPadding = clipToPadding,
+        crossPadding = if (clipToPadding) IntOffset(padding.crossStartPx, padding.crossEndPx) else IntOffset.Zero,
+    )
+
+    fun physicalMainPadding(isRtl: Boolean): IntOffset {
+        val mirrored = reverseLayout xor (isRtl && orientation == Orientation.Horizontal)
+        val before = beforeContentPadding.coerceAtLeast(0)
+        val after = afterContentPadding.coerceAtLeast(0)
+        return if (mirrored) IntOffset(after, before) else IntOffset(before, after)
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ParchmentAxisConfig) return false
@@ -55,7 +102,9 @@ internal class ParchmentAxisConfig(
             reverseLayout == other.reverseLayout &&
             beforeContentPadding == other.beforeContentPadding &&
             afterContentPadding == other.afterContentPadding &&
-            viewportOriginPx == other.viewportOriginPx
+            viewportOriginPx == other.viewportOriginPx &&
+            clipToPadding == other.clipToPadding &&
+            crossPadding == other.crossPadding
     }
 
     override fun hashCode(): Int {
@@ -64,6 +113,8 @@ internal class ParchmentAxisConfig(
         result = HASH_MULTIPLIER * result + beforeContentPadding
         result = HASH_MULTIPLIER * result + afterContentPadding
         result = HASH_MULTIPLIER * result + viewportOriginPx
+        result = HASH_MULTIPLIER * result + clipToPadding.hashCode()
+        result = HASH_MULTIPLIER * result + crossPadding.hashCode()
         return result
     }
 
@@ -75,6 +126,13 @@ internal class ParchmentAxisConfig(
 /**
  * Immutable snapshot of the visible items and 64-bit viewport bounds from the most recent measure
  * pass.
+ *
+ * @param visibleItemsInfo measured item slots in the current layout window
+ * @param viewportStartOffset logical scroll offset in pixels at the viewport start
+ * @param viewportEndOffset logical scroll offset in pixels at the viewport end
+ * @param totalItemsCount number of items in the full data set
+ * @param viewportSize measured width and height in pixels
+ * @param axisConfig orientation, reversal, insets and clipping used for this measurement
  */
 @Immutable
 public class ParchmentLayoutInfo internal constructor(
@@ -83,7 +141,7 @@ public class ParchmentLayoutInfo internal constructor(
     public val viewportEndOffset: Long,
     public val totalItemsCount: Int,
     public val viewportSize: IntSize,
-    private val axisConfig: ParchmentAxisConfig,
+    internal val axisConfig: ParchmentAxisConfig,
 ) {
     public constructor(
         visibleItemsInfo: List<ParchmentItemInfo>,

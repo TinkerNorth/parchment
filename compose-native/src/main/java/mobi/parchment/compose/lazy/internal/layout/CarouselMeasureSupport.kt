@@ -26,6 +26,12 @@ import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.KeyInputModifierNode
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
@@ -53,12 +59,10 @@ import mobi.parchment.compose.lazy.extractItemAnimationSpec
 import mobi.parchment.compose.lazy.extractZIndexProvider
 import mobi.parchment.compose.lazy.internal.focus.parchmentItemFocusAndSemantics
 import mobi.parchment.engine.CarouselEngine
-import mobi.parchment.engine.ScrollPhysicsEngine
 import kotlin.math.abs
 
 private const val HASH_MULTIPLIER = 31
 private const val INFO_STORE_PRUNE_THRESHOLD = 64
-private const val FOCAL_SETTLE_EPSILON_PX = 0.5
 
 internal object CarouselFocusBringIntoViewSpec : BringIntoViewSpec {
     override fun calculateScrollDistance(
@@ -293,6 +297,7 @@ private class CarouselZIndexForwarderNode(
     @JvmField var infoStore: CarouselItemInfoStore,
 ) : Modifier.Node(),
     ParentDataModifierNode,
+    KeyInputModifierNode,
     FocusEventModifierNode {
     private var wasFocused: Boolean = false
 
@@ -301,6 +306,21 @@ private class CarouselZIndexForwarderNode(
             parentData = parentData,
             provider = forwarder,
         )
+
+    override fun onPreKeyEvent(event: KeyEvent): Boolean = false
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (event.type == KeyEventType.KeyDown) {
+            val axis =
+                when (event.key) {
+                    Key.DirectionLeft, Key.DirectionRight -> Orientation.Horizontal
+                    Key.DirectionUp, Key.DirectionDown -> Orientation.Vertical
+                    else -> return false
+                }
+            infoStore.focusController?.finishFocusAlignment(index, axis)
+        }
+        return false
+    }
 
     override fun onFocusEvent(focusState: FocusState) {
         val focused = focusState.isFocused || focusState.hasFocus
@@ -326,14 +346,9 @@ internal class CarouselFocalSnapFlingBehavior(
             !initialVelocity.isFinite() -> 0f
             state.layoutInfo.visibleItemsInfo.isEmpty() -> initialVelocity
             else -> {
-                val physics = ScrollPhysicsEngine()
-                val projectedDelta = projectCoastDistance(physics, initialVelocity, densityDpi)
-                val delta = controller.nearestFocalDelta(projectedDelta, initialVelocity)
-                if (abs(delta) >= FOCAL_SETTLE_EPSILON_PX) {
-                    settleToTarget(physics, delta, initialVelocity, densityDpi)
-                } else {
-                    boundaryResidualVelocity(state, initialVelocity)
-                }
+                val flight = SnapFlight(state, this, densityDpi, controller.isCircular, initialVelocity)
+                val delta = controller.nearestFocalDelta(flight.remainingDelta, initialVelocity)
+                flight.settleToTarget(delta)
             }
         }
 }

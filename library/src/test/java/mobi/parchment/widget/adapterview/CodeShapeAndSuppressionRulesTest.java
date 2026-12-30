@@ -58,12 +58,10 @@ public final class CodeShapeAndSuppressionRulesTest {
     private static final Map<String, Integer> LEGACY_OVERSIZED_LIBRARY_FILES =
             buildLegacyOversizedFilesLedger();
 
-    /** Shrinking ledger: 23 `@Suppress` / `@SuppressWarnings` across 18 main files. */
+    /** Per-file caps for remaining production suppressions. */
     private static final Map<String, Integer> LEGACY_SUPPRESSIONS = buildLegacySuppressionLedger();
 
-    /**
-     * Shrinking ledger: 17 `DeprecationLevel.HIDDEN` shims across `:compose` & `:compose-native`.
-     */
+    /** Only the legacy View bridge still carries hidden compatibility shims. */
     private static final Map<String, Integer> LEGACY_HIDDEN_SHIMS = buildLegacyHiddenShimLedger();
 
     @Test
@@ -259,20 +257,8 @@ public final class CodeShapeAndSuppressionRulesTest {
         map.put("compose/src/main/java/mobi/parchment/compose/ParchmentDensity.kt", 1);
         map.put("compose/src/main/java/mobi/parchment/compose/ParchmentHostController.kt", 1);
         map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/LazyParchmentCardDeck.kt",
-                1);
-        map.put(
                 "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentHapticDetents.kt",
                 2);
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentPlaybackFocus.kt",
-                1);
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentSectionScrubber.kt",
-                1);
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentSemantics.kt",
-                1);
         map.put("sample/src/main/java/mobi/parchment/AtlasPair.java", 1);
         map.put(
                 "examples/compose/showcase/src/main/java/mobi/parchment/showcase/PhotoLibraryScreen.kt",
@@ -292,29 +278,6 @@ public final class CodeShapeAndSuppressionRulesTest {
         map.put("compose/src/main/java/mobi/parchment/compose/ParchmentDensity.kt", 2);
         map.put("compose/src/main/java/mobi/parchment/compose/ParchmentItemCallbacks.kt", 1);
         map.put("compose/src/main/java/mobi/parchment/compose/ParchmentShelf.kt", 1);
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/LazyParchmentCardDeck.kt",
-                1);
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/LazyParchmentCarousel.kt",
-                1);
-        map.put("compose-native/src/main/java/mobi/parchment/compose/lazy/LazyParchmentGrid.kt", 1);
-        map.put("compose-native/src/main/java/mobi/parchment/compose/lazy/LazyParchmentList.kt", 1);
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/LazyParchmentMasonryGrid.kt",
-                1);
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentCarouselItemScope.kt",
-                1);
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentHapticDetents.kt",
-                1);
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentPlaybackFocus.kt",
-                1);
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentSpatialMotionPolicy.kt",
-                1);
         return Collections.unmodifiableMap(map);
     }
 }

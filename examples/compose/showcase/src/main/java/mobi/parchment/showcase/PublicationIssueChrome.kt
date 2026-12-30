@@ -160,6 +160,7 @@ internal fun PublicationIssueHeroBanner(
 
 @Composable
 internal fun PublicationChapterHeader(
+    modifier: Modifier,
     label: String,
     articleCount: Int,
     isExpanded: Boolean,
@@ -175,7 +176,7 @@ internal fun PublicationChapterHeader(
 
     Row(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .heightIn(min = TOUCH_TARGET_MIN_DP.dp)
                 .coastalTvFocusable(cornerRadius = tokens.spacing.sm)

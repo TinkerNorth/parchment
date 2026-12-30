@@ -79,7 +79,7 @@ public class NativeAccordionChromeHingeTest {
 
     @Test
     public fun accordionStateMultiExpandSupportsToggleExpandCollapseAndSaver() {
-        val multi = ParchmentAccordionState(initialExpandedKeys = setOf(10L, 20L), singleExpand = false)
+        val multi = ParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(10L, 20L), singleExpand = false)
         assertFalse(multi.singleExpand)
         assertEquals(setOf(10L, 20L), multi.expandedKeys)
         assertTrue(multi.isExpanded(10L))
@@ -111,7 +111,7 @@ public class NativeAccordionChromeHingeTest {
 
     @Test
     public fun accordionStateSingleExpandCollapsesSiblingsAndRejectsInvalidPayloads() {
-        val single = ParchmentAccordionState(initialExpandedKeys = setOf(100L, 200L), singleExpand = true)
+        val single = ParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(100L, 200L), singleExpand = true)
         assertTrue(single.singleExpand)
         assertEquals(setOf(100L), single.expandedKeys)
 
@@ -140,7 +140,7 @@ public class NativeAccordionChromeHingeTest {
 
     @Test
     public fun expandableSectionDslEmitsHeadersStickyFlagsAndBodyItemsConditionally() {
-        val accordion = ParchmentAccordionState(initialExpandedKeys = setOf(1L), singleExpand = true)
+        val accordion = ParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(1L), singleExpand = true)
         val tracker = StickyPinTracker()
 
         fun collectProvider(): ListItemProvider =
@@ -149,7 +149,7 @@ public class NativeAccordionChromeHingeTest {
                     sectionKey = 1L,
                     accordionState = accordion,
                     stickyHeader = true,
-                    header = { _ -> },
+                    header = { _, _ -> },
                 ) {
                     items(count = 2, key = { 100L + it.toLong() }) { _ -> }
                 }
@@ -157,7 +157,7 @@ public class NativeAccordionChromeHingeTest {
                     sectionKey = 2L,
                     accordionState = accordion,
                     stickyHeader = false,
-                    header = { _ -> },
+                    header = { _, _ -> },
                 ) {
                     items(count = 3, key = { 200L + it.toLong() }) { _ -> }
                 }

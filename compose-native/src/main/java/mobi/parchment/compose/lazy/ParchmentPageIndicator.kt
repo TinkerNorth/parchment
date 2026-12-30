@@ -8,6 +8,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -188,9 +192,17 @@ public fun ParchmentPageIndicator(
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val resources = LocalResources.current
+    val window = remember { ScrollingDotWindow() }
+    val activePage =
+        remember(state, circular, layoutDirection) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                val progress = IndicatorMath.resolveProgress(state, circular, layoutDirection)
+                IndicatorMath.resolveActiveSegmentIndex(progress, circular) + 1
+            }
+        }
     val indicatorModifier =
         modifier
-            .indicatorSemantics(state, circular, layoutDirection, resources)
+            .indicatorSemantics(state, activePage, resources)
             .indicatorIntrinsicSize(state, style, dimensions)
     Canvas(modifier = indicatorModifier) {
         val progress = IndicatorMath.resolveProgress(state, circular, layoutDirection)
@@ -201,7 +213,7 @@ public fun ParchmentPageIndicator(
                 style == ParchmentIndicatorStyle.EXPANDING_PILL ->
                     IndicatorDrawer.run { drawExpandingPill(progress, circular, colors, dimensions) }
                 style == ParchmentIndicatorStyle.SCROLLING_DOTS ->
-                    IndicatorDrawer.run { drawScrollingDots(progress, circular, colors, dimensions) }
+                    IndicatorDrawer.run { drawScrollingDots(progress, circular, colors, dimensions, window) }
                 else ->
                     IndicatorDrawer.run { drawSegmentedBar(progress, circular, autoPlayProgress(), colors, dimensions) }
             }
@@ -246,21 +258,20 @@ private fun Modifier.indicatorIntrinsicSize(
 
 private fun Modifier.indicatorSemantics(
     state: ParchmentState,
-    circular: Boolean,
-    layoutDirection: LayoutDirection,
+    activePage: State<Int>,
     resources: Resources?,
 ): Modifier =
     semantics {
-        val progress = IndicatorMath.resolveProgress(state, circular, layoutDirection)
-        if (progress.pageCount > 0) {
-            val activeNumber = IndicatorMath.resolveActiveSegmentIndex(progress, circular) + 1
+        val count = state.totalItemsCount
+        if (count > 0) {
+            val activeNumber = activePage.value
             contentDescription =
                 ParchmentA11y.formattedString(
                     resources = resources,
                     resId = R.string.parchment_compose_page_indicator_description,
                     firstArg = activeNumber,
-                    secondArg = progress.pageCount,
-                    fallback = "Page $activeNumber of ${progress.pageCount}",
+                    secondArg = count,
+                    fallback = "Page $activeNumber of $count",
                 )
         }
     }
@@ -291,21 +302,34 @@ private fun computeIndicatorPreferredWidthPx(
     }
 }
 
-internal class IndicatorProgress(
-    val pageCount: Int,
-    val exactPage: Float,
-    val basePage: Int,
-    val fraction: Float,
-)
+// Keep the count and fractional page together without allocating on draw or semantics reads.
+@JvmInline
+internal value class IndicatorProgress private constructor(
+    private val packed: Long,
+) {
+    constructor(pageCount: Int, exactPage: Float) : this(
+        (pageCount.toLong() shl Int.SIZE_BITS) or exactPage.toRawBits().toUInt().toLong(),
+    )
 
-internal class ScrollingDotWindow(
-    val firstVirtualIndex: Int,
-    val lastVirtualIndex: Int,
-    val windowCenter: Float,
-    val halfWindow: Float,
-    val hasMoreLeading: Boolean,
-    val hasMoreTrailing: Boolean,
-)
+    val pageCount: Int get() = (packed ushr Int.SIZE_BITS).toInt()
+    val exactPage: Float get() = Float.fromBits(packed.toInt())
+    val basePage: Int get() = exactPage.toInt().coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+    val fraction: Float get() = (exactPage - basePage.toFloat()).coerceIn(0f, 1f)
+}
+
+internal class ScrollingDotWindow {
+    @JvmField var firstVirtualIndex: Int = 0
+
+    @JvmField var lastVirtualIndex: Int = -1
+
+    @JvmField var windowCenter: Float = 0f
+
+    @JvmField var halfWindow: Float = 0f
+
+    @JvmField var hasMoreLeading: Boolean = false
+
+    @JvmField var hasMoreTrailing: Boolean = false
+}
 
 internal object IndicatorMath {
     fun resolveProgress(
@@ -339,7 +363,7 @@ internal object IndicatorMath {
         val total = info.totalItemsCount
         val visible = info.visibleItemsInfo
         if (total <= 1 || visible.isEmpty()) {
-            return IndicatorProgress(total.coerceAtLeast(0), 0f, 0, 0f)
+            return IndicatorProgress(total.coerceAtLeast(0), 0f)
         }
 
         val vertical = info.orientation == Orientation.Vertical
@@ -366,24 +390,18 @@ internal object IndicatorMath {
         pageCount: Int,
         circular: Boolean,
     ): IndicatorProgress {
+        if (pageCount <= 1) return IndicatorProgress(pageCount.coerceAtLeast(0), 0f)
         val safeRaw = if (rawPage.isFinite()) rawPage else 0f
-        return when {
-            pageCount <= 0 -> IndicatorProgress(0, 0f, 0, 0f)
-            pageCount == 1 -> IndicatorProgress(1, 0f, 0, 0f)
-            circular -> {
-                val countF = pageCount.toFloat()
-                val wrapped = ((safeRaw % countF) + countF) % countF
-                val base = floor(wrapped).toInt().coerceIn(0, pageCount - 1)
-                val fraction = (wrapped - base.toFloat()).coerceIn(0f, 1f)
-                IndicatorProgress(pageCount, wrapped, base, fraction)
+        val page =
+            if (circular) {
+                val count = pageCount.toFloat()
+                val remainder = safeRaw % count
+                // Adding the count to a positive remainder erases small fractions on large lists.
+                if (remainder < 0f) (remainder + count) % count else remainder
+            } else {
+                safeRaw.coerceIn(0f, (pageCount - 1).toFloat())
             }
-            else -> {
-                val clamped = safeRaw.coerceIn(0f, (pageCount - 1).toFloat())
-                val base = floor(clamped).toInt().coerceIn(0, pageCount - 1)
-                val fraction = (clamped - base.toFloat()).coerceIn(0f, 1f)
-                IndicatorProgress(pageCount, clamped, base, fraction)
-            }
-        }
+        return IndicatorProgress(pageCount, page)
     }
 
     fun computeWormSpan(
@@ -450,42 +468,29 @@ internal object IndicatorMath {
         progress: IndicatorProgress,
         circular: Boolean,
         maxVisibleDots: Int,
+        window: ScrollingDotWindow = ScrollingDotWindow(),
     ): ScrollingDotWindow {
-        val count = progress.pageCount.coerceAtLeast(0)
+        val count = progress.pageCount
         val visibleSlots = minOf(maxVisibleDots, count).coerceAtLeast(1)
-        val halfWindow = (visibleSlots - 1).toFloat() * HALF_FACTOR
-        return when {
-            count <= 1 -> ScrollingDotWindow(0, (count - 1).coerceAtLeast(-1), 0f, 0f, false, false)
-            circular -> {
-                val center = progress.exactPage
-                val first = floor(center - halfWindow).toInt() - 1
-                val last = ceil(center + halfWindow).toInt() + 1
-                ScrollingDotWindow(first, last, center, halfWindow, hasMoreLeading = true, hasMoreTrailing = true)
+        val half = (visibleSlots - 1).toFloat() * HALF_FACTOR
+        val wraps = circular && count > 1
+        val allVisible = !wraps && count <= maxVisibleDots
+        val end = (count - 1).toFloat() - half
+        val center =
+            when {
+                wraps -> progress.exactPage
+                allVisible -> half
+                else -> progress.exactPage.coerceIn(half, end)
             }
-            count <= maxVisibleDots ->
-                ScrollingDotWindow(
-                    firstVirtualIndex = 0,
-                    lastVirtualIndex = count - 1,
-                    windowCenter = halfWindow,
-                    halfWindow = halfWindow,
-                    hasMoreLeading = false,
-                    hasMoreTrailing = false,
-                )
-            else -> {
-                val maxCenter = (count - 1).toFloat() - halfWindow
-                val center = progress.exactPage.coerceIn(halfWindow, maxCenter)
-                val first = (floor(center - halfWindow).toInt() - 1).coerceAtLeast(0)
-                val last = (ceil(center + halfWindow).toInt() + 1).coerceAtMost(count - 1)
-                ScrollingDotWindow(
-                    firstVirtualIndex = first,
-                    lastVirtualIndex = last,
-                    windowCenter = center,
-                    halfWindow = halfWindow,
-                    hasMoreLeading = center > halfWindow,
-                    hasMoreTrailing = center < maxCenter,
-                )
-            }
-        }
+        val first = floor(center - half).toInt() - 1
+        val last = (ceil(center + half).toLong() + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        window.firstVirtualIndex = if (wraps) first else first.coerceAtLeast(0)
+        window.lastVirtualIndex = if (wraps) last else last.coerceAtMost(count - 1)
+        window.windowCenter = center
+        window.halfWindow = half
+        window.hasMoreLeading = wraps || (!allVisible && center > half)
+        window.hasMoreTrailing = wraps || (!allVisible && center < end)
+        return window
     }
 
     fun computeSegmentedBarFill(
@@ -620,6 +625,7 @@ private object IndicatorDrawer {
         circular: Boolean,
         colors: ParchmentIndicatorColors,
         dimensions: ParchmentIndicatorDimensions,
+        window: ScrollingDotWindow,
     ) {
         val dotSizePx = dimensions.dotSize.toPx()
         val spacingPx = dimensions.spacing.toPx()
@@ -628,10 +634,9 @@ private object IndicatorDrawer {
         val centerX = size.width * HALF_FACTOR
         val centerY = size.height * HALF_FACTOR
         val isRtl = layoutDirection == LayoutDirection.Rtl
-        val window = IndicatorMath.computeScrollingDotWindow(progress, circular, dimensions.maxVisibleDots)
+        IndicatorMath.computeScrollingDotWindow(progress, circular, dimensions.maxVisibleDots, window)
 
-        var virtualIndex = window.firstVirtualIndex
-        while (virtualIndex <= window.lastVirtualIndex) {
+        for (virtualIndex in window.firstVirtualIndex..window.lastVirtualIndex) {
             val relFromCenter = virtualIndex.toFloat() - window.windowCenter
             val hasMoreOnSide = if (relFromCenter < 0f) window.hasMoreLeading else window.hasMoreTrailing
             val scale = IndicatorMath.computeScrollingDotScale(abs(relFromCenter), window.halfWindow, hasMoreOnSide)
@@ -645,7 +650,6 @@ private object IndicatorDrawer {
                     center = Offset(centerX + xOffset, centerY),
                 )
             }
-            virtualIndex++
         }
     }
 

@@ -66,12 +66,12 @@ public class NativePinchPrependPlaybackTest {
 
     @Test
     public fun pinchZoomStateValidatesTiersStepsClampsAndRoundTripsSaver() {
-        assertThrowsIllegalArgument { ParchmentPinchZoomState(intArrayOf(2), 2) }
-        assertThrowsIllegalArgument { ParchmentPinchZoomState(intArrayOf(2, 2), 2) }
-        assertThrowsIllegalArgument { ParchmentPinchZoomState(intArrayOf(0, 2), 2) }
-        assertThrowsIllegalArgument { ParchmentPinchZoomState(intArrayOf(-1, 3), 3) }
+        assertThrowsIllegalArgument { ParchmentPinchZoomState(ParchmentPinchColumnTiers(2), 2) }
+        assertThrowsIllegalArgument { ParchmentPinchZoomState(ParchmentPinchColumnTiers(2, 2), 2) }
+        assertThrowsIllegalArgument { ParchmentPinchZoomState(ParchmentPinchColumnTiers(0, 2), 2) }
+        assertThrowsIllegalArgument { ParchmentPinchZoomState(ParchmentPinchColumnTiers(-1, 3), 3) }
 
-        val state = ParchmentPinchZoomState(intArrayOf(5, 2, 4, 2, 1), initialColumns = 3)
+        val state = ParchmentPinchZoomState(ParchmentPinchColumnTiers(5, 2, 4, 2, 1), initialColumns = 3)
         assertEquals(listOf(1, 2, 4, 5), state.columnTiers)
         assertEquals(2, state.columnCount)
         assertEquals(1, state.tierIndex)
@@ -112,7 +112,7 @@ public class NativePinchPrependPlaybackTest {
 
     @Test
     public fun pinchZoomContinuousProgressCrossesTiersAndResetsOnSettle() {
-        val zoomState = ParchmentPinchZoomState(intArrayOf(1, 2, 3, 4), initialColumns = 3)
+        val zoomState = ParchmentPinchZoomState(ParchmentPinchColumnTiers(1, 2, 3, 4), initialColumns = 3)
         zoomState.beginPinch(focalKey = 42L, pivotX = 0.4f, pivotY = 0.6f)
         assertTrue(zoomState.isPinching)
         assertEquals(42L, zoomState.focalItemKey)
@@ -177,7 +177,7 @@ public class NativePinchPrependPlaybackTest {
         assertEquals(11, parchmentState.pendingTarget?.index)
         assertEquals(0, parchmentState.pendingTarget?.scrollOffset)
 
-        val zoomState = ParchmentPinchZoomState(intArrayOf(1, 2, 3, 4), initialColumns = 3)
+        val zoomState = ParchmentPinchZoomState(ParchmentPinchColumnTiers(1, 2, 3, 4), initialColumns = 3)
         val tierEvents = ArrayList<Int>()
         val actions =
             buildPinchZoomAccessibilityActions(
@@ -210,7 +210,7 @@ public class NativePinchPrependPlaybackTest {
                 axisConfig = ParchmentAxisConfig(Orientation.Vertical),
             )
         parchmentState.applyMeasureResult(info, 4, 0, ParchmentAnchor(400L, 4, 100))
-        val zoomState = ParchmentPinchZoomState(intArrayOf(1, 2, 3, 4), initialColumns = 3)
+        val zoomState = ParchmentPinchZoomState(ParchmentPinchColumnTiers(1, 2, 3, 4), initialColumns = 3)
         val tierChanges = ArrayList<Int>()
         val node = PinchZoomNode(parchmentState, zoomState, enabled = true, onTierChanged = { tierChanges.add(it) })
         val bounds = IntSize(300, 600)
@@ -573,7 +573,7 @@ public class NativePinchPrependPlaybackTest {
         assertEquals(1001L, events.last().key)
         assertEquals(200L, events.last().dwellMillis)
 
-        assertNull(tracker.evaluateDwell(1_500L) { events.add(it) })
+        assertEquals(NO_DEADLINE, tracker.evaluateDwell(1_500L) { events.add(it) })
         assertEquals(1, tracker.committedImpressionCount)
         assertEquals(ParchmentViewabilityEventType.IMPRESSION_COMMITTED, events.last().type)
         assertEquals(1000L, events.last().key)
@@ -587,7 +587,7 @@ public class NativePinchPrependPlaybackTest {
     @Test
     public fun playbackFocusHandlesCenterHysteresisDwellVelocityUpcomingAndClear() {
         val focus = ParchmentPlaybackFocusState(ParchmentPlaybackFocusConfig.Default)
-        val playableAll: (Int, Long) -> Boolean = { _, _ -> true }
+        val playableAll = ParchmentPlaybackEligibility { _, _ -> true }
         val centered =
             verticalLayoutInfo(
                 viewportHeight = 1_000,
@@ -602,7 +602,7 @@ public class NativePinchPrependPlaybackTest {
         assertNull(focus.activePlaybackKey)
         assertEquals(30L, focus.upcomingPlaybackKey)
 
-        assertNull(focus.evaluate(centered, 0f, 1, 250L, playableAll))
+        assertEquals(NO_DEADLINE, focus.evaluate(centered, 0f, 1, 250L, playableAll))
         assertEquals(20L, focus.activePlaybackKey)
         assertTrue(focus.isActive(20L))
 
@@ -615,7 +615,7 @@ public class NativePinchPrependPlaybackTest {
                         ParchmentItemInfo(2, 30L, IntOffset(0, 410), IntSize(300, 300)),
                     ),
             )
-        assertNull(focus.evaluate(slightShift, 100f, 1, 300L, playableAll))
+        assertEquals(NO_DEADLINE, focus.evaluate(slightShift, 100f, 1, 300L, playableAll))
         assertEquals(20L, focus.activePlaybackKey)
 
         val decisiveShift =
@@ -629,14 +629,14 @@ public class NativePinchPrependPlaybackTest {
                     ),
             )
         assertEquals(150L, focus.evaluate(decisiveShift, 200f, 1, 400L, playableAll))
-        assertNull(focus.evaluate(decisiveShift, 0f, 1, 550L, playableAll))
+        assertEquals(NO_DEADLINE, focus.evaluate(decisiveShift, 0f, 1, 550L, playableAll))
         assertEquals(30L, focus.activePlaybackKey)
         assertEquals(40L, focus.upcomingPlaybackKey)
 
-        assertNull(focus.evaluate(decisiveShift, -100f, -1, 600L, playableAll))
+        assertEquals(NO_DEADLINE, focus.evaluate(decisiveShift, -100f, -1, 600L, playableAll))
         assertEquals(20L, focus.upcomingPlaybackKey)
 
-        assertNull(focus.evaluate(decisiveShift, 2_500f, 1, 650L, playableAll))
+        assertEquals(NO_DEADLINE, focus.evaluate(decisiveShift, 2_500f, 1, 650L, playableAll))
         assertTrue(focus.isScrollingTooFast)
         assertNull(focus.activePlaybackKey)
 
@@ -671,8 +671,9 @@ public class NativePinchPrependPlaybackTest {
                         ParchmentItemInfo(3, 4L, IntOffset(0, 600), IntSize(300, 200)),
                     ),
             )
-        val playableFilter: (Int, Long) -> Boolean = { index, _ -> index == 1 || index == 3 }
-        assertNull(upperThird.evaluate(filteredFrame, 0f, scrollDirection = 1, nowMillis = 0L, playableFilter))
+        val playableFilter = ParchmentPlaybackEligibility { index, _ -> index == 1 || index == 3 }
+        val next = upperThird.evaluate(filteredFrame, 0f, scrollDirection = 1, nowMillis = 0L, playableFilter)
+        assertEquals(NO_DEADLINE, next)
         assertEquals(2L, upperThird.activePlaybackKey)
         assertEquals(1, upperThird.activePlaybackIndex)
         assertEquals(4L, upperThird.upcomingPlaybackKey)

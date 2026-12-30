@@ -12,7 +12,11 @@ import androidx.compose.ui.unit.dp
  */
 @Immutable
 public sealed class ParchmentGridCells {
-    /** Fixed positive lane [count] sizing rule. */
+    /**
+     * Fixed positive lane [count] sizing rule.
+     *
+     * @param count positive number of lanes across the viewport
+     */
     @Immutable
     public class Fixed(
         public val count: Int,
@@ -28,7 +32,11 @@ public sealed class ParchmentGridCells {
         override fun toString(): String = "ParchmentGridCells.Fixed(count=$count)"
     }
 
-    /** Adaptive lane sizing rule fitting as many lanes of at least [minSize] as possible. */
+    /**
+     * Adaptive lane sizing rule fitting as many lanes of at least [minSize] as possible.
+     *
+     * @param minSize minimum target lane size used to choose the number of lanes
+     */
     @Immutable
     public class Adaptive(
         public val minSize: Dp,

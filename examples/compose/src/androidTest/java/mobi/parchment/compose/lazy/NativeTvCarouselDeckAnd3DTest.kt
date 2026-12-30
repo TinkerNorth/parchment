@@ -262,6 +262,10 @@ class NativeTvCarouselDeckAnd3DTest {
         scrubberFocused: () -> Boolean,
     ) {
         assertTrue("Scrubber must hold focus before edge-escape test", scrubberFocused())
+        assertFalse(dispatchKey(host, KeyEvent.KEYCODE_MOVE_HOME))
+        assertTrue(selectedSections.isEmpty())
+        assertTrue(dispatchKey(host, KeyEvent.KEYCODE_MOVE_END))
+        assertEquals("C", selectedSections.last())
         assertTrue(dispatchKey(host, KeyEvent.KEYCODE_MOVE_HOME))
         assertTrue(dispatchKey(host, KeyEvent.KEYCODE_DPAD_DOWN))
         assertTrue(dispatchKey(host, KeyEvent.KEYCODE_PAGE_DOWN))
@@ -415,7 +419,7 @@ private fun Tv6InstrumentedCardDeckScene(
     onDismissed: (Long, ParchmentCardSwipeDirection) -> Unit,
     onFocused: (Long) -> Unit,
 ) {
-    val allowed = setOf(ParchmentCardSwipeDirection.LEFT, ParchmentCardSwipeDirection.RIGHT)
+    val allowed = ParchmentCardSwipeDirections(ParchmentCardSwipeDirection.LEFT, ParchmentCardSwipeDirection.RIGHT)
     Box(
         Modifier
             .fillMaxSize()

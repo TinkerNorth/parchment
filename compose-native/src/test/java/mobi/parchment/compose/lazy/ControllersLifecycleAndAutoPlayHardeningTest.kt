@@ -13,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,6 +28,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.AlignmentLine
@@ -127,7 +130,8 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
                 axisConfig = ParchmentAxisConfig(Orientation.Vertical),
             )
         // Forward lookahead skips non-playable indices 3, 4 and pre-buffers index 5 with exact key.
-        assertNull(
+        assertEquals(
+            NO_DEADLINE,
             focus.evaluate(singleReel, 0f, scrollDirection = 1, nowMillis = 10L) { idx, _ -> idx == 2 || idx == 5 },
         )
         assertEquals(1_002L, focus.activePlaybackKey)
@@ -135,14 +139,16 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
         assertEquals(1_005L, focus.upcomingPlaybackKey)
 
         // Backward lookahead finds index 0 with exact key.
-        assertNull(
+        assertEquals(
+            NO_DEADLINE,
             focus.evaluate(singleReel, 0f, scrollDirection = -1, nowMillis = 20L) { idx, _ -> idx == 2 || idx == 0 },
         )
         assertEquals(0, focus.upcomingPlaybackIndex)
         assertEquals(1_000L, focus.upcomingPlaybackKey)
 
         // Lookahead is capped at 64 indices past anchor.
-        assertNull(
+        assertEquals(
+            NO_DEADLINE,
             focus.evaluate(singleReel, 0f, scrollDirection = 1, nowMillis = 30L) { idx, _ -> idx == 2 || idx == 90 },
         )
         assertEquals(-1, focus.upcomingPlaybackIndex)
@@ -150,7 +156,8 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
 
         // Without snapshot key lookup, upcomingPlaybackIndex still pre-buffers while key stays null.
         focus.syncContext(LayoutDirection.Ltr, snapshot = null)
-        assertNull(
+        assertEquals(
+            NO_DEADLINE,
             focus.evaluate(singleReel, 0f, scrollDirection = 1, nowMillis = 40L) { idx, _ -> idx == 2 || idx == 3 },
         )
         assertEquals(3, focus.upcomingPlaybackIndex)
@@ -175,11 +182,11 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
                 axisConfig = ParchmentAxisConfig(Orientation.Horizontal, reverseLayout = false),
             )
         rtlFocus.syncContext(LayoutDirection.Ltr, null)
-        assertNull(rtlFocus.evaluate(horizontalInfo, 0f, 1, 50L) { _, _ -> true })
+        assertEquals(NO_DEADLINE, rtlFocus.evaluate(horizontalInfo, 0f, 1, 50L) { _, _ -> true })
         assertEquals(20L, rtlFocus.activePlaybackKey)
 
         rtlFocus.syncContext(LayoutDirection.Rtl, null)
-        assertNull(rtlFocus.evaluate(horizontalInfo, 0f, 1, 60L) { _, _ -> true })
+        assertEquals(NO_DEADLINE, rtlFocus.evaluate(horizontalInfo, 0f, 1, 60L) { _, _ -> true })
         assertEquals(10L, rtlFocus.activePlaybackKey)
 
         val reversedVerticalInfo =
@@ -197,7 +204,7 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
             )
         val revFocus = ParchmentPlaybackFocusState(rtlConfig)
         revFocus.syncContext(LayoutDirection.Ltr, null)
-        assertNull(revFocus.evaluate(reversedVerticalInfo, 0f, 1, 70L) { _, _ -> true })
+        assertEquals(NO_DEADLINE, revFocus.evaluate(reversedVerticalInfo, 0f, 1, 70L) { _, _ -> true })
         assertEquals(100L, revFocus.activePlaybackKey)
     }
 
@@ -263,6 +270,104 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
             host.stepFrames(2)
             assertTrue(controller.isPaused)
         }
+    }
+
+    @Test
+    public fun focusedControlMovesOnlyItsOwnPauseWhenTheControllerIsReplaced() {
+        val first = ParchmentAutoPlayController(ParchmentState())
+        val second = ParchmentAutoPlayController(ParchmentState())
+        val controller = mutableStateOf(first)
+        val otherControl = first.acquirePauseHandle()
+        val requester = FocusRequester()
+        withLifecycleComposeHost(width = 200, height = 100, content = {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .parchmentAutoPlayFocusPause(controller.value)
+                    .focusRequester(requester)
+                    .focusable(),
+            )
+        }) { host ->
+            assertTrue(requester.requestFocus())
+            host.stepFrames(2)
+            assertFalse(second.isPaused)
+            controller.value = second
+            host.stepFrames(2)
+            assertTrue(second.isPaused)
+            assertTrue(first.isPaused)
+            otherControl.close()
+            assertFalse(first.isPaused)
+        }
+        assertFalse(second.isPaused)
+    }
+
+    @Test
+    public fun replacingLayoutStateCancelsOldObserversAndRoutesOnlyTheNewState() {
+        val first = ParchmentState()
+        first.applyMeasureResult(playbackFrame(), 500, 0, null)
+        val second = ParchmentState()
+        second.applyMeasureResult(playbackFrame(leadingKey = 20_000L), 500, 0, null)
+        val target = mutableStateOf(first)
+        var playback: ParchmentPlaybackFocusState? = null
+        var viewability: ParchmentViewabilityTracker? = null
+        val events = ArrayList<ParchmentViewabilityEvent>()
+        withLifecycleComposeHost(width = 200, height = 500, content = {
+            playback =
+                rememberParchmentPlaybackFocusState(
+                    target.value,
+                    ParchmentPlaybackFocusConfig(dwellMillis = 0L),
+                    ::eligiblePlayback,
+                )
+            viewability = rememberParchmentViewabilityTracker(target.value) { events.add(it) }
+        }) { host ->
+            val oldFocus = requireNotNull(playback)
+            val oldTracker = requireNotNull(viewability)
+            assertEquals(10_002L, oldFocus.activePlaybackKey)
+            target.value = second
+            host.stepFrames(2)
+            first.applyMeasureResult(playbackFrame(leadingKey = 30_000L), 500, 0, null)
+            host.stepFrames(2)
+            assertNull(oldFocus.activePlaybackKey)
+            assertTrue(oldTracker.visibleKeys.isEmpty())
+            assertEquals(20_002L, requireNotNull(playback).activePlaybackKey)
+            assertEquals((20_000L..20_004L).toSet(), requireNotNull(viewability).visibleKeys)
+            assertEquals(5, events.count { it.type == ParchmentViewabilityEventType.EXITED })
+        }
+        assertEquals(10, events.count { it.type == ParchmentViewabilityEventType.EXITED })
+    }
+
+    private fun eligiblePlayback(
+        index: Int,
+        key: Long,
+    ): Boolean = index > 127 && key > 127L
+
+    @Test
+    public fun lifecycleStopAndRestartInOneFrameReevaluatesBothTrackers() {
+        val state = ParchmentState()
+        state.applyMeasureResult(playbackFrame(), 500, 0, null)
+        var playback: ParchmentPlaybackFocusState? = null
+        var viewability: ParchmentViewabilityTracker? = null
+        val events = ArrayList<ParchmentViewabilityEvent>()
+        withLifecycleComposeHost(width = 200, height = 500, content = {
+            playback = rememberParchmentPlaybackFocusState(state, ParchmentPlaybackFocusConfig(dwellMillis = 0L))
+            viewability = rememberParchmentViewabilityTracker(state) { events.add(it) }
+        }) { host ->
+            val focus = requireNotNull(playback)
+            val tracker = requireNotNull(viewability)
+            assertEquals(10_002L, focus.activePlaybackKey)
+            assertEquals(5, tracker.visibleKeys.size)
+            host.owner.moveTo(Lifecycle.State.CREATED)
+            assertNull(focus.activePlaybackKey)
+            assertTrue(tracker.visibleKeys.isEmpty())
+            host.owner.moveTo(Lifecycle.State.RESUMED)
+            host.stepFrames(1)
+            assertEquals(10_002L, focus.activePlaybackKey)
+            assertEquals(5, tracker.visibleKeys.size)
+        }
+        assertNull(requireNotNull(playback).activePlaybackKey)
+        assertTrue(requireNotNull(viewability).visibleKeys.isEmpty())
+        assertEquals(10, events.count { it.type == ParchmentViewabilityEventType.ENTERED })
+        assertEquals(10, events.count { it.type == ParchmentViewabilityEventType.EXITED })
     }
 
     @Test

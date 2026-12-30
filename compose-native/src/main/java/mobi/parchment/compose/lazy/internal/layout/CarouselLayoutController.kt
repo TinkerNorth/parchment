@@ -293,6 +293,24 @@ internal class CarouselLayoutController(
         }
     }
 
+    // Compose searches from the unmasked child bounds. During a glide those bounds can
+    // enclose the next preview completely, so finish the interrupted glide before searching.
+    fun finishFocusAlignment(
+        index: Int,
+        axis: Orientation,
+    ) {
+        val pending = focusAlignJob ?: return
+        val enabled = axis == orientation && config?.options?.focusToFocus == true
+        val owner = state.scrollEngine.animationOwner
+        // Consecutive keys can arrive before a cancelled glide releases its mutation.
+        val available = if (owner == null) !state.isScrollInProgress else owner === pending || owner.isCancelled
+        if (!enabled || !pending.isActive || !available) return
+        pending.cancel()
+        focusAlignJob = null
+        val target = scrollOffsetForItem(index, 0)
+        if (target != null && target != state.scrollOffsetPixels) state.scrollEngine.jumpTo(target)
+    }
+
     override fun scrollOffsetForItem(
         index: Int,
         edgeFromPadding: Int,

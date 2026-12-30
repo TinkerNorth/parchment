@@ -4,11 +4,12 @@
 package mobi.parchment.compose.lazy
 
 import android.os.Bundle
+import androidx.collection.mutableLongSetOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,6 +22,10 @@ import mobi.parchment.compose.lazy.ParchmentSelectionState.Companion.DEFAULT_MAX
  *
  * When saved selection exceeds [maxSavedKeys], [Saver] persists the bounded prefix and sets
  * [isRestoreRequired] to `true` after restoration so the caller can rehydrate the complete set.
+ *
+ * @param initialSelectedKeys Stable IDs in selection order, ignoring duplicates.
+ * @param maxSavedKeys Maximum number of stable IDs persisted across recreation.
+ * @param initialRestoreRequired Whether the initial IDs are a truncated selection.
  */
 @Stable
 public class ParchmentSelectionState(
@@ -32,121 +37,117 @@ public class ParchmentSelectionState(
         require(maxSavedKeys > 0) { "maxSavedKeys must be positive." }
     }
 
-    private val orderedSet = LinkedHashSet<Long>(initialSelectedKeys.size)
-    private var selectionVersion: Int by mutableIntStateOf(0)
+    internal var keySet by mutableStateOf(ParchmentKeySet.from(initialSelectedKeys), referentialEqualityPolicy())
+        private set
+
+    /** Controller for the active drag or Shift-key preview, shared by layouts using this selection. */
+    public val rangeSelectState: ParchmentDragRangeSelectState = ParchmentDragRangeSelectState()
 
     /** Snapshot-backed ordered list of currently selected stable 64-bit item keys. */
-    public var selectedKeys: List<Long> by mutableStateOf(emptyList())
-        private set
+    public val selectedKeys: List<Long>
+        get() = keySet.ordered
 
     /** Whether saved selection state was truncated by [maxSavedKeys] and awaits app restoration. */
     public var isRestoreRequired: Boolean by mutableStateOf(initialRestoreRequired)
         private set
 
-    init {
-        for (key in initialSelectedKeys) {
-            orderedSet.add(key)
-        }
-        selectedKeys = orderedSet.toList()
-    }
-
     /** Number of currently selected keys. */
     public val count: Int
-        get() = selectedKeys.size
+        get() = keySet.size
 
-    /** Returns `true` if stable [key] is currently selected. */
-    public fun isSelected(key: Long): Boolean {
-        check(selectionVersion >= 0)
-        return key in orderedSet
-    }
+    /**
+     * Checks membership in the current selection.
+     *
+     * @param key Stable item key.
+     * @return Whether the key is selected.
+     */
+    public fun isSelected(key: Long): Boolean = key in keySet
 
-    /** Toggles the selection state of stable [key]. */
+    /**
+     * Toggles selection of one item.
+     *
+     * @param key Stable item key.
+     */
     public fun toggle(key: Long) {
-        val removed = orderedSet.remove(key)
-        if (!removed) {
-            orderedSet.add(key)
-        }
-        publishSelection()
+        setSelected(key, !isSelected(key))
     }
 
-    /** Sets the selection state of stable [key] to [selected]. */
+    /**
+     * Updates one item without disturbing the order of other selections.
+     *
+     * @param key Stable item key.
+     * @param selected Desired selection state.
+     */
     public fun setSelected(
         key: Long,
         selected: Boolean,
     ) {
-        val changed = if (selected) orderedSet.add(key) else orderedSet.remove(key)
-        if (changed) {
-            publishSelection()
-        }
+        if (isSelected(key) == selected) return
+        keySet = if (selected) keySet.append(1) { key } else keySet.excluding(mutableLongSetOf(key))
     }
 
-    /** Selects the inclusive contiguous range between [fromKey] and [toKey] within [orderedKeys]. */
+    /**
+     * Selects an inclusive range when both endpoints exist.
+     *
+     * @param orderedKeys Collection order.
+     * @param fromKey First endpoint key.
+     * @param toKey Second endpoint key.
+     */
     public fun selectRange(
         orderedKeys: LongArray,
         fromKey: Long,
         toKey: Long,
     ) {
-        val fromIndex = orderedKeys.indexOf(fromKey)
-        val toIndex = orderedKeys.indexOf(toKey)
-        if (fromIndex < 0 || toIndex < 0) return
-        val start = minOf(fromIndex, toIndex)
-        val end = maxOf(fromIndex, toIndex)
-        var changed = false
-        for (index in start..end) {
-            if (orderedSet.add(orderedKeys[index])) changed = true
-        }
-        if (changed) {
-            publishSelection()
-        }
+        select(orderedKeys.indexOf(fromKey), orderedKeys.indexOf(toKey)) { orderedKeys[it] }
     }
 
     /**
-     * Selects the inclusive contiguous range between [fromKey] and [toKey] within [snapshot]
-     * without materializing a full key array.
+     * Selects an inclusive range without materializing the whole collection.
+     *
+     * @param snapshot Current collection order.
+     * @param fromKey First endpoint key.
+     * @param toKey Second endpoint key.
      */
     public fun selectRange(
         snapshot: ParchmentSnapshot,
         fromKey: Long,
         toKey: Long,
     ) {
-        val count = snapshot.itemCount
-        val fromIndex = snapshot.positionForStableId(fromKey)
-        val toIndex = snapshot.positionForStableId(toKey)
-        if (fromIndex !in 0 until count || toIndex !in 0 until count) return
-        val start = minOf(fromIndex, toIndex)
-        val end = maxOf(fromIndex, toIndex)
-        var changed = false
-        for (index in start..end) {
-            if (orderedSet.add(snapshot.idAt(index))) changed = true
-        }
-        if (changed) {
-            publishSelection()
-        }
+        val from = snapshot.positionForStableId(fromKey)
+        val to = snapshot.positionForStableId(toKey)
+        if (maxOf(from, to) < snapshot.itemCount) select(from, to) { snapshot.idAt(it) }
+    }
+
+    private fun select(
+        from: Int,
+        to: Int,
+        source: ParchmentKeySet.Source,
+    ) {
+        val start = minOf(from, to)
+        if (start < 0) return
+        publish(keySet.append(maxOf(from, to) - start + 1) { source.keyAt(start + it) })
     }
 
     /** Clears all selected keys and resets [isRestoreRequired]. */
     public fun clear() {
-        if (orderedSet.isNotEmpty()) {
-            orderedSet.clear()
-            selectedKeys = emptyList()
-            selectionVersion = (selectionVersion + 1) and Int.MAX_VALUE
-        }
+        if (count > 0) keySet = ParchmentKeySet()
         isRestoreRequired = false
     }
 
-    /** Replaces the selection set with [keys] and clears [isRestoreRequired]. */
+    /**
+     * Replaces the selection and clears [isRestoreRequired].
+     *
+     * @param keys Ordered stable item keys.
+     */
     public fun restoreSelectedKeys(keys: LongArray) {
-        orderedSet.clear()
-        for (key in keys) {
-            orderedSet.add(key)
-        }
-        publishSelection()
+        publish(ParchmentKeySet.from(keys))
         isRestoreRequired = false
     }
 
-    private fun publishSelection() {
-        selectedKeys = orderedSet.toList()
-        selectionVersion = (selectionVersion + 1) and Int.MAX_VALUE
+    internal fun publish(keys: ParchmentKeySet): Boolean {
+        if (keySet.sameOrder(keys)) return false
+        keySet = keys
+        return true
     }
 
     public companion object {
@@ -156,12 +157,15 @@ public class ParchmentSelectionState(
         private const val KEY_MAX = "max"
         private const val KEY_TRUNCATED = "truncated"
 
-        /** Bounded `Bundle` [Saver] preserving selected keys and truncation flags across recreation. */
+        /**
+         * Saves committed keys and truncation flags across recreation. A pending range preview
+         * is discarded so recreation behaves like cancelling the interrupted gesture.
+         */
         public val Saver: Saver<ParchmentSelectionState, Bundle> =
             object : Saver<ParchmentSelectionState, Bundle> {
                 override fun SaverScope.save(value: ParchmentSelectionState): Bundle {
                     val bundle = Bundle()
-                    val list = value.selectedKeys
+                    val list = value.rangeSelectState.committedKeys?.ordered ?: value.selectedKeys
                     val truncated = value.isRestoreRequired || list.size > value.maxSavedKeys
                     val savedCount = minOf(list.size, value.maxSavedKeys)
                     val array = LongArray(savedCount) { list[it] }
@@ -185,9 +189,16 @@ public class ParchmentSelectionState(
     }
 }
 
-/** Remembers and saves a [ParchmentSelectionState] bounded to [maxSavedKeys] across recreation. */
+/**
+ * Remembers and saves the selection across recreation.
+ *
+ * @param maxSavedKeys Maximum number of stable IDs saved.
+ * @return The remembered selection.
+ */
 @Composable
-public fun rememberParchmentSelectionState(maxSavedKeys: Int = DEFAULT_MAX_SAVED_KEYS): ParchmentSelectionState =
-    rememberSaveable(maxSavedKeys, saver = ParchmentSelectionState.Saver) {
+public fun rememberParchmentSelectionState(maxSavedKeys: Int = DEFAULT_MAX_SAVED_KEYS): ParchmentSelectionState {
+    require(maxSavedKeys > 0) { "maxSavedKeys must be positive." }
+    return rememberSaveable(maxSavedKeys, saver = ParchmentSelectionState.Saver) {
         ParchmentSelectionState(maxSavedKeys = maxSavedKeys)
     }
+}

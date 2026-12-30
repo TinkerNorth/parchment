@@ -25,6 +25,8 @@ import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
 import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
 import mobi.parchment.compose.lazy.internal.focus.KeyboardNav
+import mobi.parchment.compose.lazy.internal.interactions.LassoSession
+import mobi.parchment.compose.lazy.internal.interactions.computeQuadraticEdgeAutoScrollSpeed
 import mobi.parchment.compose.lazy.internal.layout.SnapDeltaOptions
 import mobi.parchment.compose.lazy.internal.layout.computeSnapDelta
 import mobi.parchment.widget.adapterview.SnapAlignment
@@ -323,29 +325,29 @@ public class NativeHapticsLassoDragKeyboardTest {
     public fun dragRangeSelectLassoSupportsForwardReverseShrinkRollbackAnd2DHitTesting() {
         val keys = listOf(10L, 11L, 12L, 13L, 14L, 15L)
         val selection = ParchmentSelectionState(initialSelectedKeys = longArrayOf(11L, 14L))
-        val selectSession = LassoSession(2, 12L, !selection.isSelected(12L), selection.selectedKeys.toHashSet())
+        val selectSession = LassoSession(2, 12L, !selection.isSelected(12L), selection.keySet)
         assertTrue(selectSession.targetSelected)
 
-        assertTrue(applyLassoSpan(selectSession, selection, keys, currentIndex = 2))
-        assertTrue(applyLassoSpan(selectSession, selection, keys, currentIndex = 5))
+        assertTrue(selectSession.apply(selection, keys, index = 2))
+        assertTrue(selectSession.apply(selection, keys, index = 5))
         assertEquals(setOf(11L, 12L, 13L, 14L, 15L), selection.selectedKeys.toSet())
 
         // Shrink back to index 3 rolls back 15L while preserving pre-lasso 14L.
-        assertTrue(applyLassoSpan(selectSession, selection, keys, currentIndex = 3))
+        assertTrue(selectSession.apply(selection, keys, index = 3))
         assertEquals(setOf(11L, 12L, 13L, 14L), selection.selectedKeys.toSet())
 
         // Reverse drag past anchor to index 0 rolls back 13L and selects 10L..12L.
-        assertTrue(applyLassoSpan(selectSession, selection, keys, currentIndex = 0))
+        assertTrue(selectSession.apply(selection, keys, index = 0))
         assertEquals(setOf(10L, 11L, 12L, 14L), selection.selectedKeys.toSet())
 
         // Deselect lasso restores pre-lasso items when shrunk back.
         val deselectState = ParchmentSelectionState(initialSelectedKeys = longArrayOf(11L, 12L, 13L, 14L))
         val deselectSession =
-            LassoSession(2, 12L, !deselectState.isSelected(12L), deselectState.selectedKeys.toHashSet())
+            LassoSession(2, 12L, !deselectState.isSelected(12L), deselectState.keySet)
         assertFalse(deselectSession.targetSelected)
-        assertTrue(applyLassoSpan(deselectSession, deselectState, keys, currentIndex = 4))
+        assertTrue(deselectSession.apply(deselectState, keys, index = 4))
         assertEquals(setOf(11L), deselectState.selectedKeys.toSet())
-        assertTrue(applyLassoSpan(deselectSession, deselectState, keys, currentIndex = 2))
+        assertTrue(deselectSession.apply(deselectState, keys, index = 2))
         assertEquals(setOf(11L, 13L, 14L), deselectState.selectedKeys.toSet())
 
         val masonryInfo =

@@ -434,12 +434,12 @@ public class GesturesAnd3DHitTestingHardeningTest {
     }
 }
 
-private class ShortLongPressConfig(
+internal class ShortLongPressConfig(
     private val delegate: ViewConfiguration,
     override val longPressTimeoutMillis: Long,
 ) : ViewConfiguration by delegate
 
-private class MountedGestureHost(
+internal class MountedGestureHost(
     val view: ComposeView,
     private val width: Int,
     private val height: Int,
@@ -491,7 +491,7 @@ private class GestureMainLooperDispatcher :
     }
 }
 
-private fun withMountedGestureHost(
+internal fun withMountedGestureHost(
     width: Int,
     height: Int,
     content: @Composable () -> Unit,
@@ -547,7 +547,7 @@ private fun layoutGestureHostView(
 
 private const val MAX_DETERMINISTIC_SETTLE_FRAMES = 120
 
-private fun awaitHostCondition(
+internal fun awaitHostCondition(
     host: MountedGestureHost,
     failureMessage: String,
     condition: () -> Boolean,
@@ -570,7 +570,7 @@ private fun dispatchGestureTap(
     sendGestureMotion(view, downTime, downTime + 20L, MotionEvent.ACTION_UP, Offset(x, y))
 }
 
-private fun dispatchGestureDrag(
+internal fun dispatchGestureDrag(
     view: View,
     start: Offset,
     end: Offset,
@@ -587,7 +587,7 @@ private fun dispatchGestureDrag(
     sendGestureMotion(view, downTime, downTime + (steps + 1) * stepMs, MotionEvent.ACTION_UP, end)
 }
 
-private fun sendGestureMotion(
+internal fun sendGestureMotion(
     view: View,
     downTime: Long,
     eventTime: Long,

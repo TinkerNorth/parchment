@@ -70,7 +70,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
 import mobi.parchment.compose.lazy.internal.layout.ListLayoutController
-import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -404,7 +403,9 @@ public class SpatialMotionHardeningTest {
         val pose = MutableSpatialPose()
         pose.normalizedProgress = 0.5f
         pose.orientation = Orientation.Horizontal
-        coverFlow.applyDirect(layer, pose)
+        val transform = ParchmentMotionTransformScope()
+        with(coverFlow) { transform.evaluateDirect(pose) }
+        applyScopeToLayer(layer, transform)
         assertEquals(p8Cam, layer.cameraDistance, 1e-3f)
     }
 

@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.graphics.createBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -175,7 +176,7 @@ internal class TestLayerRecorder(
     private val widthPx: Int = 200,
     private val heightPx: Int = 100,
 ) {
-    private val bitmap: Bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+    private val bitmap: Bitmap = createBitmap(widthPx, heightPx)
     private val recordingCanvas: TestRecordingCanvas = TestRecordingCanvas(Canvas(bitmap.asImageBitmap()))
     private val drawScope: CanvasDrawScope = CanvasDrawScope()
 

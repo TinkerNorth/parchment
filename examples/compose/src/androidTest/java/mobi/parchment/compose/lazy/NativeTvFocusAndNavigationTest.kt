@@ -267,9 +267,10 @@ class NativeTvFocusAndNavigationTest {
     @Test
     fun expandableSectionCollapseTransfersFocusToSectionHeader() {
         val state = ParchmentState()
-        val accordion = ParchmentAccordionState(initialExpandedKeys = setOf(10L))
+        val accordion = ParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(10L))
         val childReq = FocusRequester()
         var focusedLabel = ""
+        var headerFocused = false
 
         withTvRecomposer(320, 400, content = {
             val rowH = with(LocalDensity.current) { 64.toDp() }
@@ -277,12 +278,12 @@ class NativeTvFocusAndNavigationTest {
                 expandableSection(
                     sectionKey = 10L,
                     accordionState = accordion,
-                    header = {
+                    header = { _, headerModifier ->
                         Box(
-                            Modifier
+                            headerModifier
                                 .fillMaxWidth()
                                 .height(rowH)
-                                .onFocusChanged { if (it.isFocused) focusedLabel = "header-10" }
+                                .onFocusChanged { headerFocused = it.isFocused }
                                 .focusable(),
                         )
                     },
@@ -305,7 +306,9 @@ class NativeTvFocusAndNavigationTest {
             awaitCondition("Child 10-0 focused") { focusedLabel == "child-10-0" }
 
             runOnMain { accordion.collapse(10L) }
-            awaitCondition("Focus transfers cleanly to header-10 on collapse") { focusedLabel == "header-10" }
+            awaitCondition("Focus transfers cleanly to header-10 on collapse") {
+                state.layoutInfo.totalItemsCount == 1 && headerFocused
+            }
         }
     }
 

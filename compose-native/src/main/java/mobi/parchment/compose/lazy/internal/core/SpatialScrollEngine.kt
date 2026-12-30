@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.layout.RemeasurementModifier
 import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.Job
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import kotlin.math.roundToLong
 
@@ -70,14 +71,14 @@ internal class PendingScrollTarget(
 internal class ScrollVelocityTracker {
     var velocityPxPerSec: Float = 0f
         private set
-    var clockNanos: () -> Long = { System.nanoTime() }
+    var clockNanos: (() -> Long)? = null
     private var lastVelocityNanos: Long = 0L
     private var pendingDeltaPx: Float = 0f
     private var wasScrollInProgress: Boolean = false
 
     fun record(
         deltaPx: Float,
-        nowNanos: Long = clockNanos(),
+        nowNanos: Long = clockNanos?.invoke() ?: System.nanoTime(),
     ) {
         if (!deltaPx.isFinite() || deltaPx == 0f) return
         val previous = lastVelocityNanos
@@ -105,7 +106,7 @@ internal class ScrollVelocityTracker {
 
     fun current(
         scrollInProgress: Boolean,
-        nowNanos: Long = clockNanos(),
+        nowNanos: Long = clockNanos?.invoke() ?: System.nanoTime(),
     ): Float {
         if (scrollInProgress) {
             wasScrollInProgress = true
@@ -119,6 +120,17 @@ internal class ScrollVelocityTracker {
         }
         return velocityPxPerSec
     }
+}
+
+internal fun interface ScrollDeltaObserver {
+    fun onScroll(delta: Long)
+}
+
+// Bounds updates and anchor compensation are geometry changes, never scroll gestures.
+internal fun SpatialScrollEngine.observeScroll(observer: ScrollDeltaObserver): Disposal {
+    val list = observers ?: ArrayList<ScrollDeltaObserver>(1).also { observers = it }
+    list.add(observer)
+    return Disposal { list.remove(observer) }
 }
 
 /**
@@ -139,7 +151,14 @@ internal class SpatialScrollEngine : RemeasurementModifier {
     var lastScrolledBackward: Boolean by mutableStateOf(false)
         private set
     var lastConsumedPixels: Long = 0L
-        private set
+        private set(pixels) {
+            field = pixels
+            if (pixels == 0L) return
+            lastScrolledForward = pixels > 0L
+            lastScrolledBackward = pixels < 0L
+            val list = observers ?: return
+            for (index in list.indices) list[index].onScroll(pixels)
+        }
 
     @JvmField internal var layoutDirection: LayoutDirection = LayoutDirection.Ltr
     var zOrderRevision: Int by mutableIntStateOf(0)
@@ -149,9 +168,12 @@ internal class SpatialScrollEngine : RemeasurementModifier {
 
     @JvmField internal var motionFrameCache: StateFrameCache? = null
 
+    // The mutex can hand scrolling to a drag before the cancelled animation's caller resumes.
+    @JvmField internal var animationOwner: Job? = null
+
     val scrollVelocityPxPerSec: Float
         get() = velocityTracker.velocityPxPerSec
-    internal var velocityClockNanos: () -> Long
+    internal var velocityClockNanos: (() -> Long)?
         get() = velocityTracker.clockNanos
         set(value) {
             velocityTracker.clockNanos = value
@@ -171,6 +193,8 @@ internal class SpatialScrollEngine : RemeasurementModifier {
 
     fun canScrollBackward(): Boolean = viewportAvailable && host != null && (offset > 0L || fraction > 0.0)
 
+    @JvmField internal var observers: MutableList<ScrollDeltaObserver>? = null
+
     fun consume(delta: Float): Float {
         val attached = if (viewportAvailable && delta.isFinite()) host else null
         if (attached == null) return 0f
@@ -189,12 +213,10 @@ internal class SpatialScrollEngine : RemeasurementModifier {
             }
         val actualPixels = nextOffset - offset
         fraction = movement - actualPixels.toDouble()
+        if (actualPixels != 0L) offset = nextOffset
         lastConsumedPixels = actualPixels
         val consumedPx = consumed.toFloat()
         if (actualPixels != 0L) {
-            offset = nextOffset
-            lastScrolledForward = actualPixels > 0L
-            lastScrolledBackward = actualPixels < 0L
             velocityTracker.record(consumedPx)
             attached.forceRemeasure()
         } else if (consumedPx != 0f) {
@@ -221,10 +243,6 @@ internal class SpatialScrollEngine : RemeasurementModifier {
         fraction = 0.0
         lastConsumedPixels = delta
         velocityTracker.clear()
-        if (delta != 0L) {
-            lastScrolledForward = delta > 0L
-            lastScrolledBackward = delta < 0L
-        }
         host?.forceRemeasure()
     }
 

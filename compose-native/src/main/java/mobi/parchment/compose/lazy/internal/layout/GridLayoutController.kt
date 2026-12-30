@@ -227,7 +227,7 @@ internal class GridLayoutController(
         val clampedDelta = scrollDelta.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         val shift = IntOffset(0, if (flags.reverseLayout) clampedDelta else -clampedDelta)
         animator.frame.prepare(animator, shift)
-        recordGridState(state, pass)
+        recordGridState(state, pass, flags.clipToPadding)
         updateGridPrefetch(pass, isInitialBind)
         return layout(pass.viewportSize.width, pass.viewportSize.height) {
             LayoutPlacementCore.placeAnimatedItems(this, pass.placed, animator)

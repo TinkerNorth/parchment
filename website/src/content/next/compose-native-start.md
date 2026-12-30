@@ -61,6 +61,8 @@ LazyParchmentGrid(
 }
 ```
 
+The example uses `intArrayOf` for the preview version pinned to this guide. In the current source checkout, pass `ParchmentPinchColumnTiers(1, 2, 3, 4)` to `columnTiers`. The state remembers the preferred column count when a narrower viewport limits the visible columns.
+
 Try the column-tier morphing model interactively in the [Pinch-to-Zoom lab](/next/demos/#lab-pinch-zoom) or read the [Pinch-to-zoom grid columns guide](/next/guides/pinch-to-zoom-grid-columns/).
 
 ## 3. Add 3D spatial motion to a horizontal shelf

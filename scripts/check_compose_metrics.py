@@ -568,6 +568,14 @@ def check_metrics(
     unstable_classes: list[ClassMetric] = []
     violations: list[str] = []
 
+    # A parallel test compile can replace the release reports with valid, unrelated files.
+    # An empty intersection must never count as a fully stable release.
+    if not include_non_public:
+        if public_classes is not None and not checked_classes:
+            violations.append("no matching public classes in the reports; check the compilation variant")
+        if public_composables is not None and not checked_composables:
+            violations.append("no matching public composables in the reports; check the compilation variant")
+
     for cls in checked_classes:
         if cls.stability == "unstable":
             unstable_classes.append(cls)

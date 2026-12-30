@@ -12,6 +12,9 @@ private const val HASH_MULTIPLIER = 31
  *
  * [speed] scales signed scroll offset (for example `0f`, `0.25f`, `0.5f`); when [phaseWrapPx] is
  * positive, travel wraps cleanly modulo [phaseWrapPx] in double precision without drift.
+ *
+ * @param speed signed multiplier applied to the scroll offset
+ * @param phaseWrapPx repeat distance in pixels, or zero for continuous travel
  */
 @Immutable
 public class ParchmentDepthLayer(
@@ -25,7 +28,13 @@ public class ParchmentDepthLayer(
         }
     }
 
-    /** Resolves this layer's pixel offset for [scrollOffsetPixels], returning `0f` under [reducedMotion]. */
+    /**
+     * Resolves this layer's pixel offset for [scrollOffsetPixels], returning `0f` under [reducedMotion].
+     *
+     * @param scrollOffsetPixels signed scroll distance in pixels
+     * @param reducedMotion whether to hold the layer still
+     * @return scaled travel in pixels, wrapped when a repeat distance is set
+     */
     public fun resolveOffsetPx(
         scrollOffsetPixels: Long,
         reducedMotion: Boolean = false,
@@ -56,6 +65,8 @@ public class ParchmentDepthLayer(
 
 /**
  * Immutable validated list of [ParchmentDepthLayer] descriptors for [ParchmentDepthBackdrop].
+ *
+ * @param layers depth layers in display order
  */
 @Immutable
 public class ParchmentDepthLayerList(
@@ -67,7 +78,12 @@ public class ParchmentDepthLayerList(
     public val size: Int
         get() = copied.size
 
-    /** Returns the [ParchmentDepthLayer] at [index]. */
+    /**
+     * Returns the [ParchmentDepthLayer] at [index].
+     *
+     * @param index zero-based depth layer index
+     * @return the depth layer at that index
+     */
     public operator fun get(index: Int): ParchmentDepthLayer = copied[index]
 
     override fun equals(other: Any?): Boolean {
@@ -84,7 +100,12 @@ public class ParchmentDepthLayerList(
         /** Empty immutable layer list. */
         public val Empty: ParchmentDepthLayerList = ParchmentDepthLayerList(emptyList())
 
-        /** Creates a [ParchmentDepthLayerList] from ordered [layers]. */
+        /**
+         * Creates a [ParchmentDepthLayerList] from ordered [layers].
+         *
+         * @param layers depth layers in display order
+         * @return an immutable sequence of depth layers
+         */
         public fun of(vararg layers: ParchmentDepthLayer): ParchmentDepthLayerList =
             if (layers.isEmpty()) {
                 Empty

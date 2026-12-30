@@ -21,6 +21,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -56,7 +58,7 @@ private const val NANOS_PER_MILLI = 1_000_000L
 private const val FLAG_ENABLED = 1 shl 0
 private const val FLAG_USER_PAUSED = 1 shl 1
 internal const val FLAG_DRAG_PAUSED: Int = 1 shl 2
-internal const val FLAG_EXT_FOCUS: Int = 1 shl 3
+private const val FLAG_EXT_FOCUS = 1 shl 3
 internal const val FLAG_SRC_FOCUS: Int = 1 shl 4
 internal const val FLAG_FOCUS_COOLDOWN: Int = 1 shl 5
 private const val FLAG_REDUCED_MOTION = 1 shl 6
@@ -89,6 +91,24 @@ internal class AutoPlayStepResult(
     @JvmField val nextDirection: Int,
     @JvmField val reachedStop: Boolean,
 )
+
+/**
+ * One external control's pause. Close it on the UI thread when the control releases focus.
+ * Repeated calls to [close] are harmless, including after a controller replacement.
+ *
+ * @param release callback bound to the controller that issued this handle
+ */
+@Stable
+public class ParchmentAutoPlayPauseHandle internal constructor(
+    private var release: (() -> Unit)?,
+) : AutoCloseable {
+    /** Releases this handle without affecting other controls or the user's explicit pause. */
+    override fun close() {
+        val action = release ?: return
+        release = null
+        action()
+    }
+}
 
 /**
  * Lifecycle-, drag-, and reduced-motion-aware auto-play controller for [LazyParchmentCarousel],
@@ -124,11 +144,19 @@ public class ParchmentAutoPlayController(
     private val flagsState = mutableIntStateOf(FLAG_LIFECYCLE_ACTIVE or if (enabled) FLAG_ENABLED else 0)
     private val programmaticDepthState = mutableIntStateOf(0)
     private val advanceEpochState = mutableIntStateOf(0)
-    private val keyEpochState = mutableIntStateOf(0)
 
+    private var extFocusCount = 0
+    private val releasePause: () -> Unit = {
+        extFocusCount--
+        if (extFocusCount == 0) setFlag(FLAG_EXT_FOCUS, active = false, cancelJob = false)
+    }
     private var direction: Int = 1
     private var boundScope: CoroutineScope? = null
     private var advanceJob: Job? = null
+
+    /** Whether automatic advancement is enabled independently of any current pause. */
+    public val isEnabled: Boolean
+        get() = (flagsState.intValue and FLAG_ENABLED) != 0
 
     /** Current normalized auto-play interval progress in `[0f, 1f]`. */
     public val progress: Float
@@ -149,8 +177,7 @@ public class ParchmentAutoPlayController(
     internal val advanceEpoch: Int
         get() = advanceEpochState.intValue
 
-    internal val keyInteractionEpoch: Int
-        get() = keyEpochState.intValue
+    internal var keyInteractionEpoch: Int by mutableIntStateOf(0)
 
     internal val isFocusHeld: Boolean
         get() = (flagsState.intValue and MASK_FOCUS_HELD) != 0 || state.hasFocusedDescendant
@@ -159,7 +186,7 @@ public class ParchmentAutoPlayController(
         get() = (flagsState.intValue and MASK_FOCUS_PAUSED) != 0 || state.hasFocusedDescendant
 
     /**
-     * `true` whenever auto-play is paused by explicit [pause], [enabled] being `false`, active
+     * `true` whenever auto-play is paused by explicit [pause], [isEnabled] being `false`, active
      * user scroll/drag, Compose focus inside the host, D-pad interaction or resume cooldown,
      * TalkBack spoken accessibility / touch exploration, background lifecycle state, reduced
      * motion (`MotionDurationScale == 0f`), or reaching the end under
@@ -178,6 +205,18 @@ public class ParchmentAutoPlayController(
 
     internal val isAdvancingProgrammatically: Boolean
         get() = programmaticDepthState.intValue > 0
+
+    /**
+     * Holds auto-play for an external control independently of [pause] and [resume].
+     * Acquire on the UI thread. [Modifier.parchmentAutoPlayFocusPause] handles this automatically.
+     *
+     * @return a handle to close when this control no longer needs to hold playback
+     */
+    public fun acquirePauseHandle(): ParchmentAutoPlayPauseHandle {
+        extFocusCount++
+        setFlag(FLAG_EXT_FOCUS, active = true, cancelJob = true, resetProgress = true)
+        return ParchmentAutoPlayPauseHandle(releasePause)
+    }
 
     /** Pauses automatic advancement until [resume] or [togglePaused] is called. */
     public fun pause() {
@@ -265,11 +304,6 @@ public class ParchmentAutoPlayController(
         }
     }
 
-    internal fun notifyKeyInteraction() {
-        keyEpochState.intValue++
-        setFlag(FLAG_FOCUS_COOLDOWN, active = true, cancelJob = true, resetProgress = true)
-    }
-
     internal fun bindScope(scope: CoroutineScope?) {
         boundScope = scope
         if (scope == null) {
@@ -321,6 +355,36 @@ public class ParchmentAutoPlayController(
             true
         }
     }
+
+    public companion object {
+        /**
+         * Persists only the manual pause choice. Focus owners, gestures and lifecycle belong to
+         * the new host. Supply its current configuration when restoring.
+         *
+         * @param state scroll state of the new host
+         * @param intervalMillis interval between advances in milliseconds
+         * @param enabled whether automatic advancement is enabled
+         * @param loopMode behavior at the end of the collection
+         * @param resumeDelayMillis cooldown following an interaction
+         * @return a saver for the explicit user pause
+         */
+        public fun saver(
+            state: ParchmentState,
+            intervalMillis: Long = DEFAULT_AUTO_PLAY_INTERVAL_MS,
+            enabled: Boolean = true,
+            loopMode: ParchmentAutoPlayLoopMode = ParchmentAutoPlayLoopMode.WRAP,
+            resumeDelayMillis: Long = DEFAULT_AUTO_PLAY_RESUME_DELAY_MS,
+        ): Saver<ParchmentAutoPlayController, Boolean> =
+            Saver(
+                save = { (it.flagsState.intValue and FLAG_USER_PAUSED) != 0 },
+                restore = { paused ->
+                    val restored =
+                        ParchmentAutoPlayController(state, intervalMillis, enabled, loopMode, resumeDelayMillis)
+                    if (paused) restored.pause()
+                    restored
+                },
+            )
+    }
 }
 
 private fun resolveNextAutoPlayStep(
@@ -351,7 +415,7 @@ private fun resolveNextAutoPlayStep(
 
 /**
  * Remembers a lifecycle-, drag-, and reduced-motion-safe [ParchmentAutoPlayController] bound to
- * [state].
+ * [state]. The manual pause choice survives saved-state restoration.
  *
  * Automatically pauses during active user drag gestures (waiting [resumeDelayMillis] after release),
  * when the host lifecycle leaves `STARTED`, or when `MotionDurationScale == 0f` (reduced motion).
@@ -379,7 +443,10 @@ public fun rememberParchmentAutoPlayController(
     val motionScale = coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val reducedMotion = isInspection || motionScale == 0f
     val controller =
-        remember(state) {
+        rememberSaveable(
+            state,
+            saver = ParchmentAutoPlayController.saver(state, intervalMillis, enabled, loopMode, resumeDelayMillis),
+        ) {
             ParchmentAutoPlayController(
                 state = state,
                 intervalMillis = intervalMillis,
@@ -540,40 +607,40 @@ private class AutoPlayFocusPauseNode(
 ) : Modifier.Node(),
     FocusEventModifierNode,
     KeyInputModifierNode {
-    private var isFocused: Boolean = false
+    private var hold: ParchmentAutoPlayPauseHandle? = null
 
     fun updateController(next: ParchmentAutoPlayController) {
-        if (controller !== next) {
-            if (isFocused) {
-                controller.setFlag(FLAG_EXT_FOCUS, active = false, cancelJob = false)
-                next.setFlag(FLAG_EXT_FOCUS, active = true, cancelJob = true, resetProgress = true)
-            }
-            controller = next
+        if (controller === next) return
+        if (hold != null) {
+            hold?.close()
+            hold = next.acquirePauseHandle()
         }
+        controller = next
     }
 
     override fun onFocusEvent(focusState: FocusState) {
-        val focused = focusState.isFocused || focusState.hasFocus
-        if (isFocused != focused) {
-            isFocused = focused
-            controller.setFlag(FLAG_EXT_FOCUS, active = focused, cancelJob = focused, resetProgress = focused)
+        if (focusState.isFocused || focusState.hasFocus) {
+            if (hold == null) hold = controller.acquirePauseHandle()
+        } else {
+            release()
         }
     }
 
     override fun onPreKeyEvent(event: KeyEvent): Boolean {
         if (event.type == KeyEventType.KeyDown && KeyboardNav.isAutoPlayInteractionKey(event.key)) {
-            controller.notifyKeyInteraction()
+            controller.keyInteractionEpoch++
+            controller.setFlag(FLAG_FOCUS_COOLDOWN, active = true, cancelJob = true, resetProgress = true)
         }
         return false
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean = false
 
-    override fun onDetach() {
-        if (isFocused) {
-            isFocused = false
-            controller.setFlag(FLAG_EXT_FOCUS, active = false, cancelJob = false)
-        }
+    override fun onDetach() = release()
+
+    private fun release() {
+        hold?.close()
+        hold = null
     }
 }
 

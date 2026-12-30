@@ -393,12 +393,13 @@ private fun applyGridPrependAnchor(
 internal fun recordGridState(
     state: ParchmentState,
     pass: GridMeasurePass,
+    clipToPadding: Boolean,
 ) {
     val first = pass.infos.firstOrNull()
     val offset = state.scrollEngine.offset
     val edgeFromPadding = if (first != null) (pass.bands.startOf(pass.spans.band(first.index)) - offset).toInt() else 0
     val anchor = first?.let { ParchmentAnchor(pass.provider.idAt(it.index), it.index, edgeFromPadding) }
-    val axis = ParchmentAxisConfig(Orientation.Vertical, pass.reversed, pass.padding.beforePx, pass.padding.afterPx)
+    val axis = ParchmentAxisConfig(Orientation.Vertical, pass.reversed, pass.padding, clipToPadding)
     val info =
         ParchmentLayoutInfo(
             visibleItemsInfo = pass.infos,

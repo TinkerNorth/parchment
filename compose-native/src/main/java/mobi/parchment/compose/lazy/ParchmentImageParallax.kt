@@ -21,11 +21,18 @@ import androidx.compose.ui.unit.Constraints
 private const val DEFAULT_IMAGE_PARALLAX_SPEED = 0.8f
 private const val DEFAULT_IMAGE_PARALLAX_MAX_TRAVEL_PX = 48f
 private const val PARALLAX_OVERSCAN_EDGES = 2f
+private const val HALF = 0.5f
 
 /**
  * Computes clamped per-item image parallax translation in pixels:
  * `((speed - 1f) * centerDistancePx).coerceIn(-maxTravelPx, maxTravelPx)`, or `0f` under
  * reduced motion.
+ *
+ * @param centerDistancePx signed distance from item center to viewport center
+ * @param speed parallax multiplier, where one follows the item
+ * @param maxTravelPx maximum absolute translation in pixels
+ * @param reducedMotion whether to keep the image stationary
+ * @return clamped image translation in pixels
  */
 public fun computeImageParallaxOffsetPx(
     centerDistancePx: Float,
@@ -53,6 +60,12 @@ internal fun computeImageParallaxScale(
 /**
  * Applies per-item viewport-center image parallax inside a clipped graphics layer during
  * placement without recomposing item content, snapping to `0f` when `MotionDurationScale == 0f`.
+ *
+ * @param state scroll state supplying visible item bounds
+ * @param itemIndex index of the image's parent row
+ * @param speed parallax multiplier, where one follows the item
+ * @param maxTravelPx maximum absolute translation in pixels
+ * @return a clipped modifier with overscan to avoid exposing the image edges
  */
 public fun Modifier.parchmentImageParallax(
     state: ParchmentState,
@@ -153,15 +166,8 @@ private class ImageParallaxNode(
                         val itemStart = if (vertical) item.offset.y else item.offset.x
                         val itemExtent = if (vertical) item.size.height else item.size.width
                         val viewportExtent = if (vertical) info.viewportSize.height else info.viewportSize.width
-                        val pose =
-                            ParchmentMotionPose.computeForBounds(
-                                itemIndex = itemIndex,
-                                itemStartPx = itemStart,
-                                itemExtentPx = itemExtent,
-                                viewportExtentPx = viewportExtent,
-                                reducedMotion = false,
-                            )
-                        computeImageParallaxOffsetPx(pose.centerDistancePx, speed, maxTravelPx, reducedMotion = false)
+                        val center = imageDistanceFromCenter(itemStart, itemExtent, viewportExtent)
+                        computeImageParallaxOffsetPx(center, speed, maxTravelPx, reducedMotion = false)
                     } else {
                         0f
                     }
@@ -181,3 +187,9 @@ private class ImageParallaxNode(
         }
     }
 }
+
+internal fun imageDistanceFromCenter(
+    itemStart: Int,
+    itemExtent: Int,
+    viewportExtent: Int,
+): Float = itemStart.toFloat() + itemExtent.coerceAtLeast(1) * HALF - viewportExtent.coerceAtLeast(1) * HALF

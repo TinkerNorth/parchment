@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -52,6 +54,94 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 internal class NativeMeasureRestoreTest {
     private val ids = (100L until 140L).toList()
+
+    @Test
+    fun cullingUsesProjectedEdgesAndRespectsLivePaddingChanges() {
+        val state = ParchmentState()
+        val padding = PaddingValues(top = 56.dp, bottom = 38.dp)
+        RestoreHost(Surface.LIST, state).use { host ->
+            host.measure(ids, padding = padding)
+            val unclipped = state.layoutInfo
+            assertTrue(placesCard(state, translation = -96f))
+            assertTrue(placesCard(state, translation = 206f))
+            host.measure(ids, padding = padding, clipped = true)
+            assertFalse(placesCard(state, translation = -96f))
+            assertFalse(placesCard(state, translation = 206f))
+            assertTrue(placesCard(state, translation = -95f))
+            assertTrue(placesCard(state, translation = 205f))
+            assertFalse(placesCard(state, translation = 0f, alpha = 0f))
+            assertFalse(unclipped == state.layoutInfo)
+            assertFalse(unclipped.hashCode() == state.layoutInfo.hashCode())
+        }
+    }
+
+    @Test
+    fun projectedCardsUnderCrossAxisInsetsAreCulledOnlyWithClipping() {
+        val state = ParchmentState()
+        val padding = PaddingValues(start = 20.dp, end = 30.dp)
+        RestoreHost(Surface.LIST, state).use { host ->
+            host.measure(ids, width = 146, padding = padding)
+            assertTrue(placesCard(state, 0f, horizontal = -96f))
+            assertTrue(placesCard(state, 0f, horizontal = 96f))
+            host.measure(ids, width = 146, padding = padding, clipped = true)
+            assertFalse(placesCard(state, 0f, horizontal = -96f))
+            assertFalse(placesCard(state, 0f, horizontal = 96f))
+            assertTrue(placesCard(state, 0f, horizontal = 95f))
+        }
+    }
+
+    private fun placesCard(
+        state: ParchmentState,
+        translation: Float,
+        alpha: Float = 1f,
+        horizontal: Float = 0f,
+    ): Boolean {
+        val policy =
+            ParchmentSpatialMotionPolicy {
+                translationY = translation
+                translationX = horizontal
+                this.alpha = alpha
+            }
+        val card = TestFixedPlaceable(96, 96)
+        val measurable =
+            object : Measurable by CircularHardeningMeasurable(96, true) {
+                override fun measure(constraints: Constraints): Placeable = card
+            }
+        val node = CardTransformNode(state, 0, policy, 0, cullOffscreen = true)
+        val result = with(node) { TestMeasureScope().measure(measurable, Constraints.fixed(96, 96)) }
+        result.placeChildren()
+        return card.placedPosition != null
+    }
+
+    @Test
+    fun measuredPaddingRestrictsMotionVisibilityOnlyWhenClipped() {
+        for (surface in listOf(Surface.LIST, Surface.GRID, Surface.MASONRY, Surface.JUSTIFIED, Surface.PATTERN)) {
+            val state = ParchmentState()
+            RestoreHost(surface, state).use { host ->
+                val padding = PaddingValues(top = 56.dp, bottom = 38.dp)
+                host.measure(ids, padding = padding)
+                state.scrollEngine.jumpTo(40L)
+                for (clipped in listOf(false, true, false)) {
+                    host.measure(ids, padding = padding, clipped = clipped)
+                    assertMotionVisibility(state.layoutInfo, surface, clipped)
+                }
+            }
+        }
+    }
+
+    private fun assertMotionVisibility(
+        info: ParchmentLayoutInfo,
+        surface: Surface,
+        clipped: Boolean,
+    ) {
+        val first = info.visibleItemsInfo.first()
+        val pose = requireNotNull(ParchmentMotionPose.compute(info, first.index))
+        val expected = if (clipped) 56f / 96f else 1f
+        assertEquals(surface.name, expected, pose.visibleFraction, 0.001f)
+        val cached = MutableSpatialPose()
+        populateSpatialPose(info, first, 0f, cached)
+        assertEquals(surface.name, expected, cached.visibleFraction, 0.001f)
+    }
 
     @Test
     fun listSurvivesLoadingAndCollapsedMeasuresUntilLiveClear() = verifyRestore(Surface.LIST)
@@ -475,6 +565,7 @@ private class RestoreHost(
         width: Int = 96,
         height: Int = 300,
         padding: PaddingValues = PaddingValues(),
+        clipped: Boolean = false,
     ) {
         if (currentIds != ids) {
             currentIds = ids
@@ -486,17 +577,20 @@ private class RestoreHost(
             is ListLayoutController -> {
                 val flags = ListLayoutFlags(false, circular)
                 val config = ListLayoutConfig(Orientation.Vertical, 0, null, followTail, padding, flags)
-                controller.sync(config, clip = false, inspection = true, disableAnimations = true)
+                controller.sync(config, clip = clipped, inspection = true, disableAnimations = true)
             }
             is GridLayoutController ->
-                controller.sync(GridLayoutConfig(1, 0, 0, 0, null, padding), GridLayoutFlags(isInspection = true))
+                controller.sync(
+                    GridLayoutConfig(1, 0, 0, 0, null, padding),
+                    GridLayoutFlags(clipToPadding = clipped, isInspection = true),
+                )
             is SpatialGridController ->
                 controller.sync(
                     SpatialGridConfig(surface == Surface.MASONRY, ratios, 1, 96, 0, 0),
-                    SpatialGridFlags(padding, false, false, true, true),
+                    SpatialGridFlags(padding, false, clipped, true, true),
                 )
             is PatternLayoutController -> {
-                val flags = PatternLayoutFlags(false, false, circular)
+                val flags = PatternLayoutFlags(false, clipped, circular)
                 controller.sync(PatternLayoutConfig(pattern, 0, 1f, padding, flags), true, true)
             }
             is PagerLayoutController ->

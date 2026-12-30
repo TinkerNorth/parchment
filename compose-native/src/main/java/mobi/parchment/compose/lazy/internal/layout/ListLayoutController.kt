@@ -27,6 +27,7 @@ import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
 import mobi.parchment.compose.lazy.internal.core.SnapshotBoundaryMeta
+import mobi.parchment.compose.lazy.internal.focus.AccordionFocusHandoff
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
 
 internal class ListLayoutController(
@@ -42,9 +43,8 @@ internal class ListLayoutController(
     private var isInspection: Boolean = false
     private var animationsDisabled: Boolean = false
     private val extentCache = ListExtentCache()
-    private var previousCount: Int = 0
-    private var previousContentViewport: Int = 0
-    private var previousMaxScroll: Long = 0L
+    private val accordion = AccordionFocusHandoff()
+    private val tail = ListTailHistory()
     private var circularInitialized: Boolean = false
     private var pinToTailOnHeal: Boolean = false
     private var pendingSilentShift: Long = 0L
@@ -75,6 +75,10 @@ internal class ListLayoutController(
 
     override val breadthUnits: Int
         get() = 1
+
+    override fun onFocusedItemRemoved() {
+        if (state.targetResolver === this) accordion.captureCollapse(currentProvider, state.focusMemory)
+    }
 
     override fun isHeading(index: Int): Boolean {
         val headers = currentProvider.stickyEntries
@@ -179,6 +183,7 @@ internal class ListLayoutController(
         check(layoutConfigVersion >= 0)
         val currentConfig = checkNotNull(config)
         val provider = currentProvider
+        accordion.prepare(provider, state.focusMemory)
         val viewportSize = LayoutPlacementCore.resolveViewportSize(this, constraints, isInspection)
         val vertical = currentConfig.orientation == Orientation.Vertical
         val padding =
@@ -199,9 +204,7 @@ internal class ListLayoutController(
             if (provider.itemCount == 0) {
                 extentCache.clear()
                 circularInitialized = false
-                previousCount = 0
-                previousContentViewport = 0
-                previousMaxScroll = 0L
+                tail.reset()
             }
             return layout(viewportSize.width, viewportSize.height) {}
         }
@@ -219,20 +222,6 @@ internal class ListLayoutController(
         return measureVisibleRows(pass)
     }
 
-    private fun shouldFollowTail(
-        currentConfig: ListLayoutConfig,
-        count: Int,
-        mode: ExtentReuseMode,
-        contentViewport: Int,
-    ): Boolean {
-        val enabled = !currentConfig.circular && currentConfig.followTailPx > 0 && previousCount > 0
-        if (!enabled || mode == ExtentReuseMode.PREPENDED || state.pendingTarget != null) return false
-        val tailGap = previousMaxScroll - state.scrollEngine.offset
-        val shrank = contentViewport < previousContentViewport
-        val follow = if (shrank) !state.isScrollInProgress else count > previousCount
-        return follow && tailGap <= currentConfig.followTailPx
-    }
-
     private fun ensureExtentSurface(
         currentConfig: ListLayoutConfig,
         provider: ListItemProvider,
@@ -245,8 +234,7 @@ internal class ListLayoutController(
         val resolved = extentCache.resolve(currentConfig, provider, breadth, previousAnchor)
         val surface = checkNotNull(extentCache.current)
         val contentViewport = viewportMain - padding.beforePx - padding.afterPx
-        val wasNearTail = shouldFollowTail(currentConfig, provider.itemCount, resolved.mode, contentViewport)
-        previousContentViewport = contentViewport
+        val wasNearTail = tail.shouldFollow(state, currentConfig, provider.itemCount, resolved.mode, contentViewport)
         pinToTailOnHeal = wasNearTail
         val effectiveCircular = currentConfig.circular && provider.itemCount > 1
         val maxScroll =
@@ -278,8 +266,7 @@ internal class ListLayoutController(
             pendingSilentShift = restoreContext.silentShift
             pendingAnchorPos = restoreContext.anchorPosition
         }
-        previousCount = provider.itemCount
-        previousMaxScroll = state.scrollEngine.maximum
+        tail.record(provider.itemCount, contentViewport, state.scrollEngine.maximum)
         return surface
     }
 
@@ -300,7 +287,8 @@ internal class ListLayoutController(
         with(pass) { measureWindow(state, clipToPadding, effectiveCircular) }
         lastFirstMeasured = pass.firstMeasured
         val offsetAfterRows = state.scrollEngine.offset
-        val pinned = FocusNav.collectPinnedIndices(state, this@ListLayoutController)
+        val pins = FocusNav.collectPinnedIndices(state, this@ListLayoutController)
+        val pinned = accordion.pinHeader(pins, state.focusMemory.pendingHeader)
         with(pass) {
             placeExtraFocusRow(extraFocusIndex, extraFocusForward, effectiveCircular, offsetAfterRows)
         }
@@ -308,7 +296,7 @@ internal class ListLayoutController(
         applyNestedStickyHeaders(state, pass, stickyTracker, offsetAfterRows)
 
         val finalOffset = state.scrollEngine.offset
-        previousMaxScroll = state.scrollEngine.maximum
+        tail.previousMaxScroll = state.scrollEngine.maximum
         val isInitialBind = lastScrollOffset == null || programmaticJump
         val scrollDelta = (lastScrollOffset?.let { finalOffset - it } ?: 0L) - pass.silentOffsetShift
         lastScrollOffset = finalOffset
@@ -331,6 +319,41 @@ internal class ListLayoutController(
         return layout(pass.viewportSize.width, pass.viewportSize.height) {
             placeListRows(pass.rows, animator)
         }
+    }
+}
+
+private class ListTailHistory {
+    private var previousCount: Int = 0
+    private var previousContentViewport: Int = 0
+    var previousMaxScroll: Long = 0L
+
+    fun reset() {
+        record(0, 0, 0L)
+    }
+
+    fun record(
+        count: Int,
+        viewport: Int,
+        maxScroll: Long,
+    ) {
+        previousCount = count
+        previousContentViewport = viewport
+        previousMaxScroll = maxScroll
+    }
+
+    fun shouldFollow(
+        state: ParchmentState,
+        currentConfig: ListLayoutConfig,
+        count: Int,
+        mode: ExtentReuseMode,
+        contentViewport: Int,
+    ): Boolean {
+        val enabled = !currentConfig.circular && currentConfig.followTailPx > 0 && previousCount > 0
+        if (!enabled || mode == ExtentReuseMode.PREPENDED || state.pendingTarget != null) return false
+        val tailGap = previousMaxScroll - state.scrollEngine.offset
+        val shrank = contentViewport < previousContentViewport
+        val follow = if (shrank) !state.isScrollInProgress else count > previousCount
+        return follow && tailGap <= currentConfig.followTailPx
     }
 }
 

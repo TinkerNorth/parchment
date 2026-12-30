@@ -83,20 +83,17 @@ final class ParchmentSymbolCatalog {
 
     static final Set<String> PARCHMENT_SCOPE_TYPES = withSimpleNames(PARCHMENT_SCOPE_FQCNS);
 
-    // Note: Wave C1 may rename StickyHeaderState -> ParchmentStickyHeaderState and/or remove
-    // ParchmentSlotDecorationState; updating this single list keeps both the detector and
-    // ParchmentLintCatalogSyncTest synchronized automatically.
     static final Set<String> COMPOSE_NATIVE_STATE_FQCNS =
             prefixed(
                     PKG_LAZY,
-                    "ParchmentState,ParchmentSelectionState,ParchmentPattern,"
+                    "ParchmentState,ParchmentSelectionState,ParchmentDragRangeSelectState,"
+                            + "ParchmentPattern,"
                             + "ParchmentCardDeckState,ParchmentAccordionState,"
                             + "ParchmentBackReturnState,ParchmentChromeScrollState,"
                             + "ParchmentCrossCollectionDragState,ParchmentItemGestureState,"
                             + "ParchmentPinchZoomState,ParchmentPlaybackFocusState,"
                             + "ParchmentViewabilityTracker,ParchmentAutoPlayController,"
-                            + "ParchmentHapticDetentController,StickyHeaderState,"
-                            + "ParchmentSlotDecorationState");
+                            + "ParchmentHapticDetentController,StickyHeaderState");
 
     static final Set<String> TRACKED_STATE_FQCNS =
             union(

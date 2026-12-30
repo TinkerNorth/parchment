@@ -16,6 +16,11 @@ import mobi.parchment.widget.adapterview.WorkloadHintSink
 /**
  * Bridges [ParchmentState] scroll bursts (post-idle touch down, fast scroll/fling, programmatic
  * jumps) to Parchment's zero-native [WorkloadHintSink] SPI with idle-dwell and cooldown gating.
+ *
+ * @param state scroll state shared with the collection
+ * @param sink recipient of scroll workload hints
+ * @param flingVelocityThresholdPxPerSec minimum speed in pixels per second for a fling hint
+ * @return a modifier that reports changes in scrolling workload
  */
 public fun Modifier.parchmentWorkloadHints(
     state: ParchmentState,

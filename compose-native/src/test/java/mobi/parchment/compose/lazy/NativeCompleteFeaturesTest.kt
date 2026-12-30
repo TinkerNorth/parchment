@@ -255,8 +255,6 @@ public class NativeCompleteFeaturesTest {
                 pushProgress = 0.2f,
             )
         assertEquals(1, header.level)
-        val slot = ParchmentSlotDecorationState(0, 10L, 0f, isFocused = true, visibleFraction = 1f)
-        assertEquals(slot, ParchmentSlotDecorationState(0, 10L, 0f, true, 1f))
         assertEquals(ParchmentSectionDecoration.None, ParchmentSectionDecoration())
     }
 }

@@ -919,7 +919,7 @@ internal fun recordListState(
             first?.let { ParchmentAnchor(pass.provider.idAt(it.index), it.index, edgeFromPadding) }
         }
     val cfg = pass.config
-    val axis = ParchmentAxisConfig(cfg.orientation, cfg.reverseLayout, pass.padding.beforePx, pass.padding.afterPx)
+    val axis = ParchmentAxisConfig(cfg.orientation, cfg.reverseLayout, pass.padding, pass.windowClipToPadding)
     val info =
         ParchmentLayoutInfo(
             visibleItemsInfo = pass.infos,

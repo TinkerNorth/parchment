@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import mobi.parchment.compose.lazy.internal.core.PendingScrollTarget
 import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
 import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
@@ -36,6 +38,9 @@ private class PendingRestoreState(
  *
  * A [ParchmentState] owns a 64-bit pixel offset and enforces strict single-owner attachment so
  * two active layouts cannot silently corrupt the same scroll position.
+ *
+ * @param initialFirstVisibleItemIndex zero-based index to show on the first layout
+ * @param initialFirstVisibleItemScrollOffset initial leading offset into the item in pixels
  */
 @Stable
 public class ParchmentState(
@@ -134,13 +139,23 @@ public class ParchmentState(
 
     override fun dispatchRawDelta(delta: Float): Float = scrollableState.dispatchRawDelta(delta)
 
-    /** Jumps immediately to [index] with optional leading [scrollOffset] in pixels. */
+    /**
+     * Jumps immediately to [index] with optional leading [scrollOffset] in pixels.
+     *
+     * @param index zero-based position in the collection
+     * @param scrollOffset leading offset into the item in pixels
+     */
     public suspend fun scrollToItem(
         index: Int,
         scrollOffset: Int = 0,
     ): Unit = requestScroll(index, scrollOffset, animate = false)
 
-    /** Smoothly animates scroll position to [index] with optional leading [scrollOffset] in pixels. */
+    /**
+     * Smoothly animates scroll position to [index] with optional leading [scrollOffset] in pixels.
+     *
+     * @param index zero-based position in the collection
+     * @param scrollOffset leading offset into the item in pixels
+     */
     public suspend fun animateScrollToItem(
         index: Int,
         scrollOffset: Int = 0,
@@ -153,6 +168,7 @@ public class ParchmentState(
     ) {
         require(index >= 0) { "Target index must be nonnegative." }
         scrollCommandGeneration++
+        val caller = currentCoroutineContext()[Job]
         scroll {
             val resolver = targetResolver?.takeIf { it.itemCount > 0 && it.viewportExtent > 0 }
             val target = resolver?.scrollOffsetForItem(index, scrollOffset)
@@ -167,8 +183,13 @@ public class ParchmentState(
             }
             pendingTarget = null
             if (animate) {
-                animateToTarget(this@ParchmentState, target, resolver.viewportExtent) {
-                    targetResolver?.scrollOffsetForItem(index, scrollOffset)
+                scrollEngine.animationOwner = caller
+                try {
+                    animateToTarget(this@ParchmentState, target, resolver.viewportExtent) {
+                        targetResolver?.scrollOffsetForItem(index, scrollOffset)
+                    }
+                } finally {
+                    scrollEngine.animationOwner = null
                 }
             } else {
                 scrollEngine.jumpTo(target)
@@ -195,6 +216,7 @@ public class ParchmentState(
             attachedOwner = null
             targetResolver = null
             hasFocusedDescendant = false
+            focusMemory.pendingHeader = null
             scrollEngine.detachHost()
         }
     }
@@ -301,6 +323,10 @@ public class ParchmentState(
 /**
  * Remembers and saves a [ParchmentState] starting at [initialFirstVisibleItemIndex] and
  * [initialFirstVisibleItemScrollOffset].
+ *
+ * @param initialFirstVisibleItemIndex zero-based index to show on the first layout
+ * @param initialFirstVisibleItemScrollOffset initial leading offset into the item in pixels
+ * @return a saveable collection state that survives recreation
  */
 @Composable
 public fun rememberParchmentState(

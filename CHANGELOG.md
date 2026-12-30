@@ -34,6 +34,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Changed
 
+- Native Compose decks, accordion sections and zoomable grids now take immutable `ParchmentCardSwipeDirections`, `ParchmentKeySet` and `ParchmentPinchColumnTiers` values. Apply the new accordion header modifier to its click target. Slot decorations receive a read-only draw scope. See the [source preview migration notes](compose-native/README.md).
+- Auto-play pause handles support overlapping focus owners. Range selection can roll back a preview by key, and deck undo retains up to 64 dismissals across recreation. Spatial motion and playback reuse their per-frame storage. Fling handoff preserves velocity at finite edges.
 - In the Views preview, call `DragRangeSelectController.attach(host, listener)`. The host owns checked items and enables multi-selection automatically for adapters with stable IDs. Use `getCheckedItemIds()` to read the selection.
 - Card deck and carousel auto-play controllers now implement `AutoCloseable`. Call `cancelActiveInteraction()` on a deck to cancel a pending dismissal without losing undo history.
 - Rounded carousel masks now default to outline clipping on TVs, low-memory devices and thermally throttled hosts. An explicit shader preference still takes precedence.

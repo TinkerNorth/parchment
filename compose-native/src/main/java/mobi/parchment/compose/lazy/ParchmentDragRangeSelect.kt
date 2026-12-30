@@ -6,10 +6,14 @@ package mobi.parchment.compose.lazy
 import android.view.SoundEffectConstants
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isFinite
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -37,24 +41,19 @@ import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
-import mobi.parchment.compose.lazy.internal.core.CriticalSpringDriver
 import mobi.parchment.compose.lazy.internal.core.ParchmentA11y
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
+import mobi.parchment.compose.lazy.internal.interactions.EdgeAutoScroller
 import mobi.parchment.compose.lazy.internal.interactions.GestureInteractions
-import kotlin.math.abs
+import mobi.parchment.compose.lazy.internal.interactions.LassoSession
+import mobi.parchment.compose.lazy.internal.interactions.locate
 import kotlin.math.hypot
 
 private const val HASH_MULTIPLIER = 31
 private const val DEFAULT_LASSO_AUTO_SCROLL_ZONE_DP = 56
 private const val DEFAULT_LASSO_MAX_SPEED_DP = 640
-private const val MAX_LASSO_FRAME_NANOS = 32_000_000L
-private const val NANOS_PER_SECOND = 1_000_000_000f
 
 /**
  * Immutable configuration for 2D long-press drag range selection ([Modifier.parchmentDragRangeSelect]).
@@ -71,8 +70,10 @@ public class ParchmentDragRangeSelectConfig(
     public val enabled: Boolean = true,
 ) {
     init {
-        require(autoScrollZone >= 0.dp) { "autoScrollZone must be nonnegative." }
-        require(maxAutoScrollSpeed >= 0.dp) { "maxAutoScrollSpeed must be nonnegative." }
+        require(autoScrollZone.value.isFinite() && autoScrollZone >= 0.dp) { "autoScrollZone must be nonnegative." }
+        require(maxAutoScrollSpeed.value.isFinite() && maxAutoScrollSpeed >= 0.dp) {
+            "maxAutoScrollSpeed must be finite and nonnegative."
+        }
     }
 
     override fun equals(other: Any?): Boolean {
@@ -100,6 +101,24 @@ public class ParchmentDragRangeSelectConfig(
     }
 }
 
+/** Controls one in-progress pointer or keyboard range selection, for example from a back handler. */
+@Stable
+public class ParchmentDragRangeSelectState internal constructor() {
+    internal var owner: ParchmentDragRangeSelectNode? by mutableStateOf(null)
+
+    internal val committedKeys: ParchmentKeySet?
+        get() = owner?.session?.preLassoSelection
+
+    /** Whether a preview can be cancelled. */
+    public val isActive: Boolean
+        get() = owner != null
+
+    /** Restores the selection and its ordering before this preview. Does nothing while idle. */
+    public fun cancel() {
+        owner?.cancelSession()
+    }
+}
+
 /**
  * Attaches 2D long-press drag-to-range-select lasso support to a native Parchment lazy layout.
  *
@@ -108,7 +127,9 @@ public class ParchmentDragRangeSelectConfig(
  * inclusive span between the anchor and current item while rolling back items outside the active
  * span to their pre-lasso selection snapshot. Holding near the leading or trailing viewport edge
  * smoothly auto-scrolls on VSync with quadratic proximity ramping and updates live accessibility
- * state descriptions.
+ * state descriptions. Release the pointer or press Enter to commit. Back, Escape, detachment,
+ * disabling the modifier, or [ParchmentDragRangeSelectState.cancel] restores the original order.
+ * Access the active preview through [ParchmentSelectionState.rangeSelectState].
  *
  * @param state Hoisted [ParchmentState] driving the lazy layout.
  * @param selectionState Hoisted [ParchmentSelectionState] updated during the lasso gesture.
@@ -134,74 +155,6 @@ public fun Modifier.parchmentDragRangeSelect(
             onSelectionChanged = onSelectionChanged,
         ),
     )
-
-internal class LassoSession(
-    @JvmField val anchorIndex: Int,
-    @JvmField val anchorKey: Long,
-    @JvmField val targetSelected: Boolean,
-    @JvmField val preLassoSelection: Set<Long>,
-) {
-    @JvmField var currentIndex: Int = anchorIndex
-
-    @JvmField var previousSpanMin: Int = -1
-
-    @JvmField var previousSpanMax: Int = -1
-}
-
-internal fun applyLassoSpan(
-    session: LassoSession,
-    selectionState: ParchmentSelectionState,
-    orderedKeys: List<Long>,
-    currentIndex: Int,
-): Boolean {
-    if (orderedKeys.isEmpty()) return false
-    val lastIdx = orderedKeys.lastIndex
-    val anchor = session.anchorIndex.coerceIn(0, lastIdx)
-    val cur = currentIndex.coerceIn(0, lastIdx)
-    val spanMin = minOf(anchor, cur)
-    val spanMax = maxOf(anchor, cur)
-    val unchangedSpan = spanMin == session.previousSpanMin && spanMax == session.previousSpanMax
-    var changed = false
-    if (!unchangedSpan) {
-        changed = rollbackOutsideLassoSpan(session, selectionState, orderedKeys, spanMin, spanMax)
-        for (index in spanMin..spanMax) {
-            val key = orderedKeys[index]
-            if (selectionState.isSelected(key) != session.targetSelected) {
-                selectionState.setSelected(key, session.targetSelected)
-                changed = true
-            }
-        }
-        session.currentIndex = cur
-        session.previousSpanMin = spanMin
-        session.previousSpanMax = spanMax
-    }
-    return changed
-}
-
-private fun rollbackOutsideLassoSpan(
-    session: LassoSession,
-    selectionState: ParchmentSelectionState,
-    orderedKeys: List<Long>,
-    spanMin: Int,
-    spanMax: Int,
-): Boolean {
-    if (session.previousSpanMin < 0) return false
-    val lastIdx = orderedKeys.lastIndex
-    val prevMin = session.previousSpanMin.coerceIn(0, lastIdx)
-    val prevMax = session.previousSpanMax.coerceIn(0, lastIdx)
-    var changed = false
-    for (index in prevMin..prevMax) {
-        if (index !in spanMin..spanMax) {
-            val key = orderedKeys[index]
-            val restored = key in session.preLassoSelection
-            if (selectionState.isSelected(key) != restored) {
-                selectionState.setSelected(key, restored)
-                changed = true
-            }
-        }
-    }
-    return changed
-}
 
 internal fun resolveLassoItemAt(
     info: ParchmentLayoutInfo,
@@ -230,57 +183,17 @@ internal fun resolveLassoItemAt(
     return bestItem
 }
 
-private class LassoAutoScrollParams(
-    val pointerPosition: Offset,
-    val zonePx: Float,
-    val maxSpeedPxPerSec: Float,
-    val layoutDirection: LayoutDirection,
-)
-
-private fun stepLassoAutoScroll(
-    state: ParchmentState,
-    deltaNanos: Long,
-    params: LassoAutoScrollParams,
-): Boolean {
-    val info = state.layoutInfo
-    val vertical = info.orientation == Orientation.Vertical
-    val viewportExtent = if (vertical) info.viewportSize.height else info.viewportSize.width
-    val pointerMain = if (vertical) params.pointerPosition.y else params.pointerPosition.x
-    val speed =
-        computeQuadraticEdgeAutoScrollSpeed(
-            positionPx = pointerMain,
-            viewportExtentPx = viewportExtent,
-            zonePx = params.zonePx,
-            maxSpeedPxPerSec = params.maxSpeedPxPerSec,
-        )
-    if (speed == 0f) return false
-    val dtSec = deltaNanos.coerceIn(0L, MAX_LASSO_FRAME_NANOS).toFloat() / NANOS_PER_SECOND
-    val rawDelta = speed * dtSec
-    val mirrored =
-        CircularVirtualSpace.isEffectiveReverseScrolling(info.orientation, info.reverseLayout, params.layoutDirection)
-    val signedDelta = if (mirrored) -rawDelta else rawDelta
-    val consumed = state.dispatchRawDelta(signedDelta)
-    return consumed != 0f
-}
-
-private class ParchmentDragRangeSelectElement(
-    val state: ParchmentState,
-    val selectionState: ParchmentSelectionState,
-    val orderedKeys: () -> List<Long>,
-    val config: ParchmentDragRangeSelectConfig,
-    val onSelectionChanged: ((Int) -> Unit)?,
+internal class ParchmentDragRangeSelectElement(
+    @JvmField val state: ParchmentState,
+    @JvmField val selectionState: ParchmentSelectionState,
+    @JvmField val orderedKeys: () -> List<Long>,
+    @JvmField val config: ParchmentDragRangeSelectConfig,
+    @JvmField val onSelectionChanged: ((Int) -> Unit)?,
 ) : ModifierNodeElement<ParchmentDragRangeSelectNode>() {
-    override fun create(): ParchmentDragRangeSelectNode =
-        ParchmentDragRangeSelectNode(
-            state = state,
-            selectionState = selectionState,
-            orderedKeys = orderedKeys,
-            config = config,
-            onSelectionChanged = onSelectionChanged,
-        )
+    override fun create(): ParchmentDragRangeSelectNode = ParchmentDragRangeSelectNode(this)
 
     override fun update(node: ParchmentDragRangeSelectNode) {
-        node.updateTarget(state, selectionState, orderedKeys, config, onSelectionChanged)
+        node.updateTarget(this)
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -294,7 +207,9 @@ private class ParchmentDragRangeSelectElement(
         if (this === other) return true
         if (other !is ParchmentDragRangeSelectElement) return false
         val statesMatch = state == other.state && selectionState == other.selectionState && config == other.config
-        return statesMatch && orderedKeys == other.orderedKeys && onSelectionChanged == other.onSelectionChanged
+        return statesMatch &&
+            orderedKeys == other.orderedKeys &&
+            onSelectionChanged == other.onSelectionChanged
     }
 
     override fun hashCode(): Int {
@@ -307,49 +222,31 @@ private class ParchmentDragRangeSelectElement(
 }
 
 internal class ParchmentDragRangeSelectNode(
-    @JvmField var state: ParchmentState,
-    @JvmField var selectionState: ParchmentSelectionState,
-    @JvmField var orderedKeys: () -> List<Long>,
-    @JvmField var config: ParchmentDragRangeSelectConfig,
-    @JvmField var onSelectionChanged: ((Int) -> Unit)?,
+    @JvmField var target: ParchmentDragRangeSelectElement,
 ) : Modifier.Node(),
     PointerInputModifierNode,
     KeyInputModifierNode,
     SemanticsModifierNode,
     CompositionLocalConsumerModifierNode {
-    private var trackedPointerId: PointerId? = null
-    private var downPosition: Offset = Offset.Zero
-    private var lastPointerPosition: Offset = Offset.Zero
-    private var lassoSession: LassoSession? = null
+    @JvmField var session: LassoSession? = null
+    private val pointer = RangePointer(this)
+    private var handledKey: Key? = null
 
-    @JvmField var keyboardSession: LassoSession? = null
-
-    @JvmField var keyboardCursorIndex: Int = -1
-    private var longPressJob: Job? = null
-    private var autoScrollJob: Job? = null
-
-    fun updateTarget(
-        nextState: ParchmentState,
-        nextSelectionState: ParchmentSelectionState,
-        nextOrderedKeys: () -> List<Long>,
-        nextConfig: ParchmentDragRangeSelectConfig,
-        nextOnSelectionChanged: ((Int) -> Unit)?,
-    ) {
-        val stateSwapped = state !== nextState || selectionState !== nextSelectionState
-        state = nextState
-        selectionState = nextSelectionState
-        orderedKeys = nextOrderedKeys
-        config = nextConfig
-        onSelectionChanged = nextOnSelectionChanged
-        if (!nextConfig.enabled || stateSwapped) {
-            resetSession()
-        }
+    fun updateTarget(next: ParchmentDragRangeSelectElement) {
+        val replaced =
+            target.state !== next.state ||
+                target.selectionState !== next.selectionState
+        if (!next.config.enabled || replaced) cancelSession()
+        target = next
+        val active = session ?: return
+        refresh(active)
+        pointer.updateEdge()
     }
 
     override fun SemanticsPropertyReceiver.applySemantics() {
-        if (lassoSession != null || keyboardSession != null) {
+        if (session != null) {
             val resources = if (isAttached) currentValueOf(LocalContext).resources else null
-            val selectedCount = selectionState.count
+            val selectedCount = target.selectionState.count
             stateDescription =
                 ParchmentA11y.quantityString(
                     resources = resources,
@@ -360,209 +257,161 @@ internal class ParchmentDragRangeSelectNode(
         }
     }
 
-    override fun onPreKeyEvent(event: KeyEvent): Boolean = false
+    override fun onPreKeyEvent(event: KeyEvent): Boolean {
+        val release = event.type == KeyEventType.KeyUp && event.key == handledKey
+        if (release) handledKey = null
+        if (session == null || event.type != KeyEventType.KeyDown) return release
+        val handled =
+            when (event.key) {
+                Key.Back, Key.Escape, Key.ButtonB -> {
+                    cancelSession()
+                    true
+                }
+                Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.ButtonA -> {
+                    commitSession()
+                    true
+                }
+                else -> false
+            }
+        if (handled && isAttached) handledKey = event.key
+        return handled
+    }
 
-    override fun onKeyEvent(event: KeyEvent): Boolean = handleDragRangeKeyEvent(this, event)
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (!target.config.enabled || event.type != KeyEventType.KeyDown || pointer.tracking) return false
+        val direction = FocusNav.mapDirectionKeyToFocus(event.key)
+        return when {
+            event.key == Key.Spacebar || event.key == Key.ButtonX -> toggleFocusedKey()
+            direction != null && event.isShiftPressed -> extendRange(event.key, direction)
+            else -> {
+                if (direction != null) commitSession()
+                false
+            }
+        }
+    }
 
     override fun onPointerEvent(
         pointerEvent: PointerEvent,
         pass: PointerEventPass,
         bounds: IntSize,
     ) {
-        if (!config.enabled) return
-        val session = lassoSession
-        if (session != null && pass == PointerEventPass.Initial) {
-            val tracked = pointerEvent.changes.firstOrNull { it.id == trackedPointerId }
-            if (tracked == null || !tracked.pressed) {
-                tracked?.consume()
-                resetSession()
-            } else {
-                tracked.consume()
-                lastPointerPosition = tracked.position
-                val hit = resolveLassoItemAt(state.layoutInfo, lastPointerPosition.x, lastPointerPosition.y)
-                if (hit != null && applyLassoSpan(session, selectionState, orderedKeys(), hit.index)) {
-                    invalidateSemantics()
-                    onSelectionChanged?.invoke(selectionState.count)
-                }
-            }
-        } else if (session == null && pass == PointerEventPass.Main) {
-            handleIdlePointerEvent(pointerEvent)
-        }
+        if (!target.config.enabled) return
+        pointer.handle(pointerEvent, pass)
     }
 
-    override fun onCancelPointerInput() = resetSession()
+    override fun onCancelPointerInput() = cancelSession()
 
-    override fun onDetach() = resetSession()
-
-    private fun handleIdlePointerEvent(pointerEvent: PointerEvent) {
-        val changes = pointerEvent.changes
-        val activeId = trackedPointerId
-        if (activeId == null) {
-            val down = changes.firstOrNull { it.pressed && !it.previousPressed }
-            if (down != null && changes.size == 1) {
-                trackedPointerId = down.id
-                downPosition = down.position
-                lastPointerPosition = down.position
-                val timeoutMs = currentValueOf(LocalViewConfiguration).longPressTimeoutMillis
-                longPressJob?.cancel()
-                longPressJob =
-                    coroutineScope.launch {
-                        delay(timeoutMs)
-                        activateLasso()
-                    }
-            }
-            return
-        }
-        val tracked = changes.firstOrNull { it.id == activeId }
-        val touchSlop = currentValueOf(LocalViewConfiguration).touchSlop
-        val movedPastSlop =
-            tracked != null &&
-                hypot(tracked.position.x - downPosition.x, tracked.position.y - downPosition.y) > touchSlop
-        val pointerInterrupted = tracked == null || !tracked.pressed || tracked.isConsumed
-        if (pointerInterrupted || changes.size > 1 || movedPastSlop) {
-            resetSession()
-        } else {
-            lastPointerPosition = tracked.position
-        }
+    override fun onDetach() {
+        handledKey = null
+        cancelSession()
     }
 
-    private fun activateLasso() {
-        if (!isAttached || !config.enabled || trackedPointerId == null) return
-        val anchorItem = resolveLassoItemAt(state.layoutInfo, lastPointerPosition.x, lastPointerPosition.y)
-        if (anchorItem == null) {
-            resetSession()
-            return
-        }
-        val session =
-            LassoSession(
-                anchorIndex = anchorItem.index,
-                anchorKey = anchorItem.key,
-                targetSelected = !selectionState.isSelected(anchorItem.key),
-                preLassoSelection = selectionState.selectedKeys.toHashSet(),
-            )
-        lassoSession = session
-        GestureInteractions.applyDragLassoHit(this, session, lastPointerPosition, invalidate = false)
-        invalidateSemantics()
-        autoScrollJob?.cancel()
-        autoScrollJob =
-            coroutineScope.launch {
-                var lastNanos = CriticalSpringDriver.NO_FRAME_NANOS
-                while (lassoSession === session && isAttached) {
-                    val frameNanos = withFrameNanos { it }
-                    val elapsed =
-                        if (lastNanos != CriticalSpringDriver.NO_FRAME_NANOS) frameNanos - lastNanos else 0L
-                    lastNanos = frameNanos
-                    if (elapsed > 0L) {
-                        val density = requireDensity()
-                        val params =
-                            LassoAutoScrollParams(
-                                pointerPosition = lastPointerPosition,
-                                zonePx = with(density) { config.autoScrollZone.toPx() },
-                                maxSpeedPxPerSec = with(density) { config.maxAutoScrollSpeed.toPx() },
-                                layoutDirection = requireLayoutDirection(),
-                            )
-                        if (stepLassoAutoScroll(state, elapsed, params)) {
-                            GestureInteractions.applyDragLassoHit(
-                                this@ParchmentDragRangeSelectNode,
-                                session,
-                                lastPointerPosition,
-                                true,
-                            )
-                        }
-                    }
-                }
-            }
+    override fun onReset() {
+        handledKey = null
+        cancelSession()
     }
 
-    private fun resetSession() {
-        longPressJob?.cancel()
-        longPressJob = null
-        autoScrollJob?.cancel()
-        autoScrollJob = null
-        val wasActive = lassoSession != null || keyboardSession != null
-        lassoSession = null
-        keyboardSession = null
-        keyboardCursorIndex = -1
-        trackedPointerId = null
-        if (wasActive && isAttached) {
-            invalidateSemantics()
+    fun cancelSession() {
+        val active = session
+        endSession()
+        if (active != null && target.selectionState.publish(active.preLassoSelection)) notifyChange()
+    }
+
+    fun endSession() {
+        pointer.stop()
+        if (session != null) {
+            session = null
+            val state = target.selectionState.rangeSelectState
+            if (state.owner === this) state.owner = null
+            if (isAttached) invalidateSemantics()
         }
     }
 }
 
-private fun handleDragRangeKeyEvent(
-    node: ParchmentDragRangeSelectNode,
-    event: KeyEvent,
-): Boolean {
-    val keys = if (node.config.enabled && event.type == KeyEventType.KeyDown) node.orderedKeys() else emptyList()
+private fun ParchmentDragRangeSelectNode.toggleFocusedKey(): Boolean {
+    commitSession()
+    val keys = target.orderedKeys()
     if (keys.isEmpty()) return false
-    val key = event.key
-    val direction = FocusNav.mapDirectionKeyToFocus(key)
-    return when {
-        key == Key.Spacebar || key == Key.ButtonX -> {
-            val index = resolveKeyboardFocusIndex(node.state, keys, node.keyboardCursorIndex)
-            node.selectionState.toggle(keys[index])
-            node.keyboardSession = null
-            node.keyboardCursorIndex = index
-            if (node.isAttached) {
-                val hostView = node.currentValueOf(LocalView)
-                if (hostView.isSoundEffectsEnabled) hostView.playSoundEffect(SoundEffectConstants.CLICK)
-            }
-            node.invalidateSemantics()
-            node.onSelectionChanged?.invoke(node.selectionState.count)
-            true
-        }
-        event.isShiftPressed && direction != null -> extendDragRange(node, key, direction, keys)
-        direction != null -> {
-            val hadSession = node.keyboardSession != null
-            node.keyboardSession = null
-            node.keyboardCursorIndex = -1
-            if (hadSession && node.isAttached) node.invalidateSemantics()
-            false
-        }
-        else -> false
-    }
+    val index = resolveKeyboardFocusIndex(target.state, keys)
+    target.selectionState.toggle(keys[index])
+    val host = currentValueOf(LocalView)
+    if (host.isSoundEffectsEnabled) host.playSoundEffect(SoundEffectConstants.CLICK)
+    notifyChange()
+    return true
 }
 
-private fun extendDragRange(
-    node: ParchmentDragRangeSelectNode,
+private fun ParchmentDragRangeSelectNode.extendRange(
     key: Key,
     direction: FocusDirection,
-    keys: List<Long>,
 ): Boolean {
-    val layoutDirection = if (node.isAttached) node.requireLayoutDirection() else LayoutDirection.Ltr
-    val step = resolveRangeKeyStep(key, node.state.layoutInfo, layoutDirection)
-    if (step == 0) return false
-    val session =
-        node.keyboardSession ?: run {
-            val anchor = resolveKeyboardFocusIndex(node.state, keys, node.keyboardCursorIndex)
-            node.keyboardCursorIndex = anchor
-            LassoSession(
-                anchorIndex = anchor,
-                anchorKey = keys[anchor],
-                targetSelected = true,
-                preLassoSelection = node.selectionState.selectedKeys.toHashSet(),
-            ).also { node.keyboardSession = it }
-        }
-    val nextIndex = (node.keyboardCursorIndex + step).coerceIn(0, keys.lastIndex)
-    node.keyboardCursorIndex = nextIndex
-    if (applyLassoSpan(session, node.selectionState, keys, nextIndex)) {
-        node.invalidateSemantics()
-        node.onSelectionChanged?.invoke(node.selectionState.count)
+    val step = GestureInteractions.resolveItemMoveDelta(key, target.state.layoutInfo, requireLayoutDirection())
+    val keys = target.orderedKeys()
+    if (keys.isEmpty() || step == 0) {
+        if (keys.isEmpty()) cancelSession()
+        return false
     }
-    if (node.isAttached) {
-        val moved = node.currentValueOf(LocalFocusManager).moveFocus(direction)
-        if (!moved) {
-            // Keep range selection anchored cleanly at viewport/collection boundary.
+    val active =
+        session ?: run {
+            val index = resolveKeyboardFocusIndex(target.state, keys)
+            start(index, keys[index], keyboard = true)
         }
+    val cursor = keys.locate(active.currentIndex, active.cursorKey)
+    if (cursor < 0) {
+        cancelSession()
+    } else {
+        val index = (cursor.toLong() + step).coerceIn(0L, keys.lastIndex.toLong()).toInt()
+        preview(active, keys, index)
+        if (session === active) currentValueOf(LocalFocusManager).moveFocus(direction)
     }
     return true
+}
+
+private fun ParchmentDragRangeSelectNode.start(
+    index: Int,
+    key: Long,
+    keyboard: Boolean,
+): LassoSession {
+    target.selectionState.rangeSelectState.cancel()
+    val previous = target.selectionState.keySet
+    val active = LassoSession(index, key, keyboard || key !in previous, previous)
+    session = active
+    target.selectionState.rangeSelectState.owner = this
+    invalidateSemantics()
+    return active
+}
+
+private fun ParchmentDragRangeSelectNode.refresh(active: LassoSession) {
+    val keys = target.orderedKeys()
+    preview(active, keys, keys.locate(active.currentIndex, active.cursorKey))
+}
+
+private fun ParchmentDragRangeSelectNode.preview(
+    active: LassoSession,
+    keys: List<Long>,
+    index: Int,
+) {
+    if (index < 0) {
+        cancelSession()
+    } else {
+        val changed = active.apply(target.selectionState, keys, index)
+        if (active.anchorIndex < 0) endSession()
+        if (changed) notifyChange()
+    }
+}
+
+private fun ParchmentDragRangeSelectNode.commitSession() {
+    session?.let(::refresh)
+    endSession()
+}
+
+private fun ParchmentDragRangeSelectNode.notifyChange() {
+    if (isAttached) invalidateSemantics()
+    target.onSelectionChanged?.invoke(target.selectionState.count)
 }
 
 private fun resolveKeyboardFocusIndex(
     state: ParchmentState,
     keys: List<Long>,
-    fallbackCursor: Int,
 ): Int {
     val pinned = state.pinnedItems
     for (i in pinned.size - 1 downTo 0) {
@@ -571,64 +420,130 @@ private fun resolveKeyboardFocusIndex(
         val matchedIndex = if (pinnedKey != null) keys.indexOf(pinnedKey) else entry.index
         if (matchedIndex in keys.indices) return matchedIndex
     }
-    return if (fallbackCursor in keys.indices) {
-        fallbackCursor
-    } else {
-        state.firstVisibleItemIndex.coerceIn(0, keys.lastIndex)
-    }
+    return state.firstVisibleItemIndex.coerceIn(0, keys.lastIndex)
 }
 
-internal fun resolveRangeKeyStep(
-    key: Key,
-    info: ParchmentLayoutInfo,
-    layoutDirection: LayoutDirection,
-): Int {
-    val vertical = info.orientation == Orientation.Vertical
-    val lanes = resolveVisibleLaneCount(info)
-    val mainSign =
-        if (CircularVirtualSpace.isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)) {
-            -1
-        } else {
-            1
-        }
-    val horizontalCrossSign = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
-    val rawVert =
-        when (key) {
-            Key.DirectionDown -> 1
-            Key.DirectionUp -> -1
-            else -> 0
-        }
-    val rawHoriz =
-        when (key) {
-            Key.DirectionRight -> 1
-            Key.DirectionLeft -> -1
-            else -> 0
-        }
-    val mainDelta = if (vertical) rawVert else rawHoriz
-    val crossDelta = if (vertical) rawHoriz * horizontalCrossSign else rawVert
-    return when {
-        mainDelta != 0 -> mainDelta * lanes * mainSign
-        lanes > 1 -> crossDelta
-        else -> 0
-    }
-}
+private class RangePointer(
+    private val node: ParchmentDragRangeSelectNode,
+) {
+    private var trackedPointerId: PointerId? = null
+    private var downPosition = Offset.Zero
+    private var position = Offset.Zero
+    private var longPressJob: Job? = null
+    private val edge = EdgeAutoScroller { stepAutoScroll(it) }
 
-private fun resolveVisibleLaneCount(info: ParchmentLayoutInfo): Int {
-    val visible = info.visibleItemsInfo
-    if (visible.size <= 1) return 1
-    val vertical = info.orientation == Orientation.Vertical
-    val first = visible[0]
-    val firstMain = if (vertical) first.offset.y else first.offset.x
-    val tolerance = (if (vertical) first.size.height else first.size.width) / 2
-    var count = 1
-    for (i in 1 until visible.size) {
-        val item = visible[i]
-        val main = if (vertical) item.offset.y else item.offset.x
-        if (abs(main - firstMain) <= tolerance) {
-            count++
-        } else {
-            break
+    val tracking: Boolean
+        get() = trackedPointerId != null
+
+    fun stop() {
+        longPressJob?.cancel()
+        longPressJob = null
+        edge.stop()
+        trackedPointerId = null
+    }
+
+    fun handle(
+        event: PointerEvent,
+        pass: PointerEventPass,
+    ) {
+        val active = node.session
+        if (tracking && active != null) {
+            if (pass == PointerEventPass.Initial) handleActivePointer(event, active)
+        } else if (pass == PointerEventPass.Main) {
+            handleIdlePointer(event)
         }
     }
-    return count.coerceAtLeast(1)
+
+    private fun handleActivePointer(
+        event: PointerEvent,
+        active: LassoSession,
+    ) {
+        val tracked = event.changes.singleOrNull()
+        val lost = tracked == null || tracked.id != trackedPointerId
+        if (lost || tracked.isConsumed || !tracked.position.isFinite) {
+            node.cancelSession()
+            return
+        }
+        tracked.consume()
+        if (!tracked.pressed) {
+            node.commitSession()
+        } else {
+            position = tracked.position
+            applyHit(active)
+            updateEdge()
+        }
+    }
+
+    private fun handleIdlePointer(event: PointerEvent) {
+        val change = event.changes.singleOrNull()
+        if (trackedPointerId == null) {
+            val down = change != null && change.pressed && !change.previousPressed
+            if (down && change.position.isFinite) {
+                node.commitSession()
+                trackedPointerId = change.id
+                downPosition = change.position
+                position = change.position
+                longPressJob = GestureInteractions.scheduleLongPress(node, ::activateLasso)
+            }
+            return
+        }
+        val lost = change == null || change.id != trackedPointerId || !change.pressed
+        val interrupted = lost || change.isConsumed || !change.position.isFinite
+        if (interrupted || movedPastSlop(change.position)) {
+            node.cancelSession()
+        } else {
+            position = change.position
+        }
+    }
+
+    private fun movedPastSlop(next: Offset): Boolean =
+        hypot(next.x - downPosition.x, next.y - downPosition.y) > node.currentValueOf(LocalViewConfiguration).touchSlop
+
+    private fun activateLasso() {
+        if (!node.isAttached || trackedPointerId == null) return
+        val item = resolveLassoItemAt(node.target.state.layoutInfo, position.x, position.y)
+        if (item == null) {
+            node.cancelSession()
+            return
+        }
+        val active = node.start(item.index, item.key, keyboard = false)
+        node.refresh(active)
+        updateEdge()
+    }
+
+    private fun applyHit(active: LassoSession) {
+        val item = resolveLassoItemAt(node.target.state.layoutInfo, position.x, position.y)
+        if (item == null) {
+            node.cancelSession()
+        } else {
+            val keys = node.target.orderedKeys()
+            node.preview(active, keys, keys.locate(item.index, item.key))
+        }
+    }
+
+    private fun edgeSpeed(): Float {
+        val vertical = node.target.state.layoutInfo.orientation == Orientation.Vertical
+        return with(node.requireDensity()) {
+            EdgeAutoScroller.speed(
+                node.target.state,
+                if (vertical) position.y else position.x,
+                node.target.config.autoScrollZone
+                    .toPx(),
+                node.target.config.maxAutoScrollSpeed
+                    .toPx(),
+            )
+        }
+    }
+
+    fun updateEdge() {
+        if (node.session != null && trackedPointerId != null) edge.update(node.coroutineScope, edgeSpeed())
+    }
+
+    private fun stepAutoScroll(elapsed: Long): Float {
+        val active = node.session ?: return 0f
+        val consumed =
+            EdgeAutoScroller.scroll(node.target.state, node.requireLayoutDirection(), edgeSpeed(), elapsed)
+        if (consumed != 0f && node.session === active) applyHit(active)
+        return consumed
+    }
 }

@@ -30,9 +30,7 @@ internal const val SNAP_SETTLE_EPSILON_PX: Double = 0.5
 private const val STALL_CONSUMPTION_RATIO = 0.5f
 private const val STALL_MIN_INCREMENT_PX = 0.5f
 private const val MAX_CIRCULAR_SEARCH_STEPS = 10_000
-private const val LOOP_FLAG_STALLED = 1
-private const val LOOP_FLAG_STEPPED = 2
-private const val LOOP_FLAG_STOP_THRESHOLD = 4
+private const val BOUNDARY_TOLERANCE_PX = 1.5f
 
 internal class SnapFlingConfig(
     @JvmField val alignment: SnapAlignment = SnapAlignment(SNAP_CENTER_FRACTION, SNAP_CENTER_FRACTION),
@@ -55,20 +53,6 @@ internal class SnapDeltaOptions(
 )
 
 internal val DEFAULT_SNAP_DELTA_OPTIONS: SnapDeltaOptions = SnapDeltaOptions()
-
-internal class PhysicsLoopOptions(
-    @JvmField val startPhysics: ((startNanos: Long) -> Unit)? = null,
-    @JvmField val initialStartNanos: Long = CriticalSpringDriver.NO_FRAME_NANOS,
-    @JvmField val initialDelivered: Double = 0.0,
-    @JvmField val stopWhenRemainingAtMost: Double = 0.0,
-)
-
-internal class PhysicsLoopResult(
-    @JvmField val delivered: Double,
-    @JvmField val remainingVelocity: Float,
-    @JvmField val lastFrameNanos: Long,
-    @JvmField val stalled: Boolean,
-)
 
 internal class SnapAxisMetrics(
     @JvmField val info: ParchmentLayoutInfo,
@@ -305,160 +289,167 @@ private class OffscreenSnapResolver(
     }
 }
 
-internal fun boundaryResidualVelocity(
-    state: ParchmentState,
-    velocity: Float,
-): Float {
-    val active = velocity.isFinite() && velocity != 0f && state.scrollEngine.host != null
-    val blockedForward = active && velocity > 0f && !state.canScrollForward
-    val blockedBackward = active && velocity < 0f && !state.canScrollBackward
-    return if (blockedForward || blockedBackward) velocity else 0f
-}
+/** One physics trajectory shared by list, pager, carousel and tap-to-focus snaps. */
+internal class SnapFlight(
+    private val state: ParchmentState,
+    private val scope: ScrollScope,
+    private val densityDpi: Float,
+    private val circular: Boolean,
+    private val initialVelocity: Float,
+) {
+    private val physics = ScrollPhysicsEngine()
+    private val projection = projectCoastDistance(physics, initialVelocity, densityDpi)
+    private var delivered = 0.0
+    private var frame = CriticalSpringDriver.NO_FRAME_NANOS
+    private var velocity = initialVelocity
+    private var stalled = false
 
-internal fun isJumpStalled(
-    target: Float,
-    consumed: Float,
-): Boolean = abs(target) > STALL_MIN_INCREMENT_PX && abs(consumed) < abs(target) * STALL_CONSUMPTION_RATIO
+    val remainingDelta: Double
+        get() = if (frame != CriticalSpringDriver.NO_FRAME_NANOS && physics.isFinished) 0.0 else projection - delivered
 
-internal fun remainingVelocityOnJumpStall(
-    initialVelocity: Float,
-    target: Float,
-    consumed: Float,
-): Float {
-    val valid = initialVelocity.isFinite() && target != 0f
-    val unconsumedRatio = if (valid) ((abs(target) - abs(consumed)) / abs(target)).coerceIn(0f, 1f) else 0f
-    return if (valid) initialVelocity * unconsumedRatio else 0f
-}
-
-internal suspend fun ScrollScope.settleToTarget(
-    physics: ScrollPhysicsEngine,
-    targetDelta: Double,
-    initialVelocity: Float,
-    densityDpi: Float,
-    initialStartNanos: Long = CriticalSpringDriver.NO_FRAME_NANOS,
-): Float {
-    val motionScale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-    return if (motionScale == 0f) {
-        val target = targetDelta.toFloat()
-        val jumped = scrollBy(target)
-        check(jumped.isFinite())
-        if (isJumpStalled(target, jumped)) remainingVelocityOnJumpStall(initialVelocity, target, jumped) else 0f
-    } else {
-        val omega = ScrollPhysicsEngine.chooseSnapOmega(targetDelta, initialVelocity.toDouble(), densityDpi)
-        val options =
-            PhysicsLoopOptions(
-                startPhysics = { startNanos ->
-                    physics.startCriticalSpring(0.0, targetDelta, initialVelocity.toDouble(), omega, startNanos)
-                },
-                initialStartNanos = initialStartNanos,
-            )
-        val result = drivePhysicsLoop(physics, options)
-        if (result.stalled) result.remainingVelocity else 0f
-    }
-}
-
-internal suspend fun ScrollScope.coastSpline(
-    physics: ScrollPhysicsEngine,
-    initialVelocity: Float,
-    densityDpi: Float,
-    initialStartNanos: Long = CriticalSpringDriver.NO_FRAME_NANOS,
-): Float {
-    if (!initialVelocity.isFinite() || initialVelocity == 0f) return 0f
-    val motionScale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-    val friction = ViewConfiguration.getScrollFriction().toDouble()
-    return if (motionScale == 0f) {
-        physics.startFling(initialVelocity.toDouble(), friction, densityDpi, 0L)
-        val target = physics.targetOffset().toFloat()
-        val jumped = scrollBy(target)
-        check(jumped.isFinite())
-        if (isJumpStalled(target, jumped)) remainingVelocityOnJumpStall(initialVelocity, target, jumped) else 0f
-    } else {
-        val options =
-            PhysicsLoopOptions(
-                startPhysics = { startNanos ->
-                    physics.startFling(initialVelocity.toDouble(), friction, densityDpi, startNanos)
-                },
-                initialStartNanos = initialStartNanos,
-            )
-        val result = drivePhysicsLoop(physics, options)
-        if (result.stalled) result.remainingVelocity else 0f
-    }
-}
-
-internal suspend fun ScrollScope.drivePhysicsLoop(
-    physics: ScrollPhysicsEngine,
-    options: PhysicsLoopOptions,
-): PhysicsLoopResult {
-    val starter = options.startPhysics
-    var started = starter == null || options.initialStartNanos != CriticalSpringDriver.NO_FRAME_NANOS
-    if (starter != null && options.initialStartNanos != CriticalSpringDriver.NO_FRAME_NANOS) {
-        starter(options.initialStartNanos)
-    }
-    var delivered = options.initialDelivered
-    var lastFrameNanos = options.initialStartNanos
-    var terminal: PhysicsLoopResult? = null
-    while (terminal == null && (!started || !physics.isFinished)) {
-        val frameNanos = withFrameNanos { it }
-        if (!started && starter != null) {
-            starter(CriticalSpringDriver.computeInitialFrameLeadNanos(frameNanos))
-            started = true
-        }
-        lastFrameNanos = frameNanos
-        val velocityBeforeStep = physics.currentVelocity()
-        val stepped = physics.step(frameNanos)
-        val increment = (physics.currentOffset() - delivered).toFloat()
-        val stalled =
-            if (increment != 0f) {
-                val consumed = scrollBy(increment)
-                delivered += consumed.toDouble()
-                isJumpStalled(increment, consumed)
-            } else {
-                false
+    suspend fun fling(
+        info: ParchmentLayoutInfo,
+        config: SnapFlingConfig,
+    ): Float {
+        val viewport = ViewportItemMetrics.viewportMainExtent(info)
+        val policy = config.magneticPolicy
+        val unlimited = config.maxCellsPerFling == 0 && viewport > 0
+        if (unlimited && abs(projection) > viewport) {
+            val escaped = policy != null && abs(initialVelocity) > policy.escapeVelocityPxPerSec
+            val impact = coastSpline(if (escaped) 0.0 else viewport.toDouble())
+            val latest = state.layoutInfo
+            val finished = stalled || escaped || latest.visibleItemsInfo.isEmpty()
+            if (finished || latest === info) {
+                return if (finished || remainingDelta == 0.0) impact else coastSpline()
             }
-        val flags = packLoopFlags(stalled, stepped, physics, options.stopWhenRemainingAtMost)
-        terminal = evaluateLoopTerminal(physics, delivered, frameNanos, velocityBeforeStep, flags)
+        }
+        val options = SnapDeltaOptions(config.layoutDirection, circular, state.targetResolver, state.scrollOffsetPixels)
+        val limit = config.maxCellsPerFling
+        val snap = computeSnapDelta(state.layoutInfo, config.alignment, remainingDelta, limit, options)
+        return settleToTarget(snap, policy)
     }
-    return terminal ?: PhysicsLoopResult(delivered, 0f, lastFrameNanos, stalled = false)
-}
 
-private fun packLoopFlags(
-    stalled: Boolean,
-    stepped: Boolean,
-    physics: ScrollPhysicsEngine,
-    stopWhenRemainingAtMost: Double,
-): Int {
-    val reachedStop =
-        stopWhenRemainingAtMost > 0.0 &&
-            abs(physics.targetOffset() - physics.currentOffset()) <= stopWhenRemainingAtMost
-    return (if (stalled) LOOP_FLAG_STALLED else 0) or
-        (if (stepped) LOOP_FLAG_STEPPED else 0) or
-        (if (reachedStop) LOOP_FLAG_STOP_THRESHOLD else 0)
-}
+    suspend fun settleToTarget(
+        delta: Double,
+        policy: ParchmentMagneticSnapPolicy? = null,
+    ): Float {
+        val coast = remainingDelta
+        val captured =
+            policy == null ||
+                (
+                    policy.shouldCapture(delta - coast, velocity) &&
+                        policy.evaluateTarget(coast, delta, velocity) == delta
+                )
+        return when {
+            !captured && abs(coast) >= SNAP_SETTLE_EPSILON_PX -> coastSpline()
+            !captured || abs(delta) < SNAP_SETTLE_EPSILON_PX -> if (blocked(velocity)) velocity else 0f
+            exceedsBoundary(delta, coast) -> coastSpline()
+            coroutineContext[MotionDurationScale]?.scaleFactor == 0f -> jump(delta)
+            else -> animate(springDelta = delta)
+        }
+    }
 
-private fun evaluateLoopTerminal(
-    physics: ScrollPhysicsEngine,
-    delivered: Double,
-    frameNanos: Long,
-    velocityBeforeStep: Double,
-    flags: Int,
-): PhysicsLoopResult? {
-    val stalled = (flags and LOOP_FLAG_STALLED) != 0
-    val stepped = (flags and LOOP_FLAG_STEPPED) != 0
-    val reachedStopThreshold = (flags and LOOP_FLAG_STOP_THRESHOLD) != 0
-    return when {
-        stalled -> {
-            val currentVel = physics.currentVelocity()
-            val residual = if (currentVel != 0.0) currentVel else velocityBeforeStep
-            val safeResidual = if (residual.isFinite()) residual.toFloat() else 0f
-            PhysicsLoopResult(delivered, safeResidual, frameNanos, stalled = true)
+    private fun exceedsBoundary(
+        delta: Double,
+        coast: Double,
+    ): Boolean {
+        if (circular || state.scrollEngine.host == null || abs(coast) <= abs(delta)) return false
+        val offset = state.scrollOffsetPixels
+        return when {
+            velocity > 0f -> delta >= (state.scrollEngine.maximum - offset).toDouble()
+            velocity < 0f -> delta <= -offset.toDouble()
+            else -> false
         }
-        !stepped -> PhysicsLoopResult(delivered, 0f, frameNanos, stalled = false)
-        reachedStopThreshold -> {
-            val vel = physics.currentVelocity()
-            val safeVel = if (vel.isFinite()) vel.toFloat() else 0f
-            PhysicsLoopResult(delivered, safeVel, frameNanos, stalled = false)
+    }
+
+    private fun blocked(direction: Float): Boolean =
+        state.scrollEngine.host != null &&
+            ((direction > 0f && !state.canScrollForward) || (direction < 0f && !state.canScrollBackward))
+
+    private fun isStalled(
+        requested: Float,
+        consumed: Float,
+    ): Boolean =
+        if (state.scrollEngine.host != null) {
+            abs(requested - consumed) > BOUNDARY_TOLERANCE_PX && blocked(requested)
+        } else {
+            abs(requested) > STALL_MIN_INCREMENT_PX && abs(consumed) < abs(requested) * STALL_CONSUMPTION_RATIO
         }
-        else -> null
+
+    private fun jump(delta: Double): Float {
+        val requested = delta.toFloat()
+        val consumed = scope.scrollBy(requested)
+        check(consumed.isFinite())
+        stalled = isStalled(requested, consumed)
+        delivered += delta
+        velocity = if (stalled) impactVelocity(consumed.toDouble(), delta) else 0f
+        return velocity
+    }
+
+    private fun impactVelocity(
+        consumed: Double,
+        target: Double,
+    ): Float {
+        val launch = initialVelocity.toDouble()
+        return ScrollPhysicsEngine.splineImpactVelocity(launch, abs(consumed), abs(target)).toFloat()
+    }
+
+    private suspend fun coastSpline(stopAt: Double = 0.0): Float =
+        if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) {
+            jump(remainingDelta)
+        } else {
+            animate(stopAt = stopAt)
+        }
+
+    private suspend fun animate(
+        springDelta: Double? = null,
+        stopAt: Double = 0.0,
+    ): Float {
+        var starting = springDelta != null || frame == CriticalSpringDriver.NO_FRAME_NANOS
+        do {
+            val now = withFrameNanos { it }
+            if (starting) {
+                start(now, springDelta)
+                starting = false
+            }
+            frame = now
+            val previous = physics.currentVelocity()
+            physics.step(now)
+            val increment = (physics.currentOffset() - delivered).toFloat()
+            if (increment != 0f) {
+                val consumed = scope.scrollBy(increment)
+                delivered += consumed.toDouble()
+                stalled = isStalled(increment, consumed)
+            }
+            val current = physics.currentVelocity()
+            velocity =
+                when {
+                    !stalled || current != 0.0 -> current.toFloat()
+                    springDelta == null -> impactVelocity(delivered, projection)
+                    else -> previous.toFloat()
+                }
+        } while (!stalled && !physics.isFinished && abs(physics.targetOffset() - physics.currentOffset()) > stopAt)
+        return if (velocity.isFinite() && (stalled || !physics.isFinished)) velocity else 0f
+    }
+
+    private fun start(
+        now: Long,
+        springDelta: Double?,
+    ) {
+        val start =
+            if (frame == CriticalSpringDriver.NO_FRAME_NANOS) {
+                CriticalSpringDriver.computeInitialFrameLeadNanos(now)
+            } else {
+                frame
+            }
+        delivered = 0.0
+        val speed = velocity.toDouble()
+        if (springDelta == null) {
+            physics.startFling(speed, ViewConfiguration.getScrollFriction().toDouble(), densityDpi, start)
+        } else {
+            val omega = ScrollPhysicsEngine.chooseSnapOmega(springDelta, speed, densityDpi)
+            physics.startCriticalSpring(0.0, springDelta, speed, omega, start)
+        }
     }
 }
 

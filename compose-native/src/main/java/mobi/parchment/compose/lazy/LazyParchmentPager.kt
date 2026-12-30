@@ -30,6 +30,17 @@ private const val CENTER_FRACTION = 0.5
  * When [circular] is `true`, internal virtual slots map onto real finite indices via
  * `Math.floorMod`, exposing real finite keys and finite accessible collection counts while
  * automatically disabling edge overscroll.
+ *
+ * @param modifier modifier for the collection viewport
+ * @param state scroll state shared with the collection
+ * @param orientation axis along which the layout scrolls
+ * @param circular whether scrolling wraps between the last and first page
+ * @param pageSpacing nonnegative gap between adjacent pages
+ * @param contentPadding insets around the content, allowing adjacent pages to peek through
+ * @param userScrollEnabled whether users can scroll the collection directly
+ * @param overscrollEffect effect at the scroll limits, or null to disable it
+ * @param flingBehavior policy for settling the collection after a fling
+ * @param content page definitions in display order
  */
 @Composable
 public fun LazyParchmentPager(

@@ -5,6 +5,7 @@ package mobi.parchment.compose.lazy
 
 import android.os.Bundle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -14,6 +15,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Job
+import mobi.parchment.compose.lazy.internal.motion.CardDeckReducer
 import kotlin.math.abs
 
 internal const val DEFAULT_DECK_DISMISS_THRESHOLD_FRACTION: Float = 0.38f
@@ -22,7 +25,9 @@ private const val VELOCITY_PROJECTION_SECONDS = 0.18f
 
 /**
  * Hoistable, saveable state controller for [LazyParchmentCardDeck] tracking the active top card,
- * live 2D peel progress, multi-step undo history, and focus jumps.
+ * live 2D peel progress, the 64 most recent distinct dismissals, and focus jumps.
+ *
+ * @param initialTopIndex nonnegative index to show once the first nonempty data arrives
  */
 @Stable
 public class ParchmentCardDeckState(
@@ -32,8 +37,14 @@ public class ParchmentCardDeckState(
         require(initialTopIndex >= 0) { "Initial top index must be nonnegative." }
     }
 
-    private val dismissedHistory: ArrayList<Int> = ArrayList()
-    private var attachedItemCount: Int = -1
+    private val reducer = CardDeckReducer(initialTopIndex)
+    internal var generation: Long = 0L
+        private set
+    internal var settleJob: Job? = null
+
+    /** True during an accepted drag and while the card settles or springs back. */
+    public var isDragging: Boolean by mutableStateOf(false)
+        private set
 
     /** Zero-based index of the card currently on top of the deck. */
     public var topIndex: Int by mutableIntStateOf(initialTopIndex)
@@ -69,71 +80,80 @@ public class ParchmentCardDeckState(
         private set
 
     /**
-     * Dismisses the current [topIndex] card in [direction], pushing it onto the undo stack and
-     * advancing [topIndex] to the next card.
+     * Dismisses the top card if one is available. Repeated dismissals of one index replace its
+     * earlier undo entry.
+     *
+     * @param direction physical direction of the dismissal
      */
     public fun dismiss(direction: ParchmentCardSwipeDirection) {
-        if (attachedItemCount >= 0 && topIndex >= attachedItemCount) return
-        dismissedHistory.add(topIndex)
-        topIndex += 1
-        dismissedCount = dismissedHistory.size
-        lastDismissedDirection = direction
-        clearDrag()
+        if (reducer.dismiss()) {
+            lastDismissedDirection = direction
+            publish()
+        }
     }
 
     /**
-     * Restores the most recently dismissed card back to the top of the deck, returning `true` if a
-     * card was restored or `false` when the undo stack is empty.
+     * Restores the most recently dismissed card to the top of the deck.
+     *
+     * @return true if a card was restored, false if the undo stack was empty
      */
     public fun undo(): Boolean {
-        if (dismissedHistory.isEmpty()) return false
-        topIndex = dismissedHistory.removeAt(dismissedHistory.lastIndex)
-        dismissedCount = dismissedHistory.size
-        clearDrag()
+        if (!reducer.undo()) return false
+        publish()
         return true
     }
 
     /**
-     * Brings the card at nonnegative [index] immediately to the front of the deck without altering
-     * [dismissedCount].
+     * Brings a card to the front without rewriting the undo stack.
+     *
+     * @param index nonnegative position, clamped to the last available card
      */
     public fun bringToFront(index: Int) {
         require(index >= 0) { "Card index must be nonnegative." }
-        topIndex = if (attachedItemCount > 0) index.coerceAtMost(attachedItemCount - 1) else index
-        clearDrag()
+        reducer.bringToFront(index)
+        publish()
     }
 
-    /** Resets [topIndex], clears the undo stack, and cancels any active swipe progress. */
+    /**
+     * Clears the undo stack and cancels any active interaction.
+     *
+     * @param topIndex nonnegative starting position, clamped to the attached item count
+     */
     public fun reset(topIndex: Int = 0) {
         require(topIndex >= 0) { "Top index must be nonnegative." }
-        dismissedHistory.clear()
-        this.topIndex = topIndex
-        dismissedCount = 0
+        reducer.reset(topIndex)
         lastDismissedDirection = null
-        clearDrag()
+        publish()
+    }
+
+    /** Cancels the current drag or spring immediately without dismissing or calling the listener. */
+    public fun cancelActiveInteraction() {
+        generation++
+        settleJob?.cancel()
+        settleJob = null
+        isDragging = false
+        updateDrag(0f, 0f, 1f, 1f)
+    }
+
+    internal fun beginInteraction(): Long {
+        generation++
+        settleJob?.cancel()
+        settleJob = null
+        isDragging = true
+        return generation
+    }
+
+    private fun publish() {
+        topIndex = reducer.top
+        dismissedCount = reducer.size
+        cancelActiveInteraction()
     }
 
     internal fun syncItemCount(count: Int) {
-        val clampedCount = count.coerceAtLeast(0)
-        attachedItemCount = clampedCount
-        if (topIndex > clampedCount) {
-            topIndex = clampedCount
-            clearDrag()
-        }
-        if (dismissedHistory.isNotEmpty()) {
-            var write = 0
-            for (read in dismissedHistory.indices) {
-                val idx = dismissedHistory[read]
-                if (idx in 0 until clampedCount) {
-                    dismissedHistory[write++] = idx
-                }
-            }
-            while (dismissedHistory.size > write) {
-                dismissedHistory.removeAt(dismissedHistory.lastIndex)
-            }
-            if (dismissedCount != dismissedHistory.size) {
-                dismissedCount = dismissedHistory.size
-            }
+        reducer.sync(count)
+        if (topIndex != reducer.top || dismissedCount != reducer.size) {
+            if (reducer.size == 0) lastDismissedDirection = null
+            publish()
         }
     }
 
@@ -143,8 +163,8 @@ public class ParchmentCardDeckState(
         deckWidthPx: Float,
         deckHeightPx: Float,
     ) {
-        val safeW = deckWidthPx.coerceAtLeast(1f)
-        val safeH = deckHeightPx.coerceAtLeast(1f)
+        val safeW = if (deckWidthPx >= 1f) deckWidthPx else 1f
+        val safeH = if (deckHeightPx >= 1f) deckHeightPx else 1f
         dragOffsetX = if (offsetX.isFinite()) offsetX else 0f
         dragOffsetY = if (offsetY.isFinite()) offsetY else 0f
         swipeProgressX = (dragOffsetX / safeW).coerceIn(-1f, 1f)
@@ -152,43 +172,29 @@ public class ParchmentCardDeckState(
         activeSwipeDirection = resolveDeckSwipeDirection(swipeProgressX, swipeProgressY)
     }
 
-    internal fun clearDrag() {
-        dragOffsetX = 0f
-        dragOffsetY = 0f
-        swipeProgressX = 0f
-        swipeProgressY = 0f
-        activeSwipeDirection = null
-    }
-
-    internal fun snapshotDismissedHistory(): IntArray = IntArray(dismissedHistory.size) { dismissedHistory[it] }
-
-    internal fun restoreDismissedHistory(indices: IntArray) {
-        dismissedHistory.clear()
-        for (i in indices.indices) {
-            val idx = indices[i]
-            if (idx >= 0) dismissedHistory.add(idx)
-        }
-        dismissedCount = dismissedHistory.size
-    }
-
     public companion object {
         private const val KEY_TOP_INDEX = "top_index"
         private const val KEY_DISMISSED_HISTORY = "dismissed_history"
+        private const val KEY_DIRECTION = "last_dismissed_direction"
 
-        /** Saveable `Bundle` [Saver] preserving [topIndex] and full multi-step undo history. */
+        /** Saves the top index, last dismissal direction and up to 64 undo positions. */
         public val Saver: Saver<ParchmentCardDeckState, Bundle> =
             object : Saver<ParchmentCardDeckState, Bundle> {
                 override fun SaverScope.save(value: ParchmentCardDeckState): Bundle {
                     val bundle = Bundle()
                     bundle.putInt(KEY_TOP_INDEX, value.topIndex)
-                    bundle.putIntArray(KEY_DISMISSED_HISTORY, value.snapshotDismissedHistory())
+                    bundle.putIntArray(KEY_DISMISSED_HISTORY, value.reducer.snapshot())
+                    bundle.putString(KEY_DIRECTION, value.lastDismissedDirection?.name)
                     return bundle
                 }
 
                 override fun restore(value: Bundle): ParchmentCardDeckState {
                     val top = value.getInt(KEY_TOP_INDEX).coerceAtLeast(0)
                     val state = ParchmentCardDeckState(initialTopIndex = top)
-                    value.getIntArray(KEY_DISMISSED_HISTORY)?.let(state::restoreDismissedHistory)
+                    value.getIntArray(KEY_DISMISSED_HISTORY)?.let(state.reducer::restore)
+                    state.dismissedCount = state.reducer.size
+                    val saved = value.getString(KEY_DIRECTION)
+                    state.lastDismissedDirection = ParchmentCardSwipeDirection.entries.firstOrNull { it.name == saved }
                     return state
                 }
             }
@@ -213,7 +219,45 @@ public enum class ParchmentCardSwipeDirection {
 }
 
 /**
+ * Immutable set of physical swipe directions. Pass no directions to disable swipe dismissal.
+ *
+ * @param directions permitted directions in any order
+ */
+@Immutable
+public class ParchmentCardSwipeDirections(
+    vararg directions: ParchmentCardSwipeDirection,
+) {
+    private val bits = directions.fold(0) { mask, direction -> mask or (1 shl direction.ordinal) }
+
+    /**
+     * Tests whether a direction is allowed.
+     *
+     * @param direction physical swipe direction
+     * @return true when the direction belongs to this set
+     */
+    public operator fun contains(direction: ParchmentCardSwipeDirection): Boolean {
+        val flag = 1 shl direction.ordinal
+        return (bits and flag) != 0
+    }
+
+    internal fun isEmpty(): Boolean = bits == 0
+
+    internal val horizontal: Boolean
+        get() = ParchmentCardSwipeDirection.LEFT in this || ParchmentCardSwipeDirection.RIGHT in this
+
+    internal val vertical: Boolean
+        get() = ParchmentCardSwipeDirection.UP in this || ParchmentCardSwipeDirection.DOWN in this
+
+    override fun equals(other: Any?): Boolean = other is ParchmentCardSwipeDirections && other.bits == bits
+
+    override fun hashCode(): Int = bits
+}
+
+/**
  * Remembers and saves a [ParchmentCardDeckState] starting at [initialTopIndex].
+ *
+ * @param initialTopIndex nonnegative starting card index
+ * @return the remembered or restored deck state
  */
 @Composable
 public fun rememberParchmentCardDeckState(initialTopIndex: Int = 0): ParchmentCardDeckState =
@@ -247,7 +291,7 @@ internal fun resolveDeckSwipeDirection(
 internal fun resolveDeckCommitDirection(
     sample: DeckReleaseSample,
     dismissThresholdFraction: Float,
-    allowedDirections: Set<ParchmentCardSwipeDirection>,
+    allowedDirections: ParchmentCardSwipeDirections,
 ): ParchmentCardSwipeDirection? {
     if (allowedDirections.isEmpty()) return null
     val safeW = sample.deckWidthPx.coerceAtLeast(1f)

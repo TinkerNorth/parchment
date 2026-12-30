@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.graphics.createBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -375,17 +376,16 @@ public class RtlSemanticsOverscanAndParityHardeningTest {
             assertEquals(10L, rtlState.anchor?.itemId)
         }
 
-        var capturedSlot: ParchmentSlotDecorationState? = null
-        val decoration = ParchmentSlotDecoration { slotState -> capturedSlot = slotState }
+        var capturedProgress = Float.NaN
+        val decoration = ParchmentSlotDecoration { slotState -> capturedProgress = slotState.progress }
         withParityComposeHost(width = 400, height = 200, layoutDirection = LayoutDirection.Rtl, content = {
             Box(Modifier.fillMaxSize().parchmentSlotDecoration(rtlState, itemIndex = 0, itemKey = 10L, decoration))
         }) { host ->
-            val bmp = android.graphics.Bitmap.createBitmap(400, 200, android.graphics.Bitmap.Config.ARGB_8888)
+            val bmp = createBitmap(400, 200)
             host.view.draw(android.graphics.Canvas(bmp))
             val expectedPose =
                 requireNotNull(ParchmentMotionPose.compute(rtlState.layoutInfo, 0, reducedMotion = false, isRtl = true))
-            val actualSlot = requireNotNull(capturedSlot)
-            assertEquals(expectedPose.normalizedProgress, actualSlot.progress, 1e-4f)
+            assertEquals(expectedPose.normalizedProgress, capturedProgress, 1e-4f)
         }
     }
 
@@ -422,7 +422,7 @@ public class RtlSemanticsOverscanAndParityHardeningTest {
     @Test
     public fun pinchZoomRebasesSpanOnPointerCountChangeAndCircularMathSaturatesSafely() {
         val zoomHostState = ParchmentState()
-        val zoomState = ParchmentPinchZoomState(intArrayOf(1, 2, 3, 4), initialColumns = 2)
+        val zoomState = ParchmentPinchZoomState(ParchmentPinchColumnTiers(1, 2, 3, 4), initialColumns = 2)
         val pinchNode = PinchZoomNode(zoomHostState, zoomState, enabled = true, onTierChanged = null)
         val bounds = IntSize(400, 400)
         pinchNode.onPointerEvent(
