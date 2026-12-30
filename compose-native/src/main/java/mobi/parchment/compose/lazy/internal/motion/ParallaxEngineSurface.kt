@@ -6,6 +6,8 @@ package mobi.parchment.compose.lazy.internal.motion
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.IntSize
+import mobi.parchment.compose.lazy.internal.core.PackedTileLimit
 import mobi.parchment.engine.ParallaxProjectionEngine
 import mobi.parchment.widget.adapterview.ParallaxOptions
 
@@ -24,8 +26,10 @@ internal class ParallaxPlaneStrip(
     val viewportPx: Int,
     val gapPx: Int,
     scenes: List<ParallaxSceneEntry>,
+    val maxSceneHeight: Int = PackedTileLimit.maxExtentPx(0),
 ) {
-    val entries: List<ParallaxSceneEntry> = scenes.toList()
+    val entries: List<ParallaxSceneEntry> =
+        scenes.map { if (it.heightPx > maxSceneHeight) ParallaxSceneEntry(it.id, maxSceneHeight) else it }
     internal val enginePlane: ParallaxProjectionEngine.StripPlane
     val starts: LongArray
     val totalHeight: Long
@@ -75,25 +79,26 @@ internal class ParallaxSurface(
 
 internal class ParallaxStripCache {
     private var strip: ParallaxPlaneStrip? = null
-    private var viewportHeight: Int = -1
-    private var gapPx: Int = -1
     private var entries: List<ParallaxSceneEntry>? = null
 
     fun resolve(
-        viewportHeight: Int,
+        viewport: IntSize,
         gapPx: Int,
         entries: List<ParallaxSceneEntry>,
     ): ParallaxPlaneStrip {
         val current = strip
-        val geometryMatches = this.viewportHeight == viewportHeight && this.gapPx == gapPx
-        if (current != null && geometryMatches && entriesMatch(this.entries, entries)) {
+        val limit = PackedTileLimit.maxExtentPx(viewport.width)
+        val geometryMatches =
+            current != null &&
+                current.viewportPx == viewport.height &&
+                current.gapPx == gapPx &&
+                current.maxSceneHeight == limit
+        if (geometryMatches && entriesMatch(this.entries, entries)) {
             this.entries = entries
             return current
         }
-        val built = ParallaxPlaneStrip(viewportHeight, gapPx, entries)
+        val built = ParallaxPlaneStrip(viewport.height, gapPx, entries, limit)
         strip = built
-        this.viewportHeight = viewportHeight
-        this.gapPx = gapPx
         this.entries = entries
         return built
     }
@@ -139,12 +144,12 @@ internal class ParallaxSurfaceCache {
 
     fun resolve(
         fgStrip: ParallaxPlaneStrip,
-        bgViewportHeight: Int,
+        bgViewport: IntSize,
         bgGapPx: Int,
         bgEntries: List<ParallaxSceneEntry>,
         options: ParallaxOptions,
     ): ParallaxSurface {
-        val bgStrip = backgroundCache.resolve(bgViewportHeight, bgGapPx, bgEntries)
+        val bgStrip = backgroundCache.resolve(bgViewport, bgGapPx, bgEntries)
         val current = surface
         val stripsMatch = foregroundStrip === fgStrip && backgroundStrip === bgStrip
         if (current != null && stripsMatch && this.options == options) {
@@ -228,12 +233,12 @@ internal class MultiLayerParallaxCache {
     fun resolveLayerSurface(
         layerId: Int,
         fgStrip: ParallaxPlaneStrip,
-        bgViewportHeight: Int,
+        bgViewport: IntSize,
         layer: PreparedParallaxLayer,
         options: ParallaxOptions,
     ): ParallaxSurface {
         val surfaceCache = layerCaches.getOrPut(layerId) { ParallaxSurfaceCache() }
-        return surfaceCache.resolve(fgStrip, bgViewportHeight, layer.gapPx, layer.entries, options)
+        return surfaceCache.resolve(fgStrip, bgViewport, layer.gapPx, layer.entries, options)
     }
 
     fun pruneInactive(activeLayerIds: Set<Int>) {

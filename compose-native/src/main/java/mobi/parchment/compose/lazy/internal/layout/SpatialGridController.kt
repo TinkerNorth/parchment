@@ -17,6 +17,7 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
@@ -41,6 +42,7 @@ internal class SpatialGridController(
     private var surfaceCache: SpatialSurfaceCache? = null
     private var pendingSilentShift: Long = 0L
     private var resetPrefetch: Boolean = false
+    private var prefetchViewport: IntSize = IntSize.Zero
     private var lastPaddingTotalPx: Int = 0
     private var lastMeasureCommandGeneration: Int = 0
     private var extraFocusStart: Int = -1
@@ -92,6 +94,7 @@ internal class SpatialGridController(
                 (!prevConfig.matchesLayout(nextConfig) || !prevFlags.matchesLayout(nextFlags))
         if (changed) {
             layoutConfigVersion++
+            prefetchViewport = IntSize.Zero
         }
     }
 
@@ -308,7 +311,9 @@ internal class SpatialGridController(
         animator.frame.prepare(animator, shift)
         recordSpatialState(state, frame, firstPos, firstTop, frame.infos)
 
-        if (resetPrefetch) prefetcher.cancelAll()
+        val restartPrefetch = resetPrefetch || prefetchViewport != frame.viewportSize
+        prefetchViewport = frame.viewportSize
+        if (restartPrefetch) prefetcher.cancelAll()
         if (!flags.isInspection && firstPos >= 0) {
             val window =
                 PrefetchWindow(
@@ -316,7 +321,7 @@ internal class SpatialGridController(
                     firstVisible = firstPos,
                     lastVisible = lastPos,
                     itemCount = frame.provider.itemCount,
-                    initialBind = isInitialBind || resetPrefetch,
+                    initialBind = isInitialBind || restartPrefetch,
                 )
             prefetcher.update(window, state.prefetchConfig) { pos ->
                 indexEngine.tileConstraints(pos, frame.provider.itemCount)

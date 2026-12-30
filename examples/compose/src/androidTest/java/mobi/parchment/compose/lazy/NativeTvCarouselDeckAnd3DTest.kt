@@ -5,6 +5,7 @@ package mobi.parchment.compose.lazy
 
 import android.view.KeyEvent
 import android.view.View
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
@@ -93,6 +95,57 @@ class NativeTvCarouselDeckAnd3DTest {
 
             runOnMain { assertTrue(outsideReq.requestFocus()) }
             awaitCondition("Auto-play resumes after focus leaves and cooldown finishes") { !ap.isPaused }
+        }
+    }
+
+    @Test
+    fun transparentReservePassesTapsToParentAndBecomesInteractiveAfterSwipe() {
+        val state = ParchmentCardDeckState()
+        val corner = Offset(342f, 338f)
+        var parentClicks = 0
+        var reserveClicks = 0
+        withTv6Recomposer(360, 360, content = {
+            Box(Modifier.fillMaxSize().clickable { parentClicks++ }) {
+                LazyParchmentCardDeck(
+                    state = state,
+                    modifier = Modifier.fillMaxSize(),
+                    visibleDepth = 3,
+                    offsetStep = with(LocalDensity.current) { 24.toDp() },
+                    fanRotationDeg = 2.5f,
+                    cardShape = RoundedCornerShape(20f),
+                ) {
+                    items(3) { Box(Modifier.fillMaxSize()) }
+                    item { Box(Modifier.fillMaxSize().clickable { reserveClicks++ }) }
+                }
+            }
+        }) { host ->
+            awaitFrames(3)
+            ComposeAndroidTestHost.dispatchTouchSwipe(host, corner, corner, steps = 0, stepMs = 16L)
+            awaitFrames(2)
+            runOnMain {
+                assertEquals(1, parentClicks)
+                assertEquals(0, reserveClicks)
+                assertEquals(0, state.topIndex)
+            }
+            ComposeAndroidTestHost.dispatchTouchSwipe(host, Offset(300f, 120f), Offset(60f, 120f), 6, 16L)
+            awaitCondition("Swipe dismisses the first card") { state.topIndex == 1 }
+            awaitFrames(2)
+            val peek = Offset(180f, 348f)
+            ComposeAndroidTestHost.dispatchTouchSwipe(host, peek, peek, steps = 0, stepMs = 16L)
+            awaitCondition("Tapping the exposed fourth card brings it to the front") { state.topIndex == 3 }
+            runOnMain {
+                assertEquals(1, parentClicks)
+                assertEquals(0, reserveClicks)
+                assertTrue(state.undo())
+            }
+            awaitFrames(3)
+            ComposeAndroidTestHost.dispatchTouchSwipe(host, corner, corner, steps = 0, stepMs = 16L)
+            awaitFrames(2)
+            runOnMain {
+                assertEquals(2, parentClicks)
+                assertEquals(0, reserveClicks)
+                assertEquals(0, state.topIndex)
+            }
         }
     }
 

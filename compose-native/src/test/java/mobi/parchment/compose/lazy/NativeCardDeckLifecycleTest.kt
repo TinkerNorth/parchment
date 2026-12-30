@@ -277,12 +277,21 @@ public class NativeCardDeckLifecycleTest {
     }
 
     @Test
-    public fun hiddenReserveCardAddsNoBringToFrontAction() {
+    public fun reserveRejectsFocusAndAddsNoBringToFrontActionEvenWhileRevealed() {
+        val state = ParchmentCardDeckState()
+        val reserve = FocusRequester()
         withComposeNativeHost(320, 320, content = {
-            LazyParchmentCardDeck(visibleDepth = 2) {
-                items(4) { Box(Modifier.fillMaxSize()) }
+            LazyParchmentCardDeck(state = state, visibleDepth = 2) {
+                items(2) { Box(Modifier.fillMaxSize()) }
+                item { Box(Modifier.fillMaxSize().focusRequester(reserve).focusable()) }
             }
         }) { host ->
+            assertFalse(reserve.requestFocus())
+            assertEquals(1, host.deckActions().count { it.label == "Bring to front" })
+            state.beginInteraction()
+            state.updateDrag(0f, 100f, 320f, 320f)
+            host.stepFrames(2)
+            assertFalse(reserve.requestFocus())
             assertEquals(1, host.deckActions().count { it.label == "Bring to front" })
         }
     }

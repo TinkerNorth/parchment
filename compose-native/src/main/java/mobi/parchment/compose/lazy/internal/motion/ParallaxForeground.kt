@@ -115,7 +115,7 @@ internal fun StageViewport.prepareForeground(
         return null
     }
     state.prepareForMeasure()
-    val strip = cache.resolve(content.height, foreground.gapPx, entries)
+    val strip = cache.resolve(content, foreground.gapPx, entries)
     val changed = strip !== resolver.currentForegroundStrip
     resolver.update(strip, content.height)
     state.scrollEngine.updateBounds(strip.maximumScroll)

@@ -24,6 +24,7 @@ import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
 import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
+import mobi.parchment.compose.lazy.internal.core.constrainPackedSize
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
 
 internal class PagerLayoutController private constructor(
@@ -217,7 +218,7 @@ internal class PagerLayoutController private constructor(
                 previewPx,
                 config.isInspection,
             )
-        return IntSize(width, height)
+        return constraints.constrainPackedSize(width, height)
     }
 
     private fun buildViewportSpec(

@@ -58,6 +58,10 @@ public class ParchmentCardDeckState(
     public var swipeProgressY: Float by mutableFloatStateOf(0f)
         private set
 
+    // Reading raw progress in the deck's placement block would invalidate it on every move.
+    internal var hasSwipeProgress: Boolean by mutableStateOf(false)
+        private set
+
     /** Dominant active swipe direction during a live peel gesture, or `null` inside deadzone. */
     public var activeSwipeDirection: ParchmentCardSwipeDirection? by mutableStateOf(null)
         private set
@@ -167,9 +171,12 @@ public class ParchmentCardDeckState(
         val safeH = if (deckHeightPx >= 1f) deckHeightPx else 1f
         dragOffsetX = if (offsetX.isFinite()) offsetX else 0f
         dragOffsetY = if (offsetY.isFinite()) offsetY else 0f
-        swipeProgressX = (dragOffsetX / safeW).coerceIn(-1f, 1f)
-        swipeProgressY = (dragOffsetY / safeH).coerceIn(-1f, 1f)
-        activeSwipeDirection = resolveDeckSwipeDirection(swipeProgressX, swipeProgressY)
+        val progressX = (dragOffsetX / safeW).coerceIn(-1f, 1f)
+        val progressY = (dragOffsetY / safeH).coerceIn(-1f, 1f)
+        swipeProgressX = progressX
+        swipeProgressY = progressY
+        hasSwipeProgress = progressX != 0f || progressY != 0f
+        activeSwipeDirection = resolveDeckSwipeDirection(progressX, progressY)
     }
 
     public companion object {

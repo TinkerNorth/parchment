@@ -21,6 +21,8 @@ final class MasonryKernel extends SpatialKernel {
     private final int mVerticalGap;
     private final int mBaseWidth;
     private final int mWideColumns;
+    private final int mMaxHeight;
+    private final int mMaxWideHeight;
     private final MasonryCheckpoints mCheckpoints;
 
     private long[] mTops = new long[INITIAL_CAPACITY];
@@ -56,7 +58,8 @@ final class MasonryKernel extends SpatialKernel {
             final int contentWidth,
             final int columnCount,
             final int horizontalGap,
-            final int verticalGap) {
+            final int verticalGap,
+            @Nullable final TileExtentLimit limit) {
         super(lookup);
         if (columnCount < 1 || contentWidth < 0 || horizontalGap < 0 || verticalGap < 0) {
             throw new IllegalArgumentException("Invalid masonry grid dimensions");
@@ -69,6 +72,9 @@ final class MasonryKernel extends SpatialKernel {
         final int usable = contentWidth - Math.max(0, mColumns - 1) * mHorizontalGap;
         mBaseWidth = mColumns == 0 ? 0 : usable / mColumns;
         mWideColumns = mColumns == 0 ? 0 : usable % mColumns;
+        mMaxHeight = limit == null ? MAX_MEASURED_SIZE_PX : limit.maxExtentPx(mBaseWidth);
+        mMaxWideHeight =
+                mWideColumns == 0 || limit == null ? mMaxHeight : limit.maxExtentPx(mBaseWidth + 1);
     }
 
     @Override
@@ -560,7 +566,8 @@ final class MasonryKernel extends SpatialKernel {
     private int readHeight(final int position, final int lane) {
         final float ratio = aspectRatio(position);
         final long pixels = Math.round(laneWidth(lane) / (double) ratio);
-        return (int) Math.max(1L, Math.min(MAX_MEASURED_SIZE_PX, pixels));
+        final int limit = lane < mWideColumns ? mMaxWideHeight : mMaxHeight;
+        return (int) Math.max(1L, Math.min(limit, pixels));
     }
 
     private void append() {

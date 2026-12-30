@@ -456,15 +456,15 @@ internal object LayoutPlacementCore {
                     if (constraints.hasBoundedWidth) {
                         constraints.maxWidth
                     } else {
-                        DEFAULT_PREVIEW_WIDTH_DP.dp.roundToPx().coerceAtLeast(constraints.minWidth)
+                        DEFAULT_PREVIEW_WIDTH_DP.dp.roundToPx()
                     }
                 val height =
                     if (constraints.hasBoundedHeight) {
                         constraints.maxHeight
                     } else {
-                        DEFAULT_PREVIEW_HEIGHT_DP.dp.roundToPx().coerceAtLeast(constraints.minHeight)
+                        DEFAULT_PREVIEW_HEIGHT_DP.dp.roundToPx()
                     }
-                IntSize(width, height)
+                constraints.constrainPackedSize(width, height)
             }
         }
 

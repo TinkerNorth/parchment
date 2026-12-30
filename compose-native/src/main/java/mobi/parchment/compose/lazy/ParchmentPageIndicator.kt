@@ -28,8 +28,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.packFloats
 import androidx.compose.ui.util.unpackFloat1
@@ -38,6 +36,7 @@ import mobi.parchment.compose.lazy.internal.core.CarouselPageSource
 import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 import mobi.parchment.compose.lazy.internal.core.ParchmentA11y
 import mobi.parchment.compose.lazy.internal.core.ViewportItemMetrics
+import mobi.parchment.compose.lazy.internal.core.constrainPackedSize
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -228,34 +227,43 @@ private fun Modifier.indicatorIntrinsicSize(
     dimensions: ParchmentIndicatorDimensions,
 ): Modifier =
     layout { measurable, constraints ->
-        val desiredHeight =
-            if (style == ParchmentIndicatorStyle.SEGMENTED_BAR) {
-                dimensions.barHeight.roundToPx()
-            } else {
-                dimensions.dotSize.roundToPx()
-            }
-        val desiredWidth =
-            if (constraints.hasFixedWidth) {
-                constraints.maxWidth
-            } else if (style == ParchmentIndicatorStyle.SEGMENTED_BAR) {
-                if (constraints.hasBoundedWidth) {
-                    constraints.maxWidth
-                } else {
-                    DEFAULT_SEGMENTED_FALLBACK_WIDTH_DP.dp.roundToPx()
-                }
-            } else {
-                computeIndicatorPreferredWidthPx(
-                    count = state.totalItemsCount.coerceAtLeast(0),
-                    style = style,
-                    dimensions = dimensions,
-                    density = this,
-                )
-            }
-        val width = constraints.constrainWidth(desiredWidth)
-        val height = constraints.constrainHeight(desiredHeight)
-        val placeable = measurable.measure(Constraints.fixed(width, height))
-        layout(width, height) { placeable.place(0, 0) }
+        val size = indicatorConstraints(state, style, dimensions, constraints)
+        val placeable = measurable.measure(size)
+        layout(size.maxWidth, size.maxHeight) { placeable.place(0, 0) }
     }
+
+internal fun Density.indicatorConstraints(
+    state: ParchmentState,
+    style: ParchmentIndicatorStyle,
+    dimensions: ParchmentIndicatorDimensions,
+    constraints: Constraints,
+): Constraints {
+    val desiredHeight =
+        if (style == ParchmentIndicatorStyle.SEGMENTED_BAR) {
+            dimensions.barHeight.roundToPx()
+        } else {
+            dimensions.dotSize.roundToPx()
+        }
+    val desiredWidth =
+        if (constraints.hasFixedWidth) {
+            constraints.maxWidth
+        } else if (style == ParchmentIndicatorStyle.SEGMENTED_BAR) {
+            if (constraints.hasBoundedWidth) {
+                constraints.maxWidth
+            } else {
+                DEFAULT_SEGMENTED_FALLBACK_WIDTH_DP.dp.roundToPx()
+            }
+        } else {
+            computeIndicatorPreferredWidthPx(
+                count = state.totalItemsCount.coerceAtLeast(0),
+                style = style,
+                dimensions = dimensions,
+                density = this,
+            )
+        }
+    val size = constraints.constrainPackedSize(desiredWidth, desiredHeight)
+    return Constraints.fixed(size.width, size.height)
+}
 
 private fun Modifier.indicatorSemantics(
     state: ParchmentState,
@@ -293,13 +301,14 @@ private fun computeIndicatorPreferredWidthPx(
     return with(density) {
         val dotSizePx = dimensions.dotSize.roundToPx()
         val spacingPx = dimensions.spacing.roundToPx()
-        val activeWidthPx = dimensions.activeIndicatorWidth.roundToPx()
-        val gaps = (visible - 1).coerceAtLeast(0) * spacingPx
-        if (style == ParchmentIndicatorStyle.EXPANDING_PILL) {
-            activeWidthPx + (visible - 1).coerceAtLeast(0) * dotSizePx + gaps
-        } else {
-            visible * dotSizePx + gaps
-        }
+        val activeWidthPx =
+            if (style == ParchmentIndicatorStyle.EXPANDING_PILL) {
+                dimensions.activeIndicatorWidth.roundToPx()
+            } else {
+                dotSizePx
+            }
+        val pitch = dotSizePx.toLong() + spacingPx
+        (activeWidthPx + (visible - 1L) * pitch).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 }
 

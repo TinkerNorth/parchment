@@ -32,6 +32,12 @@ sibling artifacts call them. Applications use the host APIs. Keep new shared cal
 here so the hosts agree about rounding, sparse geometry and boundaries. Keep platform
 resources, view hierarchies and Compose state in their respective modules.
 
+Native Compose patterns compare the remaining distance to a circular seam
+in 64-bit coordinates. Only an actual overlap requires a second tile query.
+Pattern and spatial layouts reserve enough coordinate range for padding,
+axis reversal and child bounds when placing faraway focus pins. Their full
+scroll distance stays available for navigation.
+
 A grid search uses the caller's item count even if the engine has packed more
 items. The pixel calculations keep the requested lane count and reduce spacing
 to leave one pixel per lane where possible. When lanes outnumber pixels, the

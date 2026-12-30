@@ -75,6 +75,7 @@ private const val DECK_DRAG_TORQUE_DEG = 14f
 private const val DECK_CARD_MAX_DIM_ALPHA = 0.22f
 private const val DECK_HALF_SCALE_FACTOR = 0.5f
 private const val DECK_MAX_HEADROOM_DIVISOR = 2
+private const val MAX_LAYOUT_SIZE_PX = 0x00FFFFFF
 private const val DECK_MAX_CUSTOM_ACTIONS = 5
 private const val ACTION_DISMISS_LEFT = "Dismiss left"
 private const val ACTION_DISMISS_RIGHT = "Dismiss right"
@@ -320,7 +321,7 @@ public fun LazyParchmentCardDeck(
             }
         },
     ) { measurables, constraints ->
-        with(DeckLayoutMath) { measureDeck(measurables, constraints, visualConfig, runtime.bounds) }
+        with(DeckLayoutMath) { measureDeck(measurables, constraints, visualConfig, runtime.bounds, state) }
     }
     SideEffect {
         state.syncItemCount(provider.itemCount)
@@ -517,18 +518,13 @@ internal object DeckLayoutMath {
         constraints: Constraints,
         config: DeckVisualConfig,
         bounds: DeckBoundsHolder,
+        state: ParchmentCardDeckState,
     ): MeasureResult {
         val visibleDepth = config.visibleDepth
         val offsetStepPx = config.offsetStepPx
         val desiredHeadroomPx = (offsetStepPx * (visibleDepth - 1)).roundToInt().coerceAtLeast(0)
-        val headroomPx = computeHeadroomPx(constraints, desiredHeadroomPx)
-        val effectiveOffsetStepPx =
-            if (visibleDepth > 1 && desiredHeadroomPx > headroomPx) {
-                headroomPx.toFloat() / (visibleDepth - 1).toFloat()
-            } else {
-                offsetStepPx
-            }
-        val cardConstraints = buildCardConstraints(constraints, headroomPx)
+        val reservedPx = computeHeadroomPx(constraints, desiredHeadroomPx)
+        val cardConstraints = buildCardConstraints(constraints, reservedPx)
         val placeables = ArrayList<Placeable>(measurables.size)
         var maxCardWidth = 0
         var maxCardHeight = 0
@@ -538,11 +534,21 @@ internal object DeckLayoutMath {
             if (child.width > maxCardWidth) maxCardWidth = child.width
             if (child.height > maxCardHeight) maxCardHeight = child.height
         }
+        // MeasureScope.layout permits 24-bit dimensions even with an unbounded parent.
+        val headroomPx = minOf(reservedPx, MAX_LAYOUT_SIZE_PX - maxCardHeight)
+        val effectiveOffsetStepPx =
+            if (visibleDepth > 1 && desiredHeadroomPx > headroomPx) {
+                headroomPx.toFloat() / (visibleDepth - 1).toFloat()
+            } else {
+                offsetStepPx
+            }
         val deckWidth = constraints.constrainWidth(maxCardWidth)
         val deckHeight = constraints.constrainHeight(if (placeables.isEmpty()) 0 else maxCardHeight + headroomPx)
         bounds.update(deckWidth, deckHeight, maxCardHeight, effectiveOffsetStepPx)
         return layout(deckWidth, deckHeight) {
-            for (i in placeables.indices) {
+            // Cards are ordered deepest first. Alpha alone leaves the reserve's children hittable.
+            val first = if (placeables.size > visibleDepth && !state.hasSwipeProgress) 1 else 0
+            for (i in first until placeables.size) {
                 placeables[i].placeRelative(0, 0)
             }
         }

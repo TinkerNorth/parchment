@@ -50,7 +50,11 @@ internal class PatternLayoutController(
     private var circularInitialized: Boolean = false
     private var extraFocusEdge: Long? = null
     private var pendingSilentShift: Long = 0L
+    private var prefetchViewport: IntSize = IntSize.Zero
     private var lastMeasureCommandGeneration: Int = 0
+
+    private val prefetchEnabled: Boolean
+        get() = !isInspection && config?.circular != true
 
     internal val activeExtraFocusEdge: Long?
         get() = extraFocusEdge
@@ -135,6 +139,7 @@ internal class PatternLayoutController(
         val changed = prevConfig != null && (!prevConfig.matchesLayout(nextConfig) || prevInspection != inspection)
         if (changed) {
             layoutConfigVersion++
+            prefetchViewport = IntSize.Zero
         }
     }
 
@@ -273,6 +278,7 @@ internal class PatternLayoutController(
         val previousOffset = state.scrollEngine.offset
         val previousAnchor = state.anchor
         val sameGeo = existing != null && currentConfig.matchesEngine(existing, surfacePattern, breadth)
+        if (!sameGeo) prefetchViewport = IntSize.Zero
         val resolveResult: ExtentResolveResult
         val window =
             if (sameGeo && PrependAnchorCore.isSnapshotUnchanged(provider, boundary, previousAnchor)) {
@@ -402,14 +408,17 @@ internal class PatternLayoutController(
         animator.frame.prepare(animator, placement.scrollShift(scrollDelta))
 
         recordLayoutState(state, provider, tiles, infos, placement)
-        if (!isInspection && tiles.isNotEmpty() && config?.circular != true) {
+        val resetPrefetch = prefetchViewport != placement.viewportSize
+        prefetchViewport = placement.viewportSize
+        if (resetPrefetch) prefetcher.cancelAll()
+        if (prefetchEnabled && tiles.isNotEmpty()) {
             val prefetchWindow =
                 PrefetchWindow(
                     scrollDelta = state.scrollEngine.lastConsumedPixels,
                     firstVisible = tiles.first().position,
                     lastVisible = tiles.last().position,
                     itemCount = provider.itemCount,
-                    initialBind = isInitialBind,
+                    initialBind = isInitialBind || resetPrefetch,
                 )
             prefetcher.update(
                 window = prefetchWindow,

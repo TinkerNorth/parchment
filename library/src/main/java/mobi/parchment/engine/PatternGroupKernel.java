@@ -3,6 +3,7 @@
 
 package mobi.parchment.engine;
 
+import androidx.annotation.Nullable;
 import java.util.Arrays;
 import java.util.List;
 
@@ -10,6 +11,7 @@ import java.util.List;
 final class PatternGroupKernel {
     private final boolean mVertical;
     private final int mFixedExtent;
+    @Nullable private final TileExtentLimit mLimit;
     private final int[] mTops;
     private final int[] mLefts;
     private final int[] mHeights;
@@ -18,17 +20,13 @@ final class PatternGroupKernel {
     private final int mHeightUnits;
     private volatile PatternIntervalKernel mCachedGeometry;
 
-    PatternGroupKernel(final boolean vertical, final List<PatternViewportEngine.TileSpec> tiles) {
-        this(vertical, tiles, 0, 0);
-    }
-
-    private PatternGroupKernel(
+    PatternGroupKernel(
             final boolean vertical,
             final List<PatternViewportEngine.TileSpec> tiles,
-            final int fixedExtent,
-            final int forcedBreadthUnits) {
+            @Nullable final TileExtentLimit limit) {
         mVertical = vertical;
-        mFixedExtent = fixedExtent;
+        mFixedExtent = 0;
+        mLimit = limit;
         final int rawCount = tiles == null ? 0 : tiles.size();
         final int[] tops = new int[rawCount];
         final int[] lefts = new int[rawCount];
@@ -61,13 +59,6 @@ final class PatternGroupKernel {
         mLefts = count == rawCount ? lefts : Arrays.copyOf(lefts, count);
         mHeights = count == rawCount ? heights : Arrays.copyOf(heights, count);
         mWidths = count == rawCount ? widths : Arrays.copyOf(widths, count);
-        if (forcedBreadthUnits > 0) {
-            if (vertical) {
-                maxWidth = forcedBreadthUnits;
-            } else {
-                maxHeight = forcedBreadthUnits;
-            }
-        }
         mWidthUnits = maxWidth;
         mHeightUnits = maxHeight;
     }
@@ -80,9 +71,11 @@ final class PatternGroupKernel {
             final int[] heights,
             final int[] widths,
             final int widthUnits,
-            final int heightUnits) {
+            final int heightUnits,
+            @Nullable final TileExtentLimit limit) {
         mVertical = vertical;
         mFixedExtent = fixedExtent;
+        mLimit = limit;
         mTops = tops;
         mLefts = lefts;
         mHeights = heights;
@@ -103,7 +96,8 @@ final class PatternGroupKernel {
                 new int[] {h},
                 new int[] {w},
                 w,
-                h);
+                h,
+                null);
     }
 
     static PatternGroupKernel equalLanes(
@@ -126,7 +120,8 @@ final class PatternGroupKernel {
                 heights,
                 widths,
                 vertical ? lanes : (occupied > 0 ? 1 : 0),
-                vertical ? (occupied > 0 ? 1 : 0) : lanes);
+                vertical ? (occupied > 0 ? 1 : 0) : lanes,
+                null);
     }
 
     PatternGroupKernel forAxis(final boolean vertical) {
@@ -141,7 +136,8 @@ final class PatternGroupKernel {
                 mHeights,
                 mWidths,
                 mWidthUnits,
-                mHeightUnits);
+                mHeightUnits,
+                mLimit);
     }
 
     boolean isVertical() {
@@ -182,7 +178,7 @@ final class PatternGroupKernel {
             return cached;
         }
         final PatternIntervalKernel measured =
-                new PatternIntervalKernel(this, mVertical, breadth, spacing, ratio);
+                new PatternIntervalKernel(this, mVertical, breadth, spacing, ratio, mLimit);
         mCachedGeometry = measured;
         return measured;
     }

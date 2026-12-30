@@ -53,6 +53,13 @@ keeps temporary keys separate from real IDs.
 | `LazyParchmentCardDeck` | Stacked 3D deck (`ParchmentCardDeckScope`) | Lazily composes only the top `visibleDepth + 1` cards with 2D drag peels, spring settle/snap-back, multi-step undo, and peeking card tap-to-focus |
 | `ParchmentParallaxStage` + `ParchmentDepthBackdrop` | Vertical / Multi-layer | Two-plane (`ParchmentSceneList`) and multi-layer (`ParchmentParallaxLayerList` of `ParchmentParallaxLayer`) parallax stages with passive backgrounds and tabletop hinge splitting, plus zero-recomposition placement-phase `ParchmentDepthBackdrop` (`ParchmentDepthLayerList` of `ParchmentDepthLayer(speed, phaseWrapPx = 0f)`) |
 
+Compose packs both dimensions into a single `Constraints` value. Exceptionally
+long tiles keep their cross-axis size and fit the scroll axis before indexing.
+Masonry uses each lane’s width, justified grids use the widest tile in each row,
+and parallax measures each plane at its own width. If a pattern tile exceeds
+the limit, the group scales its shared edges along the scroll axis. Prefetch,
+focus, scrolling and `layoutInfo` use the resulting sizes.
+
 For parallax or a custom overlay, attach
 `Modifier.parchmentImageParallax(state, itemIndex, speed = 0.8f, maxTravelPx = 48f)`
 or draw-phase `Modifier.parchmentSlotDecoration(state, itemIndex, itemKey, decoration)`.
@@ -235,6 +242,10 @@ cards into view so they remain composed and ready before crossing the edge.
 
 Use `rememberParchmentCardDeckState(initialTopIndex = 0)` with
 `LazyParchmentCardDeck`. It composes up to `visibleDepth + 1` cards.
+The extra card stays composed and measured at rest. The deck places it
+only while a swipe or spring has nonzero progress, so a tap in a gap
+between visible cards can reach the parent. Placement callbacks on that
+card first run when it appears.
 
 - **Defaults:** `visibleDepth = 3`, `scaleStep = 0.05f`, `offsetStep = 18.dp`,
   `fanRotationDeg = 2.5f`, `dismissThresholdFraction = 0.38f`, and
@@ -289,7 +300,9 @@ Use `rememberParchmentCardDeckState(initialTopIndex = 0)` with
   `WORM`, `EXPANDING_PILL` (default), `SCROLLING_DOTS` (`maxVisibleDots` in
   `5..9`, default `7`), and `SEGMENTED_BAR` (story bars driven by
   `autoPlayProgress: () -> Float`), configured via `ParchmentIndicatorColors`
-  and `ParchmentIndicatorDimensions`.
+  and `ParchmentIndicatorDimensions`. Unbounded indicators stop growing at
+  Compose’s measurement limit. For large page counts, use `SCROLLING_DOTS`
+  to bound drawing work as well. The other styles draw each page.
 - **`rememberParchmentAutoPlayController`:** Creates a
   `ParchmentAutoPlayController` (`intervalMillis = 4_000L`, `enabled = true`,
   `loopMode = ParchmentAutoPlayLoopMode.WRAP` — `WRAP`, `PING_PONG`, or `STOP` —

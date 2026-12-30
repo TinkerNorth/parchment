@@ -15,6 +15,7 @@ import mobi.parchment.compose.lazy.ParchmentHingeBounds
 import mobi.parchment.compose.lazy.ParchmentItemInfo
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
+import mobi.parchment.compose.lazy.internal.core.constrainPackedSize
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
 import kotlin.math.roundToLong
 
@@ -226,7 +227,8 @@ internal fun SubcomposeMeasureScope.measureParallaxStage(
     if (tabletop == null) cache.clearTabletop()
     val bgEntries =
         tabletop?.let { cache.resolveTabletopBgEntries(params.bgEntries, bgHeight) } ?: params.bgEntries
-    val stageSurface = cache.surfaceCache.resolve(fgStrip, bgHeight, params.bgGapPx, bgEntries, params.options)
+    val bgViewport = IntSize(size.width, bgHeight)
+    val stageSurface = cache.surfaceCache.resolve(fgStrip, bgViewport, params.bgGapPx, bgEntries, params.options)
     val offset = state.scrollEngine.offset
     val children = ArrayList<StagePlacedChild>()
     if (stageSurface.resolve(offset, renderers.reducedMotion)) {
@@ -236,7 +238,7 @@ internal fun SubcomposeMeasureScope.measureParallaxStage(
             poseStartPx = stageSurface.poseStartPx,
             poseSubpixel = stageSurface.poseSubpixel,
             poseIsolated = stageSurface.poseIsolated,
-            viewport = IntSize(size.width, bgHeight),
+            viewport = bgViewport,
         ).configureBackground(paneWindow = tabletop?.upperWindow(cache.paneClips))
             .measurePlane(this, renderers.backgroundContent, children)
     }
@@ -276,7 +278,7 @@ private fun SubcomposeMeasureScope.measureBackgroundLayers(
     val fgStrip = checkNotNull(resolver.currentForegroundStrip)
     val offset = resolver.scrollHostState.scrollEngine.offset
     for (layer in params.layers) {
-        val surface = cache.resolveLayerSurface(layer.layerId, fgStrip, size.height, layer, params.options)
+        val surface = cache.resolveLayerSurface(layer.layerId, fgStrip, size, layer, params.options)
         val layerOffset =
             resolveLayerProjectionOffset(offset, fgStrip.maximumScroll, layer.depthFactor, params.reducedMotion)
         if (surface.resolve(layerOffset, params.reducedMotion)) {
@@ -313,7 +315,7 @@ internal fun SubcomposeMeasureScope.resolveStageSize(
     }
     val w = if (constraints.hasBoundedWidth) constraints.maxWidth else PREVIEW_STAGE_WIDTH_DP.dp.roundToPx()
     val h = if (constraints.hasBoundedHeight) constraints.maxHeight else PREVIEW_STAGE_HEIGHT_DP.dp.roundToPx()
-    return IntSize(w.coerceAtLeast(constraints.minWidth), h.coerceAtLeast(constraints.minHeight))
+    return constraints.constrainPackedSize(w, h)
 }
 
 internal fun findVisibleParallaxSceneRange(

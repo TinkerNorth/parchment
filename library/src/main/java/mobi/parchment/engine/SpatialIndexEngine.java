@@ -65,8 +65,30 @@ public final class SpatialIndexEngine {
             final int columns,
             final int horizontalGapPx,
             final int verticalGapPx) {
+        return masonry(ratios, widthPx, columns, horizontalGapPx, verticalGapPx, null);
+    }
+
+    /**
+     * Creates a masonry index with a host-specific height limit for each column width.
+     *
+     * @param ratios optional aspect ratio provider
+     * @param widthPx nonnegative content breadth in pixels
+     * @param columns positive requested column count
+     * @param horizontalGapPx nonnegative inter-column gap in pixels
+     * @param verticalGapPx nonnegative gap between stacked tiles in pixels
+     * @param limit immutable host limit, or null for the default Android measured size
+     * @return configured masonry index
+     */
+    @NonNull
+    public static SpatialIndexEngine masonry(
+            @Nullable final AspectRatioLookup ratios,
+            final int widthPx,
+            final int columns,
+            final int horizontalGapPx,
+            final int verticalGapPx,
+            @Nullable final TileExtentLimit limit) {
         final MasonryKernel kernel =
-                new MasonryKernel(ratios, widthPx, columns, horizontalGapPx, verticalGapPx);
+                new MasonryKernel(ratios, widthPx, columns, horizontalGapPx, verticalGapPx, limit);
         return new SpatialIndexEngine(kernel, widthPx);
     }
 
@@ -85,8 +107,28 @@ public final class SpatialIndexEngine {
             final int widthPx,
             final int targetRowHeightPx,
             final int gapPx) {
+        return justified(ratios, widthPx, targetRowHeightPx, gapPx, null);
+    }
+
+    /**
+     * Creates a justified index with a host-specific height limit for each row.
+     *
+     * @param ratios optional aspect ratio provider
+     * @param widthPx nonnegative content breadth in pixels
+     * @param targetRowHeightPx positive target row height in pixels
+     * @param gapPx nonnegative uniform tile gap in pixels
+     * @param limit immutable host limit, or null for the default Android measured size
+     * @return configured justified index
+     */
+    @NonNull
+    public static SpatialIndexEngine justified(
+            @Nullable final AspectRatioLookup ratios,
+            final int widthPx,
+            final int targetRowHeightPx,
+            final int gapPx,
+            @Nullable final TileExtentLimit limit) {
         final JustifiedKernel kernel =
-                new JustifiedKernel(ratios, widthPx, targetRowHeightPx, gapPx);
+                new JustifiedKernel(ratios, widthPx, targetRowHeightPx, gapPx, limit);
         return new SpatialIndexEngine(kernel, widthPx);
     }
 

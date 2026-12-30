@@ -55,6 +55,10 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- In `LazyParchmentCardDeck`, a tap beyond the visible cards now reaches the parent even when a control on the hidden reserve card extends into that area.
+- Long circular patterns no longer measure a second copy of the viewport when the next seam is billions of pixels away. Pattern and masonry layouts keep a distant focused tile offscreen after large jumps.
+
+- Native Compose tiles, parallax layers, pagers, indicators, previews and decks now fit Android layout and measurement limits at extreme sizes. Pattern and spatial prefetch refresh when viewport or layout changes invalidate previous requests.
 - Native Compose grids refresh changed spans, hinge policies and measured row heights when a new snapshot replaces items and appends others. Masonry and justified layouts refresh changed aspect ratios, including ratios used to plan later rows.
 - Large lists now split and rebalance the row-size index without copying rows into temporary arrays.
 

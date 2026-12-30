@@ -223,12 +223,13 @@ public class Stage10RecipesOracleTest {
             )
 
         val cache = MultiLayerParallaxCache()
-        val fgStrip = cache.foregroundCache.resolve(viewportHeight = 400, gapPx = 0, entries = fgEntries)
+        val viewport = IntSize(300, 400)
+        val fgStrip = cache.foregroundCache.resolve(viewport, gapPx = 0, entries = fgEntries)
         val skySurface =
             cache.resolveLayerSurface(
                 0,
                 fgStrip,
-                400,
+                viewport,
                 PreparedParallaxLayer(0, 0.0f, skyEntries, 0) {},
                 ParallaxOptions.DEFAULT,
             )
@@ -236,7 +237,7 @@ public class Stage10RecipesOracleTest {
             cache.resolveLayerSurface(
                 1,
                 fgStrip,
-                400,
+                viewport,
                 PreparedParallaxLayer(1, 0.35f, ridgeEntries, 0) {},
                 ParallaxOptions.DEFAULT,
             )
@@ -244,7 +245,7 @@ public class Stage10RecipesOracleTest {
             cache.resolveLayerSurface(
                 2,
                 fgStrip,
-                400,
+                viewport,
                 PreparedParallaxLayer(2, 0.70f, shoreEntries, 0) {},
                 ParallaxOptions.DEFAULT,
             )
