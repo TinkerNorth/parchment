@@ -65,12 +65,25 @@ final class RowMeasureCache {
             entry.mMeasured = false;
             entry.mPrefetchMeasured = false;
         }
-        if (deferred) {
-            entry.mDeferredLegacyNanos = -1L;
-            ensureLayoutParams(view, width, height);
-            return false;
+        return measureEntry(entry, width, height, deferred);
+    }
+
+    private boolean measureEntry(
+            final AdapterViewManager.Entry entry,
+            final int width,
+            final int height,
+            final boolean deferred) {
+        entry.beginMeasurement();
+        try {
+            if (deferred) {
+                entry.mDeferredLegacyNanos = -1L;
+                ensureLayoutParams(entry.mView, width, height);
+                return false;
+            }
+            return measureRow(entry, width, height);
+        } finally {
+            mEnv.endRowMeasurement(entry);
         }
-        return measureEntry(entry, width, height);
     }
 
     void measureAfterAttachment(final View view, final int width, final int height) {
@@ -97,7 +110,11 @@ final class RowMeasureCache {
         }
     }
 
-    boolean measureEntry(
+    boolean measureEntry(final AdapterViewManager.Entry entry, final int width, final int height) {
+        return measureEntry(entry, width, height, false);
+    }
+
+    private boolean measureRow(
             final AdapterViewManager.Entry entry,
             final int widthMeasureSpec,
             final int heightMeasureSpec) {

@@ -651,7 +651,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final boolean replaceAdapter(final Adapter adapter, final boolean preserveRecycledViews) {
+        final int swapBefore = mAdapterViewManager.adapterSwapGeneration();
         clearPressedView();
+        if (!mAdapterViewManager.isAdapterSwapCurrent(swapBefore)) return false;
         mRequests.clearDeferredSelection();
         mPrefetch.resetPassiveAndPlannedState();
         mWindow.clearAdmissionMargins();
@@ -660,41 +662,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         clearPendingJump();
         invalidatePixelIndex();
         mUpdates.clearUpdateTargets();
-        final int swapBefore = mAdapterViewManager.adapterSwapGeneration();
+        if (!mAdapterViewManager.isAdapterSwapCurrent(swapBefore)) return false;
         releaseDrawnCells();
         if (!mAdapterViewManager.isAdapterSwapCurrent(swapBefore)) return false;
         if (!mAdapterViewManager.setAdapter(adapter, preserveRecycledViews)) return false;
+        final int installed = mAdapterViewManager.adapterSwapGeneration();
         finishDetachedViews();
+        if (!mAdapterViewManager.isAdapterSwapCurrent(installed)) return false;
         mUpdates.resetTailFollow();
-        final int selectedPosition = getSelectedPosition();
-        final boolean hasSelectedId = hasStableIdAt(selectedPosition);
-        mRequests.applySelection(
-                selectedPosition,
-                hasSelectedId,
-                hasSelectedId ? stableIdValueAt(selectedPosition) : 0L);
-        if (mAdapterViewManager.isEmpty()) {
-            mSnap.clearAlignmentTarget();
-            mWindow.resetWindowOrigin();
-            if (selectedPosition != INVALID_POSITION) mSelectedPositionManager.setSelectNothing();
-            return true;
-        }
-        final int lastPosition = getAdapterCount() - 1;
-        if (selectedPosition > lastPosition) selectPosition(lastPosition);
-        if (pendingPosition != INVALID_POSITION) {
-            final int clamped = clampToAdapter(pendingPosition);
-            mWindow.setStartCellPosition(getCellPosition(clamped));
-            mWindow.setOffset(getStartSizePadding());
-            if (mSnap.hasExplicitReadingLine()) mSnap.setAlignmentTarget(clamped);
-            if (savesItemPositionAnchor()) {
-                mUpdates.setUpdateAnchor(new UpdateTarget(clamped, stableIdAt(clamped)));
-            }
-            if (!mWindow.isStackFromEnd()
-                    && !mSnap.hasExplicitReadingLine()
-                    && mSnap.needsIncomingViewForRedrawOffset()) {
-                mWindow.setFirstLayout(true);
-            }
-        }
-        return true;
+        return mRequests.restoreAfterAdapterSwap(pendingPosition, installed);
     }
 
     final void configureTailFollow(final int distancePx) {

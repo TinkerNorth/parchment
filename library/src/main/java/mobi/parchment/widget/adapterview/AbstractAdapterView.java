@@ -2060,7 +2060,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private void replaceAdapterInternal(
             final ADAPTER adapter, final boolean preserveRecycledViews) {
+        final AdapterViewManager manager = mAdapterViewInitializer.getAdapterViewManager();
+        final int before = manager.adapterSwapGeneration();
         if (mCheckedItems != null) CheckedItems.requireKeys(adapter);
+        if (!manager.isAdapterSwapCurrent(before)) return;
         mGenericScroll.reset();
         mEdges.finish();
         boolean preserve = preserveRecycledViews;
@@ -2087,17 +2090,20 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         layoutForReset.clearSettlingLandingZone();
         layoutForReset.clearPlannedCandidates();
         layoutForReset.clearPassivePrefetchScenes();
-        mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
+        manager.cancelAllPreparedJobs();
         mPrefetchCoordinator.clearTracker();
         cancelItemInteractions();
         mExtensions.dispatchHostEvent(HostLifecycleHub.EVENT_ADAPTER_REPLACED);
         mFramePipeline.onAdapterSwapped();
         mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
+        if (!manager.isAdapterSwapCurrent(before)) return;
         mAdapter = adapter;
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         if (!layoutManager.replaceAdapter(adapter, preserve)) return;
+        final int installed = manager.adapterSwapGeneration();
         mFramePipeline.markPendingDataSetChange();
         if (mCheckedItems != null) mCheckedItems.updated(null);
+        if (!manager.isAdapterSwapCurrent(installed)) return;
         sceneDataChanged();
         mFocusCoordinator.refreshAdapterFocus();
         updateTheEmptyViewVisibility();
@@ -2156,9 +2162,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private void updateTheEmptyViewVisibility() {
         final View emptyView = getEmptyView();
         if (emptyView == null) return;
+        final AdapterViewManager manager = mAdapterViewInitializer.getAdapterViewManager();
+        final int before = manager.adapterSwapGeneration();
         final ADAPTER adapter = getAdapter();
         final boolean isEmpty = adapter == null || adapter.isEmpty();
+        if (!manager.isAdapterSwapCurrent(before) || getEmptyView() != emptyView) return;
         emptyView.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
+        if (!manager.isAdapterSwapCurrent(before) || getEmptyView() != emptyView) return;
         setVisibility(isEmpty ? View.GONE : View.VISIBLE);
     }
 

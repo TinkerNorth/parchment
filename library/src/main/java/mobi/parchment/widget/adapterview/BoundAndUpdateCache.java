@@ -176,12 +176,15 @@ final class BoundAndUpdateCache {
     void recordStableId(
             final AdapterBindingStrategy strategy,
             final AdapterViewManager.Entry entry,
+            final AdapterViewManager.BindingGeneration generation,
             final int swapGeneration) {
         final int position = entry.mPosition;
         final boolean hasStableId =
                 strategy.hasStableIds()
+                        && generation.isCurrent()
                         && position >= 0
                         && position < strategy.count()
+                        && generation.isCurrent()
                         && isAdapterSwapCurrent(swapGeneration);
         entry.mHasId = hasStableId;
         entry.mId = hasStableId ? strategy.itemId(position) : 0L;
@@ -216,7 +219,7 @@ final class BoundAndUpdateCache {
     }
 
     void retireBoundEntry(final AdapterViewManager.Entry entry) {
-        if (entry.mMeasuringRow) {
+        if (entry.mMeasurementDepth > 0) {
             entry.mRetireAfterMeasurement = true;
             return;
         }
@@ -431,6 +434,11 @@ final class BoundAndUpdateCache {
     }
 
     void addToScrap(final AdapterViewManager.Entry entry) {
+        // A host swap can recycle its visible cells from inside a retained row's onMeasure.
+        if (entry.mMeasurementDepth > 0) {
+            entry.mRetireAfterMeasurement = true;
+            return;
+        }
         final AdapterViewManager.BindingGeneration generation = mBindings;
         entry.mFromDataUpdate = false;
         onTeardownParentBoundCache(entry.mView);
@@ -918,11 +926,17 @@ final class BoundAndUpdateCache {
     }
 
     View peekBoundView(final AdapterBindingStrategy strategy, final int position) {
-        if (strategy.mAdapter == null || position < 0 || position >= strategy.count()) {
-            return null;
+        final int type = checkedViewType(strategy, position);
+        return type < 0 ? null : peekBoundView(position, type);
+    }
+
+    int checkedViewType(final AdapterBindingStrategy strategy, final int position) {
+        final AdapterViewManager.BindingGeneration generation = mBindings;
+        if (position < 0 || position >= strategy.count() || !generation.isCurrent()) {
+            return Adapter.IGNORE_ITEM_VIEW_TYPE;
         }
         final int type = strategy.itemViewType(position);
-        return type < 0 ? null : peekBoundView(position, type);
+        return generation.isCurrent() ? type : Adapter.IGNORE_ITEM_VIEW_TYPE;
     }
 
     View peekBoundView(final int position, final int type) {

@@ -571,7 +571,7 @@ final class PreparedRowPipeline {
                         parent,
                         position);
         boundEntry.mMeasured = false;
-        cache.recordStableId(strategy, boundEntry, swapGeneration);
+        cache.recordStableId(strategy, boundEntry, generation, swapGeneration);
         if (!canPrefetch(generation, swapGeneration) || boundView.hasTransientState()) {
             cache.releaseBound(boundView);
             PreparedJobPool.resetJobIfMatching(job, jobSeq, generation, swapGeneration);

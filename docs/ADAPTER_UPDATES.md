@@ -26,6 +26,12 @@ share one observer. A callback that replaces the adapter can remove
 that registration safely. The attached view still receives changes when
 a custom layout overrides `onChanged()` or `onInvalidated()`.
 
+If an adapter changes during a stable ID query or a bind, the collection
+discards the stale result. A row retired during measurement stays with
+its owner until the outermost measurement finishes. Keep metadata
+queries stable. Repeatedly invalidating every bind can exhaust the retry
+limit and throw `IllegalStateException`.
+
 If you previously paused and resumed the layout by calling the adapter
 directly, move both calls to the layout's `AdapterViewManager`.
 Calling `adapter.unregisterDataSetObserver(layout)` can now throw
@@ -178,3 +184,9 @@ share the exact same view type count and compatible view hierarchies, call
 recycled nested shelves with compatible adapters, pass `true` to the four-argument
 `ShelfStateStore.bind(key, shelf, adapter, true)` overload to preserve detached inner
 views without re-inflating them.
+
+An adapter callback can call `setAdapter` or `swapAdapter` again. The most recent
+replacement wins, even when it restores the original adapter. If a callback changes
+the observer list, Parchment finishes the current registration or removal first,
+then moves the requested observers to the active adapter. This keeps the rendered
+rows and subsequent data notifications on the same adapter.

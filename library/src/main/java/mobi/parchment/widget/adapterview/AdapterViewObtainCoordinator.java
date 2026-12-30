@@ -206,7 +206,11 @@ final class AdapterViewObtainCoordinator {
         final AdapterViewManager.Entry entry =
                 cache.populateFreshEntry(
                         sameRow ? scrap : null, view, type, shared, viewGroup, position);
-        cache.recordStableId(strategy, entry, cache.adapterSwapGeneration());
+        cache.recordStableId(strategy, entry, generation, cache.adapterSwapGeneration());
+        if (!generation.isCurrent()) {
+            cache.releaseBound(view);
+            return null;
+        }
         mMeasure.takeViewMeasured(
                 entry, widthMeasureSpec, heightMeasureSpec, !localDonor, measureOnAttach);
         if (pool != null) {
@@ -279,7 +283,11 @@ final class AdapterViewObtainCoordinator {
         final AdapterViewManager.Entry entry =
                 mCache.populateFreshEntry(
                         reuseEntry ? scrap : null, view, type, shared, viewGroup, position);
-        mCache.recordStableId(strategy, entry, mCache.adapterSwapGeneration());
+        mCache.recordStableId(strategy, entry, generation, mCache.adapterSwapGeneration());
+        if (!generation.isCurrent()) {
+            mCache.releaseBound(view);
+            return null;
+        }
         final boolean didMeasure =
                 mMeasure.takeViewMeasured(
                         entry,
@@ -524,8 +532,12 @@ final class AdapterViewObtainCoordinator {
             final AdapterBindingStrategy currentStrategy,
             final Adapter adapter,
             final boolean preserveRecycledViews) {
+        // Both adapters can call back into setAdapter, even returning to the same
+        // adapter instance. Resolve capabilities before touching the current caches.
+        final int before = mCache.adapterSwapGeneration();
         final Adapter oldAdapter = currentStrategy.mAdapter;
         final int typeCount = adapter == null ? 0 : adapter.getViewTypeCount();
+        if (!mCache.isAdapterSwapCurrent(before)) return false;
         final boolean preserveScrap =
                 preserveRecycledViews
                         && oldAdapter != null
@@ -533,6 +545,9 @@ final class AdapterViewObtainCoordinator {
                         && typeCount > 0
                         && oldAdapter.getViewTypeCount() == typeCount
                         && mScrap.typeCount() == typeCount;
+        if (!mCache.isAdapterSwapCurrent(before)) return false;
+        final AdapterBindingStrategy strategy = AdapterBindingStrategy.forAdapter(adapter);
+        if (!mCache.isAdapterSwapCurrent(before)) return false;
 
         final int swapGeneration = mCache.advanceAdapterSwapGeneration();
         final AdapterViewManager.BindingGeneration generation = mCache.advanceBindingGeneration();
@@ -543,8 +558,8 @@ final class AdapterViewObtainCoordinator {
         final List<AdapterViewManager.Entry> oldScrap =
                 preserveScrap ? null : mScrap.takeAllForSwap(typeCount);
 
+        mEnv.installStrategy(strategy);
         mObservers.setAdapter(adapter);
-        mEnv.installStrategy(AdapterBindingStrategy.forAdapter(adapter));
 
         if (oldPreparations != null) oldPreparations.clear();
         if (pendingJobs != null) {

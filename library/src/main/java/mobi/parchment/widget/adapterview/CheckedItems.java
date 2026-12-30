@@ -307,9 +307,12 @@ final class CheckedItems extends CollectionHostExtension {
             restored.put(id, LayoutManager.INVALID_POSITION);
         }
         final int restoredCount = restored.size();
+        final int swap = mBindings.adapterSwapGeneration();
         final boolean waitingForFirstSnapshot = restoredCount > 0 && mHost.getCount() == 0;
+        if (!mBindings.isAdapterSwapCurrent(swap)) return;
         if (restoredCount > 0 && !waitingForFirstSnapshot) {
-            reconcile(restored, null, true);
+            reconcile(restored, null, true, swap);
+            if (!mBindings.isAdapterSwapCurrent(swap)) return;
         }
         mHost.installCheckedItems(this);
         endRange();
@@ -321,12 +324,14 @@ final class CheckedItems extends CollectionHostExtension {
     }
 
     void updated(final AdapterUpdate update) {
+        final int swap = mBindings.adapterSwapGeneration();
         final boolean waitingForFirstSnapshot = mAwaitingRestore && mHost.getCount() == 0;
-        if (waitingForFirstSnapshot) return;
+        if (waitingForFirstSnapshot || !mBindings.isAdapterSwapCurrent(swap)) return;
         final boolean resolveById = mAwaitingRestore || update == null;
         final int previousCount = mChecked.size();
         if (previousCount > 0) {
-            reconcile(mChecked, update, resolveById);
+            reconcile(mChecked, update, resolveById, swap);
+            if (!mBindings.isAdapterSwapCurrent(swap)) return;
         }
         mAwaitingRestore = false;
         endRange();
@@ -344,8 +349,13 @@ final class CheckedItems extends CollectionHostExtension {
         }
     }
 
+    // A nested adapter replacement reconciles the same slots. Do not apply the old scan's
+    // position hints or removals once the new adapter owns the checked keys.
     private void reconcile(
-            final LongIntTable checked, final AdapterUpdate update, final boolean resolveById) {
+            final LongIntTable checked,
+            final AdapterUpdate update,
+            final boolean resolveById,
+            final int swap) {
         final int initialCap = Math.max(DEFAULT_HASH_CAPACITY, checked.size());
         int[] updatedSlots = null;
         int[] updatedPositions = null;
@@ -360,9 +370,12 @@ final class CheckedItems extends CollectionHostExtension {
                     update != null && oldPosition >= 0
                             ? update.mapPosition(oldPosition)
                             : oldPosition;
-            if (candidate >= 0
-                    && mBindings.hasStableIdAt(candidate)
-                    && mBindings.stableIdValueAt(candidate) == key) {
+            final boolean matches =
+                    candidate >= 0
+                            && mBindings.hasStableIdAt(candidate)
+                            && mBindings.stableIdValueAt(candidate) == key;
+            if (!mBindings.isAdapterSwapCurrent(swap)) return;
+            if (matches) {
                 if (candidate != oldPosition) {
                     if (updatedSlots == null) {
                         updatedSlots = new int[initialCap];
@@ -387,7 +400,9 @@ final class CheckedItems extends CollectionHostExtension {
 
         if (resolveById && missingCount > 0) {
             final Adapter adapter = mHost.getAdapter();
-            if (adapter != null && adapter.hasStableIds()) {
+            final boolean stable = adapter != null && adapter.hasStableIds();
+            if (!mBindings.isAdapterSwapCurrent(swap)) return;
+            if (stable) {
                 if (adapter instanceof StableIdLookup) {
                     int write = 0;
                     for (int i = 0; i < missingCount; i++) {
@@ -395,6 +410,7 @@ final class CheckedItems extends CollectionHostExtension {
                         final int position =
                                 mBindings.findStableIdPrimitive(
                                         checked.keyAt(slot), LayoutManager.INVALID_POSITION);
+                        if (!mBindings.isAdapterSwapCurrent(swap)) return;
                         if (position >= 0) {
                             if (updatedSlots == null) {
                                 updatedSlots = new int[initialCap];
@@ -414,11 +430,13 @@ final class CheckedItems extends CollectionHostExtension {
                     missingCount = write;
                 } else {
                     final int count = adapter.getCount();
+                    if (!mBindings.isAdapterSwapCurrent(swap)) return;
                     final int slotLimit = checked.slotLimit();
                     final boolean[] seen = new boolean[slotLimit];
                     final int[] foundPositions = new int[slotLimit];
                     for (int pos = 0; pos < count; pos++) {
                         final int slot = checked.findSlot(adapter.getItemId(pos));
+                        if (!mBindings.isAdapterSwapCurrent(swap)) return;
                         if (slot == NONE) continue;
                         if (seen[slot]) throw new IllegalArgumentException(UNIQUE_IDS_REQUIRED);
                         seen[slot] = true;

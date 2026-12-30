@@ -644,8 +644,7 @@ final class PreparedJobPool {
             final AdapterBindingStrategy strategy,
             final int position,
             final boolean includeWorker) {
-        if (strategy.mAdapter == null || position < 0 || position >= strategy.count()) return 0L;
-        final int type = strategy.itemViewType(position);
+        final int type = mCache.checkedViewType(strategy, position);
         if (type == Adapter.IGNORE_ITEM_VIEW_TYPE || type < 0 || type >= mScrap.typeCount()) {
             return 0L;
         }
