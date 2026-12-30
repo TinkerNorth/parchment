@@ -109,6 +109,29 @@ public final class EngineSpiAllocationAndContractTest {
     }
 
     @Test
+    public void sparseIndexSplitsAllocateOnlyTheRetainedNodesAndColumns() {
+        final int entries = 4096;
+        final ExtentSumEngine.SparseDeltaIndex index = new ExtentSumEngine.SparseDeltaIndex();
+        final Runnable fill =
+                () -> {
+                    index.clear();
+                    for (int i = 0; i < entries; i++) {
+                        if (!index.addDelta(i, i + 1L)) throw new AssertionError(i);
+                    }
+                };
+        fill.run();
+        final long bytes = fewestAllocatedBytes(MEASUREMENT_TRIALS, fill);
+        assertTrue(index.checkInvariants());
+        assertEquals(entries, index.entryCount());
+        assertEquals((long) entries * (entries + 1) / 2, index.prefixSum(entries));
+        // Allow per-VM header and alignment differences, but not two extra columns per split.
+        final long retained = index.estimatedBytes();
+        assertTrue(
+                "Allocated " + bytes + " bytes for " + retained + " retained",
+                bytes <= retained + retained / 4);
+    }
+
+    @Test
     public void escapeAnalysisDisabledCanary() {
         long acc = 0L;
         for (int i = 0; i < CANARY_WARMUP; i++) {

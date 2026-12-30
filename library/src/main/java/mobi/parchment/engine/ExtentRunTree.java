@@ -162,12 +162,7 @@ final class ExtentRunTree {
         final ExtentRunNodes.RunNode overflow =
                 ExtentRunNodes.appendToRightEdge(mRoot, length, step, runSum);
         if (overflow != null) {
-            final ExtentRunNodes.RunInternal newRoot = new ExtentRunNodes.RunInternal();
-            newRoot.mChildren[0] = mRoot;
-            newRoot.mChildren[1] = overflow;
-            newRoot.mSize = 2;
-            newRoot.refresh();
-            mRoot = newRoot;
+            mRoot = ExtentRunNodes.parentOf(mRoot, overflow);
             mHeight++;
         }
         return true;

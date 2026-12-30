@@ -123,12 +123,7 @@ final class ExtentSparseDeltaTree {
         }
         final DeltaNode overflow = insertOrUpdateDelta(mRoot, position, delta);
         if (overflow != null) {
-            final DeltaInternal newRoot = new DeltaInternal();
-            newRoot.mChildren[0] = mRoot;
-            newRoot.mChildren[1] = overflow;
-            newRoot.mSize = 2;
-            newRoot.refresh();
-            mRoot = newRoot;
+            mRoot = parentOf(mRoot, overflow);
             mHeight++;
         }
         return true;
@@ -340,40 +335,27 @@ final class ExtentSparseDeltaTree {
                 leaf.refresh();
                 return null;
             }
-            final int insertIndex = ~found;
-            if (leaf.mSize < MAX_ENTRIES) {
-                final int shift = leaf.mSize - insertIndex;
-                if (shift > 0) {
-                    System.arraycopy(
-                            leaf.mPositions, insertIndex, leaf.mPositions, insertIndex + 1, shift);
-                    System.arraycopy(
-                            leaf.mDeltas, insertIndex, leaf.mDeltas, insertIndex + 1, shift);
-                }
-                leaf.mPositions[insertIndex] = position;
-                leaf.mDeltas[insertIndex] = delta;
-                leaf.mSize++;
-                leaf.refresh();
-                return null;
-            }
-            final int[] combinedKeys = new int[MAX_ENTRIES + 1];
-            final long[] combinedDeltas = new long[MAX_ENTRIES + 1];
-            System.arraycopy(leaf.mPositions, 0, combinedKeys, 0, insertIndex);
-            System.arraycopy(leaf.mDeltas, 0, combinedDeltas, 0, insertIndex);
-            combinedKeys[insertIndex] = position;
-            combinedDeltas[insertIndex] = delta;
-            final int tail = MAX_ENTRIES - insertIndex;
-            System.arraycopy(leaf.mPositions, insertIndex, combinedKeys, insertIndex + 1, tail);
-            System.arraycopy(leaf.mDeltas, insertIndex, combinedDeltas, insertIndex + 1, tail);
-            final int rightSize = combinedKeys.length - EVEN_LEFT_SPLIT;
-            System.arraycopy(combinedKeys, 0, leaf.mPositions, 0, EVEN_LEFT_SPLIT);
-            System.arraycopy(combinedDeltas, 0, leaf.mDeltas, 0, EVEN_LEFT_SPLIT);
-            leaf.mSize = EVEN_LEFT_SPLIT;
+            final int index = ~found;
+            final DeltaLeaf right = leaf.mSize == MAX_ENTRIES ? new DeltaLeaf() : null;
+            final int split = right == null ? leaf.mSize + 1 : EVEN_LEFT_SPLIT;
+            ExtentNodeArrays.openSlot(
+                    leaf.mPositions,
+                    right == null ? null : right.mPositions,
+                    leaf.mSize,
+                    split,
+                    index);
+            ExtentNodeArrays.openSlot(
+                    leaf.mDeltas, right == null ? null : right.mDeltas, leaf.mSize, split, index);
+            final DeltaLeaf target = index < split ? leaf : right;
+            final int slot = index < split ? index : index - split;
+            target.mPositions[slot] = position;
+            target.mDeltas[slot] = delta;
+            leaf.mSize = split;
             leaf.refresh();
-            final DeltaLeaf right = new DeltaLeaf();
-            System.arraycopy(combinedKeys, EVEN_LEFT_SPLIT, right.mPositions, 0, rightSize);
-            System.arraycopy(combinedDeltas, EVEN_LEFT_SPLIT, right.mDeltas, 0, rightSize);
-            right.mSize = rightSize;
-            right.refresh();
+            if (right != null) {
+                right.mSize = MAX_ENTRIES + 1 - split;
+                right.refresh();
+            }
             return right;
         }
         final DeltaInternal internal = (DeltaInternal) node;
@@ -387,34 +369,24 @@ final class ExtentSparseDeltaTree {
             internal.refresh();
             return null;
         }
-        return insertDeltaChildInInternal(internal, childIndex + 1, overflow);
+        return insertChild(internal, childIndex + 1, overflow, EVEN_LEFT_SPLIT);
     }
 
-    private static DeltaInternal insertDeltaChildInInternal(
-            final DeltaInternal node, final int index, final DeltaNode newChild) {
-        if (node.mSize < MAX_ENTRIES) {
-            final int shift = node.mSize - index;
-            if (shift > 0) {
-                System.arraycopy(node.mChildren, index, node.mChildren, index + 1, shift);
-            }
-            node.mChildren[index] = newChild;
-            node.mSize++;
-            node.refresh();
-            return null;
+    private static DeltaInternal insertChild(
+            final DeltaInternal node, final int index, final DeltaNode child, final int leftCount) {
+        final DeltaInternal right = node.mSize == MAX_ENTRIES ? new DeltaInternal() : null;
+        final int split = right == null ? node.mSize + 1 : leftCount;
+        ExtentNodeArrays.openSlot(
+                node.mChildren, right == null ? null : right.mChildren, node.mSize, split, index);
+        if (index < split) node.mChildren[index] = child;
+        else right.mChildren[index - split] = child;
+        if (right != null) {
+            Arrays.fill(node.mChildren, split, MAX_ENTRIES, null);
+            right.mSize = MAX_ENTRIES + 1 - split;
+            right.refresh();
         }
-        final DeltaNode[] combined = new DeltaNode[MAX_ENTRIES + 1];
-        System.arraycopy(node.mChildren, 0, combined, 0, index);
-        combined[index] = newChild;
-        System.arraycopy(node.mChildren, index, combined, index + 1, MAX_ENTRIES - index);
-        final int rightSize = combined.length - EVEN_LEFT_SPLIT;
-        System.arraycopy(combined, 0, node.mChildren, 0, EVEN_LEFT_SPLIT);
-        Arrays.fill(node.mChildren, EVEN_LEFT_SPLIT, MAX_ENTRIES, null);
-        node.mSize = EVEN_LEFT_SPLIT;
+        node.mSize = split;
         node.refresh();
-        final DeltaInternal right = new DeltaInternal();
-        System.arraycopy(combined, EVEN_LEFT_SPLIT, right.mChildren, 0, rightSize);
-        right.mSize = rightSize;
-        right.refresh();
         return right;
     }
 
@@ -489,192 +461,86 @@ final class ExtentSparseDeltaTree {
             return left;
         }
         if (left.mHeight == right.mHeight) {
-            if (left.mRoot.mSize + right.mRoot.mSize <= MAX_ENTRIES) {
-                mergeDeltaNodes(left.mRoot, right.mRoot);
-                return new DeltaSubtree(left.mRoot, left.mHeight);
+            final int total = left.mRoot.mSize + right.mRoot.mSize;
+            if (total <= MAX_ENTRIES) {
+                repartition(left.mRoot, right.mRoot, total);
+                return left;
             }
             if (left.mRoot.mSize < MIN_ENTRIES || right.mRoot.mSize < MIN_ENTRIES) {
-                redistributeDeltaNodes(left.mRoot, right.mRoot);
+                repartition(left.mRoot, right.mRoot, total / 2);
             }
-            final DeltaInternal newRoot = new DeltaInternal();
-            newRoot.mChildren[0] = left.mRoot;
-            newRoot.mChildren[1] = right.mRoot;
-            newRoot.mSize = 2;
-            newRoot.refresh();
-            return new DeltaSubtree(newRoot, left.mHeight + 1);
+            return new DeltaSubtree(parentOf(left.mRoot, right.mRoot), left.mHeight + 1);
         }
-        if (left.mHeight > right.mHeight) {
-            final DeltaNode overflow =
-                    joinRightDelta(left.mRoot, left.mHeight, right.mRoot, right.mHeight);
-            if (overflow != null) {
-                final DeltaInternal newRoot = new DeltaInternal();
-                newRoot.mChildren[0] = left.mRoot;
-                newRoot.mChildren[1] = overflow;
-                newRoot.mSize = 2;
-                newRoot.refresh();
-                return new DeltaSubtree(newRoot, left.mHeight + 1);
-            }
-            return left;
-        }
+        final boolean prepend = left.mHeight < right.mHeight;
+        final DeltaSubtree tall = prepend ? right : left;
+        final DeltaSubtree small = prepend ? left : right;
         final DeltaNode overflow =
-                joinLeftDelta(right.mRoot, right.mHeight, left.mRoot, left.mHeight);
-        if (overflow != null) {
-            final DeltaInternal newRoot = new DeltaInternal();
-            newRoot.mChildren[0] = right.mRoot;
-            newRoot.mChildren[1] = overflow;
-            newRoot.mSize = 2;
-            newRoot.refresh();
-            return new DeltaSubtree(newRoot, right.mHeight + 1);
-        }
-        return right;
+                joinEdge(tall.mRoot, tall.mHeight - small.mHeight, small.mRoot, prepend);
+        return overflow == null
+                ? tall
+                : new DeltaSubtree(parentOf(tall.mRoot, overflow), tall.mHeight + 1);
     }
 
-    private static DeltaNode joinRightDelta(
-            final DeltaNode node, final int height, final DeltaNode right, final int rightHeight) {
+    private static DeltaInternal parentOf(final DeltaNode left, final DeltaNode right) {
+        final DeltaInternal parent = new DeltaInternal();
+        parent.mChildren[0] = left;
+        parent.mChildren[1] = right;
+        parent.mSize = 2;
+        parent.refresh();
+        return parent;
+    }
+
+    private static DeltaNode joinEdge(
+            final DeltaNode node,
+            final int levels,
+            final DeltaNode sibling,
+            final boolean prepend) {
         applyPendingShift(node);
-        final DeltaInternal internal = (DeltaInternal) node;
-        final int lastIndex = internal.mSize - 1;
-        if (height == rightHeight + 1) {
-            final DeltaNode last = internal.mChildren[lastIndex];
-            if (right.mSize >= MIN_ENTRIES) {
-                return insertDeltaChildInInternal(internal, internal.mSize, right);
-            }
-            if (last.mSize + right.mSize <= MAX_ENTRIES) {
-                mergeDeltaNodes(last, right);
-                internal.refresh();
-                return null;
-            }
-            redistributeDeltaNodes(last, right);
-            return insertDeltaChildInInternal(internal, internal.mSize, right);
-        }
-        final DeltaNode overflow =
-                joinRightDelta(internal.mChildren[lastIndex], height - 1, right, rightHeight);
-        if (overflow == null) {
-            internal.refresh();
+        final DeltaInternal parent = (DeltaInternal) node;
+        final int index = prepend ? 0 : parent.mSize - 1;
+        final DeltaNode edge = parent.mChildren[index];
+        if (levels > 1) {
+            final DeltaNode overflow = joinEdge(edge, levels - 1, sibling, prepend);
+            if (overflow != null) return insertChild(parent, index + 1, overflow, EVEN_LEFT_SPLIT);
+            parent.refresh();
             return null;
         }
-        return insertDeltaChildInInternal(internal, internal.mSize, overflow);
-    }
-
-    private static DeltaNode joinLeftDelta(
-            final DeltaNode node, final int height, final DeltaNode left, final int leftHeight) {
-        applyPendingShift(node);
-        final DeltaInternal internal = (DeltaInternal) node;
-        if (height == leftHeight + 1) {
-            final DeltaNode first = internal.mChildren[0];
-            if (left.mSize >= MIN_ENTRIES) {
-                return insertDeltaChildInInternal(internal, 0, left);
-            }
-            if (left.mSize + first.mSize <= MAX_ENTRIES) {
-                prependDeltaNodes(left, first);
-                internal.refresh();
+        if (sibling.mSize < MIN_ENTRIES) {
+            final int total = edge.mSize + sibling.mSize;
+            final DeltaNode left = prepend ? sibling : edge;
+            final DeltaNode right = prepend ? edge : sibling;
+            if (total <= MAX_ENTRIES) {
+                repartition(left, right, prepend ? 0 : total);
+                parent.refresh();
                 return null;
             }
-            redistributeDeltaNodes(left, first);
-            return insertDeltaChildInInternal(internal, 0, left);
+            repartition(left, right, total / 2);
         }
-        final DeltaNode overflow =
-                joinLeftDelta(internal.mChildren[0], height - 1, left, leftHeight);
-        if (overflow == null) {
-            internal.refresh();
-            return null;
-        }
-        return insertDeltaChildInInternal(internal, 1, overflow);
+        return insertChild(parent, prepend ? 0 : parent.mSize, sibling, EVEN_LEFT_SPLIT);
     }
 
-    private static void mergeDeltaNodes(final DeltaNode target, final DeltaNode source) {
-        applyPendingShift(target);
-        applyPendingShift(source);
-        if (target.isLeaf()) {
-            final DeltaLeaf dst = (DeltaLeaf) target;
-            final DeltaLeaf src = (DeltaLeaf) source;
-            System.arraycopy(src.mPositions, 0, dst.mPositions, dst.mSize, src.mSize);
-            System.arraycopy(src.mDeltas, 0, dst.mDeltas, dst.mSize, src.mSize);
-            dst.mSize += src.mSize;
-            dst.refresh();
-            return;
-        }
-        final DeltaInternal dst = (DeltaInternal) target;
-        final DeltaInternal src = (DeltaInternal) source;
-        System.arraycopy(src.mChildren, 0, dst.mChildren, dst.mSize, src.mSize);
-        dst.mSize += src.mSize;
-        dst.refresh();
-    }
-
-    private static void prependDeltaNodes(final DeltaNode left, final DeltaNode target) {
-        applyPendingShift(left);
-        applyPendingShift(target);
-        if (target.isLeaf()) {
-            final DeltaLeaf src = (DeltaLeaf) left;
-            final DeltaLeaf dst = (DeltaLeaf) target;
-            System.arraycopy(dst.mPositions, 0, dst.mPositions, src.mSize, dst.mSize);
-            System.arraycopy(dst.mDeltas, 0, dst.mDeltas, src.mSize, dst.mSize);
-            System.arraycopy(src.mPositions, 0, dst.mPositions, 0, src.mSize);
-            System.arraycopy(src.mDeltas, 0, dst.mDeltas, 0, src.mSize);
-            dst.mSize += src.mSize;
-            dst.refresh();
-            return;
-        }
-        final DeltaInternal src = (DeltaInternal) left;
-        final DeltaInternal dst = (DeltaInternal) target;
-        System.arraycopy(dst.mChildren, 0, dst.mChildren, src.mSize, dst.mSize);
-        System.arraycopy(src.mChildren, 0, dst.mChildren, 0, src.mSize);
-        dst.mSize += src.mSize;
-        dst.refresh();
-    }
-
-    private static void redistributeDeltaNodes(final DeltaNode left, final DeltaNode right) {
+    private static void repartition(final DeltaNode left, final DeltaNode right, final int split) {
         applyPendingShift(left);
         applyPendingShift(right);
-        final int total = left.mSize + right.mSize;
-        final int targetLeft = total / 2;
-        final int targetRight = total - targetLeft;
+        final int leftSize = left.mSize;
+        final int rightSize = right.mSize;
+        final int remaining = leftSize + rightSize - split;
         if (left.isLeaf()) {
-            final DeltaLeaf leftLeaf = (DeltaLeaf) left;
-            final DeltaLeaf rightLeaf = (DeltaLeaf) right;
-            if (leftLeaf.mSize < targetLeft) {
-                final int move = targetLeft - leftLeaf.mSize;
-                System.arraycopy(
-                        rightLeaf.mPositions, 0, leftLeaf.mPositions, leftLeaf.mSize, move);
-                System.arraycopy(rightLeaf.mDeltas, 0, leftLeaf.mDeltas, leftLeaf.mSize, move);
-                System.arraycopy(rightLeaf.mPositions, move, rightLeaf.mPositions, 0, targetRight);
-                System.arraycopy(rightLeaf.mDeltas, move, rightLeaf.mDeltas, 0, targetRight);
-            } else {
-                final int move = leftLeaf.mSize - targetLeft;
-                System.arraycopy(
-                        rightLeaf.mPositions, 0, rightLeaf.mPositions, move, rightLeaf.mSize);
-                System.arraycopy(rightLeaf.mDeltas, 0, rightLeaf.mDeltas, move, rightLeaf.mSize);
-                System.arraycopy(leftLeaf.mPositions, targetLeft, rightLeaf.mPositions, 0, move);
-                System.arraycopy(leftLeaf.mDeltas, targetLeft, rightLeaf.mDeltas, 0, move);
-            }
-            leftLeaf.mSize = targetLeft;
-            rightLeaf.mSize = targetRight;
-            leftLeaf.refresh();
-            rightLeaf.refresh();
-            return;
-        }
-        final DeltaInternal leftInternal = (DeltaInternal) left;
-        final DeltaInternal rightInternal = (DeltaInternal) right;
-        if (leftInternal.mSize < targetLeft) {
-            final int move = targetLeft - leftInternal.mSize;
-            final int oldRight = rightInternal.mSize;
-            System.arraycopy(
-                    rightInternal.mChildren, 0, leftInternal.mChildren, leftInternal.mSize, move);
-            System.arraycopy(
-                    rightInternal.mChildren, move, rightInternal.mChildren, 0, targetRight);
-            Arrays.fill(rightInternal.mChildren, targetRight, oldRight, null);
+            final DeltaLeaf a = (DeltaLeaf) left;
+            final DeltaLeaf b = (DeltaLeaf) right;
+            ExtentNodeArrays.partition(a.mPositions, leftSize, b.mPositions, rightSize, split);
+            ExtentNodeArrays.partition(a.mDeltas, leftSize, b.mDeltas, rightSize, split);
         } else {
-            final int move = leftInternal.mSize - targetLeft;
-            final int oldLeft = leftInternal.mSize;
-            System.arraycopy(
-                    rightInternal.mChildren, 0, rightInternal.mChildren, move, rightInternal.mSize);
-            System.arraycopy(leftInternal.mChildren, targetLeft, rightInternal.mChildren, 0, move);
-            Arrays.fill(leftInternal.mChildren, targetLeft, oldLeft, null);
+            final DeltaInternal a = (DeltaInternal) left;
+            final DeltaInternal b = (DeltaInternal) right;
+            ExtentNodeArrays.partition(a.mChildren, leftSize, b.mChildren, rightSize, split);
+            if (split < leftSize) Arrays.fill(a.mChildren, split, leftSize, null);
+            if (remaining < rightSize) Arrays.fill(b.mChildren, remaining, rightSize, null);
         }
-        leftInternal.mSize = targetLeft;
-        rightInternal.mSize = targetRight;
-        leftInternal.refresh();
-        rightInternal.refresh();
+        left.mSize = split;
+        right.mSize = remaining;
+        if (split > 0) left.refresh();
+        if (remaining > 0) right.refresh();
     }
 
     private static int findChildForKey(final DeltaInternal internal, final int key) {
@@ -724,6 +590,8 @@ final class ExtentSparseDeltaTree {
 
         abstract boolean isLeaf();
 
+        abstract void refresh();
+
         abstract long estimatedBytes();
     }
 
@@ -745,6 +613,7 @@ final class ExtentSparseDeltaTree {
                     + (ARRAY_HEADER_BYTES + (long) mDeltas.length * LONG_BYTES);
         }
 
+        @Override
         void refresh() {
             long sum = 0L;
             long posSum = 0L;
@@ -791,6 +660,7 @@ final class ExtentSparseDeltaTree {
             return bytes;
         }
 
+        @Override
         void refresh() {
             int entries = 0;
             long sum = 0L;
