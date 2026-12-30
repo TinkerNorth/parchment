@@ -292,18 +292,6 @@ final class NestedDrag {
         return FLING_LOCAL;
     }
 
-    boolean offerFling(final float velocityX, final float velocityY) {
-        final boolean vertical = isVertical();
-        final float x = vertical ? 0 : -velocityX;
-        final float y = vertical ? -velocityY : 0;
-        if (mView.dispatchNestedPreFling(x, y)) return true;
-        final float velocity = vertical ? y : x;
-        final int direction = Float.compare(velocity, 0);
-        final boolean childCanFling = mView.canScrollInDirection(direction);
-        mView.dispatchNestedFling(x, y, childCanFling);
-        return !childCanFling;
-    }
-
     static int clampConsumption(final int offered, final int taken) {
         return offered > 0
                 ? Math.max(0, Math.min(offered, taken))

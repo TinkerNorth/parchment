@@ -471,8 +471,8 @@ public final class SectionScrubber extends SeekBar {
     }
 
     private static final class Drag {
-        private final SectionScrubIndex mSections;
-        private boolean mRequested;
+        final SectionScrubIndex mSections;
+        boolean mRequested;
 
         Drag(final SectionScrubIndex sections) {
             mSections = sections;

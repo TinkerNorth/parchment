@@ -136,9 +136,9 @@ public final class ViewportObservers implements Runnable {
     }
 
     private static final class Entry {
-        private final OnViewportChangedListener mObserver;
-        private boolean mActive = true;
-        private ViewportState mLast;
+        final OnViewportChangedListener mObserver;
+        boolean mActive = true;
+        ViewportState mLast;
 
         Entry(final OnViewportChangedListener observer) {
             mObserver = observer;

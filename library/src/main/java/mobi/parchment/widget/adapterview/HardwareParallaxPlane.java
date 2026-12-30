@@ -24,7 +24,8 @@ import java.util.Objects;
  * {@link Api34HardwareParallaxBackend}.
  */
 final class HardwareParallaxPlane
-        implements HardwareBufferSession.SessionHost<HardwareParallaxPlane.BufferSlotBackend> {
+        implements HardwareBufferSession.SessionHost<HardwareParallaxPlane.BufferSlotBackend>,
+                ViewTreeObserver.OnPreDrawListener {
 
     static final int MAX_ACTIVE_PLANES = HardwareBufferSession.MAX_ACTIVE_PLANES;
     static final int MAX_PLANE_DIMENSION_PX = HardwareBufferSession.MAX_PLANE_DIMENSION_PX;
@@ -121,7 +122,6 @@ final class HardwareParallaxPlane
 
     private final ParallaxStage mStage;
     private final Backend mBackend;
-    private final ViewTreeObserver.OnPreDrawListener mPreDrawListener;
     private final HardwarePlaneEligibility mEligibility = new HardwarePlaneEligibility();
     private final HardwareSceneMatcher mMatcher = new HardwareSceneMatcher();
     private final HardwareBufferSession<BufferSlotBackend, HardwareSceneMatcher.CapturedScene>
@@ -147,7 +147,6 @@ final class HardwareParallaxPlane
     HardwareParallaxPlane(final ParallaxStage stage, final Backend backend) {
         mStage = Objects.requireNonNull(stage, "stage");
         mBackend = Objects.requireNonNull(backend, "backend");
-        mPreDrawListener = new PreDrawCallback(this);
         mSession = new HardwareBufferSession<>(this);
     }
 
@@ -311,7 +310,7 @@ final class HardwareParallaxPlane
         }
         final ViewTreeObserver observer = mStage.getViewTreeObserver();
         if (observer != null && observer.isAlive()) {
-            observer.addOnPreDrawListener(mPreDrawListener);
+            observer.addOnPreDrawListener(this);
             mObservedTree = observer;
             mPreDrawRegistered = true;
         }
@@ -325,16 +324,17 @@ final class HardwareParallaxPlane
         mObservedTree = null;
         mPreDrawRegistered = false;
         if (observer != null && observer.isAlive()) {
-            observer.removeOnPreDrawListener(mPreDrawListener);
+            observer.removeOnPreDrawListener(this);
         } else {
             final ViewTreeObserver current = mStage.getViewTreeObserver();
             if (current != null && current.isAlive()) {
-                current.removeOnPreDrawListener(mPreDrawListener);
+                current.removeOnPreDrawListener(this);
             }
         }
     }
 
-    private boolean onPreDraw() {
+    @Override
+    public boolean onPreDraw() {
         mStage.setInHardwarePreDraw(true);
         try {
             evaluateFrame();
@@ -736,19 +736,6 @@ final class HardwareParallaxPlane
             if (mOwner != null) {
                 mOwner.onSurfaceDestroyed();
             }
-        }
-    }
-
-    private static final class PreDrawCallback implements ViewTreeObserver.OnPreDrawListener {
-        private final HardwareParallaxPlane mPlane;
-
-        PreDrawCallback(final HardwareParallaxPlane plane) {
-            mPlane = plane;
-        }
-
-        @Override
-        public boolean onPreDraw() {
-            return mPlane.onPreDraw();
         }
     }
 

@@ -108,10 +108,6 @@ final class MaskedCarouselLayout extends LayoutManager<View>
         mHost.invalidate();
     }
 
-    int hardwareShaderModeForTest() {
-        return mHardwareShaderMode;
-    }
-
     boolean isAgslUnavailable() {
         return mAgslUnavailable;
     }

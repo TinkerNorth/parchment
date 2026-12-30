@@ -11,6 +11,8 @@ import mobi.parchment.widget.adapterview.Attributes;
 
 /** Parsed XML attributes for {@link GridView}. */
 public class GridAttributes extends Attributes {
+    private static final int DEFAULT_NUMBER_OF_VIEWS_PER_CELL = 1;
+    private static final int DEFAULT_GRAVITY = Gravity.TOP;
 
     private final int mNumberOfViewsPerCell;
     private final GridLaneSizing mLaneSizing;
@@ -19,18 +21,13 @@ public class GridAttributes extends Attributes {
     private boolean mIsTop;
     private boolean mIsBottom;
 
-    private static class DefaultValues {
-        private static final int NUMBER_OF_VIEWS_PER_CELL = 1;
-        private static final int GRAVITY = Gravity.TOP;
-    }
-
     /**
      * Parses grid attributes from XML.
      *
      * @param context view context
      * @param attributeSet XML attribute set, or {@code null}
      */
-    public GridAttributes(Context context, AttributeSet attributeSet) {
+    public GridAttributes(final Context context, final AttributeSet attributeSet) {
         super(context, attributeSet);
         if (attributeSet != null) {
             final TypedArray typedArray =
@@ -40,23 +37,21 @@ public class GridAttributes extends Attributes {
                 final int numberOfColumns =
                         typedArray.getInteger(
                                 R.styleable.GridView_parchment_numberOfViewsPerCell,
-                                DefaultValues.NUMBER_OF_VIEWS_PER_CELL);
-                mNumberOfViewsPerCell =
-                        Math.max(numberOfColumns, DefaultValues.NUMBER_OF_VIEWS_PER_CELL);
+                                DEFAULT_NUMBER_OF_VIEWS_PER_CELL);
+                mNumberOfViewsPerCell = Math.max(numberOfColumns, DEFAULT_NUMBER_OF_VIEWS_PER_CELL);
 
                 mLaneSizing = readLaneSizing(typedArray);
 
                 final int gravity =
-                        typedArray.getInt(
-                                R.styleable.GridView_parchment_gravity, DefaultValues.GRAVITY);
+                        typedArray.getInt(R.styleable.GridView_parchment_gravity, DEFAULT_GRAVITY);
                 setGravityValues(gravity);
 
             } finally {
                 typedArray.recycle();
             }
         } else {
-            setGravityValues(DefaultValues.GRAVITY);
-            mNumberOfViewsPerCell = DefaultValues.NUMBER_OF_VIEWS_PER_CELL;
+            setGravityValues(DEFAULT_GRAVITY);
+            mNumberOfViewsPerCell = DEFAULT_NUMBER_OF_VIEWS_PER_CELL;
             mLaneSizing = GridLaneSizing.fixed(mNumberOfViewsPerCell);
         }
     }
@@ -72,7 +67,7 @@ public class GridAttributes extends Attributes {
         return mLaneSizing;
     }
 
-    private void setGravityValues(int gravity) {
+    private void setGravityValues(final int gravity) {
         mIsLeft = (gravity & Gravity.LEFT) != 0x0;
         mIsRight = (gravity & Gravity.RIGHT) != 0x0 && !mIsLeft;
         mIsTop = (gravity & Gravity.TOP) != 0x0;

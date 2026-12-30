@@ -187,11 +187,11 @@ public final class WorkingRangeSpec {
          */
         public Builder(@NonNull final WorkingRangeSpec source) {
             Objects.requireNonNull(source, "source");
-            mPreloadLeadingScreens = source.mPreloadLeadingScreens;
-            mDisplayLeadingScreens = source.mDisplayLeadingScreens;
-            mTrailingScreens = source.mTrailingScreens;
-            mDisplayListWarmupEnabled = source.mDisplayListWarmupEnabled;
-            mMaxConcurrentPreparations = source.mMaxConcurrentPreparations;
+            mPreloadLeadingScreens = source.getPreloadLeadingScreens();
+            mDisplayLeadingScreens = source.getDisplayLeadingScreens();
+            mTrailingScreens = source.getTrailingScreens();
+            mDisplayListWarmupEnabled = source.isDisplayListWarmupEnabled();
+            mMaxConcurrentPreparations = source.getMaxConcurrentPreparations();
         }
 
         /**

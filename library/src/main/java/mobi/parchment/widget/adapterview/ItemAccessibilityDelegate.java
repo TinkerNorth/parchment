@@ -42,7 +42,7 @@ final class ItemAccessibilityDelegate extends View.AccessibilityDelegate {
     }
 
     private static final class LegacyDelegate {
-        private static final Field FIELD = field();
+        static final Field FIELD = field();
 
         private static Field field() {
             // The framework provides a getter from API 29. Earlier releases store the delegate

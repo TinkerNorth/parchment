@@ -93,8 +93,8 @@ public final class SharedRowPool implements AutoCloseable {
     }
 
     private static final class Donor {
-        private final Context mContext;
-        private final View mView;
+        final Context mContext;
+        final View mView;
 
         Donor(final Context context, final View view) {
             mContext = context;

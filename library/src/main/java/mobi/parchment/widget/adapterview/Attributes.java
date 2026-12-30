@@ -11,22 +11,19 @@ import mobi.parchment.R;
 
 /** Parsed shared XML attributes for Parchment collection views. */
 public class Attributes {
-
-    private static class DefaultValues {
-        private static final int CELL_SPACING = 0;
-        private static final int VIEW_PAGER_INTERVAL = 0;
-        private static final Orientation ORIENTATION = Orientation.vertical;
-        private static final boolean IS_CIRCULAR_SCROLL = false;
-        private static final boolean SNAP_TO_POSITION = false;
-        private static final boolean IS_VIEW_PAGER = false;
-        private static final boolean SELECT_ON_SNAP = false;
-        private static final SnapPosition SNAP_POSITION = SnapPosition.center;
-        private static final boolean SELECT_WHILE_SCROLLING = false;
-        private static final boolean SCROLL_WITHIN_CONTENT = false;
-        private static final Drawable DIVIDER = null;
-        private static final int DIVIDER_SIZE = CellDivider.INTRINSIC_SIZE;
-        private static final int NO_DIVIDER_SIZE = 0;
-    }
+    private static final int DEFAULT_CELL_SPACING = 0;
+    private static final int DEFAULT_VIEW_PAGER_INTERVAL = 0;
+    private static final Orientation DEFAULT_ORIENTATION = Orientation.vertical;
+    private static final boolean DEFAULT_IS_CIRCULAR_SCROLL = false;
+    private static final boolean DEFAULT_SNAP_TO_POSITION = false;
+    private static final boolean DEFAULT_IS_VIEW_PAGER = false;
+    private static final boolean DEFAULT_SELECT_ON_SNAP = false;
+    private static final SnapPosition DEFAULT_SNAP_POSITION = SnapPosition.center;
+    private static final boolean DEFAULT_SELECT_WHILE_SCROLLING = false;
+    private static final boolean DEFAULT_SCROLL_WITHIN_CONTENT = false;
+    private static final Drawable DEFAULT_DIVIDER = null;
+    private static final int DEFAULT_DIVIDER_SIZE = CellDivider.INTRINSIC_SIZE;
+    private static final int NO_DIVIDER_SIZE = 0;
 
     private Orientation mOrientation;
     private boolean mIsCircularScroll;
@@ -53,7 +50,7 @@ public class Attributes {
         initialize(context, attributeSet);
     }
 
-    private void initialize(Context context, AttributeSet attributeSet) {
+    private void initialize(final Context context, final AttributeSet attributeSet) {
         if (attributeSet != null) {
             final TypedArray typedArray =
                     context.getTheme()
@@ -66,73 +63,71 @@ public class Attributes {
                                 SnapPosition.onScreen.ordinal());
                 final SnapPosition[] snapPositionValues = SnapPosition.values();
                 if (snapPositionValues.length > snapPositionOrdinal && snapPositionOrdinal >= 0)
-                    mSnapPosition = SnapPosition.values()[snapPositionOrdinal];
-                else mSnapPosition = DefaultValues.SNAP_POSITION;
+                    mSnapPosition = snapPositionValues[snapPositionOrdinal];
+                else mSnapPosition = DEFAULT_SNAP_POSITION;
 
                 mIsViewPager =
                         typedArray.getBoolean(
-                                R.styleable.ListView_parchment_isViewPager,
-                                DefaultValues.IS_VIEW_PAGER);
+                                R.styleable.ListView_parchment_isViewPager, DEFAULT_IS_VIEW_PAGER);
                 final int viewPagerInterval =
                         typedArray.getInteger(
                                 R.styleable.ListView_parchment_viewPagerInterval,
-                                DefaultValues.VIEW_PAGER_INTERVAL);
-                mViewPagerInterval = Math.max(viewPagerInterval, DefaultValues.VIEW_PAGER_INTERVAL);
+                                DEFAULT_VIEW_PAGER_INTERVAL);
+                mViewPagerInterval = Math.max(viewPagerInterval, DEFAULT_VIEW_PAGER_INTERVAL);
                 mIsCircularScroll =
                         typedArray.getBoolean(
                                 R.styleable.ListView_parchment_isCircularScroll,
-                                DefaultValues.IS_CIRCULAR_SCROLL);
+                                DEFAULT_IS_CIRCULAR_SCROLL);
                 mSnapToPosition =
                         typedArray.getBoolean(
                                 R.styleable.ListView_parchment_snapToPosition,
-                                DefaultValues.SNAP_TO_POSITION);
+                                DEFAULT_SNAP_TO_POSITION);
                 mCellSpacing =
                         typedArray.getDimensionPixelSize(
-                                R.styleable.ListView_parchment_cellSpacing,
-                                DefaultValues.CELL_SPACING);
+                                R.styleable.ListView_parchment_cellSpacing, DEFAULT_CELL_SPACING);
                 mSelectOnSnap =
                         typedArray.getBoolean(
                                 R.styleable.ListView_parchment_selectOnSnap,
-                                DefaultValues.SELECT_ON_SNAP);
+                                DEFAULT_SELECT_ON_SNAP);
                 mSelectWhileScrolling =
                         typedArray.getBoolean(
                                 R.styleable.ListView_parchment_selectWhileScrolling,
-                                DefaultValues.SELECT_WHILE_SCROLLING);
+                                DEFAULT_SELECT_WHILE_SCROLLING);
                 mScrollWithinContent =
                         typedArray.getBoolean(
                                 R.styleable.ListView_parchment_scrollWithinContent,
-                                DefaultValues.SCROLL_WITHIN_CONTENT);
+                                DEFAULT_SCROLL_WITHIN_CONTENT);
                 mDivider = typedArray.getDrawable(R.styleable.ListView_parchment_divider);
                 mDividerSize = getDividerSize(typedArray);
 
                 final int orientationOrdinal =
                         typedArray.getInteger(
                                 R.styleable.ListView_parchment_orientation,
-                                DefaultValues.ORIENTATION.ordinal());
+                                DEFAULT_ORIENTATION.ordinal());
                 final Orientation[] orientationValues = Orientation.values();
                 if (orientationValues.length > orientationOrdinal && orientationOrdinal >= 0) {
-                    mOrientation = Orientation.values()[orientationOrdinal];
+                    mOrientation = orientationValues[orientationOrdinal];
                 } else {
-                    mOrientation = DefaultValues.ORIENTATION;
+                    mOrientation = DEFAULT_ORIENTATION;
                 }
 
             } finally {
                 typedArray.recycle();
             }
         } else {
-            mViewPagerInterval = DefaultValues.VIEW_PAGER_INTERVAL;
-            mIsViewPager = DefaultValues.IS_VIEW_PAGER;
-            mSnapPosition = DefaultValues.SNAP_POSITION;
-            mIsCircularScroll = DefaultValues.IS_CIRCULAR_SCROLL;
-            mSnapToPosition = DefaultValues.SNAP_TO_POSITION;
+            mViewPagerInterval = DEFAULT_VIEW_PAGER_INTERVAL;
+            mIsViewPager = DEFAULT_IS_VIEW_PAGER;
+            mSnapPosition = DEFAULT_SNAP_POSITION;
+            mIsCircularScroll = DEFAULT_IS_CIRCULAR_SCROLL;
+            mSnapToPosition = DEFAULT_SNAP_TO_POSITION;
 
-            mCellSpacing = DefaultValues.CELL_SPACING;
-            mSelectOnSnap = DefaultValues.SELECT_ON_SNAP;
-            mSelectWhileScrolling = DefaultValues.SELECT_WHILE_SCROLLING;
-            mScrollWithinContent = DefaultValues.SCROLL_WITHIN_CONTENT;
-            mOrientation = DefaultValues.ORIENTATION;
-            mDivider = DefaultValues.DIVIDER;
-            mDividerSize = DefaultValues.DIVIDER_SIZE;
+            mCellSpacing = DEFAULT_CELL_SPACING;
+            mSelectOnSnap = DEFAULT_SELECT_ON_SNAP;
+            mSelectWhileScrolling = DEFAULT_SELECT_WHILE_SCROLLING;
+            mScrollWithinContent = DEFAULT_SCROLL_WITHIN_CONTENT;
+            mOrientation = DEFAULT_ORIENTATION;
+            mDivider = DEFAULT_DIVIDER;
+            mDividerSize = DEFAULT_DIVIDER_SIZE;
         }
 
         final boolean isVertical = mOrientation == Orientation.vertical;
@@ -235,14 +230,14 @@ public class Attributes {
         if (isDividerSizeDeclared) {
             return getDeclaredDividerSize(typedArray);
         }
-        return DefaultValues.DIVIDER_SIZE;
+        return DEFAULT_DIVIDER_SIZE;
     }
 
     private static int getDeclaredDividerSize(final TypedArray typedArray) {
         final int dividerSize =
                 typedArray.getDimensionPixelSize(
-                        R.styleable.ListView_parchment_dividerSize, DefaultValues.NO_DIVIDER_SIZE);
-        return Math.max(dividerSize, DefaultValues.NO_DIVIDER_SIZE);
+                        R.styleable.ListView_parchment_dividerSize, NO_DIVIDER_SIZE);
+        return Math.max(dividerSize, NO_DIVIDER_SIZE);
     }
 
     /**

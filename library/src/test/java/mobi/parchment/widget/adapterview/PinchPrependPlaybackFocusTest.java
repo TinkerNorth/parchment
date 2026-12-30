@@ -821,6 +821,25 @@ public final class PinchPrependPlaybackFocusTest {
     }
 
     @Test
+    public void copyingPlaybackSettingsPreservesCustomThresholdsAndFocusPreference() {
+        final PlaybackFocusConfig feed =
+                new PlaybackFocusConfig.Builder()
+                        .minVisibleFraction(0.75f)
+                        .targetFocusFraction(0.25f)
+                        .maxScrollVelocityPxPerSec(800f)
+                        .dwellMillis(300L)
+                        .hysteresisFraction(0.1f)
+                        .preferFocusedItem(false)
+                        .build();
+        final PlaybackFocusConfig.Builder copy = new PlaybackFocusConfig.Builder(feed);
+
+        assertThat(copy.build()).isEqualTo(feed);
+        final PlaybackFocusConfig tv = copy.preferFocusedItem(true).build();
+        assertThat(tv.isPreferFocusedItem()).isTrue();
+        assertThat(feed.isPreferFocusedItem()).isFalse();
+    }
+
+    @Test
     public void activePlaybackFocusSelectsClosestToTargetLineWithHysteresis() {
         final ListView<StableBoxAdapter> list = mountStartListView(200, 300, 20, 100);
         final List<PlaybackEvent> events = new ArrayList<>();

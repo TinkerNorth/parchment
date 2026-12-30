@@ -94,6 +94,28 @@ public final class WorkingRangeTrackerTest {
     }
 
     @Test
+    public void loweringThePreparationLimitKeepsCustomRangesAndWarmup() {
+        final WorkingRangeSpec original =
+                new WorkingRangeSpec.Builder()
+                        .preloadLeadingScreens(3f)
+                        .displayLeadingScreens(1.5f)
+                        .trailingScreens(0.75f)
+                        .displayListWarmupEnabled(true)
+                        .maxConcurrentPreparations(8)
+                        .build();
+        final WorkingRangeSpec.Builder copy = original.toBuilder();
+
+        assertThat(copy.build()).isEqualTo(original);
+        final WorkingRangeSpec limited = copy.maxConcurrentPreparations(2).build();
+        assertThat(limited.getPreloadLeadingScreens()).isEqualTo(3f);
+        assertThat(limited.getDisplayLeadingScreens()).isEqualTo(1.5f);
+        assertThat(limited.getTrailingScreens()).isEqualTo(0.75f);
+        assertThat(limited.isDisplayListWarmupEnabled()).isTrue();
+        assertThat(limited.getMaxConcurrentPreparations()).isEqualTo(2);
+        assertThat(original.getMaxConcurrentPreparations()).isEqualTo(8);
+    }
+
+    @Test
     public void workingRangeSnapshot_immutabilityEmptyMatchesAndContains() {
         assertThat(WorkingRangeSnapshot.EMPTY.isEmpty()).isTrue();
         assertThat(WorkingRangeSnapshot.EMPTY.getVisibleFirst()).isEqualTo(-1);
@@ -231,6 +253,15 @@ public final class WorkingRangeTrackerTest {
         assertThat(reversed.getPreloadLast()).isEqualTo(10);
         assertThat(reversed.getTrailingFirst()).isEqualTo(16);
         assertThat(reversed.getTrailingLast()).isEqualTo(17);
+        assertThat(reversed.contains(0, WorkingRangeTier.PRELOAD)).isTrue();
+        assertThat(reversed.contains(5, WorkingRangeTier.DISPLAY)).isFalse();
+        assertThat(reversed.contains(6, WorkingRangeTier.DISPLAY)).isTrue();
+        assertThat(reversed.contains(10, WorkingRangeTier.PRELOAD)).isTrue();
+        assertThat(reversed.contains(10, WorkingRangeTier.DISPLAY)).isTrue();
+        assertThat(reversed.contains(11, WorkingRangeTier.PRELOAD)).isFalse();
+        assertThat(reversed.contains(15, WorkingRangeTier.TRAILING)).isFalse();
+        assertThat(reversed.contains(16, WorkingRangeTier.TRAILING)).isTrue();
+        assertThat(reversed.contains(18, WorkingRangeTier.TRAILING)).isFalse();
 
         sub.close();
         sub.close(); // Idempotent close.

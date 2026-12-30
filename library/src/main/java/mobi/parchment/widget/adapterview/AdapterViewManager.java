@@ -973,8 +973,4 @@ public class AdapterViewManager {
         final DeferredMeasurementHook hook = mCache.deferredMeasurementHook();
         return hook != null && hook.coalesceLayoutRequest();
     }
-
-    boolean hasDeferredMeasurementHookForTest() {
-        return mCache.deferredMeasurementHook() != null;
-    }
 }

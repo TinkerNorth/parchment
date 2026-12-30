@@ -136,19 +136,10 @@ final class ParallaxProjection {
     }
 
     private static int toEngineSnap(final SnapPosition value) {
-        if (value == null) {
-            return ParallaxProjectionEngine.SNAP_CENTER;
-        }
-        switch (value) {
-            case start:
-                return ParallaxProjectionEngine.SNAP_START;
-            case end:
-                return ParallaxProjectionEngine.SNAP_END;
-            case onScreen:
-                return ParallaxProjectionEngine.SNAP_ON_SCREEN;
-            default:
-                return ParallaxProjectionEngine.SNAP_CENTER;
-        }
+        if (value == SnapPosition.start) return ParallaxProjectionEngine.SNAP_START;
+        if (value == SnapPosition.end) return ParallaxProjectionEngine.SNAP_END;
+        if (value == SnapPosition.onScreen) return ParallaxProjectionEngine.SNAP_ON_SCREEN;
+        return ParallaxProjectionEngine.SNAP_CENTER;
     }
 
     private static SnapPosition fromEngineSnap(final int value) {

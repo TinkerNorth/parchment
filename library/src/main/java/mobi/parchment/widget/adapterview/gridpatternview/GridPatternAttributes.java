@@ -11,12 +11,9 @@ import mobi.parchment.widget.adapterview.Attributes;
 
 /** Parsed XML attributes for {@link GridPatternView}. */
 public class GridPatternAttributes extends Attributes {
+    private static final float DEFAULT_RATIO = 1.0f;
 
     private final float mRatio;
-
-    private static class DefaultValues {
-        private static final float RATIO = 1.0f;
-    }
 
     /**
      * Parses grid-pattern XML attributes.
@@ -24,7 +21,7 @@ public class GridPatternAttributes extends Attributes {
      * @param context view context
      * @param attributeSet XML attribute set, or {@code null}
      */
-    public GridPatternAttributes(Context context, AttributeSet attributeSet) {
+    public GridPatternAttributes(final Context context, final AttributeSet attributeSet) {
         super(context, attributeSet);
         if (attributeSet != null) {
             final TypedArray typedArray =
@@ -34,13 +31,13 @@ public class GridPatternAttributes extends Attributes {
 
                 final float ratio =
                         typedArray.getFloat(
-                                R.styleable.GridPatternView_parchment_ratio, DefaultValues.RATIO);
+                                R.styleable.GridPatternView_parchment_ratio, DEFAULT_RATIO);
                 mRatio = ratio;
             } finally {
                 typedArray.recycle();
             }
         } else {
-            mRatio = DefaultValues.RATIO;
+            mRatio = DEFAULT_RATIO;
         }
     }
 

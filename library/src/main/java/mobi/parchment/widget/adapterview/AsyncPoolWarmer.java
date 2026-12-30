@@ -454,7 +454,7 @@ public final class AsyncPoolWarmer implements AutoCloseable {
             }
         }
 
-        private void runDrainOnMain() {
+        void runDrainOnMain() {
             boolean completedNormally = false;
             try {
                 while (true) {

@@ -94,6 +94,13 @@ public class ListLayoutManagerSnapPaddingTest {
     }
 
     @Test
+    public void firstLayout_nullSnapPosition_centersTheFirstCellInsideThePadding() {
+        setup(null);
+
+        assertThat(view(0).getLeft()).isEqualTo(90);
+    }
+
+    @Test
     public void snapTo_centerSnapWithPadding_targetsTheCellNearestThePaddedCenter() {
         setup(SnapPosition.center);
         scrollBy(-45);

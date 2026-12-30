@@ -162,9 +162,9 @@ final class ItemTransitions extends AnimatorListenerAdapter
     }
 
     private static final class Origin {
-        private final View mRow;
-        private final int mLeft, mTop;
-        private boolean mChanged;
+        final View mRow;
+        final int mLeft, mTop;
+        boolean mChanged;
 
         Origin(final View row) {
             mRow = row;
@@ -174,10 +174,10 @@ final class ItemTransitions extends AnimatorListenerAdapter
     }
 
     private static final class Track {
-        private final View mRow;
+        final View mRow;
         private final int mDx, mDy;
         private final float mX, mY, mAlpha, mStart, mEnd;
-        private final boolean mGhost;
+        final boolean mGhost;
 
         Track(
                 final View row,
