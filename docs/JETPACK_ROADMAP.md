@@ -24,7 +24,7 @@ stay out of published installation instructions until release verification.
 
 The standalone `:starter` app was retired in favor of the runnable
 [Showcase app](../examples/compose/README.md#run-the-showcase)
-([ShowcaseActivity](../examples/compose/showcase/src/main/java/mobi/parchment/showcase/ShowcaseActivity.kt))
+([ShowcaseActivity](../examples/compose/showcase/src/main/java/mobi/parchment/showcase/ShowcaseActivity.java))
 and an isolated non-launcher consumer APK probe (`checks/compose/apk`) inside
 `scripts/verify_compose_consumer.py`. Android CI checks `:parchment-compose`
 inputs via `:parchment-compose:checkComposeInputs`, inspects the Showcase debug

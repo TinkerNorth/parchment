@@ -118,6 +118,27 @@ class VerifyProcessDeathTest(unittest.TestCase):
         """
         self.assertFalse(is_process_cached(other_pkg, "mobi.parchment.showcase", 1001))
 
+    def test_cache_match_rejects_foreground_pid_collisions_and_isolated_processes(self) -> None:
+        for marker in ("11001:mobi.parchment.showcase", "1001:mobi.parchment.showcase:remote",
+                       "1001:mobi.parchment.showcase.test", "9999:mobi.parchment.showcase"):
+            dump = (
+                "  *APP* UID 101 ProcessRecord{a 1001:mobi.parchment.showcase/u0a1} curAdj=0 TOP\n"
+                f"  *APP* UID 102 ProcessRecord{{b {marker}/u0a2}} curAdj=950 client=1001"
+            )
+            self.assertFalse(is_process_cached(dump, "mobi.parchment.showcase", 1001), marker)
+
+    def test_cache_match_rejects_cached_false_and_named_cached_field(self) -> None:
+        record = "ProcessRecord{a 1001:mobi.parchment.showcase/u0a1} cached=false curAdj=0 TOP"
+        self.assertFalse(is_process_cached(record, "mobi.parchment.showcase", 1001))
+
+    def test_android_35_previous_process_and_oom_adjustment(self) -> None:
+        name = "mobi.parchment.showcase"
+        header = "*APP* UID 10251 ProcessRecord{abc 8589:mobi.parchment.showcase/u0a251}\n"
+        for adj, cached in ((700, False), (900, True)):
+            record = header + f"    oom adj: max=1001 curRaw={adj} setRaw={adj} cur={adj} set={adj}"
+            self.assertEqual(cached, is_process_cached(record, name, 8589))
+        self.assertTrue(is_process_cached(header + "    cached=true empty=false", name, 8589))
+
     def test_verify_am_start_ok_and_logcat_crash_checks(self) -> None:
         verify_am_start_ok(
             "Starting: Intent { act=android.intent.action.MAIN }\nStatus: ok\nLaunchState: COLD\n",
@@ -149,6 +170,9 @@ class VerifyProcessDeathTest(unittest.TestCase):
             if tail == ["logcat", "-c"]:
                 return _ok(cmd)
             if tail[:3] == ["shell", "am", "start"]:
+                if "android.settings.SETTINGS" in tail:
+                    return _ok(cmd, stdout="Status: ok\n")
+                self.assertIn("0x10200000", tail)
                 self.assertIn(MAIN_ACTION, tail)
                 self.assertIn(LAUNCHER_CATEGORY, tail)
                 return _ok(cmd, stdout="Status: ok\nLaunchState: COLD\n")
@@ -166,7 +190,10 @@ class VerifyProcessDeathTest(unittest.TestCase):
             if tail == ["shell", "dumpsys", "activity", "processes"]:
                 dumpsys_count += 1
                 if dumpsys_count == 1:
-                    return _ok(cmd, stdout="ProcessRecord{a 1001:mobi.parchment.showcase/u0a1} curAdj=0 TOP")
+                    return _ok(cmd, stdout=(
+                        "*APP* UID 1 ProcessRecord{a 1001:mobi.parchment.showcase/u0a1} cached=false\n"
+                        "mPreviousProcess: ProcessRecord{a 1001:mobi.parchment.showcase/u0a1}"
+                    ))
                 return _ok(cmd, stdout="ProcessRecord{a 1001:mobi.parchment.showcase/u0a1} curAdj=900 cch-act")
             if tail == ["shell", "am", "kill", "mobi.parchment.showcase"]:
                 return _ok(cmd)
@@ -187,6 +214,7 @@ class VerifyProcessDeathTest(unittest.TestCase):
         )
         self.assertEqual((before, after), (1001, 2002))
         self.assertEqual(dumpsys_count, 2)
+        self.assertEqual(sum("android.settings.SETTINGS" in cmd for cmd, _ in calls), 1)
         self.assertTrue(all(t == DEFAULT_TIMEOUT_SECONDS for _, t in calls))
 
     def test_kill_and_relaunch_fails_on_timeout_cached_stall_noop_kill_and_crash(self) -> None:

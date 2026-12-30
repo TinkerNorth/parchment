@@ -95,9 +95,9 @@ renderers or changing the album starts again at **Print 01**.
 
 ## Run the showcase
 
-The standalone [Showcase app](showcase/src/main/java/mobi/parchment/showcase/ShowcaseActivity.kt)
+The standalone [Showcase app](showcase/src/main/java/mobi/parchment/showcase/ShowcaseActivity.java)
 is the Jetpack Compose editorial twin of the pure-Java `:sample` app. It opens
-on a coastal [home screen](showcase/src/main/java/mobi/parchment/showcase/CoastalHomeScreen.kt)
+on a coastal [home screen](showcase/src/main/java/mobi/parchment/showcase/ui/stages/home/CoastalHomeScreen.kt)
 sharing `:sample`’s Nord Coastal palette, artwork prints, and typography, and
 launches seven offline stages (`G1–G6` plus `Custom Studio`) covering shelves,
 pattern/masonry/justified grids, all five Material 3 carousel presets (horizontal,
@@ -136,6 +136,32 @@ module guides across the Jetpack build, see
 and [editorial parity tests](showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseEditorialParityTest.kt)
 on an attached device or emulator with
 `./gradlew -p examples/compose :showcase:connectedDebugAndroidTest`.
+
+### Check navigation and state restoration
+
+The [app shell](showcase/src/main/java/mobi/parchment/showcase/ui/shell/ShowcaseAppShell.kt)
+keeps saveable state by stage. On TV the navigation rail and content share one
+[overlay host](showcase/src/main/java/mobi/parchment/showcase/ui/kit/ShowcaseOverlay.kt).
+The topmost layer owns focus while it is open. A focused card deck can consume
+gamepad B for undo. Otherwise B and Escape dismiss the current layer before
+returning to the home screen.
+
+[Lifecycle tests](showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseProcessDeathAndConfigSoakTest.kt)
+exercise recreation, an edited draft, large text, night mode, and trim callbacks.
+To verify Android process death separately, build the debug APK, then run the
+following from the repository root on a disposable emulator with no existing
+showcase installation. Set `ANDROID_SERIAL` to the emulator you intend to test.
+The check installs the app, chooses View Host, backgrounds the task, verifies
+the old process exits, and checks the restored engine in a new process before
+uninstalling the app.
+
+```sh
+python3 -B scripts/check_showcase_launch.py --verify-process-death
+```
+
+Both APK variants include the font and palette notices in `assets/licenses/`.
+The [APK verifier](../../scripts/check_showcase_apk.py) checks each notice
+against the repository copy.
 
 ## A horizontal shelf
 

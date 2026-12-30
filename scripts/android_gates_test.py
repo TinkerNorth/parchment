@@ -129,7 +129,7 @@ class AndroidGatesTest(unittest.TestCase):
             )
             (scripts / "check_showcase_launch.py").write_text(
                 "import os, sys\nfrom pathlib import Path\n"
-                "assert sys.flags.dont_write_bytecode and len(sys.argv) == 1\n"
+                "assert sys.flags.dont_write_bytecode and sys.argv[1:] == ['--verify-process-death']\n"
                 "assert str(Path(os.environ['ANDROID_HOME']) / 'cmdline-tools/latest/bin') in os.get_exec_path()\n"
                 "with open('python_calls', 'a') as log: print('check_showcase_launch', os.environ['ANDROID_SERIAL'], file=log)\n"
                 f"sys.exit({25 if showcase_failure == 'launch' else 0})\n",

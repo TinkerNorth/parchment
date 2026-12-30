@@ -11,6 +11,7 @@ import shutil  # noqa: F401 - kept for unittest monkeypatching compatibility
 import subprocess  # noqa: F401 - kept for unittest monkeypatching compatibility
 import sys
 from xml.etree import ElementTree
+from zipfile import ZipFile
 
 
 def _bootstrap_parchment_verify():
@@ -77,11 +78,30 @@ FORBIDDEN_PREFIXES = (
 )
 
 
+ROOT = Path(__file__).resolve().parents[1]
+LICENSES = ("Inter-OFL.txt", "RobotoMono-OFL.txt", "Nord-MIT.txt")
+
+
+def verify_licenses(apk):
+    with ZipFile(apk) as archive:
+        entries = archive.namelist()
+        for name in LICENSES:
+            path = f"assets/licenses/{name}"
+            source = ROOT / "sample/src/main" / path
+            if entries.count(path) != 1 or archive.read(path) != source.read_bytes():
+                raise ValueError(f"Showcase requires one unmodified copy of {name}")
+
+
 def verify_manifest(xml, *, release=False):
     manifest = ElementTree.fromstring(xml)
     app = manifest.find("application")
     if manifest.get("package") != PACKAGE or app is None:
         raise ValueError("Expected the Parchment showcase application")
+    expected = next(line.split("=", 1)[1].strip() for line in
+                    (ROOT / "gradle.properties").read_text(encoding="utf-8").splitlines()
+                    if line.startswith("VERSION_NAME="))
+    if manifest.get(ANDROID + "versionName") != expected:
+        raise ValueError(f"Expected showcase versionName {expected}")
     debuggable = app.get(ANDROID + "debuggable")
     if release:
         if debuggable == "true":
@@ -153,6 +173,7 @@ def verify_apk(apk, *, release=False):
     analyzer = find_apkanalyzer()
     manifest, classes = read_apk_manifest_and_classes(apk, analyzer=analyzer)
     verify_manifest(manifest, release=release)
+    verify_licenses(apk)
     verify_classes(classes, release=release)
     mode = "release" if release else "debug"
     print(f"Verified the {mode} showcase launcher and {len(classes)} defined classes.")

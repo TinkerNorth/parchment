@@ -13,6 +13,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import mobi.parchment.showcase.data.CoastalPlates
+import mobi.parchment.showcase.domain.CoastFraming
+import mobi.parchment.showcase.domain.CoastalPlateMeta
+import mobi.parchment.showcase.domain.computeCoastalCropRect
+import mobi.parchment.showcase.domain.computeInSampleSize
+import mobi.parchment.showcase.ui.shell.ShowcaseAppRoot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -154,7 +160,7 @@ class ShowcaseEditorialParityTest {
                 activity.window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
                 val composeView = activity.findViewById<ComposeView>(R.id.showcase_compose_root)
                 composeView.layoutDirection = View.LAYOUT_DIRECTION_RTL
-                val cache = resolveSharedArtworkCache(activity.applicationContext)
+                val cache = activity.artworkCache
                 composeView.setContent {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                         ShowcaseAppRoot(artworkCache = cache)
@@ -185,7 +191,7 @@ class ShowcaseEditorialParityTest {
             scenario.onActivity { activity ->
                 densityValue = activity.resources.displayMetrics.density
                 val composeView = activity.findViewById<ComposeView>(R.id.showcase_compose_root)
-                val cache = resolveSharedArtworkCache(activity.applicationContext)
+                val cache = activity.artworkCache
                 composeView.setContent {
                     CompositionLocalProvider(LocalDensity provides Density(densityValue, DOUBLE_FONT_SCALE)) {
                         ShowcaseAppRoot(artworkCache = cache)

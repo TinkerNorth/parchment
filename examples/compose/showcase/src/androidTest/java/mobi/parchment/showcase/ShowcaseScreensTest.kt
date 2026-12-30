@@ -660,34 +660,24 @@ internal class ShowcaseUiDriver(
     }
 
     private fun revealInActiveScrollerIfNeeded(tag: String) {
-        val root = freshRoot()
-        val existing = if (root != null) findNode(root) { it.viewIdResourceName == tag } else null
-        val scrollerTag =
-            if (root != null && (existing == null || !existing.isVisibleToUser)) {
-                resolveScrollerTag(root, tag)
+        // The stage becomes accessible again after the drawer leaves the tree.
+        val scroller =
+            if (tag.startsWith("spatial_mode_")) {
+                awaitNode("spatial:mode_strip")
             } else {
-                null
+                freshRoot()?.let { root -> findNode(root) { it.viewIdResourceName == "controls:sheet_scroll" } }
             }
-        if (scrollerTag != null) {
-            val forward = scrollContainerUntilFound(scrollerTag, tag, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-            if (!forward) {
-                val backward = scrollContainerUntilFound(scrollerTag, tag, AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
-                if (backward) instrumentation.waitForIdleSync()
+        if (scroller != null && !isVisible(tag)) {
+            val id = scroller.viewIdResourceName
+            if (!scrollContainerUntilFound(id, tag, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                scrollContainerUntilFound(id, tag, AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
             }
         }
     }
 
-    private fun resolveScrollerTag(
-        root: AccessibilityNodeInfo,
-        tag: String,
-    ): String? {
-        val hasModeStrip = findNode(root) { it.viewIdResourceName == "spatial:mode_strip" } != null
-        val hasControls = findNode(root) { it.viewIdResourceName == "controls:sheet_scroll" } != null
-        return when {
-            tag.startsWith("spatial_mode_") && hasModeStrip -> "spatial:mode_strip"
-            hasControls -> "controls:sheet_scroll"
-            else -> null
-        }
+    private fun isVisible(tag: String): Boolean {
+        val root = freshRoot() ?: return false
+        return findNode(root) { it.viewIdResourceName == tag }?.isVisibleToUser == true
     }
 
     private fun scrollContainerUntilFound(
@@ -695,25 +685,41 @@ internal class ShowcaseUiDriver(
         targetTag: String,
         action: Int,
     ): Boolean {
-        var foundVisible = false
-        var canContinue = true
-        var attempt = 0
-        while (!foundVisible && canContinue && attempt < MAX_REVEAL_SWIPES) {
-            val root = freshRoot()
-            val target = if (root != null) findNode(root) { it.viewIdResourceName == targetTag } else null
-            if (target != null && target.isVisibleToUser) {
-                foundVisible = true
-            } else {
-                val scroller = if (root != null) findNode(root) { it.viewIdResourceName == scrollerTag } else null
-                canContinue = scroller != null && scroller.performAction(action)
-                instrumentation.waitForIdleSync()
-            }
-            attempt++
+        var remaining = MAX_REVEAL_SWIPES
+        var advanced = true
+        while (remaining > 0 && advanced && !isVisible(targetTag)) {
+            val scroller = awaitNode(scrollerTag)
+            val before = viewport(scroller)
+            advanced = scroller.actionList.any { it.id == action } && scroller.performAction(action)
+            if (advanced) awaitViewportChange(scrollerTag, before)
+            remaining--
         }
-        val finalRoot = freshRoot()
-        val finalNode = if (finalRoot != null) findNode(finalRoot) { it.viewIdResourceName == targetTag } else null
-        return foundVisible || (finalNode != null && finalNode.isVisibleToUser)
+        return isVisible(targetTag)
     }
+
+    // Compose schedules accessibility scrolling on a later frame. An idle main queue
+    // alone does not establish that a swipe has moved, or that it is safe to reverse.
+    private fun awaitViewportChange(
+        tag: String,
+        before: List<Pair<String?, Rect>>,
+    ) {
+        val deadline = SystemClock.uptimeMillis() + POLL_TIMEOUT_MS
+        var previous = before
+        while (SystemClock.uptimeMillis() < deadline) {
+            val current = viewport(awaitNode(tag))
+            if (current != before && current == previous) return
+            previous = current
+            SystemClock.sleep(POLL_INTERVAL_MS)
+        }
+        check(previous != before) { "Scroll on '$tag' did not advance from $before" }
+    }
+
+    private fun viewport(scroller: AccessibilityNodeInfo): List<Pair<String?, Rect>> =
+        (0 until scroller.childCount).mapNotNull { index ->
+            scroller.getChild(index)?.let { child ->
+                child.viewIdResourceName to Rect().also(child::getBoundsInScreen)
+            }
+        }
 
     fun clickByContentDescription(description: String) {
         val node = awaitNodeByDescription(description)
@@ -750,7 +756,7 @@ internal class ShowcaseUiDriver(
         while (SystemClock.uptimeMillis() < deadline) {
             val root = freshRoot()
             val found = if (root != null) findNode(root) { it.viewIdResourceName == tag } else null
-            if (found == null) return
+            if (root != null && found == null) return
             SystemClock.sleep(POLL_INTERVAL_MS)
         }
         throw AssertionError("Timed out waiting for semantics tag '$tag' to disappear")

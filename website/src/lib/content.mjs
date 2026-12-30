@@ -291,21 +291,29 @@ function stableComposeChoices(previewRef) {
     return `- **Compose interop.** Keep your \`android.widget.Adapter\` and let \`AndroidView\` host the scrolling list. The \`ParchmentShelf\` wrapper below is example code. Parchment ${stable} has no published Compose artifact.
 - **Native Compose tiles.** To study the internal mosaic experiment, open \`examples/compose\` on the [repository’s main branch](${repo}). ${availability} A \`LazyColumn\` scrolls groups of tiles. Each visible group measures every tile. Keep edits above the list, keyed by tile ID, so they survive moves between groups.`;
 }
-function hasShowcase(ref) {
-    const showcase = "examples/compose/showcase/build.gradle.kts";
-    return (
-        execFileSync("git", ["ls-tree", "--full-tree", "--name-only", ref, showcase], {
-            encoding: "utf8",
-        }).trim() === showcase
-    );
+const showcaseSources = "showcase/src/main/java/mobi/parchment/showcase";
+function showcaseActivity(ref) {
+    const build = "examples/compose/showcase/build.gradle.kts";
+    const candidates = ["ShowcaseActivity.kt", "ShowcaseActivity.java"];
+    const sourcePath = (name) => `examples/compose/${showcaseSources}/${name}`;
+    const files = execFileSync(
+        "git",
+        ["ls-tree", "--full-tree", "--name-only", ref, build, ...candidates.map(sourcePath)],
+        { encoding: "utf8" },
+    ).split("\n");
+    if (!files.includes(build)) return;
+    const activities = candidates.filter((name) => files.includes(sourcePath(name)));
+    if (activities.length !== 1) throw Error("Expected one ShowcaseActivity at " + ref);
+    return activities[0];
 }
 function previewComposeChoices(ref) {
-    const showcaseSection = hasShowcase(ref)
+    const activity = showcaseActivity(ref);
+    const showcaseSection = activity
         ? `
 
 ## Run the Compose Showcase
 
-Explore the standalone [Compose Showcase](./README.md#run-the-showcase) in [examples/compose/showcase/](./showcase/). [ShowcaseActivity.kt](./showcase/src/main/java/mobi/parchment/showcase/ShowcaseActivity.kt) is the Nord Coastal Jetpack Compose editorial twin of \`:sample\`, sharing its coastal palette, artwork prints, and typography.
+Explore the standalone [Compose Showcase](./README.md#run-the-showcase) in [examples/compose/showcase/](./showcase/). [${activity}](./${showcaseSources}/${activity}) is the Nord Coastal Jetpack Compose editorial twin of \`:sample\`, sharing its coastal palette, artwork prints, and typography.
 
 It launches seven offline stages (\`G1–G6\` plus \`Custom Studio\`) covering horizontal shelves, repeating pattern, masonry and justified grids, all five Material 3 carousel presets (horizontal, vertical, circular and auto-play), nested sticky headers and collapsible accordions, 1,000,000-row jumps, paired parallax, active playback focus, all seven 3D spatial presets (\`CoverFlow\`, \`Cylinder\`, \`Cube\`, \`Book Flip\`, \`Accordion\`, \`Helix\`, and \`Card Deck\` with undo and pin actions), and simulated \`Book\`/\`Tabletop\` fold postures. A collapsible live 3-engine switcher compares \`:parchment-compose-native\`, \`:parchment-compose\`, and Compose Foundation side by side.
 

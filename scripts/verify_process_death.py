@@ -19,10 +19,10 @@ LAUNCHER_CATEGORY: str = "android.intent.category.LAUNCHER"
 
 _EMULATOR_SERIAL_RE = re.compile(r"emulator-\d+")
 _CACHED_STATE_RE = re.compile(
-    r"\b(?:CACHED|cch(?:-[a-z-]+)?|cached\s*empty|cached\s*activity)\b",
+    r"\b(?:cached=true|CACHED(?!\s*[=:])|cch(?:-[a-z-]+)?|cached\s*empty|cached\s*activity)\b",
     re.IGNORECASE,
 )
-_OOM_ADJ_RE = re.compile(r"(?:curAdj|setAdj|oom_score_adj)\s*[=:]\s*(\d+)")
+_OOM_ADJ_RE = re.compile(r"(?:curAdj|setAdj|oom_score_adj|oom adj:[^\n]*?\bcur)\s*[=:]\s*(\d+)")
 _CACHED_ADJ_THRESHOLD = 900
 
 CommandRunner = Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]
@@ -114,14 +114,13 @@ def ensure_emulator(
 
 def is_process_cached(dumpsys_output: str, package: str, pid: int) -> bool:
     """Return True iff `dumpsys activity processes` shows package/pid in a CACHED OOM state."""
-    pid_marker = f"{pid}:{package}"
-    blocks = re.split(r"(?=\n\s*\*\s+(?:APP|PERS)\*|\n\s*ProcessRecord\{)", "\n" + dumpsys_output)
-    matching_blocks = [
-        block
-        for block in blocks
-        if pid_marker in block or (package in block and str(pid) in block)
-    ]
-    for block in matching_blocks:
+    # Examine the identifying record only. Other processes can mention our UID,
+    # PID or package in their service/client lists or share a package prefix.
+    header = re.compile(rf"ProcessRecord\{{\S+\s+{pid}:{re.escape(package)}(?:/|\}})")
+    blocks = re.split(r"(?m)(?=^\s*(?:\*(?:APP|PERS)\*[^\n]*?)?ProcessRecord\{)", dumpsys_output)
+    for block in blocks:
+        if not header.search(block.lstrip().partition("\n")[0]):
+            continue
         if _CACHED_STATE_RE.search(block):
             return True
         for match in _OOM_ADJ_RE.finditer(block):
@@ -143,6 +142,8 @@ def wait_for_process_cached(
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
     deadline = monotonic() + wait_seconds
+    displaced_previous = False
+    previous = re.compile(rf"mPreviousProcess:\s*ProcessRecord\{{\S+\s+{pid}:{re.escape(package)}/")
     while True:
         dumpsys = run_adb(
             serial,
@@ -155,6 +156,16 @@ def wait_for_process_cached(
         ).stdout
         if is_process_cached(dumpsys, package, pid):
             return
+        # Android 35 retains the previous app at OOM adj 700 after Home.
+        # Displace it once with Settings on the emulator, without changing a setting.
+        if not displaced_previous and _EMULATOR_SERIAL_RE.fullmatch(serial) and previous.search(dumpsys):
+            displaced_previous = True
+            settings = run_adb(
+                serial, "shell", "am", "start", "-W", "-a", "android.settings.SETTINGS",
+                timeout=timeout, runner=runner,
+            )
+            verify_am_start_ok(settings.stdout, "android.settings.SETTINGS")
+            run_adb(serial, "shell", "input", "keyevent", "KEYCODE_HOME", timeout=timeout, runner=runner)
         if monotonic() >= deadline:
             raise RuntimeError(
                 f"Process {package} (pid={pid}) did not reach CACHED state within {wait_seconds:.1f}s"
@@ -242,6 +253,8 @@ def kill_and_relaunch(
         "am",
         "start",
         "-W",
+        "-f",
+        "0x10200000",  # NEW_TASK | RESET_TASK_IF_NEEDED, as sent by the launcher
         "-a",
         MAIN_ACTION,
         "-c",
@@ -287,6 +300,8 @@ def kill_and_relaunch(
         "am",
         "start",
         "-W",
+        "-f",
+        "0x10200000",  # NEW_TASK | RESET_TASK_IF_NEEDED, as sent by the launcher
         "-a",
         MAIN_ACTION,
         "-c",

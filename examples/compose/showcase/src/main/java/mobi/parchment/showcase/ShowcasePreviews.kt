@@ -5,6 +5,11 @@ package mobi.parchment.showcase
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import mobi.parchment.showcase.data.COASTAL_CANVAS_HEX
+import mobi.parchment.showcase.domain.FeedLoadState
+import mobi.parchment.showcase.domain.ShowcaseEngine
+import mobi.parchment.showcase.domain.ShowcaseScreen
+import mobi.parchment.showcase.ui.shell.ShowcaseAppRoot
 
 private const val LARGE_FONT_SCALE: Float = 2f
 

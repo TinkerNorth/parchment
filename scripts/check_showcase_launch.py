@@ -3,6 +3,7 @@
 
 """Verify a fresh cold launch of the showcase app on the disposable Android CI emulator."""
 
+import argparse
 from functools import partial
 from pathlib import Path
 import re
@@ -16,6 +17,8 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 from check_showcase_apk import ACTIVITY, LAUNCHER, MAIN, PACKAGE, verify_apk  # noqa: E402
+
+from verify_process_death import kill_and_relaunch  # noqa: E402
 
 APK = Path("examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk")
 INTENT = ("-a", MAIN, "-c", LAUNCHER, "-p", PACKAGE)
@@ -81,7 +84,40 @@ def showcase_visible(dump):
     return has_header and has_hero
 
 
-def check_launcher():
+def _wait_for_engine(device, expected):
+    for attempt in range(5):
+        dump = device("exec-out", "uiautomator", "dump", "/dev/tty")
+        xml, end, _ = dump.partition("</hierarchy>")
+        if end:
+            for node in ElementTree.fromstring(xml + end).iter("node"):
+                if (
+                    node.get("package") == PACKAGE
+                    and node.get("resource-id") == "home:engine_pill"
+                    and _has_visible_bounds(node)
+                    and (
+                        node.get("content-desc") == f"Engine {expected}. Tap to switch"
+                        or _node_text(node) == expected
+                    )
+                ):
+                    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+                    return str((left + right) // 2), str((top + bottom) // 2)
+        if attempt < 4:
+            time.sleep(1)
+    raise ValueError(f"The visible engine selection never reached {expected}")
+
+
+def _verify_restored_engine(device, serial, component):
+    # The launcher intent never specifies an engine. A fresh activity would
+    # silently reset to Native, even if the PID changed and the app did not crash.
+    x, y = _wait_for_engine(device, "Native")
+    device("shell", "input", "tap", x, y)
+    _wait_for_engine(device, "View Host")
+    before, after = kill_and_relaunch(PACKAGE, component, serial)
+    _wait_for_engine(device, "View Host")
+    print(f"Verified restored View Host selection across process death (PID {before} -> {after}).")
+
+
+def check_launcher(*, verify_process_death=False):
     serial = adb("get-serialno")
     device = partial(adb, "-s", serial)
     if not re.fullmatch(r"emulator-\d+", serial) or device("shell", "getprop", "ro.kernel.qemu") != "1":
@@ -101,6 +137,8 @@ def check_launcher():
                     f"Verified a cold launcher start of {ACTIVITY} with "
                     f"{HEADER_MARKER} and {HERO_MARKER} visible."
                 )
+                if verify_process_death:
+                    _verify_restored_engine(device, serial, component)
                 return
             time.sleep(1)
         raise ValueError(
@@ -113,4 +151,6 @@ def check_launcher():
 
 
 if __name__ == "__main__":
-    check_launcher()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify-process-death", action="store_true")
+    check_launcher(verify_process_death=parser.parse_args().verify_process_death)

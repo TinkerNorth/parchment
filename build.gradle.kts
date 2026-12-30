@@ -11,6 +11,7 @@ spotless {
         target(
             "library/src/**/*.java",
             "sample/src/**/*.java",
+            "examples/compose/showcase/src/**/*.java",
             "benchmark/src/**/*.java",
             "recyclerview/src/**/*.java",
             "adpf/src/**/*.java",

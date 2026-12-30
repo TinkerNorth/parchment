@@ -3,6 +3,13 @@
 
 package mobi.parchment.showcase
 
+import mobi.parchment.showcase.data.SHOWCASE_MILLION_ROWS
+import mobi.parchment.showcase.data.SHOWCASE_MILLION_TARGET
+import mobi.parchment.showcase.domain.CUSTOM_STUDIO_DEFAULT_COLUMNS
+import mobi.parchment.showcase.domain.FeedLoadState
+import mobi.parchment.showcase.domain.ShowcaseEngine
+import mobi.parchment.showcase.domain.ShowcaseFoldPosture
+import mobi.parchment.showcase.domain.ShowcaseScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -66,7 +73,45 @@ internal class ShowcaseArchitectureBaselineTest {
     }
 
     @Test
-    fun showcaseProductionSourcesForbidGlobalScopeAndRunBlocking() {
+    fun packageBoundariesKeepModelsPortableAndStagesIndependent() {
+        val forbidden =
+            Regex("""\b(?:BoxWithConstraints|FlowRow|PointerEventPass\.Initial|GlobalScope|runBlocking)\b""")
+        val violations = mutableListOf<String>()
+        for (file in productionSources()) {
+            val lines = file.readLines()
+            val owner = lines.single { it.startsWith("package ") }.removePrefix("package ")
+            lines.forEachIndexed { index, raw ->
+                val code = raw.substringBefore("//").trim()
+                val dependency = code.removePrefix("import ")
+                val badImport = code.startsWith("import ") && !allowsImport(owner, dependency)
+                if (badImport || forbidden.containsMatchIn(code)) {
+                    violations += "${file.name}:${index + 1}: $code"
+                }
+            }
+        }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    private val root = "mobi.parchment.showcase"
+    private val layers = listOf("domain", "data", "ui.theme", "ui.kit", "ui.viewhost", "ui.stages", "ui.shell")
+
+    private fun allowsImport(
+        owner: String,
+        dependency: String,
+    ): Boolean {
+        val sourceLayer = layers.indexOfFirst { owner == "$root.$it" || owner.startsWith("$root.$it.") }
+        val targetLayer = layers.indexOfFirst { dependency.startsWith("$root.$it.") }
+        return when {
+            owner.startsWith("$root.domain") ->
+                dependency.startsWith("kotlin.") || dependency.startsWith("$root.domain.")
+            owner == root || !dependency.startsWith("$root.") || dependency == "$root.R" -> true
+            sourceLayer < 0 || targetLayer !in 0..sourceLayer -> false
+            sourceLayer == targetLayer && layers[sourceLayer] == "ui.stages" -> dependency.startsWith("$owner.")
+            else -> true
+        }
+    }
+
+    private fun productionSources(): List<File> {
         val candidateDirs =
             listOf(
                 File("src/main/java/mobi/parchment/showcase"),
@@ -82,16 +127,6 @@ internal class ShowcaseArchitectureBaselineTest {
                 .toList()
         assertTrue("Expected showcase Kotlin sources under $sourceDir", kotlinFiles.isNotEmpty())
 
-        val violations = mutableListOf<String>()
-        for (file in kotlinFiles) {
-            file.readLines().forEachIndexed { idx, rawLine ->
-                val line = rawLine.substringBefore("//")
-                if ("GlobalScope." in line || "runBlocking(" in line || "runBlocking {" in line) {
-                    violations += "${file.name}:${idx + 1}: ${rawLine.trim()}"
-                }
-            }
-        }
-        val message = "Forbidden coroutine primitives in showcase main sources:\n${violations.joinToString("\n")}"
-        assertTrue(message, violations.isEmpty())
+        return kotlinFiles
     }
 }
