@@ -273,6 +273,7 @@ ADPF_RESULT_NAMES = {
     -5: "RESULT_PIPE",
     -6: "RESULT_INVALID_ARG",
     -7: "RESULT_UNKNOWN",
+    -8: "RESULT_PERMISSION_DENIED",
 }
 
 
@@ -412,6 +413,30 @@ def parse_surfaceflinger_hwc_layer(dump_text, *, layer_prefix=PARALLAX_LAYER_PRE
         "sfCompositionType": "NONE",
         "sfMatchedRow": None,
     }
+
+
+def check_adpf_hints(record, treatment):
+    """Check accounting independently of the driver's scenarioValid flag."""
+    api36 = number(record, "sdkInt", integer=True, minimum=31) >= 36
+    active = api36 and treatment
+    expect_fields(record, adpfEnabled=treatment, adpfAvailable=api36, adpfSessionActive=active)
+    number(record, "scrollDistancePx", integer=True, minimum=1)
+    dispatched = number(record, "adpfDispatchedHints", integer=True)
+    accepted = number(record, "adpfAcceptedHints", integer=True)
+    limited = number(record, "adpfRateLimitedHints", integer=True)
+    last = number(record, "adpfLastResultCode", integer=True, minimum=min(ADPF_RESULT_NAMES))
+    if active:
+        require(dispatched >= 5, "treatment requires adpfDispatchedHints >= 5")
+    else:
+        require(dispatched == 0, "inactive session requires adpfDispatchedHints == 0")
+        require(last == -1, "inactive session requires adpfLastResultCode == -1")
+    other = dispatched - accepted - limited
+    require(other >= 0, "ADPF accepted and rate-limited hints exceed dispatches")
+    if active:
+        # Every dispatched hint has one result. Other errors are valid observations.
+        require(last in ADPF_RESULT_NAMES, "Unknown adpfLastResultCode")
+        outcomes = {0: accepted, -3: limited}
+        require(outcomes.get(last, other) > 0, "adpfLastResultCode contradicts hint counts")
 
 
 def check_burst_slice(record):
@@ -607,26 +632,10 @@ def validate_records(records, *, expected_refresh_rate_hz=None):
                         f"got present={sf_present!r} comp={sf_comp!r}"
                     )
         elif scenario == "adpf-workload-hints":
-            sdk = record.get("sdkInt")
-            if _is_int(sdk) and sdk >= 36:
-                if record.get("adpfAvailable") is not True:
-                    errors.append(f"{prefix}: API {sdk} requires adpfAvailable=True")
-                if record.get("adpfSessionActive") is not is_treatment:
-                    errors.append(
-                        f"{prefix}: adpfSessionActive={record.get('adpfSessionActive')!r} "
-                        f"expected {is_treatment}"
-                    )
-                dispatched = record.get("adpfDispatchedHints")
-                if is_treatment:
-                    if not _is_int(dispatched) or dispatched < 5:
-                        errors.append(
-                            f"{prefix}: treatment requires adpfDispatchedHints >= 5, got {dispatched!r}"
-                        )
-                else:
-                    if dispatched != 0:
-                        errors.append(
-                            f"{prefix}: control requires adpfDispatchedHints == 0, got {dispatched!r}"
-                        )
+            try:
+                check_adpf_hints(record, is_treatment)
+            except ValueError as error:
+                errors.append(f"{prefix}: {error}")
         elif scenario == "compiled-layout-factory":
             if record.get("structuralParity") is not True:
                 errors.append(f"{prefix}: compiled-layout-factory structuralParity must be True")
@@ -763,8 +772,8 @@ def _summarize_structural_proof(scenario, ctrl_records, treat_records):
             if _is_int(r.get("adpfRateLimitedHints"))
         ]
         result_codes = Counter(
-            ADPF_RESULT_NAMES.get(r.get("adpfLastResultCode"), str(r.get("adpfLastResultCode")))
-            for r in treat_records
+            ADPF_RESULT_NAMES.get(code, str(code)) if _is_int(code) else "INVALID"
+            for code in (r.get("adpfLastResultCode") for r in treat_records)
         )
         return {
             "adpfAvailableCount": sum(1 for r in treat_records if r.get("adpfAvailable") is True),

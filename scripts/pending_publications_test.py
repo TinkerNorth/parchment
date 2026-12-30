@@ -227,6 +227,27 @@ class PublicationRetryTest(unittest.TestCase):
             ":bom:publishAndReleaseToMavenCentral",
         ])
 
+    def test_partial_bom_blocks_both_github_task_lists_until_repaired(self):
+        self.publish("parchment-bom")
+        missing = "parchment-bom-3.0.0.module"
+        del self.central[self.url_by_name[missing]]
+        args = [str(self.bundle), "3.0.0", "--github-output"]
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(pending_publications, "fetch_file", side_effect=self.fetch), redirect_stdout(stdout):
+            with redirect_stderr(stderr), self.assertRaises(SystemExit) as error:
+                pending_publications.main(args)
+            self.assertEqual(error.exception.code, 1)
+            self.assertIn(missing, stderr.getvalue())
+            self.assertEqual(stdout.getvalue(), "")
+            self.publish("parchment-bom")
+            pending_publications.main(args)
+        self.assertEqual(stdout.getvalue().splitlines(), [
+            "root_tasks=" + " ".join(f":{name}:publishAndReleaseToMavenCentral"
+                                     for name in ("library", "recyclerview", "adpf", "layout-compiler")),
+            "compose_tasks=" + " ".join(f":parchment-{name}:publishAndReleaseToMavenCentral"
+                                        for name in ("compose", "compose-native", "coroutines")),
+        ])
+
     def test_retry_requires_matching_gradle_metadata_for_all_artifacts(self):
         for artifact in self.MODULE_FILES:
             self.publish(artifact)

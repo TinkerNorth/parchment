@@ -86,6 +86,23 @@ class CoroutinesReaderTest(ArchiveFixture):
                 with self.subTest(call=call, replacement=replacement), self.assertRaises(ValueError):
                     verify_coroutines_reader(self.library, "bundled")
 
+    def test_erased_receivers_and_duplicate_scroll_overloads_cannot_replace_required_calls(self):
+        for compiler, metadata in METADATA.items():
+            for receiver, substitute in (
+                (VIEW, "Ljava/lang/Object;"),
+                (ADAPTER, "Ljava/lang/Object;"),
+                (LIST_VIEW, GRID_VIEW),
+                (GRID_VIEW, PATTERN_VIEW),
+                (PATTERN_VIEW, LIST_VIEW),
+            ):
+                for call in CALLS:
+                    if receiver not in call:
+                        continue
+                    changed = call.replace(receiver, substitute)
+                    self.javap.return_value = disassembly(metadata).replace(call, changed)
+                    with self.subTest(compiler=compiler, call=call), self.assertRaisesRegex(ValueError, "lacks calls"):
+                        verify_coroutines_reader(self.library, compiler)
+
 
 class CoroutinesInputsTest(unittest.TestCase):
     def setUp(self):

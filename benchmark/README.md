@@ -293,6 +293,12 @@ Because the Phase 14 capabilities are opt-in and inactive by default (`setTouchP
 Use a fresh directory so the runner can create its output and the analyzer
 leaves the archived report intact.
 
+For ADPF, the verifier compares each arm with its reported session state.
+Every successful or rate-limited hint needs a dispatch, and the final result
+must agree with the counters. Other HAL outcomes, including permission
+denials, can account for the remaining dispatches. A control or an inactive
+session must report zero dispatches and no last result. Both arms must scroll.
+
 ```sh
 phase=$(mktemp -d)
 ./gradlew :benchmark:assembleRelease

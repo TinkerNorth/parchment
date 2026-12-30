@@ -499,6 +499,30 @@ class CompareBaselineTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "holdResidualPredictionPx"):
             gate.android_runs(rows)
 
+    def test_phase14_layout_p99_is_optional_only_when_the_paired_trials_agree(self):
+        before = build_complete_dataset(blocks=5)
+        after = candidate_trials(before)
+        key = "layoutMeasureMsP99"
+        self.assertNotIn(key, {row["metric"] for row in gate.android(before, after)})
+
+        for row in after:
+            row[key] = 2.0
+        with self.assertRaisesRegex(ValueError, "Unmatched Android metrics"):
+            self.compare(before, after)
+        for row in before:
+            row[key] = 1.0
+        report = self.compare(before, after)
+        expected = {f"phase14/{r['scenario']}/{r['arm']}" for r in before}
+        failures = {r["subject"] for r in report["rows"] if r["metric"] == key and r["status"] == "FAIL"}
+        self.assertEqual(expected, failures)
+
+        for capture in (before, after):
+            with self.subTest(trial=capture[-1]["trialId"]):
+                value = capture[-1].pop(key)
+                with self.assertRaisesRegex(ValueError, "Unmatched Android metrics"):
+                    self.compare(before, after)
+                capture[-1][key] = value
+
     def test_matching_legacy_and_current_captures_must_have_disjoint_ids(self):
         for before in (build_complete_dataset(blocks=5), abba()):
             with self.subTest(schema=before[0]["schemaVersion"]):

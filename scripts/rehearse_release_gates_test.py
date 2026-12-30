@@ -117,8 +117,10 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         with patch("rehearse_release_gates._run_commands", side_effect=accept):
             return rehearse_release_gates(self.full_config())
 
-    def fixture_plan(self) -> RehearsalReport:
+    def fixture_plan(self, *, legacy_only=False) -> RehearsalReport:
         self._install_passing_gates()
+        if legacy_only:
+            (self.scripts_dir / "check_release_inventory.py").rename(self.scripts_dir / "check_release_artifacts.py")
         website = self.project_root / "website"
         website.mkdir(exist_ok=True)
         (website / "versions.json").write_text('{"stable":{"version":"3.1.0"}}', encoding="utf-8")
@@ -203,6 +205,14 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         command, = result.commands
         self.assertEqual(Path(command[2]).name, "check_release_inventory.py")
         self.assertIn("--staged-repo", command)
+
+    def test_full_rehearsal_cannot_fall_back_to_a_legacy_verifier_when_inventory_is_absent(self) -> None:
+        report = self.fixture_plan(legacy_only=True)
+        result = next(r for r in report.results if r.gate == "release-artifacts")
+        self.assertEqual(result.status, "FAIL")
+        self.assertIn("check_release_inventory.py", result.summary)
+        self.assertFalse(result.commands)
+        self.assertFalse(report.to_dict()["automated_passed"])
 
     def test_full_rehearsal_cannot_disable_dex_measurement_with_null_limits(self) -> None:
         relative = Path("checks/budgets/footprint.json")

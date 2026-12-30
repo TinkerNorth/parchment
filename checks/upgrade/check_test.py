@@ -717,6 +717,20 @@ class MavenRetryTest(unittest.TestCase):
 
     @patch("check.time.sleep")
     @patch("check._run_gradle_once")
+    def test_parallel_throttles_do_not_mask_a_subsequent_compile_failure(self, run_once, sleep):
+        throttled = self.CENTRAL_429 + "\n" + self.CENTRAL_429
+        failure = "* What went wrong:\nCompilation failed\n* Try:\n"
+        run_once.side_effect = [(1, throttled), (7, failure)]
+        with patch("check.sys.stderr", io.StringIO()), self.assertRaises(subprocess.CalledProcessError) as error:
+            check.gradle(Path("."), False, ":client:assembleRelease")
+        self.assertEqual(error.exception.returncode, 7)
+        self.assertEqual(error.exception.output, failure)
+        first, second = run_once.call_args_list
+        self.assertEqual(first, second)
+        sleep.assert_called_once_with(30)
+
+    @patch("check.time.sleep")
+    @patch("check._run_gradle_once")
     def test_stops_after_max_attempts_on_repeated_429(self, run_once, sleep):
         run_once.side_effect = [(1, self.CENTRAL_429)] * check.MAX_GRADLE_ATTEMPTS
         stderr = io.StringIO()
