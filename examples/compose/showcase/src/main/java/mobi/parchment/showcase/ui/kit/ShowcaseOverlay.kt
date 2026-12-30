@@ -41,10 +41,12 @@ internal fun ShowcaseOverlayHost(content: @Composable () -> Unit) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().tvFocusBlocked(controls != null || detail != null)) { content() }
             if (controls != null) {
-                Box(Modifier.fillMaxSize().tvFocusBlocked(detail != null), content = controls)
+                // The drawer must release its focus trap before detail requests focus.
+                val layer = Modifier.fillMaxSize()
+                Box(if (detail == null) layer.tvFocusTrapGroup() else layer.tvFocusBlocked(true), content = controls)
             }
             if (detail != null) {
-                Box(Modifier.fillMaxSize(), content = detail)
+                Box(Modifier.fillMaxSize().tvFocusTrapGroup(), content = detail)
             }
         }
     }

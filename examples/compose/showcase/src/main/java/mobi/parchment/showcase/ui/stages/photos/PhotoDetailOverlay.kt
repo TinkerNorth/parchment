@@ -47,7 +47,6 @@ import mobi.parchment.showcase.ui.kit.LocalShowcaseTvConfig
 import mobi.parchment.showcase.ui.kit.LocalShowcaseTvFocusHost
 import mobi.parchment.showcase.ui.kit.SHOWCASE_BORDER_DP
 import mobi.parchment.showcase.ui.kit.requestFocusIfAttached
-import mobi.parchment.showcase.ui.kit.tvFocusTrapGroup
 import mobi.parchment.showcase.ui.theme.LocalCoastalShapes
 import mobi.parchment.showcase.ui.theme.LocalCoastalTokens
 import mobi.parchment.showcase.ui.theme.LocalCoastalTypography
@@ -80,7 +79,7 @@ internal fun PhotoDetailOverlay(
         closeFocusRequester.requestFocusIfAttached(closeAttached)
     }
 
-    Box(modifier = Modifier.fillMaxSize().tvFocusTrapGroup().semantics { testTag = "g2:detail_overlay" }) {
+    Box(modifier = Modifier.fillMaxSize().semantics { testTag = "g2:detail_overlay" }) {
         Box(
             modifier =
                 Modifier

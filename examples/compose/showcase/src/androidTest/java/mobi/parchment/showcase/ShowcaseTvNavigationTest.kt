@@ -195,6 +195,36 @@ class ShowcaseTvNavigationTest {
     }
 
     @Test
+    fun tvMenuAndStartLeaveTheDrawerBehindPhotoDetail() {
+        launchTvShowcase(screen = "g2", engine = "native").use { scenario ->
+            awaitFocusedTag("g2:photo_2001")
+            injectKey(KeyEvent.KEYCODE_MENU, InputDevice.SOURCE_KEYBOARD) {
+                awaitFocusedTag("stage:controls_close")
+            }
+            awaitFocusedTag("stage:controls_close")
+            val shortcuts =
+                listOf(
+                    KeyEvent.KEYCODE_MENU to InputDevice.SOURCE_KEYBOARD,
+                    KeyEvent.KEYCODE_BUTTON_START to InputDevice.SOURCE_GAMEPAD,
+                )
+            for ((key, source) in shortcuts) {
+                ui.clickTag("g2:detail")
+                awaitFocusedTag("g2:detail_close")
+                injectKey(key, source)
+                awaitFocusedTag("g2:detail_close")
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                ui.awaitTagGone("g2:detail_overlay")
+                awaitFocusedTag("g2:detail")
+            }
+            injectKey(KeyEvent.KEYCODE_BUTTON_START, InputDevice.SOURCE_GAMEPAD) {
+                awaitFocusedTag("g2:photo_2001")
+            }
+            ui.awaitTagGone("tv:controls_drawer")
+            awaitFocusedTag("g2:photo_2001")
+        }
+    }
+
+    @Test
     fun tvDpadTraversalG1G3G4AndViewHostParity() {
         launchTvShowcase(screen = "g1", engine = "native").use { scenario ->
             assertNotNull(ui.awaitNode("g1:card_101_0"))
@@ -502,13 +532,22 @@ class ShowcaseTvNavigationTest {
     private fun injectKey(
         keyCode: Int,
         source: Int,
+        beforeRepeat: (() -> Unit)? = null,
     ) {
         val uiAutomation = instrumentation.uiAutomation
         val downTime = SystemClock.uptimeMillis()
         val down = KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, keyCode, 0, 0, -1, 0, 0, source)
-        val up = KeyEvent(downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0, 0, -1, 0, 0, source)
         assertTrue("Failed to inject key down $keyCode", uiAutomation.injectInputEvent(down, true))
-        assertTrue("Failed to inject key up $keyCode", uiAutomation.injectInputEvent(up, true))
+        try {
+            if (beforeRepeat != null) {
+                beforeRepeat()
+                val repeat = KeyEvent.changeTimeRepeat(down, SystemClock.uptimeMillis(), 1)
+                assertTrue("Failed to repeat key $keyCode", uiAutomation.injectInputEvent(repeat, true))
+            }
+        } finally {
+            val up = KeyEvent(downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0, 0, -1, 0, 0, source)
+            assertTrue("Failed to inject key up $keyCode", uiAutomation.injectInputEvent(up, true))
+        }
         instrumentation.waitForIdleSync()
     }
 

@@ -533,7 +533,6 @@ private object StageChromeParts {
                     .background(tokens.colors.surfaces.surface)
                     .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, panelShape)
                     .pointerInput(Unit) { detectTapGestures { } }
-                    .tvFocusTrapGroup()
                     .padding(tokens.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(tokens.spacing.md),
         ) {

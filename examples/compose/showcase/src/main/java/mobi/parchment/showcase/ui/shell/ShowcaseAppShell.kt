@@ -30,6 +30,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -63,7 +68,6 @@ import mobi.parchment.showcase.ui.kit.ShowcaseTvConfig
 import mobi.parchment.showcase.ui.kit.ShowcaseTvFocusHost
 import mobi.parchment.showcase.ui.kit.ShowcaseTvKeys
 import mobi.parchment.showcase.ui.kit.TV_PIVOT_FRACTION
-import mobi.parchment.showcase.ui.kit.showcaseKeyDownHandler
 import mobi.parchment.showcase.ui.stages.home.CoastalHomeScreen
 import mobi.parchment.showcase.ui.stages.media.MediaBrowserScreen
 import mobi.parchment.showcase.ui.stages.photos.PhotoLibraryScreen
@@ -195,8 +199,9 @@ private fun ShowcaseRootSurface(
                 .then(overscanMod)
                 .clipToBounds()
                 .onSizeChanged { contentSize = it }
-                .showcaseKeyDownHandler { key ->
-                    ShowcaseRootParts.handleShortcutKey(key, chrome, callbacks, backRegistry, tvFocusHost)
+                .onKeyEvent { event ->
+                    event.type == KeyEventType.KeyDown &&
+                        ShowcaseRootParts.handleShortcutKey(event, chrome, callbacks, backRegistry, tvFocusHost)
                 },
     ) {
         Box(modifier = innerMod) {
@@ -297,22 +302,20 @@ private object ShowcaseRootParts {
     }
 
     fun handleShortcutKey(
-        key: androidx.compose.ui.input.key.Key,
+        event: KeyEvent,
         chrome: ShowcaseStageChromeState,
         callbacks: ShowcaseStageChromeCallbacks,
         backRegistry: ShowcasePredictiveBackRegistry,
         focusHost: ShowcaseTvFocusHost,
     ): Boolean =
         when {
-            ShowcaseTvKeys.isMenuKey(key) && chrome.screen != ShowcaseScreen.HOME && !chrome.stageOnly -> {
-                if (!chrome.controlsOpen && !focusHost.isModalActive) {
-                    focusHost.armControls(fromTrigger = false)
-                    focusHost.captureStageFocusBeforeControls()
+            ShowcaseTvKeys.isMenuKey(event.key) && chrome.screen != ShowcaseScreen.HOME && !chrome.stageOnly -> {
+                if (event.nativeKeyEvent.repeatCount == 0 && !backRegistry.hasActiveInterceptor()) {
+                    toggleControls(chrome, callbacks, focusHost)
                 }
-                if (chrome.controlsOpen || !focusHost.isModalActive) callbacks.onToggleControls(!chrome.controlsOpen)
                 true
             }
-            ShowcaseTvKeys.isBackKey(key) -> {
+            ShowcaseTvKeys.isBackKey(event.key) -> {
                 when {
                     backRegistry.dispatchPressed() -> true
                     chrome.controlsOpen -> {
@@ -328,6 +331,21 @@ private object ShowcaseRootParts {
             }
             else -> false
         }
+
+    private fun toggleControls(
+        chrome: ShowcaseStageChromeState,
+        callbacks: ShowcaseStageChromeCallbacks,
+        focusHost: ShowcaseTvFocusHost,
+    ) {
+        when {
+            chrome.controlsOpen -> callbacks.onToggleControls(false)
+            !focusHost.isModalActive -> {
+                focusHost.armControls(fromTrigger = false)
+                focusHost.captureStageFocusBeforeControls()
+                callbacks.onToggleControls(true)
+            }
+        }
+    }
 
     @Composable
     private fun TvAppShell(
