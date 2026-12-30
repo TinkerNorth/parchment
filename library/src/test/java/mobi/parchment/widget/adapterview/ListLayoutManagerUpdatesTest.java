@@ -820,6 +820,42 @@ public class ListLayoutManagerUpdatesTest {
     }
 
     @Test
+    public void anAcceptedStableSeekWinsOverThePendingAppendedTail() {
+        seekAfterAppend(false);
+    }
+
+    @Test
+    public void aStableSeekAfterAFullRefreshWaitsForTheTailToBeLaidOut() {
+        seekAfterAppend(true);
+    }
+
+    private void seekAfterAppend(final boolean fullRefresh) {
+        mList.setFollowTailThreshold(0);
+        browse(-1000);
+        assertThat(mList.findViewWithTag(17).getBottom()).isEqualTo(SIZE);
+        final int count = mRows.getCount();
+        for (int id = 18; id < 60; id++) mRows.mIds.add(id);
+        final SnapAlignment line = new SnapAlignment(0, 0, 30);
+        if (fullRefresh) {
+            mRows.notifyDataSetChanged();
+            // A full refresh releases all drawn rows until the next layout.
+            assertThat(mList.smoothScrollToItemId(11, line)).isFalse();
+            layout();
+            assertThat(mList.findViewWithTag(59).getBottom()).isEqualTo(SIZE);
+        } else {
+            mRows.notifyItemRangeInserted(count, mRows.getCount() - count);
+            assertThat(mList.isLayoutRequested()).isTrue();
+        }
+        assertThat(mList.smoothScrollToItemId(11, line)).isTrue();
+        shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.SECONDS);
+        assertThat(mList.findViewWithTag(11).getTop()).isEqualTo(30);
+        final ScrollItemState state = mList.getScrollItemState();
+        assertThat(state.getScrollState()).isEqualTo(ScrollState.idle);
+        assertThat(state.getTargetPosition()).isEqualTo(mList.getFirstVisiblePosition());
+        assertThat(state.getSettledPosition()).isEqualTo(state.getTargetPosition());
+    }
+
+    @Test
     public void stoppingBetweenAnAppendAndLayoutKeepsTheCommittedReadingPosition() {
         mList.setFollowTailThreshold(0);
         browse(-1000);

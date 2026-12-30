@@ -187,6 +187,69 @@ public final class JustifiedIndexTest {
     }
 
     @Test
+    public void retryAfterALookupThrowsAnywhereInALongRowMatchesAnUninterruptedPack() {
+        final float[] ratios = new float[130];
+        Arrays.fill(ratios, 0.04f);
+        final JustifiedIndex fresh = new JustifiedIndex(new Lookup(ratios), 500, 100, 0);
+        fresh.ensurePosition(ratios.length - 1, ratios.length);
+        for (int fault = 0; fault < 120; fault++) {
+            final Lookup lookup = new Lookup(ratios);
+            lookup.mFailAt = fault;
+            final JustifiedIndex recovering = new JustifiedIndex(lookup, 500, 100, 0);
+            try {
+                recovering.ensurePosition(119, ratios.length);
+                fail("Did not request ratio " + fault);
+            } catch (final IllegalStateException expected) {
+                assertEquals("Unavailable at " + fault, expected.getMessage());
+            }
+            assertEquals(0, recovering.packedCount());
+            assertEquals(0, recovering.knownRowCount());
+            lookup.mFailAt = -1;
+            recovering.ensurePosition(ratios.length - 1, ratios.length);
+            assertSameGallery(fresh, recovering, ratios.length);
+        }
+    }
+
+    @Test
+    public void partialSeeksBeforeTruncationAppendAndEditsMatchAFreshGallery() {
+        final Random random = new Random(0xC0FFEEL);
+        checkGalleryEdits(random, 60, 20, 0);
+        checkGalleryEdits(random, 300, 100, 4);
+        checkGalleryEdits(random, 127, 100, 1);
+        checkGalleryEdits(random, 1, 5, 0);
+        checkGalleryEdits(random, 10, 5, 10);
+    }
+
+    private static void checkGalleryEdits(
+            final Random random, final int width, final int target, final int gap) {
+        final float[] ratios = new float[192];
+        Arrays.fill(ratios, 0.02f);
+        final JustifiedIndex live = new JustifiedIndex(new Lookup(ratios), width, target, gap);
+        int count = 130;
+        for (int step = 0; step < 120; step++) {
+            live.ensurePosition(random.nextInt(count), count);
+            final int newCount = 1 + random.nextInt(ratios.length);
+            final int changed = random.nextInt(newCount);
+            final int firstChange = Math.min(changed, count);
+            ratios[changed] = step % 3 == 0 ? 0.02f : 0.25f + random.nextFloat() * 3;
+            live.invalidateFrom(firstChange);
+            count = newCount;
+            final JustifiedIndex fresh = new JustifiedIndex(new Lookup(ratios), width, target, gap);
+            fresh.ensurePosition(count - 1, count);
+            for (int seek = 0; seek < 3; seek++) {
+                final int position = random.nextInt(count);
+                live.ensurePosition(position, count);
+                assertSamePhoto(fresh, live, position);
+            }
+            // Alternate between checking the whole gallery and editing a partially warm index.
+            if (step % 2 == 0) {
+                live.ensurePosition(count - 1, count);
+                assertSameGallery(fresh, live, count);
+            }
+        }
+    }
+
+    @Test
     public void rangeEditsDiscardVisibleSlotsAndRepackRowsThatReadAhead() {
         final Lookup lookup = new Lookup(1, 1, 7, 1, 1, 1, 3, 1, 1, 1);
         final JustifiedIndex index = new JustifiedIndex(lookup, 60, 20, 0);
@@ -500,18 +563,31 @@ public final class JustifiedIndexTest {
         final JustifiedIndex fresh = new JustifiedIndex(new Lookup(lookup.mRatios), 60, 20, 0);
         fresh.ensurePosition(count - 1, count);
         index.ensurePosition(count - 1, count);
-        for (int p = 0; p < count; p++) {
-            assertPhoto(
-                    index,
-                    p,
-                    fresh.row(p),
-                    fresh.lane(p),
-                    fresh.left(p),
-                    fresh.width(p),
-                    fresh.top(p),
-                    fresh.bottom(p));
-        }
+        assertSameGallery(fresh, index, count);
+    }
+
+    private static void assertSameGallery(
+            final JustifiedIndex fresh, final JustifiedIndex index, final int count) {
+        assertEquals(count, index.packedCount());
+        assertEquals(fresh.knownHeight(), index.knownHeight());
+        assertEquals(fresh.knownRowCount(), index.knownRowCount());
         assertEquals(fresh.columnCount(), index.columnCount());
+        for (int p = 0; p < count; p++) {
+            assertSamePhoto(fresh, index, p);
+        }
+    }
+
+    private static void assertSamePhoto(
+            final JustifiedIndex fresh, final JustifiedIndex index, final int position) {
+        assertPhoto(
+                index,
+                position,
+                fresh.row(position),
+                fresh.lane(position),
+                fresh.left(position),
+                fresh.width(position),
+                fresh.top(position),
+                fresh.bottom(position));
     }
 
     private static void assertInvalidPosition(
@@ -555,6 +631,7 @@ public final class JustifiedIndexTest {
     private static final class Lookup implements ItemAspectRatios {
         private final float[] mRatios;
         private int mReads;
+        private int mFailAt = -1;
 
         private Lookup(final float... ratios) {
             mRatios = ratios;
@@ -563,6 +640,9 @@ public final class JustifiedIndexTest {
         @Override
         public float getItemAspectRatio(final int position) {
             mReads++;
+            if (position == mFailAt) {
+                throw new IllegalStateException("Unavailable at " + position);
+            }
             return mRatios[position];
         }
     }

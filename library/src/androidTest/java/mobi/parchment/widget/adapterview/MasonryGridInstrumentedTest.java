@@ -7,6 +7,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -76,6 +77,45 @@ public final class MasonryGridInstrumentedTest implements ActivityAction<Harness
         measure(grid, WIDTH);
         assertItem(grid, 0, new Rect(0, 0, WIDTH, WIDTH), 0, 0);
         assertItem(grid, 1, new Rect(0, WIDTH, WIDTH, 2 * WIDTH), 1, 0);
+    }
+
+    @Test
+    @UiThreadTest
+    public void aReplacementDuringRatioLookupOwnsBothLanesAndSubsequentUpdates() {
+        final MasonryGridView<Gallery> grid = new MasonryGridView<>(mActivity);
+        final Gallery replacement = new KnownGallery(2, false);
+        final Gallery original = new SwitchingGallery(grid, replacement);
+        grid.setAdapter(original);
+        mount(mActivity, grid, WIDTH);
+        assertSame(replacement, grid.getAdapter());
+        assertEquals(0, original.mBinds);
+        assertEquals(2, grid.getChildCount());
+        assertItem(grid, 0, new Rect(0, 0, LANE, 128), 0, 0);
+        assertItem(grid, 1, new Rect(LANE, 0, WIDTH, 32), 0, 1);
+
+        original.notifyDataSetChanged();
+        replacement.shortenLeadingTile();
+        measure(grid, WIDTH);
+        assertItem(grid, 0, new Rect(0, 0, LANE, LANE), 0, 0);
+        assertItem(grid, 1, new Rect(LANE, 0, WIDTH, 32), 0, 1);
+        assertEquals(0, original.mBinds);
+    }
+
+    private static final class SwitchingGallery extends Gallery implements MasonryItemAspectRatios {
+        private final MasonryGridView<Gallery> mGrid;
+        private final Gallery mReplacement;
+
+        SwitchingGallery(final MasonryGridView<Gallery> grid, final Gallery replacement) {
+            super(COUNT, false);
+            mGrid = grid;
+            mReplacement = replacement;
+        }
+
+        @Override
+        public float getItemAspectRatio(final int position) {
+            if (position == 0) mGrid.setAdapter(mReplacement);
+            return 1f;
+        }
     }
 
     @Test

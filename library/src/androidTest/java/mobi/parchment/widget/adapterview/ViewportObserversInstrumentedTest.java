@@ -77,6 +77,50 @@ public final class ViewportObserversInstrumentedTest {
     }
 
     @Test
+    public void movingTheManagerDuringCallbackReportsTheReplacementToTheNextReader() {
+        final PatternFixture fixture = new PatternFixture();
+        mActivity.getScenario().onActivity(fixture);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        final ViewportState initial = fixture.mToolbar.mLast;
+        assertNotNull(initial);
+        final TransferFromCallback transfer = new TransferFromCallback(fixture);
+        mActivity.getScenario().onActivity(transfer);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        assertNotNull(transfer.mReplacement);
+        assertSame(transfer.mReplacement, transfer.mReader.mFirstHost);
+        assertEquals(initial, transfer.mReader.mLast);
+    }
+
+    private static final class TransferFromCallback
+            implements ActivityScenario.ActivityAction<HarnessActivity>, OnViewportChangedListener {
+        private final PatternFixture mFixture;
+        private final Watch mReader = new Watch();
+        private RecyclerView mReplacement;
+
+        TransferFromCallback(final PatternFixture fixture) {
+            mFixture = fixture;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            mReplacement = new RecyclerView(activity);
+            mFixture.mLayout.addOnViewportChangedListener(this);
+            mFixture.mLayout.addOnViewportChangedListener(mReader);
+        }
+
+        @Override
+        public void onViewportChanged(final View host, final ViewportState state) {
+            mFixture.mLayout.removeOnViewportChangedListener(this);
+            final ViewGroup parent = (ViewGroup) host.getParent();
+            mFixture.mList.setLayoutManager(null);
+            parent.removeView(host);
+            mReplacement.setLayoutManager(mFixture.mLayout);
+            mReplacement.setAdapter(new Rows());
+            parent.addView(mReplacement, host.getLayoutParams());
+        }
+    }
+
+    @Test
     public void theForecastMatchesTheNextRealHolderAndReleasesItsSpeculativeRequest() {
         checkForecast(RecyclerView.VERTICAL, false);
     }
@@ -275,11 +319,13 @@ public final class ViewportObserversInstrumentedTest {
     }
 
     private static final class Watch implements OnViewportChangedListener {
+        private View mFirstHost;
         private ViewportState mLast;
         private int mCalls;
 
         @Override
         public void onViewportChanged(final View host, final ViewportState state) {
+            if (mCalls == 0) mFirstHost = host;
             mLast = state;
             mCalls++;
         }

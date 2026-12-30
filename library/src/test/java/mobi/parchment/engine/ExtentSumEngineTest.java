@@ -581,6 +581,43 @@ public final class ExtentSumEngineTest {
     }
 
     @Test
+    public void shiftedSparseEntriesAtTheLastKeyKeepSeparatePositiveAndNegativeLimits() {
+        final ExtentSumEngine.SparseDeltaIndex deltas = new ExtentSumEngine.SparseDeltaIndex();
+        for (int position = 0; position < 64; position++) {
+            final long value = position % 2 == 0 ? 1L : -1L;
+            assertThat(deltas.addDelta(position, value)).isTrue();
+        }
+        final long positive = Long.MAX_VALUE - 32L;
+        final long negative = Long.MIN_VALUE + 32L;
+        assertThat(deltas.addDelta(64, positive)).isTrue();
+        assertThat(deltas.addDelta(65, negative)).isTrue();
+
+        final int last = Integer.MAX_VALUE;
+        final int prepend = 7;
+        final int split = 32 + prepend;
+        final int shiftedLast = 65 + prepend;
+        deltas.shiftPositions(prepend);
+        deltas.shiftPositionsFrom(split, last - shiftedLast);
+        assertThat(deltas.addDelta(split, 1L)).isFalse();
+        assertThat(deltas.addDelta(split, -1L)).isFalse();
+        assertThat(deltas.addDelta(last - 1, 33L)).isFalse();
+        assertThat(deltas.addDelta(last, -33L)).isFalse();
+        assertThat(deltas.entryCount()).isEqualTo(66);
+        assertThat(deltas.deltaAt(last)).isEqualTo(negative);
+        assertThat(deltas.prefixSum(last)).isEqualTo(positive);
+        assertThat(deltas.checkInvariants()).isTrue();
+
+        deltas.clearRange(last - 1, last);
+        assertThat(deltas.addDelta(split, positive)).isTrue();
+        assertThat(deltas.addDelta(split + 1, -1L)).isFalse();
+        deltas.shiftPositionsFrom(last, 1);
+        assertThat(deltas.deltaAt(last)).isZero();
+        assertThat(deltas.addDelta(split + 1, negative)).isTrue();
+        assertThat(deltas.prefixSum(last)).isEqualTo(-1L);
+        assertThat(deltas.checkInvariants()).isTrue();
+    }
+
+    @Test
     public void sparseDeltaShiftPositionsUpdatesMultiLeafTreeAndGuardsOverflow() {
         final ExtentSumEngine.SparseDeltaIndex deltas = new ExtentSumEngine.SparseDeltaIndex();
         deltas.shiftPositions(10);

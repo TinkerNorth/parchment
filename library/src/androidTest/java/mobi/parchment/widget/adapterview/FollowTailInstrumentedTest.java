@@ -7,9 +7,12 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.ContentResolver;
+import android.content.Intent;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -18,6 +21,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.core.graphics.Insets;
@@ -25,14 +29,21 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Collections;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.harness.ParchmentViewHarness;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
+import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Rule;
 import org.junit.Test;
@@ -55,15 +66,150 @@ public final class FollowTailInstrumentedTest {
     }
 
     @Test
+    public void nativeViewportOpensAtTheEndAfterRecreationWhileLoading() {
+        recreateWhileLoading(false);
+    }
+
+    @Test
+    public void recyclerViewportOpensAtTheEndAfterRecreationWhileLoading() {
+        recreateWhileLoading(true);
+    }
+
+    private static void recreateWhileLoading(final boolean recycler) {
+        final Intent intent =
+                new Intent(ApplicationProvider.getApplicationContext(), LoadingFeed.class);
+        intent.putExtra(LoadingFeed.RECYCLER, recycler);
+        final Instrumentation device = InstrumentationRegistry.getInstrumentation();
+        try (final ActivityScenario<LoadingFeed> scenario = ActivityScenario.launch(intent)) {
+            device.waitForIdleSync();
+            scenario.onActivity(LoadingFeed::checkEmpty);
+            scenario.recreate();
+            device.waitForIdleSync();
+            scenario.onActivity(LoadingFeed::loadAfterRestore);
+            device.waitForIdleSync();
+            scenario.onActivity(LoadingFeed::checkLastMessage);
+        }
+    }
+
+    public static final class LoadingFeed extends Activity {
+        private static final String RECYCLER = "recycler";
+        private static final int COUNT = 20;
+        private final Messages mMessages = new Messages(true);
+        private final RecyclerRows mRows = new RecyclerRows();
+        private ViewGroup mHost;
+        private PatternLayoutManager mLayout;
+        private boolean mRestored;
+
+        @Override
+        protected void onCreate(final Bundle state) {
+            super.onCreate(state);
+            if (getIntent().getBooleanExtra(RECYCLER, false)) {
+                final RecyclerView list = new RecyclerView(this);
+                final GridPatternItemDefinition tile = new GridPatternItemDefinition(0, 0, 1, 1);
+                final GridPatternGroupDefinition group =
+                        new GridPatternGroupDefinition(true, Collections.singletonList(tile));
+                mLayout =
+                        new PatternLayoutManager(
+                                RecyclerView.VERTICAL, 0, 1f, Collections.singletonList(group));
+                mLayout.setStackFromEnd(true);
+                list.setLayoutManager(mLayout);
+                list.setItemAnimator(null);
+                list.setAdapter(mRows);
+                mHost = list;
+            } else {
+                final ListView<Messages> list = new ListView<>(this);
+                list.setStackFromEnd(true);
+                mMessages.mCount = 0;
+                list.setAdapter(mMessages);
+                mHost = list;
+            }
+            mHost.setId(android.R.id.list);
+            mHost.setPadding(0, 3, 0, 9);
+            final FrameLayout content = new FrameLayout(this);
+            content.addView(mHost, 160, 200);
+            setContentView(content);
+        }
+
+        @Override
+        protected void onRestoreInstanceState(final Bundle state) {
+            super.onRestoreInstanceState(state);
+            mRestored = true;
+        }
+
+        void checkEmpty() {
+            assertTrue(mHost.isLaidOut());
+            assertEquals(0, mHost.getChildCount());
+        }
+
+        void loadAfterRestore() {
+            assertTrue(mRestored);
+            checkEmpty();
+            if (mLayout == null) {
+                mMessages.mCount = COUNT;
+                mMessages.notifyDataSetChanged();
+            } else {
+                mRows.mCount = COUNT;
+                mRows.notifyDataSetChanged();
+            }
+        }
+
+        void checkLastMessage() {
+            final View last =
+                    mLayout == null
+                            ? mHost.findViewWithTag(mMessages.getItemId(COUNT - 1))
+                            : mLayout.findViewByPosition(COUNT - 1);
+            assertNotNull("The last loaded message must be attached", last);
+            assertEquals(mHost.getHeight() - mHost.getPaddingBottom(), last.getBottom());
+        }
+    }
+
+    private static final class RecyclerRows extends RecyclerView.Adapter<Holder> {
+        private int mCount;
+
+        @Override
+        public int getItemCount() {
+            return mCount;
+        }
+
+        @Override
+        public Holder onCreateViewHolder(final ViewGroup parent, final int type) {
+            return new Holder(new View(parent.getContext()));
+        }
+
+        @Override
+        public void onBindViewHolder(final Holder holder, final int position) {}
+    }
+
+    private static final class Holder extends RecyclerView.ViewHolder {
+        Holder(final View row) {
+            super(row);
+        }
+    }
+
+    @Test
     public void readingHistoryKeepsTheClippedMessageWhenTheComposerKeyboardOpensAndCloses()
             throws IOException {
+        exerciseKeyboard(false, false);
+    }
+
+    @Test
+    public void keyboardInATailStartedFeedKeepsTheClippedMessage() throws IOException {
+        exerciseKeyboard(false, true);
+    }
+
+    @Test
+    public void keyboardInAReversedTailStartedFeedKeepsTheClippedMessage() throws IOException {
+        exerciseKeyboard(true, true);
+    }
+
+    private void exerciseKeyboard(final boolean reverse, final boolean stack) throws IOException {
         final Instrumentation device = InstrumentationRegistry.getInstrumentation();
         final ContentResolver settings = device.getTargetContext().getContentResolver();
         final String preference = "show_ime_with_hard_keyboard";
         final String original = Settings.Secure.getString(settings, preference);
         try {
             if (!"1".equals(original)) setKeyboardPreference(device, preference, "1");
-            exerciseComposer(device);
+            exerciseComposer(device, new ComposerReader(reverse, stack));
         } finally {
             if (!"1".equals(original)) setKeyboardPreference(device, preference, original);
         }
@@ -86,8 +232,7 @@ public final class FollowTailInstrumentedTest {
         assertEquals(value, Settings.Secure.getString(settings, preference));
     }
 
-    private void exerciseComposer(final Instrumentation device) {
-        final ComposerReader reader = new ComposerReader();
+    private void exerciseComposer(final Instrumentation device, final ComposerReader reader) {
         mRule.getScenario().onActivity(reader::openFeed);
         reader.awaitViewport(device, false);
         device.runOnMainSync(reader::readHistory);
@@ -104,6 +249,8 @@ public final class FollowTailInstrumentedTest {
         private static final int HISTORY_POSITION = 45;
         private static final int CLIPPED_EDGE = -17;
         private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
+        private final boolean mReverse;
+        private final boolean mStack;
         private ListView<BaseAdapter> mList;
         private EditText mComposer;
         private WindowInsetsControllerCompat mController;
@@ -111,6 +258,11 @@ public final class FollowTailInstrumentedTest {
         private int mOriginalHeight;
         private int mHeight;
         private boolean mKeyboardVisible;
+
+        ComposerReader(final boolean reverse, final boolean stack) {
+            mReverse = reverse;
+            mStack = stack;
+        }
 
         void openFeed(final HarnessActivity activity) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -125,6 +277,8 @@ public final class FollowTailInstrumentedTest {
             ViewCompat.setOnApplyWindowInsetsListener(column, ComposerReader::padForSystemWindows);
             mList = new ListView<>(activity);
             mList.setPadding(0, 11, 0, 0);
+            mList.setReverseLayout(mReverse);
+            mList.setStackFromEnd(mStack);
             mList.setFollowTailThreshold(32);
             final Messages messages = new Messages(true);
             messages.mCount = 180;
@@ -150,9 +304,14 @@ public final class FollowTailInstrumentedTest {
         }
 
         void readHistory() {
+            if (mStack) assertEquals(mList.getCount() - 1, mList.getLastVisiblePosition());
             mOriginalHeight = mList.getHeight();
             mMessageId = mList.getItemIdAtPosition(HISTORY_POSITION);
-            mList.scrollToPositionWithOffset(HISTORY_POSITION, CLIPPED_EDGE);
+            final int available =
+                    mOriginalHeight - mList.getPaddingTop() - mList.getPaddingBottom();
+            final int edge =
+                    mReverse ? available - Messages.ROW_LENGTH - CLIPPED_EDGE : CLIPPED_EDGE;
+            mList.scrollToPositionWithOffset(HISTORY_POSITION, edge);
         }
 
         void showKeyboard() {
@@ -170,7 +329,11 @@ public final class FollowTailInstrumentedTest {
             final View message = mList.findViewWithTag(mMessageId);
             assertNotNull("The message being read must remain attached", message);
             assertEquals(HISTORY_POSITION, mList.getFirstVisiblePosition());
-            assertEquals(CLIPPED_EDGE, message.getTop() - mList.getPaddingTop());
+            final int edge =
+                    mReverse
+                            ? mList.getHeight() - mList.getPaddingBottom() - message.getBottom()
+                            : message.getTop() - mList.getPaddingTop();
+            assertEquals(CLIPPED_EDGE, edge);
         }
 
         void awaitViewport(final Instrumentation device, final boolean shown) {
