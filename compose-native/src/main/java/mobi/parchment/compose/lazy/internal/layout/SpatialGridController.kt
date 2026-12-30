@@ -11,6 +11,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsContext
@@ -39,7 +40,7 @@ internal class SpatialGridController(
 ) : BaseParchmentLayoutController(state, scope, graphicsContext) {
     private var config: SpatialGridConfig? = null
     private var flags: SpatialGridFlags = SpatialGridFlags(PaddingValues(), false, false, false, false)
-    private var engine: SpatialIndexEngine? by mutableStateOf(null)
+    private var engine: SpatialIndexEngine? by mutableStateOf(null, neverEqualPolicy())
     private var surfaceCache: SpatialSurfaceCache? = null
     private var pendingSilentShift: Long = 0L
     private var resetPrefetch: Boolean = false
@@ -191,7 +192,7 @@ internal class SpatialGridController(
             if (provider.itemCount == 0) {
                 lineCount = 0
                 breadthUnits = 1
-                engine = null
+                if (surfaceCache != null) engine = null
                 surfaceCache = null
             }
             return layout(viewportSize.width, viewportSize.height) {}
@@ -241,15 +242,17 @@ internal class SpatialGridController(
             } else if (cached != null && isSameSpatialGeometry(cached, currentConfig, breadth)) {
                 val packed = cached.engine.packedCount()
                 resolveResult = updateCachedSpatialEngine(cached, provider)
-                resetPrefetch = !resolveResult.isReusable || cached.engine.packedCount() < packed
-                val nextBoundary = PrependAnchorCore.capture(provider)
+                val repacked = cached.engine.packedCount() < packed
+                resetPrefetch = !resolveResult.isReusable || repacked
+                // Same engine, new rows and lanes. Notify tiles still observing the previous cells.
+                if (repacked) engine = cached.engine
                 surfaceCache =
                     SpatialSurfaceCache(
                         engine = cached.engine,
                         config = currentConfig,
                         itemCount = provider.itemCount,
                         snapshot = provider.snapshot,
-                        boundary = nextBoundary,
+                        boundary = PrependAnchorCore.capture(provider),
                         ratios = cached.ratios,
                     )
                 cached.engine
@@ -314,6 +317,13 @@ internal class SpatialGridController(
         val offset = state.scrollEngine.offset
         val focusRange = if (extraFocusStart >= 0) extraFocusStart until extraFocusEndExclusive else IntRange.EMPTY
         val pinned = FocusNav.collectPinnedIndices(state, this@SpatialGridController)
+        // Subcomposing a visible tile can refresh semantics for all retained items. Pack
+        // distant pins first so their collection cells resolve against the new geometry.
+        for (index in pinned) {
+            if (index in indexEngine.packedCount() until frame.provider.itemCount) {
+                indexEngine.ensurePosition(index, frame.provider.itemCount)
+            }
+        }
         with(frame) {
             measureVisibleSpatialTiles(indexEngine, visibleCount, queryOffset)
             placeExtrasAndPinned(focusRange, pinned, indexEngine, queryOffset)

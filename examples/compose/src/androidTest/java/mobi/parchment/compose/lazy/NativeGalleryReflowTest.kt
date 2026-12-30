@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -16,10 +17,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -31,6 +36,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +56,61 @@ class NativeGalleryReflowTest {
 
     @Test
     fun justifiedRestoresEveryTileAfterNarrowingAndAppending() = exercise(masonry = false)
+
+    @Test
+    fun pinnedMasonryTileReportsItsNewCellAfterScrollingBackIntoView() {
+        var width by mutableIntStateOf(1080)
+        val ratios = ItemAspectRatios { (60 + (it * 37) % 121) / 100f }
+        compose.setContent {
+            val density = Density(420f / 160f)
+            CompositionLocalProvider(LocalDensity provides density, LocalLayoutDirection provides LayoutDirection.Ltr) {
+                LazyParchmentMasonryGrid(
+                    ParchmentGridCells.Fixed(3),
+                    ratios,
+                    with(density) { Modifier.requiredSize(width.toDp(), 2400.toDp()) },
+                    state,
+                    horizontalSpacing = 8.dp,
+                    verticalSpacing = 8.dp,
+                ) {
+                    items(10_000, key = { it.toLong() }) { index ->
+                        if (index == 80) {
+                            val container = LocalPinnableContainer.current
+                            DisposableEffect(container) {
+                                val handle = checkNotNull(container).pin()
+                                onDispose { handle.release() }
+                            }
+                        }
+                        Box(Modifier.fillMaxSize().testTag("tile-$index"))
+                    }
+                }
+            }
+        }
+        move(180, 47f)
+        compose.runOnIdle { assertTrue(state.layoutInfo.visibleItemsInfo.any { it.index == 80 }) }
+        move(140, -47f)
+        compose.runOnIdle {
+            assertTrue(state.layoutInfo.visibleItemsInfo.none { it.index == 80 })
+            width = 840
+        }
+        move(110, 47f)
+        compose.runOnIdle {
+            val item = state.layoutInfo.visibleItemsInfo.single { it.index == 80 }
+            assertEquals(287, item.offset.x)
+        }
+        val node = compose.onNodeWithTag("tile-80", useUnmergedTree = true).fetchSemanticsNode()
+        val cell = checkNotNull(node.parent).config[SemanticsProperties.CollectionItemInfo]
+        assertEquals(25, cell.rowIndex)
+        assertEquals(1, cell.columnIndex)
+    }
+
+    private fun move(
+        steps: Int,
+        delta: Float,
+    ) {
+        compose.runOnIdle {
+            runBlocking { state.scroll { repeat(steps) { assertEquals(delta, scrollBy(delta), 0f) } } }
+        }
+    }
 
     private fun exercise(masonry: Boolean) {
         var width by mutableIntStateOf(1080)
@@ -84,11 +145,9 @@ class NativeGalleryReflowTest {
                 }
             }
         }
-        compose.runOnIdle {
-            // A single oversized delta stops at the currently packed frontier.
-            runBlocking { state.scroll { repeat(180) { assertEquals(47f, scrollBy(47f), 0f) } } }
-            assertEquals(8460L, state.scrollOffsetPixels)
-        }
+        // A single oversized delta stops at the currently packed frontier.
+        move(180, 47f)
+        compose.runOnIdle { assertEquals(8460L, state.scrollOffsetPixels) }
         val before = placements(1080, 10_000)
         val anchor = compose.runOnIdle { state.firstVisibleItemIndex.toLong() }
         compose.runOnIdle { width = 840 }
