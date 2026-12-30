@@ -45,11 +45,11 @@ internal class SpatialNavigationTest {
     @Test
     fun resolutionRespectsTheLastJumpEvenWhenTheHostDefersLayout() {
         withSpatialRequest({
-            assertTrue(end())
+            assertTrue(key(KeyboardNav.NAV_ACTION_END))
             assertTrue(scrollToIndex(30))
         }) {
             defer = true
-            assertFalse(end())
+            assertFalse(key(KeyboardNav.NAV_ACTION_END))
             assertEquals(1, requests)
             assertEquals(2, state.scrollCommandGeneration)
             defer = false
@@ -300,7 +300,7 @@ internal class SpatialNavigationTest {
         }
     }
 
-    private fun Host.end(): Boolean = KeyboardNav.executeNavigationAction(controller, KeyboardNav.NAV_ACTION_END, direction)
+    private fun Host.key(action: Int): Boolean = KeyboardNav.executeNavigationAction(controller, action, direction)
 
     private suspend fun BroadcastFrameClock.advance(
         start: Int,
