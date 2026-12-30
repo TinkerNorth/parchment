@@ -157,7 +157,8 @@ public final class PrependExtentCallbackTest {
         public long getItemExtentPrefix(
                 final int end, final ViewGroup viewport, final boolean vertical) {
             if (mRead != Read.TOTAL && mRead != Read.ZERO) return -1;
-            editDuring(end == 0 ? Read.ZERO : Read.TOTAL);
+            if (end == 0) editDuring(Read.ZERO);
+            else if (end == getCount()) editDuring(Read.TOTAL);
             return 100L * end;
         }
 

@@ -220,7 +220,7 @@ public final class VariableExtentBenchmarkInstrumentedTest {
         public long getItemExtentPrefix(
                 final int end, final ViewGroup viewport, final boolean vertical) {
             mCounts.mPrefixes++;
-            final long exact = (end / 2L) * 80 + (end % 2) * 32;
+            final long exact = (end / 2L) * 80L + (end % 2) * 32L;
             return exact + (mDrift ? 10L * end : 0L);
         }
     }
