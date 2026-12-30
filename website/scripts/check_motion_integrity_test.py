@@ -214,11 +214,8 @@ def _synthetic_manifest(
     }
 
 
-def _write_synthetic_motion_mjs(path: Path, clip_id: str = "synth") -> None:
-    path.write_text(
-        f'export const demos = [\n    {{\n        id: "{clip_id}",\n        sample: "synthetic-sample",\n    }},\n];\n',
-        encoding="utf-8",
-    )
+def _write_synthetic_demos(path: Path) -> None:
+    path.write_text(json.dumps([{"id": "synth", "sample": "synthetic-sample"}]), encoding="utf-8")
 
 
 class MotionIntegrityFailureDetectorTests(unittest.TestCase):
@@ -230,11 +227,48 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         self.motion_dir.mkdir()
         self.gifs_dir.mkdir()
         self.manifest_path = self.root / "manifest.json"
-        self.motion_mjs_path = self.root / "motion.mjs"
-        _write_synthetic_motion_mjs(self.motion_mjs_path, "synth")
+        self.demos_path = self.root / "demos.json"
+        _write_synthetic_demos(self.demos_path)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
+
+    def test_catalog_preserves_order_and_allows_shared_samples(self) -> None:
+        demos = [
+            {"id": "second", "sample": "shared", "description": 'A "quoted" label with {braces}'},
+            {"sample": "shared", "id": "first"},
+        ]
+        self.demos_path.write_text(json.dumps(demos), encoding="utf-8")
+        self.assertEqual(integrity.read_demo_pairs(self.demos_path), [("second", "shared"), ("first", "shared")])
+
+    def test_catalog_rejects_malformed_entries_and_duplicate_ids(self) -> None:
+        demo = {"id": "synth", "sample": "synthetic-sample"}
+        for catalog, problem in [
+            ({}, "non-empty array"),
+            ([], "non-empty array"),
+            ([demo, None], "must be an object"),
+            ([{"sample": "sample"}], "id must be a non-empty string"),
+            ([{"id": "synth", "sample": "  "}], "sample must be a non-empty string"),
+            ([{"id": 7, "sample": "sample"}], "id must be a non-empty string"),
+            ([demo, {**demo, "sample": "other"}], "Duplicate demo id"),
+        ]:
+            with self.subTest(catalog=catalog):
+                self.demos_path.write_text(json.dumps(catalog), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, problem):
+                    integrity.read_demo_pairs(self.demos_path)
+
+    def test_invalid_json_and_mismatched_samples_fail_integrity_check(self) -> None:
+        self._create_valid_fixture()
+        for text, problem in [
+            ("[", "Invalid motion catalog"),
+            (json.dumps([{"id": "synth", "sample": "other"}]), "do not match"),
+        ]:
+            with self.subTest(catalog=text):
+                self.demos_path.write_text(text, encoding="utf-8")
+                errors, _ = integrity.verify_all(self.manifest_path, self.demos_path, self.motion_dir)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn(problem, errors[0])
+                self.assertIn(str(self.demos_path), errors[0])
 
     def _create_valid_fixture(self) -> dict:
         mp4 = self.motion_dir / "synth.mp4"
@@ -262,7 +296,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         self._create_valid_fixture()
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             gifs_dir=self.gifs_dir,
             check_gifs=True,
@@ -288,7 +322,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         mp4.write_bytes(raw[: max(128, len(raw) // 3)])
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -315,7 +349,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         self.assertTrue(fs_ok, "Atom structure and +faststart should remain intact")
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -332,7 +366,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         _make_poster_and_thumb(mp4, self.motion_dir / "synth.webp", self.motion_dir / "synth-thumb.webp")
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -349,7 +383,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         _make_poster_and_thumb(mp4, self.motion_dir / "synth.webp", self.motion_dir / "synth-thumb.webp")
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -366,7 +400,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         _make_poster_and_thumb(mp4, self.motion_dir / "synth.webp", self.motion_dir / "synth-thumb.webp")
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -383,7 +417,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         _make_poster_and_thumb(mp4, self.motion_dir / "synth.webp", self.motion_dir / "synth-thumb.webp")
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -400,7 +434,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         _make_poster_and_thumb(mp4, self.motion_dir / "synth.webp", self.motion_dir / "synth-thumb.webp")
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -435,7 +469,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         _make_poster_and_thumb(mp4, self.motion_dir / "synth.webp", self.motion_dir / "synth-thumb.webp")
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -455,7 +489,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         _make_poster_and_thumb(mp4, self.motion_dir / "synth.webp", self.motion_dir / "synth-thumb.webp")
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -475,7 +509,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         _make_poster_and_thumb(mp4, self.motion_dir / "synth.webp", self.motion_dir / "synth-thumb.webp")
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -517,7 +551,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         self.manifest_path.write_text(json.dumps(manifest_req), encoding="utf-8")
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -537,7 +571,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         self.manifest_path.write_text(json.dumps(manifest_live), encoding="utf-8")
         errors_live, reports_live = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -562,7 +596,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         )
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -593,7 +627,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         )
         errors2, reports2 = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -608,7 +642,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         _make_gif(self.motion_dir / "synth.mp4", self.gifs_dir / "synth.gif", width=300, loop=1)
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             gifs_dir=self.gifs_dir,
             check_gifs=True,
@@ -625,7 +659,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         (self.motion_dir / "orphan.mp4").write_bytes(b"not-declared")
         errors, _ = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
         )
         self.assertTrue(any("orphan.mp4" in e for e in errors), f"Expected orphan file error: {errors}")
@@ -637,7 +671,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         self.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=True,
         )
@@ -651,7 +685,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         self.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -684,7 +718,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         )
         errors_ok, reports_ok = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             gifs_dir=self.gifs_dir,
             check_gifs=True,
@@ -711,7 +745,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         )
         errors_stale, _ = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             gifs_dir=self.gifs_dir,
             check_gifs=True,
@@ -739,7 +773,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         )
         errors_bad_fields, _ = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             gifs_dir=self.gifs_dir,
             check_gifs=True,
@@ -786,7 +820,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         self.manifest_path.write_text(json.dumps(bad_manifest), encoding="utf-8")
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
         )
         self.assertEqual(reports, [])
@@ -973,7 +1007,7 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         _make_poster_and_thumb(mp4, self.motion_dir / "synth.webp", self.motion_dir / "synth-thumb.webp")
         errors, reports = integrity.verify_all(
             manifest_path=self.manifest_path,
-            motion_mjs_path=self.motion_mjs_path,
+            demos_path=self.demos_path,
             motion_dir=self.motion_dir,
             verify_reference_hashes=False,
         )
@@ -1104,8 +1138,8 @@ class CaptureEncodeHelperTests(unittest.TestCase):
             manifest["clips"][0]["encode"]["preset"] = "ultrafast"
             manifest_path = root / "manifest.json"
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-            motion_mjs = root / "motion.mjs"
-            _write_synthetic_motion_mjs(motion_mjs, "synth")
+            demos = root / "demos.json"
+            _write_synthetic_demos(demos)
 
             proc = subprocess.run(
                 [
@@ -1128,7 +1162,7 @@ class CaptureEncodeHelperTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             errors, reports = integrity.verify_all(
                 manifest_path=manifest_path,
-                motion_mjs_path=motion_mjs,
+                demos_path=demos,
                 motion_dir=out_dir,
                 verify_reference_hashes=False,
             )

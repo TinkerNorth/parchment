@@ -16,7 +16,7 @@ from typing import Any
 
 WEBSITE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_MANIFEST = WEBSITE_DIR / "capture" / "manifest.json"
-DEFAULT_MOTION_MJS = WEBSITE_DIR / "src" / "lib" / "motion.mjs"
+DEFAULT_DEMOS_JSON = WEBSITE_DIR / "src" / "data" / "demos.json"
 DEFAULT_MOTION_DIR = WEBSITE_DIR / "public" / "motion"
 DEFAULT_GIFS_DIR = WEBSITE_DIR / "public" / "gifs"
 DEFAULT_CACHE_JSON = WEBSITE_DIR / ".astro" / "motion.json"
@@ -136,30 +136,23 @@ def current_ffmpeg_encoder_identity() -> dict[str, str]:
     }
 
 
-def parse_motion_mjs_demos(path: Path) -> list[dict[str, str]]:
-    text = path.read_text(encoding="utf-8")
-    block_match = re.search(
-        r"export\s+const\s+demos\s*=\s*\[(?P<body>[\s\S]*?)\];",
-        text,
-    )
-    if not block_match:
-        block_match = re.search(
-            r"const\s+rawDemos\s*=\s*\[(?P<body>[\s\S]*?)\];",
-            text,
-        )
-    if not block_match:
-        raise ValueError(f"Could not locate demos array in {path}")
-    body = block_match.group("body")
-    entries: list[dict[str, str]] = []
-    for obj in re.finditer(r"\{([^{}]*)\}", body):
-        chunk = obj.group(1)
-        id_match = re.search(r'\bid\s*:\s*"([^"]+)"', chunk)
-        sample_match = re.search(r'\bsample\s*:\s*"([^"]+)"', chunk)
-        if id_match and sample_match:
-            entries.append({"id": id_match.group(1), "sample": sample_match.group(1)})
-    if not entries:
-        raise ValueError(f"No demo entries parsed from {path}")
-    return entries
+def read_demo_pairs(path: Path) -> list[tuple[str, str]]:
+    demos = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(demos, list) or not demos:
+        raise ValueError("Expected a non-empty array of demos")
+    pairs = []
+    seen_ids = set()
+    for idx, demo in enumerate(demos):
+        if not isinstance(demo, dict):
+            raise ValueError(f"demos[{idx}] must be an object")
+        for key in ("id", "sample"):
+            if not isinstance(demo.get(key), str) or not demo[key].strip():
+                raise ValueError(f"demos[{idx}].{key} must be a non-empty string")
+        if demo["id"] in seen_ids:
+            raise ValueError(f"Duplicate demo id {demo['id']!r}")
+        seen_ids.add(demo["id"])
+        pairs.append((demo["id"], demo["sample"]))
+    return pairs
 
 
 def _is_int(val: Any) -> bool:
@@ -997,7 +990,7 @@ def _verify_gif_cache(
 
 def verify_all(
     manifest_path: Path = DEFAULT_MANIFEST,
-    motion_mjs_path: Path | None = DEFAULT_MOTION_MJS,
+    demos_path: Path | None = DEFAULT_DEMOS_JSON,
     motion_dir: Path = DEFAULT_MOTION_DIR,
     *,
     gifs_dir: Path | None = None,
@@ -1021,22 +1014,17 @@ def verify_all(
 
     clip_ids = [clip["id"] for clip in clips if isinstance(clip, dict) and isinstance(clip.get("id"), str)]
 
-    # 1-to-1 match with website/src/lib/motion.mjs
-    if motion_mjs_path is not None:
-        if not motion_mjs_path.is_file():
-            errors.append(f"Missing motion catalog: {motion_mjs_path}")
+    if demos_path is not None:
+        try:
+            catalog_pairs = read_demo_pairs(demos_path)
+        except (OSError, ValueError) as exc:
+            errors.append(f"Invalid motion catalog {demos_path}: {exc}")
         else:
-            try:
-                catalog = parse_motion_mjs_demos(motion_mjs_path)
-            except ValueError as exc:
-                errors.append(str(exc))
-            else:
-                catalog_pairs = [(d["id"], d["sample"]) for d in catalog]
-                manifest_pairs = [(c["id"], c["sample"]) for c in clips if "id" in c and "sample" in c]
-                if catalog_pairs != manifest_pairs:
-                    errors.append(
-                        f"Manifest clips {manifest_pairs} do not match motion.mjs demos {catalog_pairs}"
-                    )
+            manifest_pairs = [(clip["id"], clip["sample"]) for clip in clips]
+            if catalog_pairs != manifest_pairs:
+                errors.append(
+                    f"Manifest clips {manifest_pairs} do not match {demos_path} demos {catalog_pairs}"
+                )
 
     # 1-to-1 match with website/public/motion/
     if not motion_dir.is_dir():
@@ -1117,7 +1105,7 @@ def _format_summary(reports: list[ClipReport], check_gifs: bool) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify Parchment motion showcase media integrity.")
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
-    parser.add_argument("--motion-mjs", type=Path, default=DEFAULT_MOTION_MJS)
+    parser.add_argument("--demos-json", type=Path, default=DEFAULT_DEMOS_JSON)
     parser.add_argument("--motion-dir", type=Path, default=DEFAULT_MOTION_DIR)
     parser.add_argument("--gifs-dir", type=Path, default=DEFAULT_GIFS_DIR)
     parser.add_argument("--cache-json", type=Path, default=DEFAULT_CACHE_JSON)
@@ -1128,7 +1116,7 @@ def main(argv: list[str] | None = None) -> int:
 
     top_errors, reports = verify_all(
         manifest_path=args.manifest,
-        motion_mjs_path=args.motion_mjs,
+        demos_path=args.demos_json,
         motion_dir=args.motion_dir,
         gifs_dir=args.gifs_dir if args.check_gifs else None,
         check_gifs=args.check_gifs,
