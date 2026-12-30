@@ -504,7 +504,7 @@ class CodeQLBuildTest(unittest.TestCase):
             shutil.copy2(SCRIPT.with_name("gradle-with-maven-retry.sh"), scripts)
             shutil.copy2(SCRIPT.with_name("release_manifest.py"), scripts)
             shutil.copytree(SCRIPT.with_name("parchment_verify"), scripts / "parchment_verify")
-            (work / "gradle.properties").write_text("VERSION_NAME=3.0.0\n", encoding="utf-8")
+            (work / "gradle.properties").write_text("VERSION_NAME=2.9.0\n", encoding="utf-8")
             for module in ("library", "recyclerview", "adpf", "layout-compiler", "compose", "compose-native", "coroutines"):
                 (work / module).mkdir()
                 (work / module / "gradle.lockfile").write_text("empty=\n", encoding="utf-8")
@@ -519,6 +519,8 @@ class CodeQLBuildTest(unittest.TestCase):
                 "#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\n"
                 "repo = next(a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('-Dmaven.repo.local='))\n"
                 "compose = '-p' in sys.argv and sys.argv[sys.argv.index('-p')+1] == 'examples/compose'\n"
+                "assert '--offline' in sys.argv and '-PVERSION_NAME=3.0.0' in sys.argv\n"
+                "assert sys.argv.count(':stageComposeBomPom') == int(compose)\n"
                 "kotlin = ('parchment-compose', 'parchment-compose-native', 'parchment-coroutines')\n"
                 "assert all((':' + a + ':publishToMavenLocal' in sys.argv) == compose for a in kotlin)\n"
                 "assert (':bom:publishToMavenLocal' in sys.argv) != compose\n"
@@ -527,7 +529,11 @@ class CodeQLBuildTest(unittest.TestCase):
                 "    d.mkdir(parents=True, exist_ok=True)\n"
                 "    for suffix in ('.aar', '.pom', '.module', '-sources.jar', '-javadoc.jar'):\n"
                 "        (d / f'{artifact}-3.0.0{suffix}').write_text(f'{artifact}{suffix}', encoding='utf-8')\n"
-                "if compose: sys.exit(0)\n"
+                "if compose:\n"
+                "    inputs = Path(repo) / 'consumer-inputs'\n"
+                "    inputs.mkdir()\n"
+                "    (inputs / 'compose-bom-1.0.pom').write_bytes(b'compose platform')\n"
+                "    sys.exit(0)\n"
                 "bom = Path(repo) / 'mobi' / 'parchment' / 'parchment-bom' / '3.0.0'\n"
                 "bom.mkdir(parents=True, exist_ok=True)\n"
                 "for suffix in ('.pom', '.module'): (bom / f'parchment-bom-3.0.0{suffix}').write_text('platform')\n"
@@ -553,7 +559,10 @@ class CodeQLBuildTest(unittest.TestCase):
                 encoding="utf-8",
             )
             (scripts / "verify_consumer_archives.py").write_text(
-                "import sys\nwith open('consumer_check', 'w') as f: print(sys.argv[2], file=f)\n",
+                "import sys\nfrom pathlib import Path\n"
+                "pom = Path(sys.argv[1]) / 'consumer-inputs' / 'compose-bom-1.0.pom'\n"
+                "assert pom.read_bytes() == b'compose platform'\n"
+                "with open('consumer_check', 'w') as f: print(sys.argv[2], file=f)\n",
                 encoding="utf-8",
             )
             (scripts / "maven_inventory.py").write_text(
@@ -563,12 +572,12 @@ class CodeQLBuildTest(unittest.TestCase):
                 encoding="utf-8",
             )
             proc = subprocess.run(
-                ["bash", str(scripts / "stage-release.sh")],
+                ["bash", str(scripts / "stage-release.sh"), "--offline", "-PVERSION_NAME=3.0.0"],
                 cwd=work,
                 text=True,
                 capture_output=True,
             )
-            self.assertEqual(0, proc.returncode, proc.stderr)
+            self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
             archive_calls = [
                 json.loads(line)
                 for line in (work / "archive_checks").read_text(encoding="utf-8").splitlines()
@@ -586,6 +595,7 @@ class CodeQLBuildTest(unittest.TestCase):
             )
             self.assertEqual("3.0.0", (work / "consumer_check").read_text(encoding="utf-8").strip())
             staged = sorted(p.name for p in (work / "build/release-inputs").iterdir())
+            self.assertNotIn("compose-bom-1.0.pom", staged)
             expected = sorted(
                 [
                     f"{artifact}-3.0.0{suffix}"
