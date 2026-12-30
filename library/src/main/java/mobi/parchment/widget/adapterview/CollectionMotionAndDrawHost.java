@@ -135,31 +135,34 @@ final class CollectionMotionAndDrawHost {
 
     boolean drawChild(final Canvas canvas, final View child, final long drawingTime) {
         int motionChildIndex = -1;
-        final int childCount = mHost.getChildCount();
         if ((mSpatialHost.mHasMotionCulling || mSpatialHost.mHasMotionOverlay)
-                && mSpatialHost.mMotionChildCount == childCount) {
+                && mSpatialHost.mMotionChildCount == mHost.getChildCount()) {
+            final int childCount = mSpatialHost.mMotionChildCount;
             motionChildIndex = mHost.indexOfChild(child);
             if (mSpatialHost.isMotionCulledChildIndex(childCount, motionChildIndex)) {
                 return false;
             }
+        }
+        final CollectionFramePipeline pipeline = mHost.framePipeline();
+        final float renderOffset = pipeline.totalRenderOffset();
+        final FlingLayerCache flingCache = pipeline.mTelemetry.flingLayerCache();
+        if (motionChildIndex < 0 && renderOffset == 0f && flingCache == null) {
+            return mHost.superDrawChild(canvas, child, drawingTime);
         }
         final boolean validIndex =
                 motionChildIndex >= 0 && motionChildIndex < mSpatialHost.mMotionChildCount;
         final float dimAlpha = validIndex ? mSpatialHost.mMotionDimBuffer[motionChildIndex] : 0f;
         final float rawSpecular =
                 validIndex ? mSpatialHost.mMotionSpecularBuffer[motionChildIndex] : 0f;
-        final CollectionFramePipeline pipeline = mHost.framePipeline();
-        final float specularIntensity =
-                pipeline.mTelemetry.currentThermalTier() == ThermalGovernor.Tier.SEVERE
-                        ? 0f
-                        : rawSpecular;
+        final boolean suppressSpecular =
+                rawSpecular > 0f
+                        && pipeline.mTelemetry.currentThermalTier() == ThermalGovernor.Tier.SEVERE;
+        final float specularIntensity = suppressSpecular ? 0f : rawSpecular;
         final boolean hasMotionOverlay = dimAlpha > 0f || specularIntensity > 0f;
 
-        final float renderOffset = pipeline.totalRenderOffset();
         final LayoutManager<?> layoutManager = mHost.mAdapterViewInitializer.getLayoutManager();
         final boolean isPinnedHeading =
                 layoutManager != null && child == layoutManager.getPinnedHeading();
-        final FlingLayerCache flingCache = pipeline.mTelemetry.flingLayerCache();
         if (isPinnedHeading) {
             if (flingCache != null) {
                 flingCache.discardChild(child);
