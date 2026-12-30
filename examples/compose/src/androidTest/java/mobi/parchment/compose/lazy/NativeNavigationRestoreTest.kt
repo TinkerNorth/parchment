@@ -262,6 +262,13 @@ class NativeNavigationRestoreTest {
     }
 
     @Test
+    fun rejectedRevealPreservesPixelsWhileThePagerSkipsLayout() {
+        deferScroll(rejectReveal = true) { modifier, state, pages ->
+            LazyParchmentPager(modifier = modifier, state = state, overscrollEffect = null, content = pages)
+        }
+    }
+
+    @Test
     fun carouselKeepsPixelsAcceptedWhileItsLayoutWasSkipped() {
         deferScroll { modifier, state, cards ->
             LazyParchmentCarousel(
@@ -275,7 +282,10 @@ class NativeNavigationRestoreTest {
         }
     }
 
-    private fun deferScroll(surface: @Composable (Modifier, ParchmentState, ParchmentPatternScope.() -> Unit) -> Unit) {
+    private fun deferScroll(
+        rejectReveal: Boolean = false,
+        surface: @Composable (Modifier, ParchmentState, ParchmentPatternScope.() -> Unit) -> Unit,
+    ) {
         val state = ParchmentState(2)
         var width by mutableIntStateOf(160)
         compose.setContent {
@@ -297,6 +307,11 @@ class NativeNavigationRestoreTest {
         }
         compose.runOnIdle {
             assertEquals(160, state.layoutInfo.viewportSize.width)
+            if (rejectReveal) {
+                val outcome = runBlocking { state.revealItem(-1L, animate = false) }
+                assertEquals(ParchmentScrollOutcome.TARGET_REMOVED, outcome)
+                assertEquals(344L, state.scrollOffsetPixels)
+            }
             width = 80
         }
         assertTile(102, x = -24)
