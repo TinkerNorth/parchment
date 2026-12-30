@@ -8,6 +8,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -25,12 +26,15 @@ import test.parchment.upgrade.UpgradeActivity
 private const val TIMEOUT_MS = 15_000L
 private const val POLL_INTERVAL_MS = 25L
 
+private val View.hasArea: Boolean
+    get() = width > 0 && height > 0
+
 internal suspend fun UpgradeActivity.verifyCompanions() {
     // An idle main looper can precede the first traversal. Only poll the window,
     // since the frozen client's layout and restoration probes mutate its views.
     val decor = window.decorView
     withTimeout(TIMEOUT_MS) {
-        while (!decor.isAttachedToWindow || !decor.isLaidOut || decor.width <= 0 || decor.height <= 0) {
+        while (!decor.isAttachedToWindow || !decor.isLaidOut || !decor.hasArea) {
             delay(POLL_INTERVAL_MS)
         }
     }
