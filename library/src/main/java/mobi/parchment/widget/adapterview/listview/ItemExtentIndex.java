@@ -329,7 +329,8 @@ final class ItemExtentIndex {
         if (!mutation.mCurrent) {
             return true;
         }
-        final int materialized = mTree == null ? 0 : mTree.rowCount();
+        final ExtentSumEngine tree = mTree;
+        final int materialized = tree == null ? 0 : tree.rowCount();
         mCount += insertedCount;
         if (generation != mGeneration) {
             clearKnownExtents();
@@ -344,11 +345,11 @@ final class ItemExtentIndex {
             mTotalStale = true;
             return true;
         } else {
-            if (mCircular && mCount > MAX_MATERIALIZED_ROWS) {
+            if (tree == null || (mCircular && mCount > MAX_MATERIALIZED_ROWS)) {
                 return false;
             }
             // Stable item IDs do not guarantee stable dimensions at the new positions.
-            mTree.clear();
+            tree.clear();
             mPendingCount = 0;
         }
         if (materialized == 0) {
