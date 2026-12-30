@@ -81,7 +81,15 @@ layout leaves 120 px of background on **each** side. The gaps should
 appear together, only during the resize, and close before the append.
 The driver waits for layout and a frame after each resize. The number
 of displayed frames depends on the device. In the Views trial the driver
-requests the next width as soon as the previous layout finishes.
+requests the next width as soon as the previous layout finishes. The
+Views grid stays against the left edge, leaving 240 px on the right.
+
+Both host tests render the entire 1,080 × 2,400 screen at 420 dpi.
+At this density every drag step moves the photos by 47 px. The tests
+check every pixel on each draw, including gutters and margins. A
+one-frame clip can hide part of a tile even when its bounds are correct.
+Views checks the fill color by item ID. Compose checks that each tile
+has a solid palette color and keeps it as the tile moves.
 
 - [GridScrollEndTest](../src/phase14Test/java/mobi/parchment/benchmark/GridScrollEndTest.java)
   follows each Views tile through the final drag, both resizes and the

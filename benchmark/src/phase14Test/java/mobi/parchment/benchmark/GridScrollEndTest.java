@@ -6,9 +6,12 @@ package mobi.parchment.benchmark;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import android.app.Activity;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.view.View;
 import android.widget.FrameLayout;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.TreeMap;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
@@ -18,9 +21,11 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 
-/** Checks the visible result of the last drag, both resizes and the separate append. */
+/** Checks every drag step, both resizes and the separate append. */
 @RunWith(RobolectricTestRunner.class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w411dp-h914dp-420dpi")
 public final class GridScrollEndTest {
     private static final int WIDTH = 1080;
@@ -56,21 +61,24 @@ public final class GridScrollEndTest {
         layout(screen);
         final AbstractAdapterView<?, ?> grid = (AbstractAdapterView<?, ?>) screen.getChildAt(0);
         assertThat(scenario.ready()).isTrue();
+        final GridDraws draws = new GridDraws(screen, grid);
+        Map<Long, Rect> tiles = draws.record();
         for (int step = 1; step <= STEPS; step++) {
-            final Map<Long, Rect> before = visible(grid);
+            final Map<Long, Rect> before = tiles;
             advance(scenario, screen, step);
             assertThat(grid.getWidth()).isEqualTo(WIDTH);
             assertThat(grid.getScrollOffsetPixels()).isEqualTo((long) step * TRAVEL);
-            checkTravel(before, visible(grid));
+            tiles = draws.record();
+            checkTravel(before, tiles);
         }
-        final Map<Long, Rect> endpoint = visible(grid);
+        final Map<Long, Rect> endpoint = tiles;
         final long anchor = grid.getFirstVisiblePosition();
         assertThat(endpoint).containsKey(anchor);
         layout(screen);
-        assertThat(visible(grid)).isEqualTo(endpoint);
+        assertThat(draws.record()).isEqualTo(endpoint);
         advance(scenario, screen, STEPS + 1);
         assertThat(grid.getWidth()).isEqualTo(NARROW);
-        final Map<Long, Rect> narrow = visible(grid);
+        final Map<Long, Rect> narrow = draws.record();
         assertThat(narrow).containsKey(anchor);
         assertThat(narrow.get(anchor).top).isEqualTo(endpoint.get(anchor).top);
         assertThat(narrow.get(anchor).width()).isLessThan(endpoint.get(anchor).width());
@@ -78,17 +86,64 @@ public final class GridScrollEndTest {
         assertThat(grid.getWidth()).isEqualTo(WIDTH);
         assertThat(grid.getCount()).isEqualTo(10000);
         assertThat(grid.getScrollOffsetPixels()).isEqualTo((long) STEPS * TRAVEL);
-        assertThat(visible(grid)).as("wide again").isEqualTo(endpoint);
+        assertThat(draws.record()).as("wide again").isEqualTo(endpoint);
         advance(scenario, screen, STEPS + 3);
         assertThat(grid.getCount()).isEqualTo(11000);
         assertThat(grid.getScrollOffsetPixels()).isEqualTo((long) STEPS * TRAVEL);
-        assertThat(visible(grid)).as("append").isEqualTo(endpoint);
+        assertThat(draws.record()).as("append").isEqualTo(endpoint);
         assertThat(scenario.advance(STEPS + 4)).isTrue();
         assertThat(scenario.isValid())
                 .as("Workload rejection: %s", scenario.validationDetail())
                 .isTrue();
         assertThat(grid.getScrollOffsetPixels()).isEqualTo((long) STEPS * TRAVEL);
-        assertThat(visible(grid)).as("complete").isEqualTo(endpoint);
+        assertThat(draws.record()).as("complete").isEqualTo(endpoint);
+    }
+
+    private static final class GridDraws {
+        // ViewsCards binds solid fills by stable ID, even when reusing a tile.
+        private static final int[] COLORS = {0xff185779, 0xff277e82, 0xffc4683f, 0xff803248};
+        private final FrameLayout mScreen;
+        private final AbstractAdapterView<?, ?> mGrid;
+        private final Bitmap mBitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
+        private final Canvas mCanvas = new Canvas(mBitmap);
+        private final int[] mExpected = new int[WIDTH * HEIGHT];
+        private final int[] mActual = new int[WIDTH * HEIGHT];
+        private int mDraw;
+
+        GridDraws(final FrameLayout screen, final AbstractAdapterView<?, ?> grid) {
+            mScreen = screen;
+            mGrid = grid;
+        }
+
+        Map<Long, Rect> record() {
+            mDraw++;
+            mBitmap.eraseColor(0);
+            mScreen.draw(mCanvas);
+            mBitmap.getPixels(mActual, 0, WIDTH, 0, 0, WIDTH, HEIGHT);
+            final Map<Long, Rect> tiles = visible(mGrid);
+            Arrays.fill(mExpected, 0);
+            int left = WIDTH;
+            int right = 0;
+            for (final Map.Entry<Long, Rect> tile : tiles.entrySet()) {
+                final Rect bounds = tile.getValue();
+                final int color = COLORS[tile.getKey().intValue() % COLORS.length];
+                left = Math.min(left, bounds.left);
+                right = Math.max(right, bounds.right);
+                for (int y = Math.max(0, bounds.top); y < Math.min(HEIGHT, bounds.bottom); y++) {
+                    final int row = y * WIDTH;
+                    Arrays.fill(mExpected, row + bounds.left, row + bounds.right, color);
+                }
+            }
+            assertThat(left).isZero();
+            assertThat(right).isEqualTo(mGrid.getWidth());
+            final int index = Arrays.mismatch(mExpected, mActual);
+            if (index >= 0) {
+                assertThat(mActual[index])
+                        .as("draw %s, pixel (%s, %s)", mDraw, index % WIDTH, index / WIDTH)
+                        .isEqualTo(mExpected[index]);
+            }
+            return tiles;
+        }
     }
 
     private static void checkTravel(final Map<Long, Rect> before, final Map<Long, Rect> after) {

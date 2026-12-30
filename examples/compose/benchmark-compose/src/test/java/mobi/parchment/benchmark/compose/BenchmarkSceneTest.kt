@@ -44,6 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowLog
 import java.time.Duration
+import java.util.Arrays
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w540dp-h960dp-xhdpi")
@@ -379,12 +380,15 @@ private class GalleryDraws(
     private val widths = mutableListOf<Int>()
     private var narrowDraws = 0
     private var dragSteps = 0
-    private var lastWide = emptyList<Rect>()
-    private var firstNarrow = emptyList<Rect>()
+    private var firstDragFrame = 0
+    private var lastWide = emptyMap<Rect, Int>()
+    private var firstNarrow = emptyMap<Rect, Int>()
 
     private val bitmap = createBitmap(1080, 2400)
     private val canvas = Canvas(bitmap)
-    private val column = IntArray(2400)
+    private val actual = IntArray(bitmap.width * bitmap.height)
+    private val expected = IntArray(actual.size)
+    private val palette = intArrayOf(0xFF226C79.toInt(), 0xFFF6B56A.toInt(), 0xFF1F4053.toInt(), 0xFFB54841.toInt())
 
     fun nextCanvas(): Canvas {
         bitmap.eraseColor(0)
@@ -413,36 +417,61 @@ private class GalleryDraws(
                 .sortedWith(compareBy({ it.top }, { it.left }))
         assertTrue(message, tiles.isNotEmpty())
         checkGaps(message, bounds, tiles)
-        // A one-draw clip can leave the layout bounds unchanged. Ignore the gaps between tiles.
-        for (x in listOf(bounds.left.toInt(), bounds.right.toInt() - 1)) {
-            val painted =
-                tiles
-                    .filter { it.left <= x && x < it.right }
-                    .sumOf { it.intersect(bounds).height.toInt() }
-            assertEquals("$message, column $x", painted, paintedPixels(x))
-        }
-        for (x in 0 until inset.toInt()) {
-            assertEquals("$message, left margin $x", 0, paintedPixels(x))
-            assertEquals("$message, right margin $x", 0, paintedPixels(bitmap.width - 1 - x))
-        }
+        val colors = checkPixels(message, bounds, tiles)
         if (widths.lastOrNull() != width) widths.add(width)
         when {
             width == 840 -> {
                 // Moving a whole column can leave every gutter intact.
-                if (narrowDraws == 0) firstNarrow = tiles else assertEquals(message, firstNarrow, tiles)
+                if (narrowDraws == 0) firstNarrow = colors else assertEquals(message, firstNarrow, colors)
                 narrowDraws++
             }
             narrowDraws == 0 -> {
-                if (lastWide.isNotEmpty() && lastWide != tiles) dragSteps++
-                lastWide = tiles
+                if (lastWide.isNotEmpty() && lastWide != colors) checkTravel(message, frame, colors)
+                lastWide = colors
             }
-            else -> assertEquals(message, lastWide, tiles)
+            else -> assertEquals(message, lastWide, colors)
         }
     }
 
-    private fun paintedPixels(x: Int): Int {
-        bitmap.getPixels(column, 0, 1, x, 0, 1, bitmap.height)
-        return column.count { it != 0 }
+    private fun checkTravel(
+        message: String,
+        frame: Int,
+        colors: Map<Rect, Int>,
+    ) {
+        if (dragSteps == 0) firstDragFrame = frame
+        assertEquals(message, firstDragFrame + dragSteps, frame)
+        // At 420 dpi the trial scrolls 47 px. Only the bottom strip can contain new tiles.
+        val shifted = lastWide.mapKeys { it.key.translate(0f, -47f) }.filterKeys { it.bottom > 0f }
+        assertEquals(message, shifted, colors.filterKeys { it.top < bitmap.height - 47f })
+        dragSteps++
+    }
+
+    private fun checkPixels(
+        message: String,
+        bounds: Rect,
+        tiles: List<Rect>,
+    ): Map<Rect, Int> {
+        bitmap.getPixels(actual, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        expected.fill(0)
+        // Semantics exposes rectangles without item IDs. Each visible tile has one solid color.
+        val colors =
+            tiles.associateWith { tile ->
+                val visible = tile.intersect(bounds)
+                val center = visible.center
+                val color = actual[center.y.toInt() * bitmap.width + center.x.toInt()]
+                assertTrue("$message, tile $tile", color in palette)
+                for (y in visible.top.toInt() until visible.bottom.toInt()) {
+                    val row = y * bitmap.width
+                    expected.fill(color, row + visible.left.toInt(), row + visible.right.toInt())
+                }
+                color
+            }
+        val index = Arrays.mismatch(expected, actual)
+        if (index >= 0) {
+            val pixel = "(${index % bitmap.width}, ${index / bitmap.width})"
+            assertEquals("$message, pixel $pixel", expected[index], actual[index])
+        }
+        return colors
     }
 
     private fun checkGaps(
