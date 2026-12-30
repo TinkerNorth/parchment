@@ -197,7 +197,11 @@ to distinguish initial refresh from append and prepend errors. Check
 `adapter.snapshot().getItems()` for loaded rows before showing an empty
 screen. With a `RemoteMediator`, check source and mediator refresh states
 separately. Use `adapter.retry()` for a failed load and `adapter.refresh()`
-for a new snapshot. See the [countable source test](src/test/java/mobi/parchment/recyclerview/PagingBridgeTest.java).
+for a new snapshot. The [countable source and holder](src/pagingFixture/java/mobi/parchment/recyclerview/PagingBridgeFixture.java)
+are shared by the [Robolectric tests](src/test/java/mobi/parchment/recyclerview/PagingBridgeTest.java)
+and the [Android test](../library/src/androidTest/java/mobi/parchment/recyclerview/PagingBridgeInstrumentedTest.java).
+Both check that a recycled placeholder loses its previous click action and
+that retry loads the missing page in the same generation.
 
 ## Parallax with a RecyclerView foreground
 
