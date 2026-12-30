@@ -378,8 +378,8 @@ final class ExtentSparseDeltaTree {
         final int split = right == null ? node.mSize + 1 : leftCount;
         ExtentNodeArrays.openSlot(
                 node.mChildren, right == null ? null : right.mChildren, node.mSize, split, index);
-        if (index < split) node.mChildren[index] = child;
-        else right.mChildren[index - split] = child;
+        if (right != null && index >= split) right.mChildren[index - split] = child;
+        else node.mChildren[index] = child;
         if (right != null) {
             Arrays.fill(node.mChildren, split, MAX_ENTRIES, null);
             right.mSize = MAX_ENTRIES + 1 - split;

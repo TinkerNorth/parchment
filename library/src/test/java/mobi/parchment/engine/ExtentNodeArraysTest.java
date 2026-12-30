@@ -12,6 +12,22 @@ public final class ExtentNodeArraysTest {
     private static final int CAPACITY = ExtentRunNodes.MAX_ENTRIES;
 
     @Test
+    public void aNodeWithSpareCapacityNeedsNoRightSiblingAtAnyInsertionIndex() {
+        for (int size = 0; size < CAPACITY; size++) {
+            for (int index = 0; index <= size; index++) {
+                final int[] left = new int[CAPACITY];
+                for (int i = 0; i < size; i++) left[i] = i;
+                ExtentNodeArrays.openSlot(left, null, size, size + 1, index);
+                left[index] = -1;
+                for (int i = 0; i <= size; i++) {
+                    final int original = i < index ? i : i - 1;
+                    assertEquals(i == index ? -1 : original, left[i]);
+                }
+            }
+        }
+    }
+
+    @Test
     public void splitLeavesExactlyOneOpeningAtEveryPossibleInsertionIndex() {
         for (int index = 0; index <= CAPACITY; index++) {
             for (int split = 1; split <= CAPACITY; split++) {
