@@ -420,8 +420,9 @@ LazyParchmentList {
 - **Adaptive Refresh Rate (ARR) and workload hints:** Attach
   `Modifier.parchmentFrameRate(state, enabled = true)` (`resolveParchmentFrameRateCategory`)
   to vote `FrameRateCategory.High` while scrolling and `FrameRateCategory.Default`
-  at rest without caller recomposition. Fixed-rate televisions keep the
-  default vote. Detaching the modifier releases its vote. Attach
+  at rest without caller recomposition. On fixed-rate TVs and TVs without
+  confirmed ARR support, the modifier skips both the graphics layer and the vote.
+  Detaching the modifier releases its vote. Attach
   `Modifier.parchmentWorkloadHints(state, sink, flingVelocityThresholdPxPerSec = 1_500f)`
   to bridge post-idle touch-downs, fast flings, and programmatic jumps to core's
   zero-native `WorkloadHintSink` SPI (such as [`:parchment-adpf`](../adpf/README.md)).

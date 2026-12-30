@@ -307,7 +307,7 @@ public class NativeModifiersAndScrubberHardeningTest {
             0.001f,
         )
 
-        // Modifier.parchmentFrameRate must NOT read state.isScrollInProgress during composition/modifier creation.
+        // Building the modifier must defer scroll reads until node observation.
         val state = ParchmentState()
         var modifierCreationReads = 0
         val modifier =
