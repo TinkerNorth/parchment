@@ -342,6 +342,40 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
     ): Boolean = index > 127 && key > 127L
 
     @Test
+    public fun focusChangesSampleUnchangedLayoutsAndDoNotHidePendingLayoutChanges() {
+        val state = ParchmentState()
+        val original = playbackFrame()
+        val moved = playbackFrame(top = -8)
+        state.applyMeasureResult(original, 500, 0, null)
+        val input = mutableStateOf(0)
+        val received = mutableListOf<ParchmentLayoutInfo>()
+        val sample =
+            DwellSample { layout, _ ->
+                received.add(layout)
+                if (layout === moved) {
+                    state.applyMeasureResult(original, 500, 0, null)
+                    Snapshot.sendApplyNotifications()
+                }
+                NO_DEADLINE
+            }
+        withLifecycleComposeHost(width = 200, height = 500, content = {
+            DwellEffect(state, sample, extraInput = { input.value }, onStop = {})
+        }) { host ->
+            // Resume the focus collector first. Its callback restores the original layout before
+            // the pending layout signal is consumed, so the layout collector must still deliver it.
+            input.value = 1
+            Snapshot.sendApplyNotifications()
+            state.applyMeasureResult(moved, 500, 0, null)
+            Snapshot.sendApplyNotifications()
+            host.stepFrames(1)
+            assertEquals(listOf(original, moved, original), received)
+            input.value = 2
+            host.stepFrames(1)
+            assertEquals(listOf(original, moved, original, original), received)
+        }
+    }
+
+    @Test
     public fun lifecycleStopAndRestartInOneFrameReevaluatesBothTrackers() {
         val state = ParchmentState()
         state.applyMeasureResult(playbackFrame(), 500, 0, null)
@@ -356,9 +390,14 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
             val tracker = requireNotNull(viewability)
             assertEquals(10_002L, focus.activePlaybackKey)
             assertEquals(5, tracker.visibleKeys.size)
+            // Queue a layout, stop before delivery, then publish the original keys while stopped.
+            state.applyMeasureResult(playbackFrame(leadingKey = 20_000L), 500, 0, null)
+            Snapshot.sendApplyNotifications()
             host.owner.moveTo(Lifecycle.State.CREATED)
             assertNull(focus.activePlaybackKey)
             assertTrue(tracker.visibleKeys.isEmpty())
+            state.applyMeasureResult(playbackFrame(), 500, 0, null)
+            Snapshot.sendApplyNotifications()
             host.owner.moveTo(Lifecycle.State.RESUMED)
             host.stepFrames(1)
             assertEquals(10_002L, focus.activePlaybackKey)
@@ -368,6 +407,7 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
         assertTrue(requireNotNull(viewability).visibleKeys.isEmpty())
         assertEquals(10, events.count { it.type == ParchmentViewabilityEventType.ENTERED })
         assertEquals(10, events.count { it.type == ParchmentViewabilityEventType.EXITED })
+        assertTrue(events.all { it.key in 10_000L..10_004L })
     }
 
     @Test

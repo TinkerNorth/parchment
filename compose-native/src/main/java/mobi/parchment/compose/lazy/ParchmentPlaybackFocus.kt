@@ -314,8 +314,7 @@ public fun rememberParchmentPlaybackFocusState(
         val tracker = remember(focusState, direction) { VelocitySampleTracker() }
         val sample =
             remember(tracker) {
-                DwellSample { now ->
-                    val info = state.layoutInfo
+                DwellSample { info, now ->
                     val velocity = tracker.sample(info.viewportStartOffset, now, state.isScrollInProgress)
                     focusState.syncContext(direction, resolvePlaybackSnapshot(state))
                     val next = focusState.evaluate(info, velocity, tracker.lastDirection, now, latestIsPlayable)
