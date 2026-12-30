@@ -180,7 +180,13 @@ if (findProject(":paging-check") != null && findProject(":mosaic-trial") != null
                 ":paging-check" to listOf("DebugUnitTest"),
                 ":mosaic-trial" to listOf("Debug", "DebugUnitTest"),
                 ":showcase" to listOf("Debug", "DebugUnitTest", "DebugAndroidTest"),
-            )
+            ).let { required ->
+                if (findProject(":benchmark-compose") == null) {
+                    required
+                } else {
+                    required + (":benchmark-compose" to listOf("Debug", "DebugUnitTest"))
+                }
+            }
         val modules = rootProject.allprojects.associateBy { it.path }
         check(modules.keys == variants.keys) { "Expected CodeQL variants for ${modules.keys}" }
         for ((path, module) in modules) {
