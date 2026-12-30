@@ -532,13 +532,22 @@ final class PassiveSceneReconciler<Cell> {
                     ? PassiveChange.RESIZED
                     : moved ? PassiveChange.MOVED : PassiveChange.NONE;
         } finally {
-            while (!outgoing.isEmpty()) {
-                final Cell cell = outgoing.remove(outgoing.size() - 1);
-                removePassiveCell(host, cell, false, expectedBindingGen);
-            }
-            releasePassiveOutgoing(outgoing);
-            releasePassiveScratch(scratch, size);
+            finishReconciliation(host, expectedBindingGen, outgoing, scratch, size);
         }
+    }
+
+    private void finishReconciliation(
+            final AdapterViewHandler host,
+            final int expectedBindingGen,
+            final ArrayList<Cell> outgoing,
+            final ArrayList<Cell> scratch,
+            final int size) {
+        while (!outgoing.isEmpty()) {
+            final Cell cell = outgoing.remove(outgoing.size() - 1);
+            removePassiveCell(host, cell, false, expectedBindingGen);
+        }
+        releasePassiveOutgoing(outgoing);
+        releasePassiveScratch(scratch, size);
     }
 
     private void restoreSceneOrder() {

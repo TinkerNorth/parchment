@@ -114,8 +114,7 @@ public class CarouselIndicatorView extends View {
      */
     public CarouselIndicatorView(
             @NonNull final Context context, @Nullable final AttributeSet attrs) {
-        super(context, attrs);
-        init(context, attrs, 0);
+        this(context, attrs, 0);
     }
 
     /**

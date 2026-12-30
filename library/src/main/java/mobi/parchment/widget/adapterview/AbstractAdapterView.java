@@ -69,7 +69,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private static final int ACTION_SCHEDULE_DETACHED_CLEANUP = 2;
     private static final int ACTION_DETACHED_CLEANUP = 3;
 
-    AdapterViewInitializer<Cell> mAdapterViewInitializer;
+    final AdapterViewInitializer<Cell> mAdapterViewInitializer;
     boolean mPassive;
 
     private final HostCallbacks mHostCallbacks = new HostCallbacks(this);
@@ -86,18 +86,18 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private final CollectionPrefetchCoordinator mPrefetchCoordinator =
             new CollectionPrefetchCoordinator(this);
 
-    ParentBoundCachePreserver mBoundCachePreserver;
-    private CollectionDetachedChildHost mDetachedHost;
-    CollectionFocusCoordinator mFocusCoordinator;
-    CollectionInputRouter mInputRouter;
-    CollectionFramePipeline mFramePipeline;
-    CollectionTouchCoordinator mTouchCoordinator;
-    private CollectionConfigAndStateCoordinator mConfigAndState;
-    private ScrollTrajectoryPredictor mTrajectoryPredictor;
-    CollectionNavigation mNavigation;
-    private CollectionAccessibility mAccessibility;
-    private NestedDrag mNestedDrag;
-    GenericScrollInput mGenericScroll;
+    final ParentBoundCachePreserver mBoundCachePreserver;
+    private final CollectionDetachedChildHost mDetachedHost;
+    final CollectionFocusCoordinator mFocusCoordinator;
+    final CollectionInputRouter mInputRouter;
+    final CollectionFramePipeline mFramePipeline;
+    final CollectionTouchCoordinator mTouchCoordinator;
+    private final CollectionConfigAndStateCoordinator mConfigAndState;
+    private final ScrollTrajectoryPredictor mTrajectoryPredictor;
+    final CollectionNavigation mNavigation;
+    private final CollectionAccessibility mAccessibility;
+    private final NestedDrag mNestedDrag;
+    final GenericScrollInput mGenericScroll;
     private CollectionEdges mEdges;
 
     OnItemSelectedListener mOnItemSelectedListener;
@@ -125,7 +125,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private GridPinchZoomController mPinchZoomController;
     private DragRangeSelectController mDragRangeSelectController;
     ItemTransitions mItemTransitions;
-    private AccessibilityManager mAccessibilityManager;
+    private final AccessibilityManager mAccessibilityManager;
     private boolean mHasAccessibilityDelegate;
 
     /**
@@ -134,8 +134,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param context view context
      */
     public AbstractAdapterView(final Context context) {
-        super(context);
-        initialize(context, null, 0);
+        this(context, null, 0);
     }
 
     /**
@@ -145,8 +144,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param attributeSet XML attribute set, or {@code null}
      */
     public AbstractAdapterView(final Context context, final AttributeSet attributeSet) {
-        super(context, attributeSet);
-        initialize(context, attributeSet, 0);
+        this(context, attributeSet, 0);
     }
 
     /**
@@ -159,11 +157,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     public AbstractAdapterView(
             final Context context, final AttributeSet attributeSet, final int defStyle) {
         super(context, attributeSet, defStyle);
-        initialize(context, attributeSet, defStyle);
-    }
-
-    private void initialize(
-            final Context context, final AttributeSet attributeSet, final int defStyle) {
         mBoundCachePreserver = new ParentBoundCachePreserver(this, mHostCallbacks);
         mDetachedHost =
                 new CollectionDetachedChildHost(
@@ -2741,46 +2734,46 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mConfigAndState.finishRestoreInstanceState(parcelable);
     }
 
+    private LayoutManager<Cell> scrollbarLayout(final boolean vertical) {
+        if (mAdapterViewInitializer == null) return null;
+        final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
+        return layout != null && layout.isVerticalScroll() == vertical ? layout : null;
+    }
+
     @Override
     protected int computeHorizontalScrollExtent() {
-        final LayoutManager<Cell> layout =
-                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
-        return layout == null || layout.isVerticalScroll() ? 0 : (int) layout.getScrollBarExtent();
+        final LayoutManager<Cell> layout = scrollbarLayout(false);
+        return layout == null ? 0 : (int) layout.getScrollBarExtent();
     }
 
     @Override
     protected int computeHorizontalScrollOffset() {
-        final LayoutManager<Cell> layout =
-                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
-        return layout == null || layout.isVerticalScroll() ? 0 : (int) layout.getScrollBarOffset();
+        final LayoutManager<Cell> layout = scrollbarLayout(false);
+        return layout == null ? 0 : (int) layout.getScrollBarOffset();
     }
 
     @Override
     protected int computeHorizontalScrollRange() {
-        final LayoutManager<Cell> layout =
-                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
-        return layout == null || layout.isVerticalScroll() ? 0 : (int) layout.getScrollBarRange();
+        final LayoutManager<Cell> layout = scrollbarLayout(false);
+        return layout == null ? 0 : (int) layout.getScrollBarRange();
     }
 
     @Override
     protected int computeVerticalScrollExtent() {
-        final LayoutManager<Cell> layout =
-                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
-        return layout == null || !layout.isVerticalScroll() ? 0 : (int) layout.getScrollBarExtent();
+        final LayoutManager<Cell> layout = scrollbarLayout(true);
+        return layout == null ? 0 : (int) layout.getScrollBarExtent();
     }
 
     @Override
     protected int computeVerticalScrollOffset() {
-        final LayoutManager<Cell> layout =
-                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
-        return layout == null || !layout.isVerticalScroll() ? 0 : (int) layout.getScrollBarOffset();
+        final LayoutManager<Cell> layout = scrollbarLayout(true);
+        return layout == null ? 0 : (int) layout.getScrollBarOffset();
     }
 
     @Override
     protected int computeVerticalScrollRange() {
-        final LayoutManager<Cell> layout =
-                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
-        return layout == null || !layout.isVerticalScroll() ? 0 : (int) layout.getScrollBarRange();
+        final LayoutManager<Cell> layout = scrollbarLayout(true);
+        return layout == null ? 0 : (int) layout.getScrollBarRange();
     }
 
     /**

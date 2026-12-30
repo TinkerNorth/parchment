@@ -48,43 +48,45 @@ final class AdapterViewObtainCoordinator {
             final boolean measureOnAttach,
             final AdapterViewManager.BindingGeneration generation,
             final int type) {
+        final PreparedJobPool jobs = mJobs;
+        final BoundAndUpdateCache cache = mCache;
         if (!generation.isCurrent()) return null;
-        if (mCache.mUpdateScrap != null) {
-            final int slot = mCache.mUpdateScrap.indexOfKey(position);
+        if (cache.mUpdateScrap != null) {
+            final int slot = cache.mUpdateScrap.indexOfKey(position);
             if (slot >= 0) {
-                final AdapterViewManager.Entry entry = mCache.mUpdateScrap.valueAt(slot);
-                mCache.mUpdateScrap.removeAt(slot);
+                final AdapterViewManager.Entry entry = cache.mUpdateScrap.valueAt(slot);
+                cache.mUpdateScrap.removeAt(slot);
                 if (entry.mType == type
-                        && entry.mConfigGeneration == mCache.configGeneration()
+                        && entry.mConfigGeneration == cache.configGeneration()
                         && BoundAndUpdateCache.canKeepBinding(entry)) {
                     mMeasure.takeViewMeasured(
                             entry, widthMeasureSpec, heightMeasureSpec, false, measureOnAttach);
                     entry.mFromUpdateScrap = true;
                     return entry.mView;
                 }
-                mCache.addToScrap(entry);
+                cache.addToScrap(entry);
                 if (!generation.isCurrent()) return null;
             }
         }
-        if (mCache.mJumpTarget != null
-                && mCache.mJumpTarget.mPosition == position
-                && mCache.mJumpTarget.mType == type
-                && mCache.mJumpTarget.mConfigGeneration == mCache.configGeneration()
-                && !mCache.mJumpTarget.mView.hasTransientState()) {
-            final AdapterViewManager.Entry prepared = mCache.mJumpTarget;
-            mCache.mJumpTarget = null;
+        if (cache.mJumpTarget != null
+                && cache.mJumpTarget.mPosition == position
+                && cache.mJumpTarget.mType == type
+                && cache.mJumpTarget.mConfigGeneration == cache.configGeneration()
+                && !cache.mJumpTarget.mView.hasTransientState()) {
+            final AdapterViewManager.Entry prepared = cache.mJumpTarget;
+            cache.mJumpTarget = null;
             mMeasure.takeViewMeasured(
                     prepared, widthMeasureSpec, heightMeasureSpec, false, measureOnAttach);
             return prepared.mView;
         }
-        final int index = mCache.cachedIndex(position, type, generation);
+        final int index = cache.cachedIndex(position, type, generation);
         if (!generation.isCurrent()) return null;
         if (index >= 0) {
-            mJobs.clearS3DoneJob(position);
-            final AdapterViewManager.Entry bound = mCache.removeBound(index);
-            mCache.onClearRetainedInParentBoundCache(bound.mView);
-            if (mCache.mFillBoundHeadroom > 0) mCache.mFillBoundHeadroom--;
-            mCache.mBoundCache.onCacheHit(bound);
+            jobs.clearS3DoneJob(position);
+            final AdapterViewManager.Entry bound = cache.removeBound(index);
+            cache.onClearRetainedInParentBoundCache(bound.mView);
+            if (cache.mFillBoundHeadroom > 0) cache.mFillBoundHeadroom--;
+            cache.mBoundCache.onCacheHit(bound);
             mMeasure.takeViewMeasured(
                     bound, widthMeasureSpec, heightMeasureSpec, false, measureOnAttach);
             return bound.mView;
@@ -92,16 +94,16 @@ final class AdapterViewObtainCoordinator {
 
         final ScrapPoolRegistry.Pool pool =
                 type == Adapter.IGNORE_ITEM_VIEW_TYPE ? null : mScrap.pool(type);
-        final PreparedJobPool.PartialPickup pickup = mJobs.pickupScratch();
+        final PreparedJobPool.PartialPickup pickup = jobs.pickupScratch();
         final View s2View =
-                mJobs.pickupPreparedForObtain(
+                jobs.pickupPreparedForObtain(
                         position,
                         type,
                         widthMeasureSpec,
                         heightMeasureSpec,
                         measureOnAttach,
                         generation,
-                        mCache.adapterSwapGeneration(),
+                        cache.adapterSwapGeneration(),
                         pool,
                         pickup,
                         mPickupInvalidated);
@@ -121,7 +123,7 @@ final class AdapterViewObtainCoordinator {
 
         final SharedRowPool shared = pool != null ? strategy.sharedPool(type) : null;
         if (!generation.isCurrent()) {
-            if (s1DonorEntry != null) mCache.retireUnboundEntry(s1DonorEntry);
+            if (s1DonorEntry != null) cache.retireUnboundEntry(s1DonorEntry);
             return null;
         }
 
@@ -133,7 +135,7 @@ final class AdapterViewObtainCoordinator {
             convert = s1DonorEntry.mView;
             donorFromLocalScrap = s1DonorFromLocalScrap;
         } else {
-            scrap = pool == null ? null : mCache.takeScrap(pool, type, generation);
+            scrap = pool == null ? null : cache.takeScrap(pool, type, generation);
             donorFromLocalScrap = scrap != null;
             convert =
                     scrap != null
@@ -143,8 +145,7 @@ final class AdapterViewObtainCoordinator {
                                     : shared.take(viewGroup.getContext());
         }
         if (!generation.isCurrent()) {
-            mCache.finalizeDetached(convert);
-            BoundAndUpdateCache.release(convert);
+            cache.releaseUnbound(convert);
             return null;
         }
 
@@ -152,8 +153,7 @@ final class AdapterViewObtainCoordinator {
                 type != Adapter.IGNORE_ITEM_VIEW_TYPE
                         && strategy.supportsStagedViewCreation(position);
         if (!generation.isCurrent()) {
-            mCache.finalizeDetached(convert);
-            BoundAndUpdateCache.release(convert);
+            cache.releaseUnbound(convert);
             return null;
         }
 
@@ -192,21 +192,21 @@ final class AdapterViewObtainCoordinator {
                             AdapterViewManager.BindingMode.LEGACY,
                             null);
         } catch (final RuntimeException | Error failure) {
-            mCache.finalizeDetached(convert);
-            BoundAndUpdateCache.release(convert);
+            cache.releaseUnbound(convert);
             throw failure;
         }
         final boolean sameRow = view == convert;
-        final boolean reused = finishBinding(view, convert);
+        final boolean reused = cache.finishBinding(view, convert);
         if (view == null) return null;
         if (!generation.isCurrent()) {
-            mCache.releaseBound(view);
+            cache.releaseBound(view);
             return null;
         }
         final boolean localDonor = sameRow && scrap != null && donorFromLocalScrap;
         final AdapterViewManager.Entry entry =
-                populateFreshEntry(
-                        strategy, sameRow ? scrap : null, view, type, shared, viewGroup, position);
+                cache.populateFreshEntry(
+                        sameRow ? scrap : null, view, type, shared, viewGroup, position);
+        cache.recordStableId(strategy, entry, cache.adapterSwapGeneration());
         mMeasure.takeViewMeasured(
                 entry, widthMeasureSpec, heightMeasureSpec, !localDonor, measureOnAttach);
         if (pool != null) {
@@ -243,8 +243,7 @@ final class AdapterViewObtainCoordinator {
         if (target == null) {
             target = strategy.createStagedView(viewGroup, position, type);
             if (!generation.isCurrent()) {
-                mCache.finalizeDetached(target);
-                BoundAndUpdateCache.release(target);
+                mCache.releaseUnbound(target);
                 return null;
             }
             if (target != null) createdFresh = true;
@@ -265,12 +264,11 @@ final class AdapterViewObtainCoordinator {
                             AdapterViewManager.BindingMode.staged(hasStagedPrepared),
                             stagedPrepared);
         } catch (final RuntimeException | Error failure) {
-            mCache.finalizeDetached(target);
-            BoundAndUpdateCache.release(target);
+            mCache.releaseUnbound(target);
             throw failure;
         }
         final long afterBind = pool != null ? mEnv.nanoTime() : 0L;
-        finishBinding(view, target);
+        mCache.finishBinding(view, target);
         if (view == null) return null;
         if (!generation.isCurrent()) {
             mCache.releaseBound(view);
@@ -279,14 +277,9 @@ final class AdapterViewObtainCoordinator {
         if (pool != null) pool.recordBind(afterBind - afterCreate);
         final boolean reuseEntry = view == convert && scrap != null;
         final AdapterViewManager.Entry entry =
-                populateFreshEntry(
-                        strategy,
-                        reuseEntry ? scrap : null,
-                        view,
-                        type,
-                        shared,
-                        viewGroup,
-                        position);
+                mCache.populateFreshEntry(
+                        reuseEntry ? scrap : null, view, type, shared, viewGroup, position);
+        mCache.recordStableId(strategy, entry, mCache.adapterSwapGeneration());
         final boolean didMeasure =
                 mMeasure.takeViewMeasured(
                         entry,
@@ -296,43 +289,6 @@ final class AdapterViewObtainCoordinator {
                         measureOnAttach);
         if (didMeasure && pool != null) pool.recordMeasure(mEnv.nanoTime() - afterBind);
         return view;
-    }
-
-    private AdapterViewManager.Entry populateFreshEntry(
-            final AdapterBindingStrategy strategy,
-            final AdapterViewManager.Entry reusable,
-            final View view,
-            final int type,
-            final SharedRowPool shared,
-            final ViewGroup parent,
-            final int position) {
-        final AdapterViewManager.Entry entry =
-                reusable != null ? reusable : new AdapterViewManager.Entry(view, type);
-        entry.mConfigGeneration = mCache.configGeneration();
-        entry.mSharedPool = shared;
-        entry.mHostContext = shared == null ? null : parent.getContext();
-        entry.mPosition = position;
-        entry.mBindGeneration = ++mCache.mNextBindGeneration;
-        entry.mPrefetchMeasured = false;
-        entry.mDisplayListWarmed = false;
-        mCache.mBoundCache.onFreshBind(entry, position);
-        final int swap = mCache.adapterSwapGeneration();
-        final boolean hasStableId =
-                strategy.hasStableIds()
-                        && position >= 0
-                        && position < strategy.count()
-                        && mCache.isAdapterSwapCurrent(swap);
-        entry.mHasId = hasStableId;
-        entry.mId = hasStableId ? strategy.itemId(position) : 0L;
-        return entry;
-    }
-
-    private boolean finishBinding(final View view, final View convert) {
-        if (convert == null) return false;
-        if (view == convert || (view != null && mEnv.adapterContent(view) == convert)) return true;
-        mCache.finalizeDetached(convert);
-        BoundAndUpdateCache.release(convert);
-        return false;
     }
 
     boolean rebind(

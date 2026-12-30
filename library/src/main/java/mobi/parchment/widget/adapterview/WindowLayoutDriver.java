@@ -536,13 +536,18 @@ final class WindowLayoutDriver<Cell> {
             finishWindowLayout(true);
             return true;
         } finally {
-            req.setBindingReveal(null);
-            req.setBindingSelection(false);
-            mLayout.mAdapterViewManager.endLayoutPass();
-            mLayout.finishDetachedViews();
-            if (req.deferredReveal() != null && req.deferredReveal() == reveal) {
-                req.resolveDeferredReveal();
-            }
+            endLayoutPass(req, reveal);
+        }
+    }
+
+    private void endLayoutPass(
+            final LayoutRequestCoordinator<Cell> req, final UpdateTarget reveal) {
+        req.setBindingReveal(null);
+        req.setBindingSelection(false);
+        mLayout.mAdapterViewManager.endLayoutPass();
+        mLayout.finishDetachedViews();
+        if (req.deferredReveal() != null && req.deferredReveal() == reveal) {
+            req.resolveDeferredReveal();
         }
     }
 
