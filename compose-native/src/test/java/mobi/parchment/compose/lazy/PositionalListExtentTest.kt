@@ -110,13 +110,15 @@ public class PositionalListExtentTest {
             estimates.prefixCalls = 0
             assertTrue(requireNotNull(surface.keys).update(after))
             assertTrue("Read ${estimates.prefixCalls} prefixes", estimates.prefixCalls <= size / stride + 2)
-            val survivors = (size - 1) / (2 * stride) + 1
-            val expected = (156L + 8) * (size / 2) - 4 + survivors * (24 - 120)
+            val survivors = (0 until size step stride).filter { it % 2 == 0 }
+            val estimated = (120L + 36L + 8L) * (size / 2)
+            val measuredSavings = survivors.size * (120L - 24L)
+            val expected = estimated - 4L - measuredSavings
             assertEquals(expected, surface.totalContentExtent())
             assertEquals(36, surface.extentOf(stride))
             assertEquals(24, surface.extentOf(2 * stride))
 
-            val last = (survivors - 1) * 2 * stride
+            val last = survivors.last()
             val replaced = buildIntervalSnapshot(size) { if (it == last) -it.toLong() else after.idAt(it) }
             estimates.prefixCalls = 0
             assertTrue(requireNotNull(surface.keys).update(replaced))

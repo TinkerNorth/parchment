@@ -164,14 +164,14 @@ public class CardDeckAndCarouselHardeningTest {
         val state = ParchmentCardDeckState()
         var compositions = 0
         var reserveSize = IntSize.Zero
-        var reservePlacements = 0
+        val reservePlacements = mutableListOf<IntSize>()
         withComposeNativeHost(360, 360, motionScaleFactor = 0f, content = {
             LazyParchmentCardDeck(state = state, visibleDepth = 1) {
                 items(2) { index ->
                     SideEffect { compositions++ }
                     val modifier = Modifier.fillMaxSize()
                     if (index == 1) {
-                        Box(modifier.onSizeChanged { reserveSize = it }.onPlaced { reservePlacements++ })
+                        Box(modifier.onSizeChanged { reserveSize = it }.onPlaced { reservePlacements.add(it.size) })
                     } else {
                         Box(modifier)
                     }
@@ -179,20 +179,20 @@ public class CardDeckAndCarouselHardeningTest {
             }
         }) { host ->
             assertEquals(IntSize(360, 360), reserveSize)
-            assertEquals(0, reservePlacements)
+            assertTrue(reservePlacements.isEmpty())
             val beforeDrag = compositions
             state.beginInteraction()
             state.updateDrag(0f, -1f, 360f, 360f)
             host.stepFrames(2)
-            assertTrue(reservePlacements > 0)
-            val afterReveal = reservePlacements
+            assertEquals(IntSize(360, 360), reservePlacements.last())
+            reservePlacements.clear()
             state.updateDrag(0f, 0f, 360f, 360f)
             host.stepFrames(2)
             assertTrue(state.isDragging)
-            assertEquals(afterReveal, reservePlacements)
+            assertTrue(reservePlacements.isEmpty())
             state.updateDrag(180f, 0f, 360f, 360f)
             host.stepFrames(2)
-            assertTrue(reservePlacements > afterReveal)
+            assertEquals(IntSize(360, 360), reservePlacements.last())
             state.cancelActiveInteraction()
             host.stepFrames(2)
             assertEquals(beforeDrag, compositions)
