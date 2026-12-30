@@ -701,7 +701,7 @@ private class CarouselMeasurePass(
         if (prefetchAllowed && hasVisibleContent) {
             val window =
                 PrefetchWindow(
-                    scrollDelta = state.scrollEngine.lastConsumedPixels,
+                    scrollDelta = prefetcher.motion.delta(state),
                     firstVisible = infos.first().index,
                     lastVisible = infos.last().index,
                     itemCount = provider.itemCount,
@@ -712,7 +712,7 @@ private class CarouselMeasurePass(
                 val minMain = if (rawExposed > 0) rawExposed.coerceAtMost(fullExtent) else fullExtent
                 buildCardConstraints(minMain)
             }
-        } else if (infos.isEmpty() || geometry.isCircular()) {
+        } else {
             prefetcher.cancelAll()
         }
     }

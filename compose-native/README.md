@@ -549,6 +549,14 @@ internal fun Chapters() {
   with `ParchmentPrefetchConfig(lookaheadCount = 2, workingRangeObserver = null)`
   (`Default`, `Disabled`) and observe entering/exiting indices via
   `ParchmentWorkingRangeObserver` receiving `ParchmentWorkingRange(firstIndex, lastIndex, direction)`.
+  The next measure updates the range even at rest. For example, when a list
+  grows from one visible row to two, the default range moves from indices
+  1–2 to 2–3 if those rows exist. Only 1 exits and 3 enters. Disabling
+  prefetch or replacing the observer sends exits for all its active indices.
+  A replacement observer receives the current indices as entries.
+  Callbacks run synchronously during measurement or disposal. Keep them
+  short and defer programmatic scrolling to a later frame while the layout
+  is attached. Scrolling directly in the callback can reenter measurement.
 - **Adaptive Refresh Rate (ARR) and workload hints:** Attach
   `Modifier.parchmentFrameRate(state, enabled = true)` (`resolveParchmentFrameRateCategory`)
   to vote `FrameRateCategory.High` while scrolling and `FrameRateCategory.Default`

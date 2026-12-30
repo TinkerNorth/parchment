@@ -175,6 +175,7 @@ internal abstract class BaseParchmentLayoutController(
         viewport: IntSize,
         padding: ResolvedContentPadding,
         animationsDisabled: Boolean,
+        boundedChildMain: Boolean = true,
     ): Boolean {
         val vertical = orientation == Orientation.Vertical
         val main = if (vertical) viewport.height else viewport.width
@@ -186,8 +187,15 @@ internal abstract class BaseParchmentLayoutController(
         val disabled = animationsDisabled || (count > 0 && measuredViewportExtent == 0)
         animator.frame.reset(provider, disabled, animator.hasActiveAnimations)
         if (measuredViewportExtent > 0) {
+            prefetcher.onMeasure(
+                cross - padding.crossTotalPx,
+                main - padding.beforePx - padding.afterPx,
+                boundedChildMain,
+                measuredVersion != layoutConfigVersion,
+            )
             val reapplyJump = state.pendingJumpIndex >= 0 && (measuredSize != viewport || needsRemeasure)
             state.prepareForMeasure(reapplyJump)
+            prefetcher.motion.prepare(state, lastScrollOffset)
             if (state.pendingTarget != null) {
                 Snapshot.withoutReadObservation {
                     animator.frame.prepareJump(state.layoutInfo.visibleItemsInfo, provider)

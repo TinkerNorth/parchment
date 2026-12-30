@@ -81,6 +81,18 @@ internal class SpatialMeasureFrame(
 
     @JvmField var lastPos: Int = -1
 
+    fun resolveAnchorPosition(
+        anchor: ParchmentAnchor,
+        geometryOnly: Boolean,
+    ): Int? {
+        val index = anchor.position
+        return if (geometryOnly && index < provider.itemCount && provider.idAt(index) == anchor.itemId) {
+            index
+        } else {
+            anchor.positionIn(provider)
+        }
+    }
+
     fun tileOffset(
         left: Int,
         top: Int,
@@ -173,7 +185,9 @@ internal class SpatialSurfaceCache(
     val snapshot: ParchmentSnapshot,
     val boundary: SnapshotBoundaryMeta,
     val ratios: SpatialRatioCache = SpatialRatioCache(config.aspectRatios),
-)
+) {
+    fun matchesData(next: PatternItemProvider): Boolean = itemCount == next.itemCount && snapshot === next.snapshot
+}
 
 internal fun SpatialIndexEngine.tileConstraints(
     position: Int,
@@ -205,8 +219,7 @@ internal fun canReuseSpatialSurface(
     breadth: Int,
 ): Boolean {
     if (cached == null) return false
-    val sameData = cached.itemCount == provider.itemCount && cached.snapshot === provider.snapshot
-    return sameData && isSameSpatialGeometry(cached, next, breadth)
+    return cached.matchesData(provider) && isSameSpatialGeometry(cached, next, breadth)
 }
 
 internal fun restoreSpatialOffset(
@@ -214,6 +227,7 @@ internal fun restoreSpatialOffset(
     frame: SpatialMeasureFrame,
     built: SpatialIndexEngine,
     resolveResult: ExtentResolveResult,
+    geometryOnly: Boolean,
 ): Long {
     val count = frame.provider.itemCount
     val previousOffset = state.scrollEngine.offset
@@ -229,7 +243,7 @@ internal fun restoreSpatialOffset(
         } else {
             null
         }
-    val targetOffset = resolveSpatialTargetOffset(state, frame, built, resolveResult, prependTarget)
+    val targetOffset = frame.resolveSpatialTargetOffset(state, built, resolveResult, prependTarget, geometryOnly)
     val viewportHeight = frame.viewportSize.height
     val probeOffset = targetOffset ?: previousOffset
     built.ensureThrough(probeOffset + viewportHeight.toLong(), count)
@@ -249,14 +263,14 @@ internal fun restoreSpatialOffset(
     return state.scrollEngine.offset - previousOffset
 }
 
-private fun resolveSpatialTargetOffset(
+private fun SpatialMeasureFrame.resolveSpatialTargetOffset(
     state: ParchmentState,
-    frame: SpatialMeasureFrame,
     built: SpatialIndexEngine,
     resolveResult: ExtentResolveResult,
     prependTarget: ResolvedPrependTarget?,
+    geometryOnly: Boolean,
 ): Long? {
-    val count = frame.provider.itemCount
+    val count = provider.itemCount
     val pending = state.pendingTarget
     val previousAnchor = state.anchor
     return when {
@@ -272,9 +286,9 @@ private fun resolveSpatialTargetOffset(
                     (built.topOf(prependTarget.anchorPosition, count) - prependTarget.anchorEdgeFromPadding.toLong())
                         .coerceAtLeast(0L)
             }
-        !resolveResult.isReusable -> {
-            val resolved = previousAnchor?.positionIn(frame.provider)
-            if (previousAnchor != null && resolved != null && resolved >= 0) {
+        !resolveResult.isReusable && previousAnchor != null -> {
+            val resolved = resolveAnchorPosition(previousAnchor, geometryOnly)
+            if (resolved != null && resolved >= 0) {
                 (built.topOf(resolved, count) - previousAnchor.edgeFromPadding.toLong()).coerceAtLeast(0L)
             } else {
                 null

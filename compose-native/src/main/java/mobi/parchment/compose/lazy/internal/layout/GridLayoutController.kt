@@ -154,7 +154,7 @@ internal class GridLayoutController(
                 layoutDirection,
                 flags.reverseLayout,
             )
-        if (!prepareMeasure(provider, viewportSize, padding, flags.animationsDisabled)) {
+        if (!prepareMeasure(provider, viewportSize, padding, flags.animationsDisabled, boundedChildMain = false)) {
             if (provider.itemCount == 0) {
                 lineCount = 0
                 spanEngine = null
@@ -233,8 +233,8 @@ internal class GridLayoutController(
         recordGridState(state, pass, flags.clipToPadding)
         val remaining = pass.bands.itemCount - 1 - visibleBands.last
         state.recordScrollWindow(viewportExtent, pass.padding, remaining)
-        if (spansChanged) prefetcher.cancelAll()
-        updateGridPrefetch(pass, isInitialBind || spansChanged)
+        if (spansChanged) prefetcher.invalidateConstraints()
+        updateGridPrefetch(pass, isInitialBind)
         return layout(pass.viewportSize.width, pass.viewportSize.height) {
             LayoutPlacementCore.placeAnimatedItems(this, pass.placed, animator)
         }
@@ -244,10 +244,13 @@ internal class GridLayoutController(
         pass: GridMeasurePass,
         isInitialBind: Boolean,
     ) {
-        if (flags.isInspection || pass.infos.isEmpty()) return
+        if (flags.isInspection || pass.infos.isEmpty()) {
+            prefetcher.cancelAll()
+            return
+        }
         val window =
             PrefetchWindow(
-                scrollDelta = state.scrollEngine.lastConsumedPixels,
+                scrollDelta = prefetcher.motion.delta(state),
                 firstVisible = pass.infos.first().index,
                 lastVisible = pass.infos.last().index,
                 itemCount = pass.provider.itemCount,

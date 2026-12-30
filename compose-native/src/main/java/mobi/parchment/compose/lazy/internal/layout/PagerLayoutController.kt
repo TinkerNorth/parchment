@@ -271,14 +271,14 @@ internal class PagerLayoutController private constructor(
             val childConstraints = pagerChildConstraints(config.orientation, frame.viewport)
             val window =
                 PrefetchWindow(
-                    scrollDelta = state.scrollEngine.lastConsumedPixels,
+                    scrollDelta = prefetcher.motion.delta(state),
                     firstVisible = batch.firstVisibleIndex,
                     lastVisible = batch.lastVisibleIndex,
                     itemCount = frame.provider.itemCount,
                     initialBind = isInitialBind,
                 )
             prefetcher.update(window, state.prefetchConfig) { childConstraints }
-        } else if (frame.effectiveCircular || batch.firstVisibleIndex < 0) {
+        } else {
             prefetcher.cancelAll()
         }
     }

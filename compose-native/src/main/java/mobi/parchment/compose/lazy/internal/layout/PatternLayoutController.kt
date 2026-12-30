@@ -50,7 +50,6 @@ internal class PatternLayoutController(
     private var circularInitialized: Boolean = false
     private var extraFocusEdge: Long? = null
     private var pendingSilentShift: Long = 0L
-    private var prefetchViewport: IntSize = IntSize.Zero
     private var lastMeasureCommandGeneration: Int = 0
 
     private val prefetchEnabled: Boolean
@@ -138,7 +137,6 @@ internal class PatternLayoutController(
         val changed = prevConfig != null && (!prevConfig.matchesLayout(nextConfig) || prevInspection != inspection)
         if (changed) {
             layoutConfigVersion++
-            prefetchViewport = IntSize.Zero
         }
     }
 
@@ -216,7 +214,7 @@ internal class PatternLayoutController(
             )
         val viewportMain = if (vertical) viewportSize.height else viewportSize.width
         val viewportCross = if (vertical) viewportSize.width else viewportSize.height
-        if (!prepareMeasure(provider, viewportSize, padding, animationsDisabled)) {
+        if (!prepareMeasure(provider, viewportSize, padding, animationsDisabled, boundedChildMain = false)) {
             if (provider.itemCount == 0) clearPattern()
             return layout(viewportSize.width, viewportSize.height) {}
         }
@@ -277,7 +275,7 @@ internal class PatternLayoutController(
         val previousOffset = state.scrollEngine.offset
         val previousAnchor = state.anchor
         val sameGeo = existing != null && currentConfig.matchesEngine(existing, surfacePattern, breadth)
-        if (!sameGeo) prefetchViewport = IntSize.Zero
+        if (!sameGeo) prefetcher.invalidateConstraints()
         val resolveResult: ExtentResolveResult
         val window =
             if (sameGeo && PrependAnchorCore.isSnapshotUnchanged(provider, boundary, previousAnchor)) {
@@ -408,23 +406,22 @@ internal class PatternLayoutController(
         animator.frame.prepare(animator, placement.scrollShift(scrollDelta))
 
         recordLayoutState(state, provider, tiles, infos, placement)
-        val resetPrefetch = prefetchViewport != placement.viewportSize
-        prefetchViewport = placement.viewportSize
-        if (resetPrefetch) prefetcher.cancelAll()
         if (prefetchEnabled && tiles.isNotEmpty()) {
             val prefetchWindow =
                 PrefetchWindow(
-                    scrollDelta = state.scrollEngine.lastConsumedPixels,
+                    scrollDelta = prefetcher.motion.delta(state),
                     firstVisible = tiles.first().position,
                     lastVisible = tiles.last().position,
                     itemCount = provider.itemCount,
-                    initialBind = isInitialBind || resetPrefetch,
+                    initialBind = isInitialBind,
                 )
             prefetcher.update(
                 window = prefetchWindow,
                 config = state.prefetchConfig,
                 constraintsFor = { pos -> window.tileConstraints(pos) },
             )
+        } else {
+            prefetcher.cancelAll()
         }
 
         return layout(placement.viewportSize.width, placement.viewportSize.height) {

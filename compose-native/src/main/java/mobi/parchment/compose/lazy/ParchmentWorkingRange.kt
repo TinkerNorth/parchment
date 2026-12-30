@@ -50,6 +50,13 @@ public class ParchmentWorkingRange(
 
 /**
  * Opt-in observer notified whenever positions enter or exit a layout's lookahead working range.
+ *
+ * A resize or a change in lookahead can move this range while scrolling is idle. When an observer
+ * is removed or replaced, it receives exits for its remaining positions and an empty range. A new
+ * observer receives entries for the positions active at its first measurement.
+ *
+ * Callbacks run synchronously during measurement or disposal. Defer programmatic scrolling to a
+ * later frame while the layout is attached. Scrolling directly here can reenter measurement.
  */
 @Immutable
 public fun interface ParchmentWorkingRangeObserver {

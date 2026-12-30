@@ -198,7 +198,7 @@ internal class ListLayoutController(
             )
         val viewportMain = if (vertical) viewportSize.height else viewportSize.width
         val viewportCross = if (vertical) viewportSize.width else viewportSize.height
-        if (!prepareMeasure(provider, viewportSize, padding, animationsDisabled)) {
+        if (!prepareMeasure(provider, viewportSize, padding, animationsDisabled, boundedChildMain = false)) {
             pinToTailOnHeal = false
             lastFirstMeasured = -1
             stickyTracker.clearParent()
@@ -317,14 +317,14 @@ internal class ListLayoutController(
         if (!isInspection && pass.firstMeasured >= 0 && !effectiveCircular) {
             val window =
                 PrefetchWindow(
-                    scrollDelta = state.scrollEngine.lastConsumedPixels,
+                    scrollDelta = prefetcher.motion.delta(state),
                     firstVisible = pass.firstMeasured,
                     lastVisible = pass.lastMeasured,
                     itemCount = pass.provider.itemCount,
                     initialBind = isInitialBind,
                 )
             prefetcher.update(window, state.prefetchConfig) { pass.childConstraints }
-        } else if (effectiveCircular || pass.firstMeasured < 0) {
+        } else {
             prefetcher.cancelAll()
         }
         return layout(pass.viewportSize.width, pass.viewportSize.height) {

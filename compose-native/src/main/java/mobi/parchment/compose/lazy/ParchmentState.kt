@@ -58,7 +58,7 @@ public class ParchmentState(
     /** [MutableInteractionSource] emitting scroll drag interactions for this layout. */
     public val interactionSource: MutableInteractionSource = MutableInteractionSource()
 
-    /** Lookahead prefetch and working-range configuration applied on scroll passes. */
+    /** Lookahead and working-range settings apply on the next measure, including while stationary. */
     public var prefetchConfig: ParchmentPrefetchConfig by mutableStateOf(ParchmentPrefetchConfig.Default)
 
     private var candidateOverscanState: Int by mutableIntStateOf(0)
