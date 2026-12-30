@@ -170,11 +170,15 @@ abstract class CollectionHostExtension {
         }
 
         void dispatchHostEvent(final int event) {
+            dispatchHostEvent(event, null);
+        }
+
+        void dispatchHostEvent(final int event, final CollectionHostExtension except) {
             if ((mCapabilityMask & CAP_LIFECYCLE) == 0) return;
             final Registration[] snapshot = mEntries;
             for (int i = 0; i < snapshot.length; i++) {
                 final Registration entry = snapshot[i];
-                if ((entry.mActive & CAP_LIFECYCLE) != 0) {
+                if ((entry.mActive & CAP_LIFECYCLE) != 0 && entry.mExtension != except) {
                     entry.mExtension.onHostEvent(event);
                 }
             }

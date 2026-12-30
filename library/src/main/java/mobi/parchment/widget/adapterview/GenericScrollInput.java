@@ -45,6 +45,12 @@ final class GenericScrollInput implements Runnable {
             return false;
         }
         final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_CANCEL
+                && (event.isFromSource(InputDevice.SOURCE_JOYSTICK)
+                        || event.isFromSource(InputDevice.SOURCE_GAMEPAD))) {
+            reset();
+            return false;
+        }
         if (action == MotionEvent.ACTION_MOVE
                 && (event.isFromSource(InputDevice.SOURCE_JOYSTICK)
                         || event.isFromSource(InputDevice.SOURCE_GAMEPAD))) {
@@ -125,7 +131,10 @@ final class GenericScrollInput implements Runnable {
                 } else if (op == InputModalityArbiter.OP_NAVIGATE) {
                     final int keyCode = tape.arg0(i);
                     final int source = tape.arg1(i);
-                    final boolean moved = mView.navigateFromJoystick(keyCode, false);
+                    final boolean moved =
+                            (source == InputModalityArbiter.SOURCE_HAT
+                                            && dispatchHatToGestures(keyCode, eventTime))
+                                    || mView.navigateFromJoystick(keyCode, false);
                     mArbiter.recordNavigationOutcome(source, keyCode, eventTime, moved);
                     if (moved) {
                         handled = true;
@@ -141,10 +150,35 @@ final class GenericScrollInput implements Runnable {
         return handled;
     }
 
+    boolean hasDirectionalGestures() {
+        return mView.mCardDeckController != null
+                || mView.extensions().hasCapability(CollectionHostExtension.CAP_MODAL_KEY);
+    }
+
+    private boolean dispatchHatToGestures(final int keyCode, final long time) {
+        if (!hasDirectionalGestures()) return false;
+        final CollectionHostExtension.Registry extensions = mView.extensions();
+        // A HAT transition is a complete press. Keep both edges inside the gesture registry
+        // so a later, unrelated physical key release cannot finish this action.
+        final KeyEvent down = new KeyEvent(time, time, KeyEvent.ACTION_DOWN, keyCode, 0);
+        if (!extensions.dispatchKeyEvent(down, mView.mNavigation)) return false;
+        extensions.dispatchKeyEvent(
+                KeyEvent.changeAction(down, KeyEvent.ACTION_UP), mView.mNavigation);
+        return true;
+    }
+
     private void scheduleStickRepeat(final long delayMs) {
         mView.removeCallbacks(this);
         mArbiter.markStickRepeatScheduled(true);
         mView.postDelayed(this, delayMs);
+    }
+
+    void cancelRepeatOnFocusLoss() {
+        if (mArbiter.isStickRepeatScheduled()) {
+            mArbiter.recordNavigationOutcome(
+                    InputModalityArbiter.SOURCE_STICK, mArbiter.stickDirection(), 0L, false);
+            cancelStickRepeat();
+        }
     }
 
     private void cancelStickRepeat() {
@@ -155,7 +189,8 @@ final class GenericScrollInput implements Runnable {
     @Override
     public void run() {
         final InputModalityArbiter.EffectTape tape =
-                mArbiter.onStickRepeatTick(mView.isEnabled(), mView.isAttachedToWindow());
+                mArbiter.onStickRepeatTick(
+                        mView.isEnabled() && mView.hasFocus(), mView.isAttachedToWindow());
         try {
             final int count = tape.size();
             for (int i = 0; i < count; i++) {

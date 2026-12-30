@@ -670,6 +670,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void setSceneHost(final SceneHost host, final boolean passive) {
         if (passive != mPassive) {
+            mGenericScroll.reset();
             mEdges.finish();
             final ChildTouchGestureListener motion =
                     mAdapterViewInitializer.getChildTouchListener();
@@ -2125,7 +2126,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         layoutForChange.clearPlannedCandidates();
         layoutForChange.clearPassivePrefetchScenes();
         mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
-        cancelItemInteractions();
+        cancelItemInteractions(
+                mItemGestures != null && mItemGestures.acceptMoveNotification(null)
+                        ? mItemGestures
+                        : null);
         mExtensions.dispatchHostEvent(HostLifecycleHub.EVENT_DATASET_CHANGED);
         mFocusCoordinator.refreshAdapterFocus();
         updateTheEmptyViewVisibility();
@@ -2229,6 +2233,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     @Override
+    public void onCancelPendingInputEvents() {
+        super.onCancelPendingInputEvents();
+        if (mGenericScroll != null) mInputRouter.cancelPendingInput();
+    }
+
+    @Override
     protected void onVisibilityChanged(final View changedView, final int visibility) {
         super.onVisibilityChanged(changedView, visibility);
         if (visibility == View.GONE
@@ -2238,6 +2248,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mDetachedHost.cleanupPendingDetachedViews();
         }
         if (visibility != View.VISIBLE || !isShown()) {
+            if (mGenericScroll != null) mInputRouter.cancelPendingInput();
             if (mTouchCoordinator != null) mTouchCoordinator.resetPredictionOnVisibilityLoss();
             if (mFramePipeline != null) mFramePipeline.onVisibilityHidden();
         }
@@ -2246,8 +2257,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     protected void onWindowVisibilityChanged(final int visibility) {
         super.onWindowVisibilityChanged(visibility);
-        if (visibility != View.VISIBLE && mFramePipeline != null) {
-            mFramePipeline.mTelemetry.discardFlingLayers(false);
+        if (visibility != View.VISIBLE) {
+            if (mGenericScroll != null) mInputRouter.cancelPendingInput();
+            if (mFramePipeline != null) mFramePipeline.mTelemetry.discardFlingLayers(false);
         }
     }
 
@@ -2293,6 +2305,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public void setEnabled(final boolean enabled) {
         if (!enabled) {
+            if (mGenericScroll != null) mGenericScroll.reset();
             if (mEdges != null) mEdges.finish();
             cancelItemInteractions();
             if (mTouchCoordinator != null) mTouchCoordinator.cancelActiveTouchOnDisable();
@@ -2330,11 +2343,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private void cancelItemInteractions() {
+        cancelItemInteractions(null);
+    }
+
+    private void cancelItemInteractions(@Nullable final ItemGestures except) {
         if (mInputRouter != null) {
             mInputRouter.resetConfirmKeyState();
             mInputRouter.resetNavRepeatState();
         }
-        mExtensions.dispatchHostEvent(HostLifecycleHub.EVENT_INTERACTION_CANCELLED);
+        mExtensions.dispatchHostEvent(HostLifecycleHub.EVENT_INTERACTION_CANCELLED, except);
         if (mItemTransitions != null) mItemTransitions.cancel();
     }
 

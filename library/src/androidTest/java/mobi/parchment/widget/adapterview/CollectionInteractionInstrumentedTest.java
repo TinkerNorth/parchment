@@ -7,6 +7,7 @@ import static org.junit.Assert.*;
 
 import android.content.Context;
 import android.os.SystemClock;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -15,6 +16,7 @@ import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
 import android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo;
+import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -22,10 +24,14 @@ import android.widget.TextView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.annotation.UiThreadTest;
+import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ActivityScenario.ActivityAction;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
@@ -345,6 +351,223 @@ public final class CollectionInteractionInstrumentedTest
             assertTrue(view.getLastVisiblePosition() >= position);
         }
         assertFalse(press(view, key));
+    }
+
+    @Test
+    public void scrollingTheFocusedCardOffscreenKeepsFocusInTheListBesideTheRail() {
+        verifyFocusAfterScroll(true);
+    }
+
+    @Test
+    public void scrollingAnUnfocusedListLeavesFocusOnTheRail() {
+        verifyFocusAfterScroll(false);
+    }
+
+    private void verifyFocusAfterScroll(final boolean focusList) {
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+        final RailScroll operation = new RailScroll(focusList);
+        mRule.getScenario().onActivity(operation);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        mRule.getScenario().onActivity(operation);
+    }
+
+    private final class RailScroll implements ActivityAction<HarnessActivity> {
+        private final boolean mFocusList;
+        private AbstractAdapterView<BaseAdapter, ?> mList;
+        private View mRail;
+
+        RailScroll(final boolean focusList) {
+            mFocusList = focusList;
+        }
+
+        @Override
+        public void perform(final HarnessActivity activity) {
+            if (mList == null) {
+                mList = attach(R.layout.instrumented_surface_list, 12, true);
+                mRail = new View(activity);
+                mRail.setFocusable(true);
+                mParent.addView(mRail, 0, new FrameLayout.LayoutParams(ITEM, ITEM));
+                measure();
+                assertFalse(mList.isInTouchMode());
+                focus(mRail);
+                if (mFocusList) {
+                    focus(mList.getChildAt(1));
+                    assertEquals(1, mList.getPositionForView(mList.findFocus()));
+                }
+                final int distance = 2 * ITEM + ITEM / 2;
+                assertEquals(distance, mList.scrollByPixels(distance));
+                return;
+            }
+            assertEquals(2, mList.getFirstVisiblePosition());
+            if (mFocusList) {
+                final View focused = mList.findFocus();
+                assertNotNull(focused);
+                assertSame(focused, activity.getCurrentFocus());
+                assertTrue(mList.getPositionForView(focused) >= 2);
+                assertTrue(focused.getBottom() > 0 && focused.getTop() < SIZE);
+            } else {
+                assertSame(mRail, activity.getCurrentFocus());
+            }
+        }
+    }
+
+    @UiThreadTest
+    @Test
+    public void releasingConfirmAfterMovingDownCannotActivateEitherCard() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                attach(R.layout.instrumented_surface_list, 9, true);
+        final ActivatedCards activated = new ActivatedCards();
+        list.setOnItemClickListener(activated);
+        final View first = list.getChildAt(0);
+        focus(first);
+        final long down = SystemClock.uptimeMillis();
+        final int confirm = KeyEvent.KEYCODE_BUTTON_A;
+        assertTrue(
+                list.dispatchKeyEvent(new KeyEvent(down, down, KeyEvent.ACTION_DOWN, confirm, 0)));
+        assertTrue(first.isPressed());
+        assertTrue(press(list, KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(1, list.getPositionForView(list.findFocus()));
+        final KeyEvent release =
+                new KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, confirm, 0);
+        assertTrue(list.dispatchKeyEvent(release));
+        assertFalse(first.isPressed());
+        assertEquals(0, activated.mCount);
+        assertTrue(press(list, confirm));
+        assertEquals(1, activated.mCount);
+        assertSame(list.findFocus(), activated.mLast);
+    }
+
+    @Test
+    public void onlyTheControllerThatPressedTheCurrentCardCanReleaseIt() throws InterruptedException {
+        final ControllerPress sequence = new ControllerPress();
+        final ActivityScenario<HarnessActivity> scenario = mRule.getScenario();
+        scenario.onActivity(sequence::dispatch);
+        final boolean complete = sequence.mFeedback.await(5, TimeUnit.SECONDS);
+        assertTrue("Missing click feedback callback", complete);
+        scenario.onActivity(sequence::verifyReleased);
+    }
+
+    private final class ControllerPress {
+        private final CountDownLatch mFeedback = new CountDownLatch(1);
+        private final ActivatedCards mActivated = new ActivatedCards();
+        private View mSecond;
+
+        void dispatch(final HarnessActivity activity) {
+            final AbstractAdapterView<BaseAdapter, ?> list =
+                    attach(R.layout.instrumented_surface_list, 9, true);
+            list.setOnItemClickListener(mActivated);
+            final View first = list.getChildAt(0);
+            mSecond = list.getChildAt(1);
+            focus(first);
+            final KeyEvent firstPress = gamepadConfirm(17);
+            final boolean firstHandled = activity.dispatchKeyEvent(firstPress);
+            assertTrue(firstHandled);
+            assertTrue(first.isPressed());
+            focus(mSecond);
+            final KeyEvent secondPress = gamepadConfirm(29);
+            final boolean secondHandled = activity.dispatchKeyEvent(secondPress);
+            assertTrue(secondHandled);
+            assertTrue(mSecond.isPressed());
+            final KeyEvent firstUp = KeyEvent.changeAction(firstPress, KeyEvent.ACTION_UP);
+            final boolean firstReleased = activity.dispatchKeyEvent(firstUp);
+            assertTrue(firstReleased);
+            assertEquals(0, mActivated.mCount);
+            assertTrue(mSecond.isPressed());
+            final KeyEvent secondUp = KeyEvent.changeAction(secondPress, KeyEvent.ACTION_UP);
+            final boolean secondReleased = activity.dispatchKeyEvent(secondUp);
+            assertTrue(secondReleased);
+            assertEquals(1, mActivated.mCount);
+            assertSame(mSecond, mActivated.mLast);
+            // A successful click schedules a fresh press for the platform feedback interval.
+            assertTrue(mSecond.isPressed());
+            final int duration = ViewConfiguration.getPressedStateDuration();
+            final boolean posted = list.postDelayed(mFeedback::countDown, duration);
+            assertTrue(posted);
+        }
+
+        void verifyReleased(final HarnessActivity activity) {
+            assertTrue(mSecond.isAttachedToWindow());
+            assertFalse(mSecond.isPressed());
+            assertEquals(1, mActivated.mCount);
+        }
+    }
+
+    private static KeyEvent gamepadConfirm(final int device) {
+        final long now = SystemClock.uptimeMillis();
+        return new KeyEvent(
+                now,
+                now,
+                KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_BUTTON_A,
+                0,
+                0,
+                device,
+                0,
+                0,
+                InputDevice.SOURCE_GAMEPAD);
+    }
+
+    @UiThreadTest
+    @Test
+    public void hidingTheParentEndsKeyboardReorderBeforeTheNextMove() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                attach(R.layout.instrumented_surface_list, 9, true);
+        final RecordedMoves moves = new RecordedMoves();
+        list.setOnItemGestureListener(moves);
+        final View first = list.getChildAt(0);
+        focus(first);
+        final KeyEvent press = gamepadConfirm(17);
+        assertTrue(mActivity.dispatchKeyEvent(press));
+        final KeyEvent hold =
+                KeyEvent.changeTimeRepeat(
+                        press, SystemClock.uptimeMillis(), 1, KeyEvent.FLAG_LONG_PRESS);
+        assertTrue(mActivity.dispatchKeyEvent(hold));
+        assertTrue(first.getTranslationZ() > 0f);
+        assertTrue(mActivity.dispatchKeyEvent(KeyEvent.changeAction(press, KeyEvent.ACTION_UP)));
+        mParent.setVisibility(View.INVISIBLE);
+        mParent.setVisibility(View.VISIBLE);
+        focus(first);
+        assertEquals(0f, first.getTranslationZ(), 0f);
+        assertTrue(press(list, KeyEvent.KEYCODE_DPAD_DOWN));
+        assertEquals(0, moves.mCount);
+        assertEquals(1, list.getPositionForView(list.findFocus()));
+    }
+
+    private static final class RecordedMoves implements OnItemGestureListener {
+        private int mCount;
+
+        @Override
+        public boolean canDrag(final int position) {
+            return true;
+        }
+
+        @Override
+        public boolean onMove(final int from, final int to) {
+            mCount++;
+            return false;
+        }
+
+        @Override
+        public boolean canSwipe(final int position, final int direction) {
+            return false;
+        }
+
+        @Override
+        public boolean onSwipe(final int position, final int direction) {
+            return false;
+        }
+    }
+
+    private static final class ActivatedCards implements AdapterView.OnItemClickListener {
+        private int mCount;
+        private View mLast;
+
+        @Override
+        public void onItemClick(
+                final AdapterView<?> parent, final View view, final int position, final long id) {
+            mCount++;
+            mLast = view;
+        }
     }
 
     @UiThreadTest

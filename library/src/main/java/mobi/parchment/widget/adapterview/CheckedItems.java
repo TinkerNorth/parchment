@@ -59,6 +59,8 @@ final class CheckedItems extends CollectionHostExtension {
             return true;
         }
         if (event.getAction() != KeyEvent.ACTION_DOWN || !mHost.isEnabled()) return false;
+        final boolean cancel = key == KeyEvent.KEYCODE_ESCAPE || key == KeyEvent.KEYCODE_BUTTON_B;
+        if (cancel && event.getRepeatCount() > 0) return mHandledKey == key;
         final View focus = mHost.findFocus();
         if (focus != null && focus.onCheckIsTextEditor()) return false;
         final int focusPos = mHost.getPositionForView(focus);
@@ -81,9 +83,7 @@ final class CheckedItems extends CollectionHostExtension {
             if (!navigation.move(key, event.getRepeatCount() > 0)) return false;
         } else if (event.hasModifiers(KeyEvent.META_CTRL_ON) && key == KeyEvent.KEYCODE_A) {
             if (event.getRepeatCount() == 0) selectAll();
-        } else if (event.hasNoModifiers()
-                && (key == KeyEvent.KEYCODE_ESCAPE || key == KeyEvent.KEYCODE_BUTTON_B)
-                && !mChecked.isEmpty()) {
+        } else if (event.hasNoModifiers() && cancel && !mChecked.isEmpty()) {
             clear();
         } else {
             if (event.hasNoModifiers() && arrow) endRange();

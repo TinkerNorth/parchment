@@ -573,6 +573,10 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         mSeek.updateTrackedPosition(update);
     }
 
+    final long currentItemCommand() {
+        return mSeek.currentCommand();
+    }
+
     final void cancelItemSeek() {
         cancelItemSeek(ScrollCompletion.Outcome.INTERRUPTED);
     }

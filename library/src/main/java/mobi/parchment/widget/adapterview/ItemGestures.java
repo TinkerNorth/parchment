@@ -14,6 +14,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Adapter;
 import android.widget.ListAdapter;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import mobi.parchment.R;
 
 final class ItemGestures extends CollectionHostExtension implements EdgeAutoScroller.Host {
@@ -41,6 +42,8 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
     private boolean mSwipeThresholdCrossed;
     private int mScrolled;
     private boolean mKeyboardReordering;
+    private int mMoveTarget = LayoutManager.INVALID_POSITION;
+    private boolean mMoveNotified;
     private int mSession;
     private int mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
 
@@ -97,7 +100,14 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
 
     @Override
     void onItemsUpdated(@NonNull final AdapterUpdate update) {
-        cancel();
+        if (!acceptMoveNotification(update)) cancel();
+    }
+
+    boolean acceptMoveNotification(@Nullable final AdapterUpdate update) {
+        if (mMoveTarget == LayoutManager.INVALID_POSITION || mMoveNotified) return false;
+        if (update != null && update.mapPosition(mPosition) != mMoveTarget) return false;
+        mMoveNotified = true;
+        return true;
     }
 
     boolean touch(final MotionEvent event) {
@@ -273,6 +283,36 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
         return true;
     }
 
+    // The listener owns adapter mutations. Accept one synchronous publication only when
+    // it moves this exact stable item to the requested destination.
+    private boolean moveFromKeyboard(final int target, final int session) {
+        if (!isCurrent(session) || mMoveTarget != LayoutManager.INVALID_POSITION) return false;
+        final Adapter adapter = mView.getAdapter();
+        if (adapter == null) return false;
+        final boolean stable = adapter.hasStableIds();
+        if (!isCurrent(session)) return false;
+        if (!stable) return mListener.onMove(mPosition, target);
+        final long id = adapter.getItemId(mPosition);
+        if (!isCurrent(session)) return false;
+        mMoveTarget = target;
+        mMoveNotified = false;
+        boolean accepted = false;
+        try {
+            accepted =
+                    mListener.onMove(mPosition, target)
+                            && isCurrent(session)
+                            && (!mMoveNotified
+                                    || (target < adapter.getCount()
+                                            && adapter.getItemId(target) == id));
+            return accepted;
+        } finally {
+            if (isCurrent(session)) {
+                mMoveTarget = LayoutManager.INVALID_POSITION;
+                if (!accepted && mMoveNotified) cancel();
+            }
+        }
+    }
+
     @Override
     boolean onHostKeyEvent(
             @NonNull final KeyEvent event, @NonNull final CollectionNavigation navigation) {
@@ -283,6 +323,11 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
             return true;
         }
         if (!mKeyboardReordering || action != KeyEvent.ACTION_DOWN || !mView.isEnabled()) {
+            return false;
+        }
+        final View focused = mView.getFocusedChild();
+        if (focused != null && mView.getPositionForView(focused) != mPosition) {
+            cancel();
             return false;
         }
         final int session = mSession;
@@ -309,7 +354,7 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
             final int target = navigation.neighborForKey(mPosition, keyCode);
             if (target != LayoutManager.INVALID_POSITION
                     && eligible(target)
-                    && mListener.onMove(mPosition, target)) {
+                    && moveFromKeyboard(target, session)) {
                 if (!isCurrent(session)) return true;
                 restoreTranslation();
                 mTransformLease.release();
@@ -500,6 +545,10 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
         if (mState == STATE_DRAGGING) mRow.setTranslationZ(mTranslationZ);
     }
 
+    void cancelKeyboardMove() {
+        if (mKeyboardReordering) cancel();
+    }
+
     void cancel() {
         mSession++;
         mAutoScroller.stop();
@@ -518,6 +567,7 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
         mSwipeThresholdCrossed = false;
         mScrolled = 0;
         mKeyboardReordering = false;
+        mMoveTarget = LayoutManager.INVALID_POSITION;
         mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
     }
 

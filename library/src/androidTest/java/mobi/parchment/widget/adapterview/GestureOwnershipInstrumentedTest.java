@@ -14,13 +14,10 @@ import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.ScrollView;
-
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
-
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.widget.adapterview.listview.ListView;
-
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
