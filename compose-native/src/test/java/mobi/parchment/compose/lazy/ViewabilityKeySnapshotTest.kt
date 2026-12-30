@@ -53,6 +53,22 @@ internal class ViewabilityKeySnapshotTest {
     }
 
     @Test
+    fun visibleKeysKeepIterationOrderAcrossBothPackedWordsAndTheArrayFallback() {
+        for (size in listOf(11, 12, 13, 23, 24, 25)) {
+            val keys = LongArray(size) { index -> Long.MAX_VALUE - (index * 7 % 32) }
+            val active = MutableLongObjectMap<Unit>()
+            keys.forEach { active[it] = Unit }
+            val expected = buildList { active.forEachKey { add(it) } }
+            val tracker = ParchmentViewabilityTracker()
+            tracker.evaluateLayoutInfo(frame(keys), 0L) {}
+            val visible = tracker.visibleKeys
+            assertEquals(expected, visible.toList())
+            assertEquals(keys.toSet().hashCode(), visible.hashCode())
+            assertFalse(Long.MIN_VALUE in visible)
+        }
+    }
+
+    @Test
     fun independentSmallWindowsCompareAsUnorderedSetsWithoutBoxing() {
         fun snapshot(keys: LongArray): Set<Long> {
             val tracker = ParchmentViewabilityTracker()

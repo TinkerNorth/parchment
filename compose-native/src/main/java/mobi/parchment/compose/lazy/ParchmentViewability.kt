@@ -180,8 +180,11 @@ private class PackedKeys(
         get() = membership.countOneBits()
 
     override fun keyAt(index: Int): Long {
-        val word = if (index < KEYS_PER_WORD) first else second
-        return origin + ((word ushr (index % KEYS_PER_WORD * KEY_BITS)) and KEY_MASK)
+        val inFirstWord = index < KEYS_PER_WORD
+        val word = if (inFirstWord) first else second
+        val slot = if (inFirstWord) index else index - KEYS_PER_WORD
+        val shift = slot * KEY_BITS
+        return origin + ((word ushr shift) and KEY_MASK)
     }
 
     override fun hasKey(element: Long): Boolean {
