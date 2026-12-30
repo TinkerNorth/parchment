@@ -539,6 +539,13 @@ internal fun VideoShelf(ids: List<Long>, open: (Long) -> Unit) {
   and both edges even with `clipToPadding = false`. Keep room across the
   scroll axis for focus highlights. See [focus tests](src/test/java/mobi/parchment/compose/lazy/NativeTvFocusHardeningTest.kt)
   and [keyboard and inset tests](src/test/java/mobi/parchment/compose/lazy/NativeEdgeToEdgeAndImeBringIntoViewTest.kt).
+- For an edge-to-edge list with editable rows, pass
+  `WindowInsets.systemBars.union(WindowInsets.ime).asPaddingValues()` as
+  `contentPadding`. Apply each inset once. As the keyboard opens, the list
+  brings the field into view if it fits below any pinned header. It follows
+  the caret when the field is taller than the available space or a nested
+  focus group reports only the caret. See the
+  [system keyboard test](../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeImeInstrumentedTest.kt).
 - `ParchmentCarouselOptions(focusToFocus = true)` expands a focused preview
   into its focal slot. Use `Modifier.parchmentAutoPlayFocusPause(controller)`
   for controls outside the carousel. Only the top deck card takes focus.
