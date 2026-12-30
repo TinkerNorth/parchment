@@ -104,6 +104,26 @@ def open_classes(aar: Path):
     return _open_verified_zip(classes)
 
 
+def verify_repackaging(original: Path, release: Path) -> None:
+    """Only the encoding of the nested JAR may change in the release transform."""
+    for label, opener in (("AAR", _open_verified_zip), ("classes.jar", open_classes)):
+        with opener(original) as before, opener(release) as after:
+            if before.namelist() != after.namelist():
+                raise ValueError(f"{label} entries or order changed during packaging")
+            for entry in before.infolist():
+                name = entry.filename
+                packaged = after.getinfo(name)
+                # The JDK writes POSIX mode bits but omits the redundant DOS directory flag.
+                if (entry.date_time, entry.external_attr >> 16) != (
+                    packaged.date_time, packaged.external_attr >> 16
+                ):
+                    raise ValueError(f"{label} metadata changed for {name}")
+                if label == "AAR" and name == "classes.jar":
+                    continue
+                if before.read(name) != after.read(name):
+                    raise ValueError(f"{label} payload changed for {name}")
+
+
 def verify_classes(data: bytes) -> frozenset[str]:
     return _check_companion_payloads.verify_classes(data, "compose-native")
 
@@ -263,6 +283,9 @@ def stage(repository: Path, offline: bool) -> dict[str, Path]:
     release = ROOT / "compose-native/build/outputs/aar" / f"{COMPANION}-release.aar"
     if digest(staged[COMPANION]) != digest(release):
         raise ValueError("Staged compose-native AAR differs from the local release")
+    # The Android plugin keeps the input of the release transform under bundleReleaseAar.
+    original = ROOT / "compose-native/build/intermediates/aar/release/bundleReleaseAar" / release.name
+    verify_repackaging(original, release)
     verify_payload(staged[COMPANION])
     verify_sources(staged[COMPANION].with_name(staged[COMPANION].stem + "-sources.jar"))
     verify_compose_native_metadata(staged[COMPANION])
