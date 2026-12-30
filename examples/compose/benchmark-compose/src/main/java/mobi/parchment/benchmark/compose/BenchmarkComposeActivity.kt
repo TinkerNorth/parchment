@@ -55,7 +55,12 @@ class BenchmarkComposeActivity : ComponentActivity() {
         driver: TrialDriver,
         telemetry: Telemetry,
     ) {
-        telemetry.attach()
+        try {
+            telemetry.attach()
+        } catch (_: RuntimeException) {
+            TrialLog.failed(driver.scene.trial.trialId, TrialLog.Stage.SETUP)
+            return
+        }
         try {
             val end =
                 withTimeoutOrNull(TIMEOUT_MS) {

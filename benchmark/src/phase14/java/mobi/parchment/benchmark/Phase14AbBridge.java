@@ -8,8 +8,6 @@ import android.app.UiAutomation;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.Log;
 import android.view.Choreographer;
 import android.view.View;
@@ -290,7 +288,6 @@ final class Phase14AbBridge {
         private final TrialSpec mSpec;
         private final Scenario mScenario;
         private final Phase14FrameCollector mFrameCollector = new Phase14FrameCollector();
-        private final Handler mMainHandler = new Handler(Looper.getMainLooper());
         private final CountDownLatch mInputReadyLatch = new CountDownLatch(1);
         private final CountDownLatch mDoneLatch = new CountDownLatch(1);
 
@@ -307,7 +304,6 @@ final class Phase14AbBridge {
         private boolean mFinished;
         private boolean mDestroyed;
         private volatile Throwable mFailure;
-        private Runnable mPendingReportRunnable;
 
         Session(final Phase14AbActivity activity, final TrialSpec spec, final Scenario scenario) {
             mActivity = activity;
@@ -425,13 +421,12 @@ final class Phase14AbBridge {
                             : BenchmarkTelemetry.currentAllocatedBytes(mEnvironment);
             final Long allocatedDelta =
                     BenchmarkTelemetry.allocatedBytesDelta(mAllocatedBefore, allocatedAfter);
-            final Runnable emit = () -> emitFinalResult(allocatedDelta, outcome);
-            if (BenchmarkTelemetry.ENV_HOST_JVM.equals(mEnvironment)) {
-                emit.run();
-            } else {
-                mPendingReportRunnable = emit;
-                mMainHandler.postDelayed(emit, REPORT_FLUSH_DELAY_MS);
-            }
+            final long delay =
+                    BenchmarkTelemetry.ENV_HOST_JVM.equals(mEnvironment)
+                            ? 0L
+                            : REPORT_FLUSH_DELAY_MS;
+            mFrameCollector.drainAfter(
+                    delay, drained -> emitFinalResult(allocatedDelta, outcome, drained));
         }
 
         void fail(final Throwable error) {
@@ -442,7 +437,7 @@ final class Phase14AbBridge {
             mMeasuring = false;
             mFailure = error;
             stopFrameLoop();
-            mFrameCollector.detach(mActivity.getWindow());
+            mFrameCollector.detach();
             TrialLog.failed(mSpec.mTrialId, TrialLog.Stage.FRAME);
             mInputReadyLatch.countDown();
             mDoneLatch.countDown();
@@ -466,26 +461,28 @@ final class Phase14AbBridge {
             }
         }
 
-        private void emitFinalResult(final Long allocatedDelta, final ScenarioOutcome outcome) {
+        private void emitFinalResult(
+                final Long allocatedDelta, final ScenarioOutcome outcome, final boolean drained) {
             if (mDestroyed) {
                 outcome.cleanup();
                 return;
             }
-            mPendingReportRunnable = null;
             try {
-                mFrameCollector.detach(mActivity.getWindow());
-                final JSONObject json = buildResultJson(allocatedDelta, outcome);
-                outcome.cleanup();
+                final JSONObject json;
+                try {
+                    if (!drained) {
+                        throw new IllegalStateException("FrameMetrics did not drain");
+                    }
+                    json = buildResultJson(allocatedDelta, outcome);
+                } finally {
+                    outcome.cleanup();
+                }
                 final String prefix = mSpec.mViewsTrial ? "BENCH32_RESULT " : RESULT_PREFIX;
                 Log.i(TAG, prefix + mSpec.mTrialId + " " + json);
-                mDoneLatch.countDown();
-                if (!mActivity.isFinishing() && !mActivity.isDestroyed()) {
-                    mActivity.finish();
-                }
             } catch (final JSONException | RuntimeException failure) {
-                outcome.cleanup();
                 mFailure = failure;
                 TrialLog.failed(mSpec.mTrialId, TrialLog.Stage.REPORT);
+            } finally {
                 mDoneLatch.countDown();
                 if (!mActivity.isFinishing() && !mActivity.isDestroyed()) {
                     mActivity.finish();
@@ -534,19 +531,21 @@ final class Phase14AbBridge {
             }
             mDestroyed = true;
             stopFrameLoop();
-            if (mPendingReportRunnable != null) {
-                mMainHandler.removeCallbacks(mPendingReportRunnable);
-                mPendingReportRunnable = null;
-            }
-            mFrameCollector.detach(mActivity.getWindow());
-            mScenario.destroy();
-            if (!mFinished && mFailure == null) {
+            if (mDoneLatch.getCount() != 0 && mFailure == null) {
                 mFailure =
                         new IllegalStateException(
                                 "Phase14AbActivity destroyed before completing trial");
             }
-            mInputReadyLatch.countDown();
-            mDoneLatch.countDown();
+            try {
+                mFrameCollector.detach();
+            } finally {
+                try {
+                    mScenario.destroy();
+                } finally {
+                    mInputReadyLatch.countDown();
+                    mDoneLatch.countDown();
+                }
+            }
         }
 
         static void putNullable(final JSONObject target, final String key, final Object value)

@@ -7,10 +7,11 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.res.Configuration
 import android.util.Log
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import mobi.parchment.benchmark.compose.TrialDriver
 import mobi.parchment.benchmark.compose.TrialRequest
 import org.json.JSONObject
+import kotlin.coroutines.resume
 
 private const val SCHEMA = 2
 private const val REPORT_DELAY_MS = 180L
@@ -72,7 +73,7 @@ internal class Telemetry(
     }
 
     fun detach() {
-        collector.detach(activity.window)
+        collector.detach()
     }
 
     fun start(
@@ -95,8 +96,14 @@ internal class Telemetry(
         val allocated = if (before != null && after != null && after >= before) after - before else null
         // FrameMetrics can arrive late. Keep subsequent layouts and dwell events out of the result.
         driver.captureMeasurements()
-        delay(REPORT_DELAY_MS)
-        detach()
+        val drained =
+            suspendCancellableCoroutine<Boolean> { continuation ->
+                collector.drainAfter(REPORT_DELAY_MS) { continuation.resume(it) }
+            }
+        if (!drained) {
+            TrialLog.failed(trial.trialId, TrialLog.Stage.REPORT)
+            return
+        }
         val result = telemetry(trial, collector, start..end, allocated, driver.failure)
         appendEnvironment(result)
         for (window in driver.windows) {
