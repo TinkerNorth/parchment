@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 from dataclasses import dataclass
 import importlib.util
 import os
@@ -269,13 +270,19 @@ def smoke_on_device(apk: Path, serial: str | None) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--output", type=Path,
+                        help="Keep the staged AARs, minified consumer, and mapping in a new directory.")
     parser.add_argument("--device", action="store_true", help="Install and smoke-launch the minified APK via adb.")
     parser.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"))
     parser.add_argument("--max-dex-methods", type=int, default=DEFAULT_MAX_SHRUNK_DEX_METHODS)
     parser.add_argument("--max-dex-bytes", type=int, default=DEFAULT_MAX_SHRUNK_DEX_BYTES)
     args = parser.parse_args(argv)
-    with tempfile.TemporaryDirectory(prefix="parchment-r8-") as directory:
-        root = Path(directory)
+    with ExitStack() as stack:
+        if args.output is None:
+            root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="parchment-r8-")))
+        else:
+            root = args.output.resolve()
+            root.mkdir(parents=True)
         repo = root / "producer-maven"
         stage_all(repo, args.offline)
         apk = build_minified_consumer(

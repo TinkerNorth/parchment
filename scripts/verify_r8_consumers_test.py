@@ -25,6 +25,7 @@ from verify_r8_consumers import (  # noqa: E402
     REQUIRED_MAPPING_KEEPS,
     R8DexReport,
     VERSION,
+    main,
     stage_all,
     verify_aar_proguard,
     verify_r8_outputs,
@@ -57,6 +58,29 @@ def _make_dex_with_markers(
 class VerifyR8ConsumersTest(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    @patch("verify_r8_consumers.build_minified_consumer")
+    @patch("verify_r8_consumers.stage_all")
+    def test_optional_capture_keeps_a_new_directory_and_never_reuses_stale_work(self, stage, build):
+        with tempfile.TemporaryDirectory() as scratch:
+            target = Path(scratch).resolve() / "capture"
+            options = ["--offline", "--output", str(target)]
+            self.assertEqual(0, main(options))
+            self.assertTrue(target.is_dir())
+            with self.assertRaises(FileExistsError):
+                main(options)
+            stage.assert_called_once_with(target / "producer-maven", True)
+            build.assert_called_once_with(
+                target, target / "producer-maven", True,
+                max_dex_methods=DEFAULT_MAX_SHRUNK_DEX_METHODS,
+                max_dex_bytes=DEFAULT_MAX_SHRUNK_DEX_BYTES,
+            )
+
+    @patch("verify_r8_consumers.build_minified_consumer")
+    @patch("verify_r8_consumers.stage_all")
+    def test_default_capture_is_still_disposable(self, stage, build):
+        self.assertEqual(0, main(["--offline"]))
+        self.assertFalse(build.call_args.args[0].exists())
 
     def test_all_six_aars_use_the_same_local_publication_and_version(self) -> None:
         with (
