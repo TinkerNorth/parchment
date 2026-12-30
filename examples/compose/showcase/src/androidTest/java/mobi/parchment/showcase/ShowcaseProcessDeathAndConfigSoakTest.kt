@@ -70,7 +70,8 @@ class ShowcaseProcessDeathAndConfigSoakTest {
                         } else {
                             Configuration.UI_MODE_NIGHT_NO
                         }
-                    config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+                    val modeWithoutNight = config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()
+                    config.uiMode = modeWithoutNight or night
                     config.fontScale = if (largeNight.value) LARGE_FONT else 1f
                     CompositionLocalProvider(
                         LocalConfiguration provides config,
