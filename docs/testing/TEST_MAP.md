@@ -101,6 +101,15 @@ The [device verifier](../../scripts/android_reports.py) requires API 35 reports 
 each project on its configured shards. It compares active and ignored
 declarations with the combined results. Missing cases, duplicates and unexpected skips fail the checks.
 
+[ShowcaseProcessDeathAndConfigSoakTest#modalAndEditedStateSurviveRepeatedRecreationAndMemoryPressure](../../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseProcessDeathAndConfigSoakTest.kt)
+recreates the activity with an edited note and the controls open. For a real
+process restart, follow the [launcher check](../../scripts/check_showcase_launch.py)
+that [CI shard 5](../../scripts/android-gates.sh) runs after instrumentation
+on a disposable emulator. It checks a cold start, switches from Native to
+View Host and verifies that View Host remains selected after the
+[process ID changes](../../scripts/verify_process_death.py). This separate
+check has no JUnit result.
+
 The Consumer rows cover the isolated JVM sources for [upgrades](../../checks/upgrade)
 and [website examples](../../website/tests/consumer). Follow
 [UpgradeTest#configurationRotationPreservesVisibleAnchor](../../checks/upgrade/app/src/test/java/test/parchment/runner/UpgradeTest.kt)
