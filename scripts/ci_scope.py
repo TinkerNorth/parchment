@@ -126,7 +126,7 @@ def check_build_gate(event, classification, scope, run_android):
         )
 
 
-def check_instrumented_gate(event, classification, scope, run_android, devices):
+def check_scope(event, classification, scope, run_android):
     if classification != "success" or scope not in {"android", "docs-only"}:
         raise ValueError("Change classification did not finish successfully")
     expected_run_android = "false" if scope == "docs-only" else "true"
@@ -134,6 +134,28 @@ def check_instrumented_gate(event, classification, scope, run_android, devices):
         raise ValueError(f"Mismatched run_android={run_android} for scope={scope}")
     if scope == "docs-only" and event != "pull_request":
         raise ValueError("Only pull requests qualify for the docs-only exception")
+
+
+def check_build_results(event, classification, scope, run_android, results):
+    check_scope(event, classification, scope, run_android)
+    android = scope == "android"
+    rehearsal = event == "pull_request" and android
+    required = {
+        "HOST_BUILD": True,
+        "CONSUMERS": android,
+        "STAGE": rehearsal,
+        "REHEARSAL": rehearsal,
+        "INVENTORY": rehearsal,
+    }
+    for job, applicable in required.items():
+        expected = "success" if applicable else "skipped"
+        result = results.get(job)
+        if result != expected:
+            raise ValueError(f"Expected {job}={expected} for {event} scope={scope}, got {result}")
+
+
+def check_instrumented_gate(event, classification, scope, run_android, devices):
+    check_scope(event, classification, scope, run_android)
     expected_devices = "skipped" if scope == "docs-only" else "success"
     if devices != expected_devices:
         raise ValueError(f"Unexpected emulator result {devices} for scope={scope}")
@@ -172,6 +194,14 @@ def main(argv=None):
             os.environ["RUN_ANDROID"],
         )
         check_root_markdown_hygiene(Path.cwd())
+    elif args == ["check-results"]:
+        check_build_results(
+            event,
+            os.environ["CLASSIFICATION"],
+            os.environ["SCOPE"],
+            os.environ["RUN_ANDROID"],
+            os.environ,
+        )
     elif args == ["check"]:
         check_instrumented_gate(
             event,
@@ -186,7 +216,7 @@ def main(argv=None):
             if len(set(ids)) != SHARD_COUNT or not all(re.fullmatch(r"[1-9][0-9]*", value) for value in ids):
                 raise ValueError(f"Expected {SHARD_COUNT} distinct shard artifact IDs")
     else:
-        sys.exit("Usage: ci_scope.py classify|check-build|check")
+        sys.exit("Usage: ci_scope.py classify|check-build|check-results|check")
 
 
 if __name__ == "__main__":

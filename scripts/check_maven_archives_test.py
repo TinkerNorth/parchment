@@ -582,6 +582,48 @@ class MavenArchivesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "dejavu.css"):
             self.verify_docs()
 
+    def test_kotlin_companion_bytes_and_offline_dokka_links(self):
+        from check_maven_archives import check_dokka_docs
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "Demo.kt").write_text("public class Demo", encoding="utf-8")
+            with ZipFile(root / "sources.jar", "w") as jar:
+                jar.writestr("Demo.kt", "public class Demo")
+            with ZipFile(root / "sources.jar") as jar:
+                check_sources(jar, root, source_lang="kotlin")
+                (root / "Demo.kt").write_text("class Stale", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Stale source"):
+                    check_sources(jar, root, source_lang="kotlin")
+            location = "parchment-compose/mobi.parchment.compose/index.html"
+            docs = {
+                "index.html": (
+                    '<title>parchment-compose</title><a href="navigation.html">Contents</a>'
+                    '<div class="library-version" id="library-version"> 3.2.0 </div>'
+                ),
+                "navigation.html": f'<a href="{location}">Contents</a>',
+                location: '<h1 id="demo">Demo</h1>',
+                "scripts/pages.json": json.dumps([{"name": "Demo", "location": location + "#demo"}]),
+            }
+            def verify():
+                with ZipFile(root / "docs.jar", "w") as jar:
+                    for name, contents in docs.items():
+                        jar.writestr(name, contents)
+                with ZipFile(root / "docs.jar") as jar:
+                    return check_dokka_docs(jar, "parchment-compose", "3.2.0")
+            self.assertEqual(verify(), 3)
+            index = docs["index.html"]
+            for stale in ("3.1.0", "0.0.0-compose-test", ""):
+                with self.subTest(version=stale), self.assertRaisesRegex(ValueError, "Dokka version"):
+                    docs["index.html"] = index.replace("3.2.0", stale)
+                    verify()
+            docs["index.html"] = index
+            docs["scripts/pages.json"] = json.dumps([{"name": "Demo", "location": location + "#broken"}])
+            with self.assertRaisesRegex(ValueError, "missing anchor"):
+                verify()
+            docs["scripts/pages.json"] = '[]'
+            with self.assertRaisesRegex(ValueError, "search index"):
+                verify()
+
     def test_sources_must_match_the_checkout_and_its_file_list(self):
         code = "public class Demo {}"
         (self.root / "Demo.java").write_text(code)

@@ -42,7 +42,7 @@ from parchment_verify import manifest as _MANIFEST  # noqa: E402
 USER_AGENT = "Parchment-Release-Check/1.0 (+https://github.com/TinkerNorth/parchment)"
 PUBLICATIONS = tuple(
     (spec.module, spec.publication_coordinates())
-    for spec in _MANIFEST.PUBLISHED_ARTIFACTS
+    for spec in _MANIFEST.ALL_ARTIFACTS
 )
 RETRYABLE_TRANSPORT_ERRORS = (
     URLError,
@@ -205,45 +205,110 @@ def fetch_file(
         sleep(delay)
 
 
+def _publication_files(coordinates, version):
+    for path_prefix, artifact, suffixes in coordinates:
+        base = f"https://repo.maven.apache.org/maven2/{path_prefix}/{version}"
+        for suffix in suffixes:
+            name = f"{artifact}-{version}{suffix}"
+            yield name, f"{base}/{name}"
+
+
+def _missing_files(bundle, files, destination, fetch):
+    missing = {}
+    for name, url in files.items():
+        local = bundle / name
+        if not local.is_file():
+            raise ValueError(f"Verified bundle is missing {name}")
+        status = fetch(url, destination)
+        if status == 404:
+            missing[name] = url
+        elif status != 200:
+            raise ValueError(f"Maven Central returned HTTP {status} for {name}")
+        elif not filecmp.cmp(local, destination, shallow=False):
+            raise ValueError(f"Maven Central {name} differs from the verified bundle")
+    return missing
+
+
 def pending_tasks(bundle, version, fetch):
+    """Only absent publications are safe to upload. Never overwrite a partial coordinate."""
     pending = []
     with tempfile.TemporaryDirectory() as temporary:
         destination = Path(temporary) / "download"
         for project, coordinates in PUBLICATIONS:
-            present = []
-            missing = []
-            for path_prefix, artifact, suffixes in coordinates:
-                base = f"https://repo.maven.apache.org/maven2/{path_prefix}/{version}"
-                for suffix in suffixes:
-                    name = f"{artifact}-{version}{suffix}"
-                    status = fetch(f"{base}/{name}", destination)
-                    if status == 404:
-                        missing.append(name)
-                        continue
-                    if status != 200:
-                        raise ValueError(f"Maven Central returned HTTP {status} for {name}")
-                    local = bundle / name
-                    if not local.is_file():
-                        raise ValueError(f"Verified bundle is missing {name}")
-                    if not filecmp.cmp(local, destination, shallow=False):
-                        raise ValueError(f"Maven Central {name} differs from the verified bundle")
-                    present.append(name)
-            if not present:
-                pending.append(f":{project}:publishAndReleaseToMavenCentral")
+            files = dict(_publication_files(coordinates, version))
+            missing = _missing_files(bundle, files, destination, fetch)
+            if len(missing) == len(files):
+                pending.append(_MANIFEST.all_artifact_for_module(project).publish_central_task)
             elif missing:
                 raise ValueError(
-                    f"Maven Central has partial publication for :{project}: "
-                    f"missing {', '.join(missing)} (HTTP 404)"
+                    f"Maven Central has partial publication for :{project}: missing {', '.join(missing)} (HTTP 404)"
                 )
     return pending
 
 
-if __name__ == "__main__":
+def verify_publications(bundle, version, fetch, *, sleep=time.sleep, max_attempts=15):
+    """Recheck all files after upload. Only 404s share a bounded propagation wait."""
+    if max_attempts < 1:
+        raise ValueError(f"max_attempts must be at least 1, got {max_attempts}")
+    remaining = {
+        name: url for _, coordinates in PUBLICATIONS for name, url in _publication_files(coordinates, version)
+    }
+    with tempfile.TemporaryDirectory() as temporary:
+        destination = Path(temporary) / "download"
+        for attempt in range(1, max_attempts + 1):
+            remaining = _missing_files(bundle, remaining, destination, fetch)
+            if not remaining:
+                return
+            if attempt == max_attempts:
+                raise ValueError(
+                    f"Maven Central still missing {', '.join(remaining)} (HTTP 404) after {attempt} attempts"
+                )
+            delay = _retry_delay(attempt, base_delay=5, max_backoff=60)
+            print(
+                f"Waiting for {len(remaining)} Maven Central files (HTTP 404). "
+                f"Retrying reads in {delay:g}s (attempt {attempt + 1}/{max_attempts}).",
+                file=sys.stderr,
+                flush=True,
+            )
+            sleep(delay)
+
+
+def publication_groups(tasks: list[str]) -> dict[str, list[str]]:
+    """Return only trusted manifest tasks for each independent Gradle invocation."""
+    build_keys = {".": "root", "examples/compose": "compose"}
+    groups = {key: [] for key in build_keys.values()}
+    projects = {spec.publish_central_task: spec.build_dir for spec in _MANIFEST.ALL_ARTIFACTS}
+    for task in tasks:
+        if task not in projects:
+            raise ValueError(f"Unknown publication task: {task!r}")
+        groups[build_keys[projects[task]]].append(task)
+    return groups
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
     parser.add_argument("version")
-    args = parser.parse_args()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--github-output", action="store_true")
+    mode.add_argument(
+        "--require-published", action="store_true",
+        help="Wait for every Maven file to match the signed bundle without scheduling uploads.",
+    )
+    args = parser.parse_args(argv)
     try:
-        print(" ".join(pending_tasks(args.bundle, args.version, fetch_file)))
+        if args.require_published:
+            verify_publications(args.bundle, args.version, fetch_file)
+            return
+        tasks = pending_tasks(args.bundle, args.version, fetch_file)
+        if args.github_output:
+            for build, selected in publication_groups(tasks).items():
+                print(f"{build}_tasks={' '.join(selected)}")
+        else:
+            print(" ".join(tasks))
     except ValueError as error:
         parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

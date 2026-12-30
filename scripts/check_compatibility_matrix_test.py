@@ -185,6 +185,19 @@ class CompatibilityMatrixTest(unittest.TestCase):
         mismatches = check_compatibility_matrix(self.repo)
         self.assertTrue(any("parchment-adpf" in m and "Missing" in m for m in mismatches), mismatches)
 
+    def test_bom_requires_each_staged_companion_once_without_claiming_publication(self) -> None:
+        doc = self.repo / "docs/COMPATIBILITY_MATRIX.md"
+        original = doc.read_text(encoding="utf-8")
+        row = next(line for line in original.splitlines() if line.startswith("| `parchment-bom` |"))
+        self.assertIn("Source-staged", row)
+        for artifact in ("parchment-compose", "parchment-compose-native", "parchment-coroutines"):
+            with self.subTest(artifact=artifact):
+                self.assertIn(f"`{artifact}`", row)
+                bad_row = row.replace(f"`{artifact}`", "`parchment`")
+                doc.write_text(original.replace(row, bad_row), encoding="utf-8")
+                mismatches = check_compatibility_matrix(self.repo)
+                self.assertTrue(any("parchment-bom" in m and artifact in m for m in mismatches), mismatches)
+
     def test_fabricated_maven_central_claim_on_unreleased_companion_fails(self) -> None:
         doc = self.repo / "docs/COMPATIBILITY_MATRIX.md"
         original = doc.read_text(encoding="utf-8")

@@ -239,6 +239,37 @@ class ChangeScopeTest(unittest.TestCase):
             with self.subTest(instrumented=bad), self.assertRaises(ValueError):
                 check_instrumented_gate(*bad)
 
+    def test_build_requires_all_applicable_results_and_only_expected_skips(self):
+        jobs = ("HOST_BUILD", "CONSUMERS", "STAGE", "REHEARSAL", "INVENTORY")
+        for event, scope, run, required in (
+            ("pull_request", "android", "true", jobs),
+            ("push", "android", "true", ("HOST_BUILD", "CONSUMERS")),
+            ("pull_request", "docs-only", "false", ("HOST_BUILD",)),
+        ):
+            context = dict(GITHUB_EVENT_NAME=event, CLASSIFICATION="success", SCOPE=scope, RUN_ANDROID=run)
+            context.update({job: "success" if job in required else "skipped" for job in jobs})
+            with patch.dict("os.environ", context, clear=True):
+                main(["check-results"])
+            for job in jobs:
+                for result in ("failure", "cancelled", "", "success", "skipped"):
+                    if result == context[job]:
+                        continue
+                    with self.subTest(event=event, scope=scope, job=job, result=result):
+                        with patch.dict("os.environ", {**context, job: result}, clear=True):
+                            with self.assertRaisesRegex(ValueError, job):
+                                main(["check-results"])
+
+    def test_required_build_collects_parallel_jobs_even_on_failure(self):
+        workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        gate = workflow.split("  build:\n", 1)[1]
+        self.assertIn("needs: [changes, host, consumers, stage, rehearsal, inventory]", gate)
+        self.assertIn("if: ${{ always() && !cancelled() }}", gate)
+        for job in ("host", "consumers", "stage", "rehearsal", "inventory"):
+            variable = "HOST_BUILD" if job == "host" else job.upper()
+            self.assertIn(variable + ": ${{ needs." + job + ".result }}", gate)
+        self.assertIn("run: python3 -I scripts/ci_scope.py check-results", gate)
+        self.assertNotIn("continue-on-error", gate)
+
     def test_instrumented_check_requires_distinct_immutable_shard_ids(self):
         context = dict(
             GITHUB_EVENT_NAME="pull_request", CLASSIFICATION="success",
@@ -470,6 +501,34 @@ class ChangeScopeTest(unittest.TestCase):
             with self.subTest(trigger=required_trigger):
                 self.assertIn(required_trigger, website_yml)
 
+    def test_central_retries_must_refresh_pending_publications_first(self):
+        release = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        before, publish = release.split("      - name: Publish the signed Maven artifacts", 1)
+        self.assertIn("scripts/pending_publications.py", before)
+        self.assertIn("--compare-rebuilt build/release-inputs", before)
+        self.assertNotIn("gradle-with-maven-retry.sh", publish)
+        self.assertIn('./gradlew "${tasks[@]}"', publish)
+        self.assertIn('./gradlew -p examples/compose "${tasks[@]}"', publish)
+
+    def test_central_readback_gates_every_github_release_action(self):
+        release = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        upload, github = release.split("      - name: Publish the completed GitHub release", 1)
+        readback = upload.rsplit("      - name: ", 1)[1]
+        self.assertIn(
+            '        run: python3 -I scripts/pending_publications.py release "$GITHUB_REF_NAME" --require-published',
+            readback.splitlines(),
+        )
+        self.assertIn("timeout-minutes: 15", readback)
+        for forbidden in ("if:", "continue-on-error", "secrets.", "gradlew"):
+            self.assertNotIn(forbidden, readback)
+        self.assertNotIn("gh release ", upload)
+        self.assertIn("gh release create", github)
+        self.assertIn("gh release upload", github)
+        self.assertIn("gh release edit", github)
+        for workflow in ("android-ci.yml", "_release_harden.yml"):
+            dry_run = (REPO_ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+            self.assertNotIn("pending_publications.py", dry_run)
+
     def test_android_and_website_workflows_enforce_hardening_invariants(self):
         android_yml = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
         for snippet in (
@@ -510,14 +569,22 @@ class ChangeScopeTest(unittest.TestCase):
             "python3 -I scripts/ci_scope.py check",
             "python3 -I scripts/android_reports.py",
             "name: instrumented-test-results\n",
+            "  stage:\n",
+            "scripts/stage-release.sh -PVERSION_NAME=",
             "  rehearsal:\n",
-            "if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && needs.build.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}",
+            "needs: [changes, host, stage]",
+            "if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && needs.host.result == 'success' && needs.stage.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}",
             "uses: ./.github/workflows/_release_harden.yml",
             "  inventory:\n",
-            "python3 -I scripts/check_release_inventory.py release",
+            'python3 -I scripts/check_release_inventory.py release --version "$CANDIDATE" --compare-rebuilt staged',
         ):
             with self.subTest(android_ci=snippet):
                 self.assertIn(snippet, android_yml)
+        stage = android_yml.split("  stage:\n", 1)[1].split("  rehearsal:\n", 1)[0]
+        self.assertIn('java-version: "21"', stage)
+        self.assertIn("name: parchment-staged", stage)
+        self.assertIn("github.event_name == 'pull_request'", stage)
+        self.assertNotIn("scripts/stage-release.sh", android_yml.split("  stage:\n", 1)[0])
         self.assertNotIn("python3 scripts/", android_yml)
         self.assertNotIn("checks/mosaic-trial/build/outputs/", android_yml)
 

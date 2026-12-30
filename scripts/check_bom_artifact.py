@@ -107,12 +107,15 @@ def check_bom_directory(
     pom_constraints = verify_bom_pom(
         pom_path,
         ver,
-        required_artifacts,
+        DEFAULT_REQUIRED_ARTIFACTS,
         group_id=EXPECTED_GROUP,
         artifact_id=EXPECTED_ARTIFACT,
         require_central_portal=True,
-        exact_artifacts=False,
+        exact_artifacts=True,
     )
+    missing = set(required_artifacts) - set(DEFAULT_REQUIRED_ARTIFACTS)
+    if missing:
+        raise ValueError(f"Requested constraints outside the release manifest: {sorted(missing)}")
     variants = verify_bom_module(
         module_path,
         ver,
@@ -149,7 +152,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="append",
         dest="required_artifacts",
         default=None,
-        help="Artifact ID required in BOM constraints (repeatable; defaults to published core artifacts)",
+        help="Also assert that this artifact belongs to the release manifest (repeatable)",
     )
     args = parser.parse_args(argv)
 

@@ -16,14 +16,18 @@ android {
     resourcePrefix = "parchment_"
 }
 
-val verificationDirectory = providers.gradleProperty("composeVerificationDirectory")
-val verificationVersion = "0.0.0-compose-test"
+mavenPublishing {
+    pom {
+        name.set("Parchment Compose")
+        description.set("Jetpack Compose hosts and state for Parchment Android views")
+    }
+}
+
+val versionName = property("VERSION_NAME").toString()
 
 dependencies {
     api(libs.parchment.core) {
-        if (verificationDirectory.isPresent) {
-            version { require(verificationVersion) }
-        }
+        version { require(versionName) }
     }
     api(platform(libs.compose.bom))
     api(libs.compose.runtime)

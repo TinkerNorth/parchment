@@ -8,15 +8,16 @@ plugins {
 val groupId = providers.gradleProperty("GROUP").get()
 val versionName = providers.gradleProperty("VERSION_NAME").get()
 
-// Pure constraints-only alignment platform (javaPlatform.allowDependencies() intentionally omitted).
-// Kotlin companions (parchment-compose, parchment-coroutines, parchment-compose-native) join these
-// constraints once promoted to Maven Central alongside the published Java/NDK/compiler artifacts.
+// Constrain the whole candidate release without adding any libraries to consumer classpaths.
 dependencies {
     constraints {
         api("$groupId:parchment:$versionName")
         api("$groupId:parchment-recyclerview:$versionName")
         api("$groupId:parchment-adpf:$versionName")
         api("$groupId:parchment-layout-compiler:$versionName")
+        api("$groupId:parchment-compose:$versionName")
+        api("$groupId:parchment-compose-native:$versionName")
+        api("$groupId:parchment-coroutines:$versionName")
     }
 }
 

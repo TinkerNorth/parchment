@@ -30,7 +30,7 @@ against the version catalogs, module build scripts, and `website/versions.json` 
 | `parchment-coroutines` | `coroutines` (`examples/compose`) | Source-staged (pre-release; not on Maven Central) | `21` | `37` | `17` | Kotlin `2.3` language/API (`kotlin-stdlib:2.2.21`), built with Kotlin `2.4.21` | `parchment`, `kotlin-stdlib:2.2.21`, `kotlinx-coroutines-core:1.11.0`, `kotlinx-coroutines-android:1.11.0` (`checks/consumers/coroutines.tsv`) | None (pure Kotlin) |
 | `parchment-compose` | `compose` (`examples/compose`) | Source-staged (pre-release; not on Maven Central) | `24` | `37.1` | `17` | Kotlin `2.4.21`, Compose BOM `2026.12.00` | `parchment`, Compose BOM `2026.12.00` (`runtime`, `ui`, `runtime-saveable`), `androidx.core:core:1.20.0`, `androidx.customview:customview-poolingcontainer:1.1.0`; zero `foundation`/`recyclerview`/`paging` (`checks/consumers/compose.tsv`) | None (pure Kotlin) |
 | `parchment-compose-native` | `compose-native` (`examples/compose`) | Source-staged (pre-release; not on Maven Central) | `24` | `37.1` | `17` | Kotlin `2.4.21`, Compose BOM `2026.12.00` | `parchment`, Compose BOM `2026.12.00` (`runtime`, `ui`, `foundation`, `saveable`, `animation`); embeds `lint.jar` and `proguard.txt`; zero `parchment-compose`/`recyclerview`/`paging` (`checks/consumers/compose-native.tsv`) | None (pure Kotlin) |
-| `parchment-bom` | `:bom` | Source-staged (pre-release; not on Maven Central) | `N/A` | `N/A` | `N/A` | None (Gradle `java-platform` constraints-only BOM) | Pure version constraints aligning `parchment`, `parchment-recyclerview`, `parchment-adpf`, and `parchment-layout-compiler` (Kotlin companions join once promoted to Maven Central) | None (metadata-only platform) |
+| `parchment-bom` | `:bom` | Source-staged (pre-release; not on Maven Central) | `N/A` | `N/A` | `N/A` | None (Gradle `java-platform` constraints-only BOM) | Version constraints for `parchment`, `parchment-recyclerview`, `parchment-adpf`, `parchment-layout-compiler`, `parchment-compose`, `parchment-compose-native`, and `parchment-coroutines` | None (metadata-only platform) |
 
 ## Tested consumer matrix
 
@@ -60,7 +60,9 @@ against the version catalogs, module build scripts, and `website/versions.json` 
     isolation, and exact classpath graphs against `checks/consumers/compose-native.tsv`.
   - `parchment-bom` verified via `scripts/check_bom_artifact.py` and
     `scripts/verify_bom_consumer.py` confirming a pure constraints-only `java-platform`
-    publication with zero leaked direct dependencies.
+    publication with seven aligned constraints and zero direct dependencies.
+    Both metadata formats compile the three Kotlin readers together and resolve
+    the compiler JAR in a separate configuration.
 - **AAR extras, footprint budgets, Kotlin KDoc, and offline rehearsal:**
   - `scripts/check_aar_extras.py` validates bundled ART `baseline-prof.txt` profiles in
     `library`, `recyclerview`, `compose`, `compose-native`, and `coroutines` and embedded Android Lint

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import hashlib
 import importlib.util
 import io
 import json
@@ -50,13 +51,16 @@ def _load_sibling(module_name: str):
 _bootstrap_parchment_verify()
 
 from parchment_verify.archives import (  # noqa: E402
+    POM_NS,
     open_verified_zip as _open_verified_zip,
     pom_child_text as _pom_text,
     sha256_bytes as digest,
+    verify_central_portal_metadata,
 )
 from parchment_verify.classfile import extract_invokestatic_calls  # noqa: E402
 from parchment_verify.gradle_runner import (  # noqa: E402
     find_javap,
+    read_gradle_property,
     read_kotlin_versions,
     run_gradle,
 )
@@ -129,11 +133,13 @@ def gradle(project, offline, *tasks):
 
 
 def stage(repository, offline):
-    gradle(ROOT, offline, f"-Dmaven.repo.local={repository}", f"-PVERSION_NAME={VERSION}",
-           ":library:publishToMavenLocal")
-    gradle(ROOT / "examples/compose", offline, f"-PcomposeVerificationDirectory={repository}",
-           ":parchment-compose:publishVerificationPublicationToScratchRepository",
-           ":parchment-coroutines:publishVerificationPublicationToScratchRepository")
+    flags = (f"-Dmaven.repo.local={repository}", f"-PVERSION_NAME={VERSION}")
+    gradle(ROOT, offline, *flags, ":library:publishToMavenLocal")
+    gradle(
+        ROOT / "examples/compose", offline, *flags,
+        ":parchment-compose:publishToMavenLocal",
+        ":parchment-coroutines:publishToMavenLocal",
+    )
     base = repository / "mobi/parchment"
     staged = {name: base / name / VERSION / f"{name}-{VERSION}.aar" for name in (CORE, COMPANION, COROUTINES)}
     for name, module in ((COMPANION, "compose"), (COROUTINES, "coroutines")):
@@ -145,7 +151,7 @@ def stage(repository, offline):
     verify_compose_metadata(staged[COMPANION])
     verify_coroutines(staged[COROUTINES])
     verify_coroutines_metadata(staged[COROUTINES])
-    print("Verified Compose and coroutines AARs, sources and metadata", flush=True)
+    print("Verified Compose and coroutines AARs, sources, HTML docs and metadata", flush=True)
     return staged
 
 
@@ -196,16 +202,10 @@ def _reject_forbidden_compose_dep(group, artifact, label):
         raise ValueError(f"Unexpected Foundation dependency in {label}: {group}:{artifact}")
 
 
-def _pom_dep_key(entry):
-    return (entry[0], entry[1], entry[2] or "", entry[3])
-
-
-def verify_compose_metadata(library):
+def verify_compose_metadata(library, version=VERSION):
     versions = kotlin_versions()
-    identity = ("mobi.parchment", COMPANION, VERSION)
-    bom = ("androidx.compose", "compose-bom", versions["composeBom"])
     compile_deps = (
-        ("mobi.parchment", CORE, VERSION),
+        ("mobi.parchment", CORE, version),
         ("androidx.compose.runtime", "runtime", None),
         ("androidx.compose.ui", "ui", None),
         ("org.jetbrains.kotlin", "kotlin-stdlib", versions["kotlin"]),
@@ -215,184 +215,206 @@ def verify_compose_metadata(library):
         ("androidx.core", "core", versions["androidxCore"]),
         ("androidx.customview", "customview-poolingcontainer", versions["poolingContainer"]),
     )
-    verify_compose_pom(library.with_suffix(".pom"), identity, bom, compile_deps, runtime_deps)
-    api_entries = (
-        {"group": "mobi.parchment", "module": CORE, "version": {"requires": VERSION}},
-        {
-            "group": bom[0],
-            "module": bom[1],
-            "version": {"requires": bom[2]},
-            "attributes": {"org.gradle.category": "platform"},
-        },
-        {"group": "androidx.compose.runtime", "module": "runtime"},
-        {"group": "androidx.compose.ui", "module": "ui"},
-        {"group": "org.jetbrains.kotlin", "module": "kotlin-stdlib", "version": {"requires": versions["kotlin"]}},
-    )
-    runtime_entries = (
-        *api_entries,
-        {"group": "androidx.compose.runtime", "module": "runtime-saveable"},
-        {"group": "androidx.core", "module": "core", "version": {"requires": versions["androidxCore"]}},
-        {
-            "group": "androidx.customview",
-            "module": "customview-poolingcontainer",
-            "version": {"requires": versions["poolingContainer"]},
-        },
-    )
-    verify_module_variants(
-        library,
-        identity,
-        api_entries,
-        runtime_entries,
-        check_dependency=_reject_forbidden_compose_dep,
+    verify_kotlin_metadata(
+        library, COMPANION, version, compile_deps, runtime_deps,
+        compose_bom=versions["composeBom"], check_dependency=_reject_forbidden_compose_dep,
     )
 
 
-def verify_compose_pom(pom, identity, bom, compile_deps, runtime_deps):
-    project = ET.parse(pom).getroot()
-    pom_ns = "{http://maven.apache.org/POM/4.0.0}"
-
-    def require_tags(node, names):
-        if sorted(child.tag for child in node) != sorted(pom_ns + name for name in names):
-            raise ValueError(f"Unexpected fields on {node.tag} in {pom.name}")
-
-    require_tags(
-        project,
-        ("modelVersion", "groupId", "artifactId", "version", "packaging", "dependencyManagement", "dependencies"),
-    )
-    actual_identity = tuple(_pom_text(project, key, pom.name) for key in ("groupId", "artifactId", "version", "packaging"))
-    if actual_identity != (*identity, "aar"):
-        raise ValueError(f"Wrong coordinates or packaging in {pom.name}")
-
-    mgmt = project.find(f"{pom_ns}dependencyManagement")
-    require_tags(mgmt, ("dependencies",))
-    managed_actual = []
-    for dep in mgmt.find(f"{pom_ns}dependencies"):
-        if dep.tag != f"{pom_ns}dependency":
-            raise ValueError(f"Unexpected element {dep.tag} in dependencyManagement of {pom.name}")
-        require_tags(dep, ("groupId", "artifactId", "version", "type", "scope"))
-        entry = tuple(_pom_text(dep, key, pom.name) for key in ("groupId", "artifactId", "version", "type", "scope"))
-        _reject_forbidden_compose_dep(entry[0], entry[1], pom.name)
-        managed_actual.append(entry)
-    if managed_actual != [(*bom, "pom", "import")]:
-        raise ValueError(f"Wrong dependencyManagement BOM in {pom.name}")
-
-    versioned_tags = sorted(pom_ns + key for key in ("groupId", "artifactId", "version", "scope"))
-    unversioned_tags = sorted(pom_ns + key for key in ("groupId", "artifactId", "scope"))
-    actual = []
-    for dep in project.find(f"{pom_ns}dependencies"):
-        if dep.tag != f"{pom_ns}dependency":
-            raise ValueError(f"Unexpected element {dep.tag} in dependencies of {pom.name}")
-        child_tags = sorted(child.tag for child in dep)
-        if child_tags == versioned_tags:
-            version_text = _pom_text(dep, "version", pom.name)
-        elif child_tags == unversioned_tags:
-            version_text = None
-        else:
-            raise ValueError(f"Unexpected fields on {dep.tag} in {pom.name}")
-        group = _pom_text(dep, "groupId", pom.name)
-        artifact = _pom_text(dep, "artifactId", pom.name)
-        scope = _pom_text(dep, "scope", pom.name)
-        _reject_forbidden_compose_dep(group, artifact, pom.name)
-        actual.append((group, artifact, version_text, scope))
-
-    expected = [(*entry, "compile") for entry in compile_deps] + [(*entry, "runtime") for entry in runtime_deps]
-    if sorted(actual, key=_pom_dep_key) != sorted(expected, key=_pom_dep_key):
-        raise ValueError(f"Wrong dependencies or scopes in {pom.name}")
-
-
-def verify_coroutines_metadata(library):
+def verify_coroutines_metadata(library, version=VERSION):
     versions = kotlin_versions()
-    identity = ("mobi.parchment", COROUTINES, VERSION)
-    api = (
-        ("mobi.parchment", CORE, VERSION),
+    compile_deps = (
+        ("mobi.parchment", CORE, version),
         ("org.jetbrains.kotlinx", "kotlinx-coroutines-core", versions["coroutines"]),
         ("org.jetbrains.kotlin", "kotlin-stdlib", versions["coroutinesStdlib"]),
     )
     dispatcher = ("org.jetbrains.kotlinx", "kotlinx-coroutines-android", versions["coroutines"])
-    verify_coroutines_pom(library.with_suffix(".pom"), identity, api, dispatcher)
-    verify_coroutines_variants(library, identity, api, dispatcher)
+    verify_kotlin_metadata(library, COROUTINES, version, compile_deps, (dispatcher,))
 
 
-def verify_coroutines_pom(pom, identity, api, dispatcher):
-    project = ET.parse(pom).getroot()
+def verify_kotlin_metadata(
+    library, artifact, version, compile_deps, runtime_deps, *, compose_bom=None, check_dependency=None,
+):
+    """Check both metadata formats against the module's direct dependencies, including their scopes."""
+    identity = ("mobi.parchment", artifact, version)
+    if library.name != f"{artifact}-{version}.aar":
+        raise ValueError(f"Unexpected AAR name for {artifact}:{version}: {library.name}")
+    bom = ("androidx.compose", "compose-bom", compose_bom) if compose_bom else None
+    verify_kotlin_pom(library.with_suffix(".pom"), identity, bom, compile_deps, runtime_deps, check_dependency)
 
-    def fields(node, last, *extra):
-        required = ("groupId", "artifactId", "version", last)
-        tags = [f"{{http://maven.apache.org/POM/4.0.0}}{key}" for key in (*required, *extra)]
-        if sorted(child.tag for child in node) != sorted(tags):
+    def entry(group, module, required):
+        dep = {"group": group, "module": module}
+        if required is not None:
+            dep["version"] = {"requires": required}
+        return dep
+
+    api_entries = [entry(*dep) for dep in compile_deps]
+    if bom is not None:
+        api_entries.append(entry(*bom) | {"attributes": {"org.gradle.category": "platform"}})
+    runtime_entries = api_entries + [entry(*dep) for dep in runtime_deps]
+    verify_module_variants(library, identity, api_entries, runtime_entries, check_dependency=check_dependency)
+
+
+def verify_kotlin_pom(pom, identity, bom, compile_deps, runtime_deps, check_dependency):
+    data = pom.read_bytes()
+    try:
+        project = ET.fromstring(data)
+    except ET.ParseError as error:
+        raise ValueError(f"Invalid XML in {pom.name}: {error}") from error
+    if project.tag != POM_NS + "project" or b"<!-- do_not_remove: published-with-gradle-metadata -->" not in data:
+        raise ValueError(f"Missing Maven project or Gradle metadata marker in {pom.name}")
+
+    def require_tags(node, names):
+        if sorted(child.tag for child in node) != sorted(POM_NS + name for name in names):
             raise ValueError(f"Unexpected fields on {node.tag} in {pom.name}")
-        return tuple(_pom_text(node, key, pom.name) for key in required)
 
-    if fields(project, "packaging", "modelVersion", "dependencies") != (*identity, "aar"):
-        raise ValueError(f"Wrong coordinates or packaging in {pom.name}")
-    dependencies = project.findall("{*}dependencies/{*}dependency")
-    expected = [(*entry, "compile") for entry in api] + [(*dispatcher, "runtime")]
-    if sorted(fields(dep, "scope") for dep in dependencies) != sorted(expected):
+    def text(node, field):
+        value = _pom_text(node, field, pom.name, namespace=POM_NS)
+        if len(node.find(POM_NS + field)):
+            raise ValueError(f"Nested fields in <{field}> in {pom.name}")
+        return value
+
+    def require_properties(node, fields):
+        for field, key in fields.items():
+            if text(node, field) != read_gradle_property(ROOT, "POM_" + key):
+                raise ValueError(f"Unexpected <{field}> in {pom.name}")
+
+    fields = ("modelVersion", "groupId", "artifactId", "version", "packaging")
+    portal = ("name", "description", "url", "inceptionYear", "licenses", "developers", "scm")
+    management = ("dependencyManagement",) if bom is not None else ()
+    require_tags(project, (*fields, *portal, *management, "dependencies"))
+    if tuple(text(project, key) for key in fields) != ("4.0.0", *identity, "aar"):
+        raise ValueError(f"Wrong coordinates, model or packaging in {pom.name}")
+    verify_central_portal_metadata(project, pom.name, namespace=POM_NS, require_https_url=True)
+    text(project, "description")
+    if text(project, "name") != identity[1].replace("-", " ").title():
+        raise ValueError(f"Unexpected project name in {pom.name}")
+    require_properties(project, {"url": "URL", "inceptionYear": "INCEPTION_YEAR"})
+    for group, item, properties in (
+        ("licenses", "license", {"name": "LICENCE_NAME", "url": "LICENCE_URL", "distribution": "LICENCE_DIST"}),
+        ("developers", "developer", {"id": "DEVELOPER_ID", "name": "DEVELOPER_NAME", "url": "DEVELOPER_URL"}),
+    ):
+        container = project.find(POM_NS + group)
+        require_tags(container, (item,))
+        require_tags(container[0], properties)
+        require_properties(container[0], properties)
+    scm = project.find(POM_NS + "scm")
+    scm_fields = {"connection": "SCM_CONNECTION", "developerConnection": "SCM_DEV_CONNECTION", "url": "SCM_URL"}
+    require_tags(scm, scm_fields)
+    require_properties(scm, scm_fields)
+
+    if bom is not None:
+        mgmt = project.find(POM_NS + "dependencyManagement")
+        require_tags(mgmt, ("dependencies",))
+        require_tags(mgmt[0], ("dependency",))
+        dep = mgmt[0][0]
+        keys = ("groupId", "artifactId", "version", "type", "scope")
+        require_tags(dep, keys)
+        if tuple(text(dep, key) for key in keys) != (*bom, "pom", "import"):
+            raise ValueError(f"Wrong dependencyManagement BOM in {pom.name}")
+
+    actual = []
+    for dep in project.find(POM_NS + "dependencies"):
+        if dep.tag != POM_NS + "dependency":
+            raise ValueError(f"Unexpected element {dep.tag} in dependencies of {pom.name}")
+        has_version = dep.find(POM_NS + "version") is not None
+        keys = ("groupId", "artifactId", "scope")
+        require_tags(dep, (*keys, "version") if has_version else keys)
+        group, artifact, scope = (text(dep, key) for key in keys)
+        if check_dependency is not None:
+            check_dependency(group, artifact, pom.name)
+        actual.append((group, artifact, text(dep, "version") if has_version else None, scope))
+
+    expected = [(*entry, "compile") for entry in compile_deps] + [(*entry, "runtime") for entry in runtime_deps]
+    if Counter(actual) != Counter(expected):
         raise ValueError(f"Wrong dependencies or scopes in {pom.name}")
-
-
-def verify_coroutines_variants(library, identity, api, dispatcher):
-    api_entries = [{"group": g, "module": m, "version": {"requires": v}} for g, m, v in api]
-    runtime_entries = [
-        *api_entries,
-        {"group": dispatcher[0], "module": dispatcher[1], "version": {"requires": dispatcher[2]}},
-    ]
-    verify_module_variants(library, identity, api_entries, runtime_entries)
 
 
 def verify_module_variants(library, identity, api_entries, runtime_entries, *, check_dependency=None):
     module = library.with_suffix(".module")
-    metadata = json.loads(module.read_text(encoding="utf-8"))
-    if metadata.get("formatVersion") != "1.1":
+
+    def unique_fields(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError(f"Duplicate JSON key in {module.name}")
+        return result
+
+    metadata = json.loads(module.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    if not isinstance(metadata, dict) or metadata.get("formatVersion") != "1.1":
         raise ValueError(f"Unexpected metadata format in {module.name}")
-    if tuple(metadata["component"].get(key) for key in ("group", "module", "version")) != identity:
-        raise ValueError(f"Wrong coordinates in {module.name}")
-    variants = {
-        ("library", "java-api", "aar"): (library, list(api_entries)),
-        ("library", "java-runtime", "aar"): (library, list(runtime_entries)),
-        ("documentation", "java-runtime", "sources"): (library.with_name(library.stem + "-sources.jar"), []),
+    component = {
+        "group": identity[0], "module": identity[1], "version": identity[2],
+        "attributes": {"org.gradle.status": "release"},
     }
+    if metadata.get("component") != component:
+        raise ValueError(f"Wrong coordinates or status in {module.name}")
+    variants = {
+        ("library", "java-api", "aar"): (library, api_entries),
+        ("library", "java-runtime", "aar"): (library, runtime_entries),
+        ("documentation", "java-runtime", "sources"): (library.with_name(library.stem + "-sources.jar"), []),
+        ("documentation", "java-runtime", "javadoc"): (library.with_name(library.stem + "-javadoc.jar"), []),
+    }
+    if not isinstance(metadata.get("variants"), list):
+        raise ValueError(f"Missing variants list in {module.name}")
     names = set()
     for variant in metadata["variants"]:
+        if not isinstance(variant, dict) or variant.keys() - {"name", "dependencies", "attributes", "files"}:
+            raise ValueError(f"Unexpected variant fields in {module.name}")
         name = variant.get("name")
         if not isinstance(name, str) or not name.strip() or name in names:
             raise ValueError(f"Missing or duplicate variant name in {module.name}")
         names.add(name)
-        attributes = variant["attributes"]
-        if attributes.get("org.gradle.dependency.bundling") != "external":
+        attributes = variant.get("attributes")
+        if not isinstance(attributes, dict) or attributes.get("org.gradle.dependency.bundling") != "external":
             raise ValueError(f"Unexpected dependency bundling in {module.name}: {name}")
         kind = attributes.get("org.gradle.category")
         key = "org.gradle.docstype" if kind == "documentation" else "org.gradle.libraryelements"
         role = (kind, attributes.get("org.gradle.usage"), attributes.get(key))
-        if role not in variants:
+        if len(attributes) != 4 or not all(isinstance(value, str) for value in role) or role not in variants:
             raise ValueError(f"Unexpected or duplicate variant in {module.name}: {role}")
         archive, expected = variants.pop(role)
         actual = variant.get("dependencies", [])
+        if not isinstance(actual, list) or not all(isinstance(dep, dict) for dep in actual):
+            raise ValueError(f"Invalid dependencies in {module.name}: {role}")
         if check_dependency is not None:
             for dep in actual:
                 check_dependency(dep.get("group"), dep.get("module"), f"{module.name}: {role}")
         if len(actual) != len(expected) or any(actual.count(dep) != expected.count(dep) for dep in expected):
             raise ValueError(f"Wrong dependencies in {module.name}: {role}")
-        verify_variant_file(archive, variant.get("files", []))
+        verify_variant_file(archive, variant.get("files"))
+        if role[2] == "javadoc":
+            with _open_verified_zip(archive) as docs:
+                index = docs.read("index.html") if "index.html" in docs.namelist() else b""
+                if b"<html" not in index or f"<title>{identity[1]}</title>".encode() not in index:
+                    raise ValueError(f"Missing or wrong index.html in {archive.name}")
     if variants:
         raise ValueError(f"Missing variants in {module.name}: {list(variants)}")
 
 
 def verify_variant_file(archive, files):
+    data = archive.read_bytes()
     artifact = {
         "name": archive.name,
         "url": archive.name,
-        "size": archive.stat().st_size,
-        "sha256": digest(archive).hex(),
+        "size": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "sha512": hashlib.sha512(data).hexdigest(),
     }
-    if len(files) != 1 or any(files[0].get(key) != value for key, value in artifact.items()):
+    if (
+        not isinstance(files, list)
+        or len(files) != 1
+        or not isinstance(files[0], dict)
+        or type(files[0].get("size")) is not int
+        or any(files[0].get(key) != value for key, value in artifact.items())
+    ):
         raise ValueError(f"Gradle metadata does not identify {archive.name}")
 
 
-def verify_sources(archive, module="compose"):
+def verify_sources(archive, module="compose", *, repo_root=None):
+    repo_root = ROOT if repo_root is None else repo_root
     expected = {}
     for folder in ("main/java", "main/kotlin", "release/java", "release/kotlin"):
-        root = ROOT / module / "src" / folder
+        root = repo_root / module / "src" / folder
         for source in root.rglob("*.kt"):
             name = source.relative_to(root).as_posix()
             if name in expected:

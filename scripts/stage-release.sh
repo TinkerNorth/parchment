@@ -7,18 +7,37 @@ repository=$(mktemp -d)
 trap 'rm -rf "$repository"' EXIT
 
 publish_tasks_out=$(python3 -I -B scripts/release_manifest.py --publish-local-tasks)
-publish_tasks=()
-while IFS= read -r task; do
-  publish_tasks+=("$task")
+root_tasks=()
+compose_tasks=()
+while IFS=$'\t' read -r build task; do
+  case "$build" in
+    .) root_tasks+=("$task") ;;
+    examples/compose) compose_tasks+=("$task") ;;
+    *) echo "Unknown publication build: $build" >&2; exit 1 ;;
+  esac
 done <<< "$publish_tasks_out"
+if (( ${#root_tasks[@]} == 0 || ${#compose_tasks[@]} == 0 )); then
+  echo "Missing root or Kotlin publication tasks" >&2
+  exit 1
+fi
 
-scripts/gradle-with-maven-retry.sh "$@" --console=plain "-Dmaven.repo.local=$repository" \
-  "${publish_tasks[@]}"
+options=("$@" --console=plain "-Dmaven.repo.local=$repository")
+scripts/gradle-with-maven-retry.sh "${options[@]}" "${root_tasks[@]}"
+scripts/gradle-with-maven-retry.sh -p examples/compose "${options[@]}" "${compose_tasks[@]}"
 
 version=$(sed -n 's/^VERSION_NAME=//p' gradle.properties)
+for option in "$@"; do
+  case "$option" in
+    -PVERSION_NAME=*) version=${option#*=} ;;
+  esac
+done
 stage_rows_out=$(python3 -I -B scripts/release_manifest.py --stage-rows --repo "$repository" --version "$version")
 while IFS=$'\t' read -r module _artifact _primary_suffix _suffixes_csv source _lockfile _sbom marker_pom; do
-  if [ "$marker_pom" != "-" ]; then
+  # The platform has no sources or Javadoc. The consumer check validates both
+  # its Maven constraints and every Gradle variant.
+  if [ "$_primary_suffix" = ".pom" ]; then
+    continue
+  elif [ "$marker_pom" != "-" ]; then
     python3 scripts/check_maven_archives.py "$module" "$source" --marker-pom "$marker_pom"
   else
     python3 scripts/check_maven_archives.py "$module" "$source"
@@ -41,13 +60,11 @@ find "$destination" -maxdepth 1 -type f \( "${find_args[@]}" \) -delete
 while IFS=$'\t' read -r _module _artifact primary_suffix suffixes_csv source lockfile sbom marker_pom; do
   IFS=',' read -r -a suffixes <<< "$suffixes_csv"
   for suffix in "${suffixes[@]}"; do cp "$source$suffix" "$destination/"; done
+  inventory=("$source.pom" "$source$primary_suffix")
+  if [ "$lockfile" != "-" ]; then inventory+=("$lockfile"); fi
   if [ "$marker_pom" != "-" ]; then
     cp "$marker_pom" "$destination/"
-    python3 scripts/maven_inventory.py "$source.pom" "$source$primary_suffix" "$lockfile" \
-      --marker-pom "$marker_pom" \
-      > "$destination/$sbom"
-  else
-    python3 scripts/maven_inventory.py "$source.pom" "$source$primary_suffix" "$lockfile" \
-      > "$destination/$sbom"
+    inventory+=(--marker-pom "$marker_pom")
   fi
+  python3 -I -B scripts/maven_inventory.py "${inventory[@]}" > "$destination/$sbom"
 done <<< "$stage_rows_out"

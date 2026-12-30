@@ -39,6 +39,7 @@ def _bootstrap_parchment_verify() -> None:
 
 _bootstrap_parchment_verify()
 
+from parchment_verify.manifest import BOM_CONSTRAINT_ARTIFACTS  # noqa: E402
 from parchment_verify.source_lex import strip_kotlin_comments as _strip_kotlin_comments  # noqa: E402
 
 
@@ -666,11 +667,12 @@ def check_compatibility_matrix(
             mismatches.append(
                 "Artifact 'parchment-bom' kotlin_floor must document Gradle java-platform"
             )
-        for core_art in PUBLISHED_ARTIFACTS:
-            if f"`{core_art}`" not in bom_row.runtime_deps:
-                mismatches.append(
-                    f"Artifact 'parchment-bom' runtime_deps missing aligned constraint `{core_art}`"
-                )
+        aligned = re.findall(r"`(parchment[\w-]*)`", bom_row.runtime_deps)
+        if sorted(aligned) != sorted(BOM_CONSTRAINT_ARTIFACTS):
+            mismatches.append(
+                f"Artifact 'parchment-bom' runtime_deps lists {aligned}, "
+                f"expected exactly {list(BOM_CONSTRAINT_ARTIFACTS)}"
+            )
 
     # 4. Whole-document anti-fabrication check for unreleased Maven coordinates.
     for match in UNRELEASED_COORD_PATTERN.finditer(parsed.raw_text):

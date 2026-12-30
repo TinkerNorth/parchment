@@ -9,20 +9,20 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from verify_bom_consumer import (
     BOM_ARTIFACT,
     EXPECTED_CONSTRAINTS,
-    FORBIDDEN_ADPF_CONSUMER_ARTIFACTS,
-    FORBIDDEN_CONSUMER_ARTIFACTS,
     GROUP,
     REQUESTED_ADPF_CONSUMER_ARTIFACTS,
     REQUESTED_CONSUMER_ARTIFACTS,
+    ROOT,
     parse_args,
+    run_consumer_resolution,
     stage_bom_artifacts,
-    strip_module_metadata,
     verify_bom_module,
     verify_bom_pom,
     verify_resolved_coordinates,
@@ -61,6 +61,12 @@ def _valid_pom(
   <artifactId>{BOM_ARTIFACT}</artifactId>
   <version>{version}</version>
   <packaging>{packaging}</packaging>
+  <name>Parchment BOM</name>
+  <description>Bill of Materials</description>
+  <url>https://github.com/TinkerNorth/parchment</url>
+  <licenses><license><name>Apache-2.0</name><url>https://apache.org</url></license></licenses>
+  <developers><developer><id>dev</id><name>Developer</name></developer></developers>
+  <scm><connection>git</connection><developerConnection>git</developerConnection><url>git</url></scm>
   <!-- do_not_remove: published-with-gradle-metadata -->
   <dependencyManagement>
     <dependencies>
@@ -92,12 +98,95 @@ def _valid_module(
     payload = {
         "formatVersion": "1.1",
         "component": {"group": GROUP, "module": BOM_ARTIFACT, "version": version},
-        "variants": [variant],
+        "variants": [
+            variant,
+            {
+                **variant,
+                "name": "runtimeElements",
+                "attributes": {"org.gradle.category": category, "org.gradle.usage": "java-runtime"},
+            },
+        ],
     }
     return json.dumps(payload, indent=2)
 
 
 class VerifyBomConsumerTest(unittest.TestCase):
+    def test_mixed_readers_resolve_all_six_aars_and_compiler_separately(self) -> None:
+        version = "0.0.0-bom-test"
+        aars = tuple(a for a in EXPECTED_CONSTRAINTS if a != "parchment-layout-compiler")
+        configurations = {
+            "RESOLVED_PLATFORM": (),
+            "RESOLVED": REQUESTED_CONSUMER_ARTIFACTS,
+            "RESOLVED_ADPF": REQUESTED_ADPF_CONSUMER_ARTIFACTS,
+            "RESOLVED_COMPILER": ("parchment-layout-compiler",),
+            "RESOLVED_COMPILE": aars,
+            "RESOLVED_RUNTIME": aars,
+        }
+        lines = [
+            f"{prefix}\t{GROUP}\t{artifact}\t{version}"
+            for prefix, artifacts in configurations.items()
+            for artifact in (*artifacts, BOM_ARTIFACT)
+        ]
+        with tempfile.TemporaryDirectory() as tmp, patch("verify_bom_consumer._run_gradle") as gradle:
+            repo = Path(tmp)
+            for artifact in (*EXPECTED_CONSTRAINTS, BOM_ARTIFACT):
+                folder = repo / "mobi/parchment" / artifact / version
+                folder.mkdir(parents=True)
+                for suffix in (".module", ".pom", ".aar", ".jar"):
+                    (folder / f"{artifact}-{version}{suffix}").write_bytes(b"fixture")
+
+            def check_project(project: Path, offline: bool, *args: str) -> str:
+                self.assertTrue(offline)
+                self.assertIn("compileReleaseKotlin", args)
+                self.assertIn(f"-PbomVersion={version}", args)
+                self.assertEqual(len(list((project / "src").rglob("Reader.kt"))), 3)
+                staged = project / "consumer-maven"
+                self.assertEqual(len(list(staged.rglob("*.aar"))), 6)
+                self.assertEqual(len(list(staged.rglob("*.jar"))), 1)
+                self.assertEqual(len(list(staged.rglob("*.module"))), 8 if project.name == "metadata" else 0)
+                self.assertEqual(len(list(staged.rglob("*.pom"))), 8 if project.name == "pom" else 0)
+                return "\n".join(lines)
+
+            gradle.side_effect = check_project
+            for mode in ("module", "pom"):
+                self.assertEqual(
+                    set(run_consumer_resolution(repo, version, True, mode)),
+                    {*EXPECTED_CONSTRAINTS, BOM_ARTIFACT},
+                )
+            for line in lines:
+                with self.subTest(missing=line), self.assertRaisesRegex(ValueError, "missing"):
+                    gradle.side_effect = None
+                    gradle.return_value = "\n".join(other for other in lines if other != line)
+                    run_consumer_resolution(repo, version, True, "module")
+
+    def test_pre_staged_consumer_checks_central_metadata_and_both_variants(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pom = Path(tmp) / "bom.pom"
+            pom.write_text(_valid_pom().replace("<name>Parchment BOM</name>", ""), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "name"):
+                verify_bom_pom(pom, "3.1.0")
+            module = Path(tmp) / "bom.module"
+            metadata = json.loads(_valid_module())
+            metadata["variants"].pop()
+            module.write_text(json.dumps(metadata), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "runtimeElements"):
+                verify_bom_module(module, "3.1.0")
+
+    def test_consumers_reject_unrequested_companions_and_wrong_platform(self) -> None:
+        lines = [f"RESOLVED\t{GROUP}\t{name}\t3.2.0" for name in REQUESTED_CONSUMER_ARTIFACTS]
+        for extra, reason in (
+            (["parchment-bom\t3.2.0", "parchment-compose\t3.2.0"], "leaked"),
+            (["parchment-bom\t3.2.0", "parchment-other\t3.2.0"], "leaked"),
+            (["parchment-bom\t3.1.0"], "BOM-aligned"),
+            ([], "missing"),
+        ):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, reason):
+                verify_resolved_coordinates(
+                    [*lines, *(f"RESOLVED\t{GROUP}\t{item}" for item in extra)],
+                    REQUESTED_CONSUMER_ARTIFACTS,
+                    "3.2.0",
+                )
+
     def test_verify_bom_pom_accepts_valid_constraints_only_platform(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             pom = Path(tmp) / "parchment-bom-3.1.0.pom"
@@ -167,7 +256,6 @@ class VerifyBomConsumerTest(unittest.TestCase):
         resolved = verify_resolved_coordinates(
             good_lines,
             expected_artifacts=REQUESTED_CONSUMER_ARTIFACTS,
-            forbidden_artifacts=FORBIDDEN_CONSUMER_ARTIFACTS,
             expected_version="0.0.0-bom-test",
         )
         self.assertEqual(resolved["parchment"], "0.0.0-bom-test")
@@ -178,7 +266,6 @@ class VerifyBomConsumerTest(unittest.TestCase):
             verify_resolved_coordinates(
                 leaked_lines,
                 expected_artifacts=REQUESTED_CONSUMER_ARTIFACTS,
-                forbidden_artifacts=FORBIDDEN_CONSUMER_ARTIFACTS,
                 expected_version="0.0.0-bom-test",
             )
 
@@ -190,28 +277,7 @@ class VerifyBomConsumerTest(unittest.TestCase):
             verify_resolved_coordinates(
                 drifted_lines,
                 expected_artifacts=REQUESTED_CONSUMER_ARTIFACTS,
-                forbidden_artifacts=FORBIDDEN_CONSUMER_ARTIFACTS,
                 expected_version="0.0.0-bom-test",
-            )
-
-    def test_strip_module_metadata_removes_module_files_and_marker(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            src = Path(tmp) / "src"
-            dst = Path(tmp) / "dst"
-            bom_dir = src / "mobi" / "parchment" / BOM_ARTIFACT / "3.1.0"
-            bom_dir.mkdir(parents=True)
-            (bom_dir / "parchment-bom-3.1.0.pom").write_text(_valid_pom("3.1.0"), encoding="utf-8")
-            (bom_dir / "parchment-bom-3.1.0.module").write_text(_valid_module("3.1.0"), encoding="utf-8")
-            (bom_dir / "parchment-bom-3.1.0.module.sha256").write_text("abc", encoding="utf-8")
-
-            strip_module_metadata(src, dst)
-            out_dir = dst / "mobi" / "parchment" / BOM_ARTIFACT / "3.1.0"
-            self.assertTrue((out_dir / "parchment-bom-3.1.0.pom").is_file())
-            self.assertFalse((out_dir / "parchment-bom-3.1.0.module").exists())
-            self.assertFalse((out_dir / "parchment-bom-3.1.0.module.sha256").exists())
-            self.assertNotIn(
-                "published-with-gradle-metadata",
-                (out_dir / "parchment-bom-3.1.0.pom").read_text(encoding="utf-8"),
             )
 
     def test_parse_args_supports_offline_and_custom_version(self) -> None:
@@ -231,7 +297,6 @@ class VerifyBomConsumerTest(unittest.TestCase):
         resolved = verify_resolved_coordinates(
             adpf_lines,
             expected_artifacts=REQUESTED_ADPF_CONSUMER_ARTIFACTS,
-            forbidden_artifacts=FORBIDDEN_ADPF_CONSUMER_ARTIFACTS,
             expected_version="0.0.0-bom-test",
             prefix="RESOLVED_ADPF",
         )
@@ -239,13 +304,21 @@ class VerifyBomConsumerTest(unittest.TestCase):
         self.assertEqual(resolved["parchment"], "0.0.0-bom-test")
         self.assertNotIn("parchment-recyclerview", resolved)
 
-        from unittest.mock import patch
-
         with patch("verify_bom_consumer._run_gradle") as run_gradle:
             stage_bom_artifacts(Path("/tmp/repo"), "0.0.0-bom-test", True)
-        called_args = run_gradle.call_args[0]
-        self.assertIn(":layout-compiler:publishToMavenLocal", called_args)
-        self.assertIn(":adpf:publishToMavenLocal", called_args)
+        self.assertEqual(run_gradle.call_count, 2)
+        root, kotlin = run_gradle.call_args_list
+        common = (True, "-Dmaven.repo.local=/tmp/repo", "-PVERSION_NAME=0.0.0-bom-test")
+        self.assertEqual(root.args[:4], (ROOT, *common))
+        self.assertEqual(kotlin.args[:4], (ROOT / "examples/compose", *common))
+        self.assertCountEqual(
+            root.args[4:],
+            [f":{module}:publishToMavenLocal" for module in ("library", "adpf", "recyclerview", "layout-compiler", "bom")],
+        )
+        self.assertCountEqual(
+            kotlin.args[4:],
+            [f":parchment-{module}:publishToMavenLocal" for module in ("compose", "compose-native", "coroutines")],
+        )
 
 
 if __name__ == "__main__":

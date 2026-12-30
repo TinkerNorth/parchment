@@ -77,6 +77,19 @@ class MavenInventoryTest(unittest.TestCase):
         self.assertEqual(library["hashes"][0]["content"], hashlib.sha256(b"contents").hexdigest())
         self.assertEqual(library["licenses"][0]["license"]["name"], "Apache License 2.0")
 
+    def test_platform_hashes_the_pom_without_a_runtime_classpath(self):
+        bom = self.root / "parchment-bom-2.3.0.pom"
+        bom.write_text(self.pom.read_text().replace(">parchment<", ">parchment-bom<").replace(">aar<", ">pom<"))
+        (component,) = inventory(bom, bom, None)["components"]
+        self.assertEqual(component["purl"], "pkg:maven/mobi.parchment/parchment-bom@2.3.0?type=pom")
+        self.assertEqual(component["hashes"][0]["content"], hashlib.sha256(bom.read_bytes()).hexdigest())
+        with self.assertRaisesRegex(ValueError, "lockfile"):
+            inventory(bom, bom, self.lock)
+        with self.assertRaisesRegex(ValueError, "lockfile"):
+            inventory(self.pom, self.aar, None)
+        with self.assertRaisesRegex(ValueError, "same POM"):
+            inventory(bom, self.pom, None)
+
     def test_adds_only_packages_in_the_published_runtime_classpath(self):
         self.lock.write_text(
             "one:shipped:1=debugRuntimeClasspath,releaseRuntimeClasspath\n"

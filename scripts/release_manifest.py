@@ -48,6 +48,7 @@ from parchment_verify.manifest import (  # noqa: E402, F401
     artifact_for_id,
     artifact_for_module,
     default_plugin_artifact,
+    local_publish_tasks_by_build,
     main,
     module_names,
     packaging_rules_by_suffix,

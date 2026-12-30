@@ -107,17 +107,24 @@ POM, `SHA256SUMS`, SPDX and CycloneDX inventories, Sigstore bundles
 attached the AAR, POM, component inventory, checksums, and per-file
 `.sigstore.json` Sigstore bundles for both `parchment` and
 `parchment-recyclerview`; 3.0.0 added `-sources.jar` and `-javadoc.jar` (and
-their `.sigstore.json` bundles) for both modules; and 3.1.0 onward attach the
+their `.sigstore.json` bundles) for both modules; and 3.1.0 attached the
 primary `.aar`/`.jar`, `-sources.jar`, `-javadoc.jar`, `.pom`, component inventory,
 checksums, and per-file `.sigstore.json` Sigstore bundles across all four
 modules (`parchment`, `parchment-recyclerview`, `parchment-adpf`, and
 `parchment-layout-compiler`) plus the
 `mobi.parchment.layout-compiler.gradle.plugin` marker POM (and its
 `.sigstore.json` bundle) alongside the combined SPDX/CycloneDX SBOMs and SLSA
-provenance. Each pull request rehearses
-the signing process with a temporary key. The release workflow signs on the
-version tag, verifies `SHA256SUMS` and the component inventories, and checks
-the staged archives and POMs byte-for-byte before publishing to Maven Central.
+provenance.
+
+The 3.2.0 rehearsal adds the Compose bridge, native Compose, coroutines and BOM
+to those four modules. It includes Gradle module metadata for all eight modules
+and the plugin marker POM. Pull requests that run the full Android workflow
+rehearse signing with a temporary key. Documentation-only checks skip this step.
+
+On a version tag, the release workflow signs the files, verifies `SHA256SUMS`
+and the component inventories, and compares rebuilt Maven files byte for byte
+before publication. It checks the published files on Maven Central before
+completing the GitHub release.
 Published versions are listed in
 [core Maven Central metadata](https://repo.maven.apache.org/maven2/mobi/parchment/parchment/maven-metadata.xml),
 [bridge Maven Central metadata](https://repo.maven.apache.org/maven2/mobi/parchment/parchment-recyclerview/maven-metadata.xml),

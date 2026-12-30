@@ -18,6 +18,11 @@ import mobi.parchment.widget.adapterview.PlaybackFocusConfig
  * Unlike a raw view-bound [ActivePlaybackFocusController], this handle may be created before the
  * controller attaches and automatically rebinds across host view detach/reattach transitions until
  * [close] is called.
+ *
+ * @param config Selection and visibility rules applied on every host attachment.
+ * @param eligibility Optional filter for items that can receive playback focus.
+ * @param listener Receives changes to the active playback item.
+ * @param onClose Removes the closed handle from its owning host controller.
  */
 public class ParchmentPlaybackFocusHandle internal constructor(
     private val config: PlaybackFocusConfig,

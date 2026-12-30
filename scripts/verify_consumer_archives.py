@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,18 +35,21 @@ def _bootstrap_parchment_verify():
 
 _bootstrap_parchment_verify()
 
+from check_bom_artifact import check_bom_directory  # noqa: E402
 from check_maven_archives import check_resolved_archives  # noqa: E402
 from parchment_verify import manifest as _MANIFEST  # noqa: E402
 from parchment_verify.archives import sha256_file as _sha256  # noqa: E402
 from parchment_verify.gradle_runner import (  # noqa: E402
     find_android_jar as _find_android_jar,
     find_javac as _shared_find_javac,
+    read_kotlin_versions,
     read_sdk_dir_from_local_properties as _read_sdk_dir_from_local_properties,
 )
 _PLUGIN_MARKER = _MANIFEST.default_plugin_artifact().marker
 MAVEN_GROUP_ID = _MANIFEST.MAVEN_GROUP_ID
 LAYOUT_COMPILER_PLUGIN_ID = _PLUGIN_MARKER.plugin_id
-MODULES = tuple((spec.module, spec.artifact_id) for spec in _MANIFEST.PUBLISHED_ARTIFACTS)
+BINARY_ARTIFACTS = tuple(spec for spec in _MANIFEST.ALL_ARTIFACTS if spec.packaging != "pom")
+MODULES = tuple((spec.module, spec.artifact_id) for spec in _MANIFEST.ALL_ARTIFACTS)
 
 SAMPLE_ROW_XML = """<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -85,10 +89,10 @@ def metadata_consumer_build_script(repo_dir, version, output_path):
     repo_uri = Path(repo_dir).resolve().as_uri()
     out_str = _kotlin_string(Path(output_path).resolve())
     version_str = _kotlin_string(version)
-    artifacts_kt = ", ".join(_kotlin_string(spec.artifact_id) for spec in _MANIFEST.PUBLISHED_ARTIFACTS)
+    artifacts_kt = ", ".join(_kotlin_string(spec.artifact_id) for spec in BINARY_ARTIFACTS)
     javadoc_variants_kt = ", ".join(
         f"{_kotlin_string(spec.artifact_id)} to {_kotlin_string(spec.javadoc_variant)}"
-        for spec in _MANIFEST.PUBLISHED_ARTIFACTS
+        for spec in BINARY_ARTIFACTS
     )
     return f"""import org.gradle.api.attributes.Bundling
 import org.gradle.api.attributes.Category
@@ -98,6 +102,7 @@ import org.gradle.api.attributes.Usage
 repositories {{
     maven {{
         url = uri({_kotlin_string(repo_uri)})
+        metadataSources {{ gradleMetadata() }}
     }}
 }}
 
@@ -169,7 +174,7 @@ def pom_consumer_build_script(repo_dir, version, output_path):
     repo_uri = Path(repo_dir).resolve().as_uri()
     out_str = _kotlin_string(Path(output_path).resolve())
     version_str = _kotlin_string(version)
-    artifacts_kt = ", ".join(_kotlin_string(spec.artifact_id) for spec in _MANIFEST.PUBLISHED_ARTIFACTS)
+    artifacts_kt = ", ".join(_kotlin_string(spec.artifact_id) for spec in BINARY_ARTIFACTS)
     return f"""import org.gradle.api.artifacts.result.ResolvedArtifactResult
 import org.gradle.api.artifacts.result.UnresolvedArtifactResult
 import org.gradle.jvm.JvmLibrary
@@ -485,7 +490,7 @@ def compile_generated_factory(
 
 def verify_manifest(mode, manifest, repo_dir, version, repo_root, archive_checker=check_resolved_archives):
     counts = {}
-    for spec in _MANIFEST.PUBLISHED_ARTIFACTS:
+    for spec in BINARY_ARTIFACTS:
         module = spec.module
         artifact = spec.artifact_id
         entry = manifest.get(artifact)
@@ -571,14 +576,62 @@ def _run_gradle_plugin_consumer(gradlew, repo_dir, version, consumer_dir):
     return consumer_dir / "build/generated/parchment/com/example/generated/SampleRowFactory.java"
 
 
+def copy_imported_bom(gradle_home: Path, destination: Path, version: str, digest: str) -> None:
+    """Expose only the exact platform POM imported by our published Kotlin POMs."""
+    cache = gradle_home / "caches/modules-2/files-2.1/androidx.compose/compose-bom" / version
+    name = f"compose-bom-{version}.pom"
+    for candidate in sorted(cache.glob(f"*/{name}")):
+        if _sha256(candidate) == digest:
+            target = destination / "androidx/compose/compose-bom" / version / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(candidate, target)
+            return
+    raise ValueError(f"Missing verified androidx.compose:compose-bom:{version} POM in {cache}")
+
+
+def prepare_pom_repository(repo: Path, version: str, root: Path, destination: Path) -> None:
+    # Maven parses dependencyManagement imports even for non-transitive documentation
+    # queries. Keep Gradle metadata and other cached Parchment versions out of this test.
+    bom_version = read_kotlin_versions(root)["composeBom"]
+    pin = (root / "checks/consumers/compose-bom.sha256").read_text(encoding="utf-8").split()
+    if len(pin) != 2 or pin[1] != f"compose-bom-{bom_version}.pom":
+        raise ValueError(f"Review the offline POM pin for androidx.compose:compose-bom:{bom_version}")
+    home = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle"))
+    copy_imported_bom(home, destination, bom_version, pin[0])
+    for spec in BINARY_ARTIFACTS:
+        prefix = spec.staged_prefix(repo, version)
+        target = spec.staged_prefix(destination, version)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        for suffix in spec.all_suffixes:
+            if suffix != ".module":
+                shutil.copyfile(f"{prefix}{suffix}", f"{target}{suffix}")
+
+
+def verify_kotlin_publications(repo, version):
+    from verify_compose_consumer import verify_compose_metadata, verify_coroutines_metadata
+    from verify_compose_native_consumer import verify_compose_native_metadata
+
+    for module, verify in (
+        ("compose", verify_compose_metadata),
+        ("compose-native", verify_compose_native_metadata),
+        ("coroutines", verify_coroutines_metadata),
+    ):
+        spec = _MANIFEST.all_artifact_for_module(module)
+        verify(Path(f"{spec.staged_prefix(repo, version)}{spec.primary_suffix}"), version)
+
+
 def verify_consumer_resolution(repo_dir, version, gradlew, repo_root):
     repo_path = Path(repo_dir).resolve()
     root_path = Path(repo_root).resolve()
+    check_bom_directory(_MANIFEST.BOM_ARTIFACT.staged_prefix(repo_path, version).parent, version)
+    verify_kotlin_publications(repo_path, version)
     with tempfile.TemporaryDirectory(prefix="parchment-consumer-") as tmp:
         tmp_path = Path(tmp)
-        for mode, builder in (
-            ("gradle-metadata", metadata_consumer_build_script),
-            ("pom-only", pom_consumer_build_script),
+        pom_repo = tmp_path / "pom-repository"
+        prepare_pom_repository(repo_path, version, root_path, pom_repo)
+        for mode, builder, repository in (
+            ("gradle-metadata", metadata_consumer_build_script, repo_path),
+            ("pom-only", pom_consumer_build_script, pom_repo),
         ):
             consumer_dir = tmp_path / mode
             consumer_dir.mkdir()
@@ -586,13 +639,13 @@ def verify_consumer_resolution(repo_dir, version, gradlew, repo_root):
             manifest = _run_consumer(
                 gradlew,
                 mode,
-                builder(repo_path, version, output_path),
+                builder(repository, version, output_path),
                 output_path,
                 consumer_dir,
             )
             counts = verify_manifest(mode, manifest, repo_path, version, root_path)
             summary = ", ".join(
-                f"{artifact} ({counts[module]} pages)" for module, artifact in MODULES
+                f"{spec.artifact_id} ({counts[spec.module]} pages)" for spec in BINARY_ARTIFACTS
             )
             print(f"Verified offline {mode} consumer resolution for {version}: {summary}")
         plugin_dir = tmp_path / "gradle-plugin"

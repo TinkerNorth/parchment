@@ -120,6 +120,7 @@ class CodeQLBuildTest(unittest.TestCase):
                     ":recyclerview:publishToMavenLocal",
                     ":adpf:publishToMavenLocal",
                     ":layout-compiler:publishToMavenLocal",
+                    ":bom:publishToMavenLocal",
                 ]
                 repositories = {arg for call in calls for arg in call.split() if arg.startswith("-Dmaven.repo.local=")}
                 self.assertEqual(len(repositories), 1)
@@ -129,6 +130,7 @@ class CodeQLBuildTest(unittest.TestCase):
             else:
                 plugin_call = [
                     "--console=plain",
+                    "--no-daemon",
                     "--no-configuration-cache",
                     "--no-build-cache",
                     "-p",
@@ -138,6 +140,7 @@ class CodeQLBuildTest(unittest.TestCase):
                 ]
                 lint_call = [
                     "--console=plain",
+                    "--no-daemon",
                     "--no-configuration-cache",
                     "--no-build-cache",
                     "-p",
@@ -147,6 +150,7 @@ class CodeQLBuildTest(unittest.TestCase):
                 ]
                 android_call = [
                     "--console=plain",
+                    "--no-daemon",
                     "--no-configuration-cache",
                     "--no-build-cache",
                     "clean",
@@ -158,6 +162,7 @@ class CodeQLBuildTest(unittest.TestCase):
                 ]
                 kotlin_call = [
                     "--console=plain",
+                    "--no-daemon",
                     "--no-configuration-cache",
                     "--no-build-cache",
                     "-p",
@@ -490,7 +495,7 @@ class CodeQLBuildTest(unittest.TestCase):
         self.assertIn(dokka, proc.stdout)
         self.assertIn(COMPILE_ERROR, proc.stdout)
 
-    def test_release_staging_verifies_and_stages_all_four_artifacts_and_inventories(self):
+    def test_release_staging_verifies_and_stages_all_eight_artifacts_and_inventories(self):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             scripts = work / "scripts"
@@ -500,7 +505,7 @@ class CodeQLBuildTest(unittest.TestCase):
             shutil.copy2(SCRIPT.with_name("release_manifest.py"), scripts)
             shutil.copytree(SCRIPT.with_name("parchment_verify"), scripts / "parchment_verify")
             (work / "gradle.properties").write_text("VERSION_NAME=3.0.0\n", encoding="utf-8")
-            for module in ("library", "recyclerview", "adpf", "layout-compiler"):
+            for module in ("library", "recyclerview", "adpf", "layout-compiler", "compose", "compose-native", "coroutines"):
                 (work / module).mkdir()
                 (work / module / "gradle.lockfile").write_text("empty=\n", encoding="utf-8")
             stale_dir = work / "build/release-inputs"
@@ -513,14 +518,22 @@ class CodeQLBuildTest(unittest.TestCase):
             gradle.write_text(
                 "#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\n"
                 "repo = next(a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('-Dmaven.repo.local='))\n"
-                "for artifact in ('parchment', 'parchment-recyclerview', 'parchment-adpf'):\n"
+                "compose = '-p' in sys.argv and sys.argv[sys.argv.index('-p')+1] == 'examples/compose'\n"
+                "kotlin = ('parchment-compose', 'parchment-compose-native', 'parchment-coroutines')\n"
+                "assert all((':' + a + ':publishToMavenLocal' in sys.argv) == compose for a in kotlin)\n"
+                "assert (':bom:publishToMavenLocal' in sys.argv) != compose\n"
+                "for artifact in kotlin if compose else ('parchment', 'parchment-recyclerview', 'parchment-adpf'):\n"
                 "    d = Path(repo) / 'mobi' / 'parchment' / artifact / '3.0.0'\n"
                 "    d.mkdir(parents=True, exist_ok=True)\n"
-                "    for suffix in ('.aar', '.pom', '-sources.jar', '-javadoc.jar'):\n"
+                "    for suffix in ('.aar', '.pom', '.module', '-sources.jar', '-javadoc.jar'):\n"
                 "        (d / f'{artifact}-3.0.0{suffix}').write_text(f'{artifact}{suffix}', encoding='utf-8')\n"
+                "if compose: sys.exit(0)\n"
+                "bom = Path(repo) / 'mobi' / 'parchment' / 'parchment-bom' / '3.0.0'\n"
+                "bom.mkdir(parents=True, exist_ok=True)\n"
+                "for suffix in ('.pom', '.module'): (bom / f'parchment-bom-3.0.0{suffix}').write_text('platform')\n"
                 "plugin_dir = Path(repo) / 'mobi' / 'parchment' / 'parchment-layout-compiler' / '3.0.0'\n"
                 "plugin_dir.mkdir(parents=True, exist_ok=True)\n"
-                "for suffix in ('.jar', '.pom', '-sources.jar', '-javadoc.jar'):\n"
+                "for suffix in ('.jar', '.pom', '.module', '-sources.jar', '-javadoc.jar'):\n"
                 "    (plugin_dir / f'parchment-layout-compiler-3.0.0{suffix}').write_text(\n"
                 "        f'plugin{suffix}', encoding='utf-8'\n"
                 "    )\n"
@@ -546,7 +559,7 @@ class CodeQLBuildTest(unittest.TestCase):
             (scripts / "maven_inventory.py").write_text(
                 "import json, sys\n"
                 "marker = sys.argv[sys.argv.index('--marker-pom') + 1] if '--marker-pom' in sys.argv else None\n"
-                "print(json.dumps({'pom': sys.argv[1], 'artifact': sys.argv[2], 'lock': sys.argv[3], 'marker': marker}))\n",
+                "print(json.dumps({'pom': sys.argv[1], 'artifact': sys.argv[2], 'lock': sys.argv[3] if len(sys.argv) > 3 else None, 'marker': marker}))\n",
                 encoding="utf-8",
             )
             proc = subprocess.run(
@@ -561,7 +574,7 @@ class CodeQLBuildTest(unittest.TestCase):
                 for line in (work / "archive_checks").read_text(encoding="utf-8").splitlines()
             ]
             self.assertEqual(
-                ["library", "recyclerview", "adpf", "layout-compiler"],
+                ["library", "recyclerview", "adpf", "layout-compiler", "compose", "compose-native", "coroutines"],
                 [call[0] for call in archive_calls],
             )
             self.assertEqual("--marker-pom", archive_calls[3][2])
@@ -576,15 +589,21 @@ class CodeQLBuildTest(unittest.TestCase):
             expected = sorted(
                 [
                     f"{artifact}-3.0.0{suffix}"
-                    for artifact in ("parchment", "parchment-recyclerview", "parchment-adpf")
-                    for suffix in (".aar", ".pom", "-sources.jar", "-javadoc.jar")
+                    for artifact in ("parchment", "parchment-recyclerview", "parchment-adpf",
+                                     "parchment-compose", "parchment-compose-native", "parchment-coroutines")
+                    for suffix in (".aar", ".pom", ".module", "-sources.jar", "-javadoc.jar")
                 ]
                 + [
                     f"parchment-layout-compiler-3.0.0{suffix}"
-                    for suffix in (".jar", ".pom", "-sources.jar", "-javadoc.jar")
+                    for suffix in (".jar", ".pom", ".module", "-sources.jar", "-javadoc.jar")
                 ]
                 + [
                     "mobi.parchment.layout-compiler.gradle.plugin-3.0.0.pom",
+                    "parchment-bom-3.0.0.pom", "parchment-bom-3.0.0.module",
+                    "parchment-bom-components.cdx.json",
+                    "parchment-compose-components.cdx.json",
+                    "parchment-compose-native-components.cdx.json",
+                    "parchment-coroutines-components.cdx.json",
                     "parchment-adpf-components.cdx.json",
                     "parchment-components.cdx.json",
                     "parchment-layout-compiler-components.cdx.json",
@@ -592,6 +611,9 @@ class CodeQLBuildTest(unittest.TestCase):
                 ]
             )
             self.assertEqual(expected, staged)
+            bom_inv = json.loads((stale_dir / "parchment-bom-components.cdx.json").read_text())
+            self.assertIsNone(bom_inv["lock"])
+            self.assertEqual(bom_inv["artifact"], bom_inv["pom"])
             adpf_inv = json.loads(
                 (work / "build/release-inputs/parchment-adpf-components.cdx.json").read_text(
                     encoding="utf-8"

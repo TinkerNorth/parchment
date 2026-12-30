@@ -41,10 +41,11 @@ from parchment_verify.archives import verify_bom_module as _verify_bom_module  #
 from parchment_verify.archives import verify_bom_pom as _verify_bom_pom  # noqa: E402
 from parchment_verify.gradle_runner import run_gradle  # noqa: E402
 from parchment_verify.manifest import (  # noqa: E402
+    ALL_ARTIFACTS,
     BOM_ARTIFACT as _BOM_SPEC,
     BOM_CONSTRAINT_ARTIFACTS,
     MAVEN_GROUP_ID,
-    PUBLISHED_ARTIFACTS,
+    local_publish_tasks_by_build,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,121 +57,27 @@ REQUESTED_CONSUMER_ARTIFACTS: tuple[str, ...] = (
     "parchment",
     "parchment-recyclerview",
 )
-FORBIDDEN_CONSUMER_ARTIFACTS: tuple[str, ...] = (
-    "parchment-adpf",
-    "parchment-layout-compiler",
-)
-REQUESTED_ADPF_CONSUMER_ARTIFACTS: tuple[str, ...] = (
-    "parchment",
-    "parchment-adpf",
-)
-FORBIDDEN_ADPF_CONSUMER_ARTIFACTS: tuple[str, ...] = (
-    "parchment-recyclerview",
-    "parchment-layout-compiler",
-)
-
-_CONSUMER_SETTINGS = """\
-pluginManagement {
-    repositories {
-        mavenCentral()
-        google()
-    }
+REQUESTED_ADPF_CONSUMER_ARTIFACTS = ("parchment", "parchment-adpf")
+ANDROID_LIBRARIES = tuple(spec.artifact_id for spec in ALL_ARTIFACTS if spec.packaging == "aar")
+CONSUMER_CONFIGURATIONS = {
+    "RESOLVED_PLATFORM": (),
+    "RESOLVED": REQUESTED_CONSUMER_ARTIFACTS,
+    "RESOLVED_ADPF": REQUESTED_ADPF_CONSUMER_ARTIFACTS,
+    "RESOLVED_COMPILER": ("parchment-layout-compiler",),
+    "RESOLVED_COMPILE": ANDROID_LIBRARIES,
+    "RESOLVED_RUNTIME": ANDROID_LIBRARIES,
 }
-rootProject.name = "parchment-bom-consumer"
-"""
-
-_CONSUMER_BUILD = """\
-plugins {
-    `java-base`
-}
-
-val repoDir = providers.gradleProperty("bomRepoDir").get()
-val bomVersion = providers.gradleProperty("bomVersion").get()
-
-repositories {
-    maven { url = uri(file(repoDir)) }
-    google()
-    mavenCentral()
-}
-
-val bomCheck = configurations.create("bomCheck") {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-    attributes {
-        attribute(
-            org.gradle.api.attributes.Usage.USAGE_ATTRIBUTE,
-            objects.named(org.gradle.api.attributes.Usage::class.java, org.gradle.api.attributes.Usage.JAVA_RUNTIME),
-        )
-        attribute(
-            org.gradle.api.attributes.Category.CATEGORY_ATTRIBUTE,
-            objects.named(org.gradle.api.attributes.Category::class.java, org.gradle.api.attributes.Category.LIBRARY),
-        )
-        attribute(
-            org.gradle.api.attributes.Attribute.of("com.android.build.api.attributes.BuildTypeAttr", String::class.java),
-            "release",
-        )
-    }
-}
-
-val bomAdpfCheck = configurations.create("bomAdpfCheck") {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-    attributes {
-        attribute(
-            org.gradle.api.attributes.Usage.USAGE_ATTRIBUTE,
-            objects.named(org.gradle.api.attributes.Usage::class.java, org.gradle.api.attributes.Usage.JAVA_RUNTIME),
-        )
-        attribute(
-            org.gradle.api.attributes.Category.CATEGORY_ATTRIBUTE,
-            objects.named(org.gradle.api.attributes.Category::class.java, org.gradle.api.attributes.Category.LIBRARY),
-        )
-        attribute(
-            org.gradle.api.attributes.Attribute.of("com.android.build.api.attributes.BuildTypeAttr", String::class.java),
-            "release",
-        )
-    }
-}
-
-dependencies {
-    add("bomCheck", platform("mobi.parchment:parchment-bom:$bomVersion"))
-    add("bomCheck", "mobi.parchment:parchment")
-    add("bomCheck", "mobi.parchment:parchment-recyclerview")
-
-    add("bomAdpfCheck", platform("mobi.parchment:parchment-bom:$bomVersion"))
-    add("bomAdpfCheck", "mobi.parchment:parchment-adpf")
-}
-
-tasks.register("printResolvedBomCoordinates") {
-    doLast {
-        fun dump(prefix: String, cfg: org.gradle.api.artifacts.Configuration) {
-            val result = cfg.incoming.resolutionResult
-            val unresolved = result.allDependencies.filterIsInstance<org.gradle.api.artifacts.result.UnresolvedDependencyResult>()
-            if (unresolved.isNotEmpty()) {
-                throw GradleException("Unresolved dependencies in ${cfg.name}: " + unresolved.joinToString { it.failure.message ?: it.requested.displayName })
-            }
-            for (component in result.allComponents) {
-                val id = component.id
-                if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
-                    println("$prefix\\t${id.group}\\t${id.module}\\t${id.version}")
-                }
-            }
-        }
-        dump("RESOLVED", bomCheck)
-        dump("RESOLVED_ADPF", bomAdpfCheck)
-    }
-}
-"""
 
 
 def verify_bom_pom(pom_path: Path, expected_version: str) -> tuple[str, ...]:
-    """Validate that a parchment-bom POM is constraints-only and aligns all published artifacts."""
+    """Validate that a parchment-bom POM is constraints-only and aligns all candidate artifacts."""
     constraints = _verify_bom_pom(
         pom_path,
         expected_version,
         EXPECTED_CONSTRAINTS,
         group_id=GROUP,
         artifact_id=BOM_ARTIFACT,
-        require_central_portal=False,
+        require_central_portal=True,
         exact_artifacts=True,
     )
     return tuple(sorted(artifact for _, artifact, _ in constraints))
@@ -185,8 +92,8 @@ def verify_bom_module(module_path: Path, expected_version: str) -> tuple[str, ..
         expected_tuples,
         group_id=GROUP,
         artifact_id=BOM_ARTIFACT,
-        require_all_variants=False,
-        allow_enforced_platform=True,
+        require_all_variants=True,
+        allow_enforced_platform=False,
     )
     return tuple(sorted(EXPECTED_CONSTRAINTS))
 
@@ -194,7 +101,6 @@ def verify_bom_module(module_path: Path, expected_version: str) -> tuple[str, ..
 def verify_resolved_coordinates(
     lines: Sequence[str],
     expected_artifacts: Sequence[str],
-    forbidden_artifacts: Sequence[str],
     expected_version: str,
     *,
     prefix: str = "RESOLVED",
@@ -216,11 +122,11 @@ def verify_resolved_coordinates(
             raise ValueError(f"Conflicting versions resolved for {module}: {resolved[module]} vs {version}")
         resolved[module] = version
 
-    for forbidden in forbidden_artifacts:
-        if forbidden in resolved:
-            raise ValueError(f"Unrequested Parchment artifact leaked into consumer classpath: {forbidden}")
+    unexpected = sorted(set(resolved) - set(expected_artifacts) - {BOM_ARTIFACT})
+    if unexpected:
+        raise ValueError(f"Unrequested Parchment artifacts leaked into {prefix}: {unexpected}")
 
-    for artifact in expected_artifacts:
+    for artifact in (*expected_artifacts, BOM_ARTIFACT):
         actual_version = resolved.get(artifact)
         if actual_version is None:
             raise ValueError(f"Expected Parchment artifact missing from consumer resolution: {artifact}")
@@ -229,21 +135,6 @@ def verify_resolved_coordinates(
                 f"Resolved {artifact} at {actual_version!r}, expected BOM-aligned {expected_version!r}"
             )
     return resolved
-
-
-def strip_module_metadata(src_repo: Path, dst_repo: Path) -> Path:
-    """Copy a staged Maven repository and remove all .module files to force pure POM resolution."""
-    if dst_repo.exists():
-        shutil.rmtree(dst_repo)
-    shutil.copytree(src_repo, dst_repo)
-    for module_file in dst_repo.rglob("*.module*"):
-        module_file.unlink()
-    for pom_file in dst_repo.rglob("*.pom"):
-        text = pom_file.read_text(encoding="utf-8")
-        cleaned = text.replace("<!-- do_not_remove: published-with-gradle-metadata -->", "")
-        if cleaned != text:
-            pom_file.write_text(cleaned, encoding="utf-8")
-    return dst_repo
 
 
 def _run_gradle(project_dir: Path, offline: bool, *args: str) -> str:
@@ -258,18 +149,37 @@ def _run_gradle(project_dir: Path, offline: bool, *args: str) -> str:
 
 
 def stage_bom_artifacts(repo_dir: Path, version: str, offline: bool) -> None:
-    """Publish BOM and published Parchment artifacts into an isolated local Maven directory."""
-    publish_tasks = (
-        _BOM_SPEC.publish_local_task,
-        *(spec.publish_local_task for spec in PUBLISHED_ARTIFACTS),
-    )
-    _run_gradle(
-        ROOT,
-        offline,
-        f"-Dmaven.repo.local={repo_dir}",
-        f"-PVERSION_NAME={version}",
-        *publish_tasks,
-    )
+    """Stage the release candidates from both Gradle builds in one isolated repository."""
+    for build_dir, tasks in local_publish_tasks_by_build().items():
+        _run_gradle(
+            ROOT / build_dir,
+            offline,
+            f"-Dmaven.repo.local={repo_dir}",
+            f"-PVERSION_NAME={version}",
+            *tasks,
+        )
+
+
+def _prepare_consumer(project: Path, repo: Path, version: str, metadata: str) -> None:
+    """Give each build only its metadata format and binaries from the staged repository."""
+    for spec in ALL_ARTIFACTS:
+        source = spec.staged_prefix(repo, version)
+        destination = project / "consumer-maven" / spec.maven_repo_prefix / version
+        destination.mkdir(parents=True)
+        shutil.copy(source.parent / f"{source.name}{metadata}", destination)
+        if spec.packaging != "pom":
+            binary = f"{source.name}{spec.primary_suffix}"
+            shutil.copy(source.parent / binary, destination)
+
+    fixtures = ROOT / "checks"
+    for name in ("settings.gradle.kts", "gradle.properties"):
+        shutil.copy(fixtures / "consumers" / name, project)
+    shutil.copy(fixtures / "consumers/bom.gradle.kts", project / "build.gradle.kts")
+    (project / "gradle").mkdir()
+    shutil.copy(ROOT / "gradle/libs.versions.toml", project / "gradle")
+    for module in ("compose", "compose-native", "coroutines"):
+        shutil.copytree(fixtures / module / "src/main/java", project / "src/main/java", dirs_exist_ok=True)
+    shutil.copy(fixtures / "compose/src/main/AndroidManifest.xml", project / "src/main")
 
 
 def run_consumer_resolution(
@@ -278,34 +188,23 @@ def run_consumer_resolution(
     offline: bool,
     mode_label: str,
 ) -> dict[str, str]:
-    """Run an isolated consumer Gradle build resolving versionless coordinates through parchment-bom."""
-    with tempfile.TemporaryDirectory(prefix=f"parchment-bom-{mode_label}-") as tmp:
-        consumer_dir = Path(tmp)
-        (consumer_dir / "settings.gradle.kts").write_text(_CONSUMER_SETTINGS, encoding="utf-8")
-        (consumer_dir / "build.gradle.kts").write_text(_CONSUMER_BUILD, encoding="utf-8")
+    """Compile all Kotlin readers together and check each isolated versionless classpath."""
+    mode = {"module": "metadata", "pom": "pom"}[mode_label]
+    with tempfile.TemporaryDirectory(prefix="parchment-bom-reader-") as tmp:
+        project = Path(tmp) / mode
+        _prepare_consumer(project, repo_dir, version, f".{mode_label}")
         stdout = _run_gradle(
-            consumer_dir,
+            project,
             offline,
-            f"-PbomRepoDir={repo_dir}",
             f"-PbomVersion={version}",
             "printResolvedBomCoordinates",
+            "compileReleaseKotlin",
         )
         lines = stdout.splitlines()
-        core_resolved = verify_resolved_coordinates(
-            lines,
-            expected_artifacts=REQUESTED_CONSUMER_ARTIFACTS,
-            forbidden_artifacts=FORBIDDEN_CONSUMER_ARTIFACTS,
-            expected_version=version,
-            prefix="RESOLVED",
-        )
-        adpf_resolved = verify_resolved_coordinates(
-            lines,
-            expected_artifacts=REQUESTED_ADPF_CONSUMER_ARTIFACTS,
-            forbidden_artifacts=FORBIDDEN_ADPF_CONSUMER_ARTIFACTS,
-            expected_version=version,
-            prefix="RESOLVED_ADPF",
-        )
-        return {**core_resolved, **adpf_resolved}
+        resolved: dict[str, str] = {}
+        for prefix, expected in CONSUMER_CONFIGURATIONS.items():
+            resolved.update(verify_resolved_coordinates(lines, expected, version, prefix=prefix))
+        return resolved
 
 
 def verify_bom_end_to_end(version: str, repo_dir: Path | None, offline: bool) -> None:
@@ -322,8 +221,7 @@ def verify_bom_end_to_end(version: str, repo_dir: Path | None, offline: bool) ->
         module_constraints = verify_bom_module(bom_dir / f"{BOM_ARTIFACT}-{version}.module", version)
 
         module_resolved = run_consumer_resolution(staged_repo, version, offline, "module")
-        pom_repo = strip_module_metadata(staged_repo, work / "m2-pom")
-        pom_resolved = run_consumer_resolution(pom_repo, version, offline, "pom")
+        pom_resolved = run_consumer_resolution(staged_repo, version, offline, "pom")
 
         print(
             f"Verified {BOM_ARTIFACT}:{version} "

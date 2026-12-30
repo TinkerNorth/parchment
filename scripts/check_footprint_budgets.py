@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass
 import importlib.util
 import json
@@ -49,6 +50,7 @@ from parchment_verify.archives import (  # noqa: E402, F401
     parse_dex_header,
 )
 from parchment_verify.gradle_runner import find_d8, read_version_name as _read_version_name  # noqa: E402
+from parchment_verify.manifest import all_artifact_for_module  # noqa: E402
 
 DEFAULT_CONFIG = Path("checks/budgets/footprint.json")
 
@@ -213,17 +215,27 @@ def measure_dex_methods(
         return sum(parse_dex_header(path.read_bytes(), path.name).method_ids_size for path in produced)
 
 
-def _resolve_archive_path(repo_root: Path, template: str) -> Path:
-    if "{version}" in template:
-        version = _read_version_name(repo_root)
-        return repo_root / template.replace("{version}", version)
-    return repo_root / template
+def _staged_archive(staged_repo: Path, version: str, module: str, stack: ExitStack) -> Path:
+    # Lint ships inside the AARs. Measure the copy consumers get even when the
+    # checkout has no local build outputs or still contains a previous release.
+    spec = all_artifact_for_module("library" if module == "lint" else module)
+    archive = Path(f"{spec.staged_prefix(staged_repo, version)}{spec.primary_suffix}")
+    if module != "lint":
+        return archive
+    scratch = stack.enter_context(tempfile.TemporaryDirectory(prefix="parchment-lint-"))
+    lint = Path(scratch) / "lint.jar"
+    with open_verified_zip(archive, archive.name) as aar:
+        if "lint.jar" not in aar.namelist():
+            raise ValueError(f"Missing lint.jar in {archive}")
+        lint.write_bytes(aar.read("lint.jar"))
+    return lint
 
 
 def evaluate_module_budget(
     repo_root: Path,
     budget: ModuleBudget,
     *,
+    archive_path: Path | None = None,
     lockfiles_only: bool = False,
     d8_path: Path | None = None,
     allow_missing_d8: bool = False,
@@ -244,7 +256,11 @@ def evaluate_module_budget(
     so_entries: tuple[tuple[str, int], ...] = ()
 
     if not lockfiles_only:
-        archive_path = _resolve_archive_path(repo_root, budget.archive)
+        if archive_path is None:
+            template = budget.archive
+            if "{version}" in template:
+                template = template.replace("{version}", _read_version_name(repo_root))
+            archive_path = repo_root / template
         archive_bytes, so_map = measure_archive_footprint(archive_path)
         so_entries = tuple(sorted(so_map.items()))
         if archive_bytes > budget.max_archive_bytes:
@@ -291,20 +307,34 @@ def check_budgets(
     repo_root: Path,
     budgets: Sequence[ModuleBudget],
     *,
+    staged_repo: Path | None = None,
+    version: str | None = None,
     lockfiles_only: bool = False,
     d8_path: Path | None = None,
     allow_missing_d8: bool = False,
 ) -> tuple[ModuleFootprintResult, ...]:
-    return tuple(
-        evaluate_module_budget(
-            repo_root,
-            budget,
-            lockfiles_only=lockfiles_only,
-            d8_path=d8_path,
-            allow_missing_d8=allow_missing_d8,
-        )
-        for budget in budgets
-    )
+    if version is not None and (not version.strip() or "/" in version or "\\" in version or ".." in version):
+        raise ValueError(f"Invalid version: {version!r}")
+    if staged_repo is not None and version is None:
+        raise ValueError("--staged-repo requires --version")
+    results = []
+    with ExitStack() as stack:
+        for budget in budgets:
+            archive = None
+            if not lockfiles_only and version is not None:
+                if staged_repo is None:
+                    archive = repo_root / budget.archive.replace("{version}", version)
+                else:
+                    archive = _staged_archive(staged_repo, version, budget.module, stack)
+            results.append(evaluate_module_budget(
+                repo_root,
+                budget,
+                archive_path=archive,
+                lockfiles_only=lockfiles_only,
+                d8_path=d8_path,
+                allow_missing_d8=allow_missing_d8,
+            ))
+    return tuple(results)
 
 
 def _fmt_ratio(actual: int | None, ceiling: int | None) -> str:
@@ -360,6 +390,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     mode.add_argument("--report", action="store_true", help="Print footprint table against configured ceilings")
     mode.add_argument("--check", action="store_true", help="Enforce footprint budgets and fail on any breach")
     parser.add_argument("--repo", type=Path, default=Path("."), help="Repository root directory")
+    parser.add_argument("--staged-repo", type=Path, help="Measure binaries from this Maven repository")
+    parser.add_argument("--version", help="Candidate version for local builds or --staged-repo")
     parser.add_argument("--config", type=Path, help="Path to footprint.json (defaults to <repo>/checks/budgets/footprint.json)")
     parser.add_argument("--module", action="append", default=[], help="Limit evaluation to specific module(s)")
     parser.add_argument("--format", choices=("markdown", "json"), default="markdown", help="Report output format")
@@ -381,6 +413,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         results = check_budgets(
             args.repo,
             budgets,
+            staged_repo=args.staged_repo,
+            version=args.version,
             lockfiles_only=args.lockfiles_only,
             d8_path=args.d8,
             allow_missing_d8=args.allow_missing_d8,

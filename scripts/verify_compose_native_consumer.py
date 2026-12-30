@@ -59,10 +59,11 @@ from parchment_verify.gradle_runner import (  # noqa: E402
 )
 
 _check_companion_payloads = _load_sibling("check_companion_payloads")
+_compose = _load_sibling("verify_compose_consumer")
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.0.0-compose-test"
+VERSION = _compose.VERSION
 CORE = "parchment"
 COMPANION = "parchment-compose-native"
 PACKAGE = "mobi.parchment.compose.lazy"
@@ -115,40 +116,25 @@ def verify_payload(library: Path) -> None:
 
 
 def verify_sources(archive: Path) -> None:
-    expected: dict[str, Path] = {}
-    for folder in ("main/java", "main/kotlin", "release/java", "release/kotlin"):
-        root = ROOT / "compose-native/src" / folder
-        for source in root.rglob("*.kt"):
-            name = source.relative_to(root).as_posix()
-            if name in expected:
-                raise ValueError(f"Duplicate Kotlin source path: {name}")
-            expected[name] = source
-    with _open_verified_zip(archive) as jar:
-        archived: set[str] = set()
-        for entry in jar.infolist():
-            name = entry.filename
-            if name != entry.orig_filename:
-                raise ValueError(f"Invalid source archive path: {entry.orig_filename!r}")
-            if entry.is_dir():
-                parts = name[:-1].split("/")
-                if (
-                    entry.file_size
-                    or "\\" in name
-                    or ":" in name
-                    or not name.isprintable()
-                    or any(part in ("", ".", "..") for part in parts)
-                ):
-                    raise ValueError(f"Invalid source directory: {name!r}")
-            elif name == "META-INF/MANIFEST.MF":
-                if not re.fullmatch(rb"Manifest-Version: 1\.0(?:\r?\n){1,2}", jar.read(entry)):
-                    raise ValueError("Unexpected source JAR manifest contents")
-            else:
-                archived.add(name)
-        if not expected or archived != expected.keys():
-            raise ValueError(f"Kotlin source list mismatch: {sorted(archived ^ expected.keys())}")
-        for name, source in expected.items():
-            if jar.read(name) != source.read_bytes():
-                raise ValueError(f"Staged source differs from checkout: {name}")
+    _compose.verify_sources(archive, "compose-native", repo_root=ROOT)
+
+
+def verify_compose_native_metadata(library: Path, version: str = VERSION) -> None:
+    versions = kotlin_versions()
+    compile_deps = (
+        ("mobi.parchment", CORE, version),
+        ("androidx.compose.runtime", "runtime", None),
+        ("androidx.compose.ui", "ui", None),
+        ("androidx.compose.foundation", "foundation", None),
+        ("org.jetbrains.kotlin", "kotlin-stdlib", versions["kotlin"]),
+    )
+    runtime_deps = (
+        ("androidx.compose.runtime", "runtime-saveable", None),
+        ("androidx.compose.animation", "animation", None),
+    )
+    _compose.verify_kotlin_metadata(
+        library, COMPANION, version, compile_deps, runtime_deps, compose_bom=versions["composeBom"],
+    )
 
 
 def verify_sibling_zero_foundation() -> None:
@@ -272,19 +258,9 @@ def gradle(project: Path, offline: bool, *tasks: str) -> None:
 
 
 def stage(repository: Path, offline: bool) -> dict[str, Path]:
-    gradle(
-        ROOT,
-        offline,
-        f"-Dmaven.repo.local={repository}",
-        f"-PVERSION_NAME={VERSION}",
-        ":library:publishToMavenLocal",
-    )
-    gradle(
-        ROOT / "examples/compose",
-        offline,
-        f"-PcomposeVerificationDirectory={repository}",
-        ":parchment-compose-native:publishVerificationPublicationToScratchRepository",
-    )
+    flags = (f"-Dmaven.repo.local={repository}", f"-PVERSION_NAME={VERSION}")
+    gradle(ROOT, offline, *flags, ":library:publishToMavenLocal")
+    gradle(ROOT / "examples/compose", offline, *flags, ":parchment-compose-native:publishToMavenLocal")
     base = repository / "mobi/parchment"
     staged = {name: base / name / VERSION / f"{name}-{VERSION}.aar" for name in (CORE, COMPANION)}
     release = ROOT / "compose-native/build/outputs/aar" / f"{COMPANION}-release.aar"
@@ -292,8 +268,9 @@ def stage(repository: Path, offline: bool) -> dict[str, Path]:
         raise ValueError("Staged compose-native AAR differs from the local release")
     verify_payload(staged[COMPANION])
     verify_sources(staged[COMPANION].with_name(staged[COMPANION].stem + "-sources.jar"))
+    verify_compose_native_metadata(staged[COMPANION])
     verify_sibling_zero_foundation()
-    print("Verified compose-native AAR, sources, and sibling zero-Foundation boundary", flush=True)
+    print("Verified compose-native AAR, sources, HTML docs, metadata and sibling Foundation boundary", flush=True)
     return staged
 
 

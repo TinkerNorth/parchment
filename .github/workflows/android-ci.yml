@@ -52,11 +52,13 @@ jobs:
             echo 'Full Android validation including host build, strict Javadoc/archive checks, release rehearsal (PRs), and all six API 35 emulator shards.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
-  build:
+  host:
+    name: Android host build
     needs: changes
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Allow the complete host and isolated Compose checks the same time as the release build.
+    timeout-minutes: 45
 
     steps:
       - name: Checkout code
@@ -102,19 +104,6 @@ jobs:
       - name: Build, test, lint, format
         if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         run: scripts/android-gates.sh build
-
-      - name: Stage the Maven files for the release rehearsal
-        if: github.event_name == 'pull_request' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only')
-        run: scripts/stage-release.sh
-
-      - name: Upload the release rehearsal inputs
-        if: github.event_name == 'pull_request' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: parchment-staged
-          path: build/release-inputs/
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Upload library AAR
         if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
@@ -446,10 +435,50 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  stage:
+    name: Stage all Maven publications
+    needs: changes
+    if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.candidate.outputs.version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: "21"
+          distribution: temurin
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Rehearse the next release in a private Maven repository
+        id: candidate
+        run: |
+          set -euo pipefail
+          version=$(python3 -I -c 'import json; print(json.load(open("website/versions.json"))["next"]["localVersion"].removesuffix("-local"))')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          scripts/stage-release.sh -PVERSION_NAME="$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the release rehearsal inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parchment-staged
+          path: build/release-inputs/
+          if-no-files-found: error
+          retention-days: 7
+
   rehearsal:
     name: Release hardening (dry run)
-    if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && needs.build.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
-    needs: [changes, build]
+    if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && needs.host.result == 'success' && needs.stage.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
+    needs: [changes, host, stage]
     permissions:
       contents: read
     uses: ./.github/workflows/_release_harden.yml
@@ -460,7 +489,7 @@ jobs:
 
   inventory:
     name: Verify release inventory
-    needs: rehearsal
+    needs: [stage, rehearsal]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -470,4 +499,33 @@ jobs:
         with:
           name: release-bundle
           path: release
-      - run: python3 -I scripts/check_release_inventory.py release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: parchment-staged
+          path: staged
+      - run: python3 -I scripts/check_release_inventory.py release --version "$CANDIDATE" --compare-rebuilt staged
+        env:
+          CANDIDATE: ${{ needs.stage.outputs.version }}
+
+  # Preserve the required check name while staging runs in parallel with the host.
+  build:
+    needs: [changes, host, consumers, stage, rehearsal, inventory]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require every applicable build and publication check
+        env:
+          CLASSIFICATION: ${{ needs.changes.result }}
+          SCOPE: ${{ needs.changes.outputs.scope }}
+          RUN_ANDROID: ${{ needs.changes.outputs.run_android }}
+          HOST_BUILD: ${{ needs.host.result }}
+          CONSUMERS: ${{ needs.consumers.result }}
+          STAGE: ${{ needs.stage.result }}
+          REHEARSAL: ${{ needs.rehearsal.result }}
+          INVENTORY: ${{ needs.inventory.result }}
+        run: python3 -I scripts/ci_scope.py check-results
