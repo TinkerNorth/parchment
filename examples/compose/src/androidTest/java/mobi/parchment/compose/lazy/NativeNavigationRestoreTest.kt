@@ -223,6 +223,56 @@ class NativeNavigationRestoreTest {
     }
 
     @Test
+    fun pagerKeepsPixelsAcceptedWhileItsLayoutWasSkipped() {
+        deferScroll { modifier, state, pages ->
+            LazyParchmentPager(modifier = modifier, state = state, overscrollEffect = null, content = pages)
+        }
+    }
+
+    @Test
+    fun carouselKeepsPixelsAcceptedWhileItsLayoutWasSkipped() {
+        deferScroll { modifier, state, cards ->
+            LazyParchmentCarousel(
+                modifier = modifier,
+                state = state,
+                preset = ParchmentCarouselPreset.FULL_SCREEN,
+                options = ParchmentCarouselOptions(itemMaskParallaxFactor = 0f),
+                overscrollEffect = null,
+                content = cards,
+            )
+        }
+    }
+
+    private fun deferScroll(surface: @Composable (Modifier, ParchmentState, ParchmentPatternScope.() -> Unit) -> Unit) {
+        val state = ParchmentState(2)
+        var width by mutableIntStateOf(160)
+        compose.setContent {
+            Viewport {
+                val resize =
+                    Modifier.layout { measurable, constraints ->
+                        if (width == 0) return@layout layout(0, 0) {}
+                        val child = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
+                        layout(child.width, child.height) { child.place(0, 0) }
+                    }
+                surface(resize, state) { items(keys, key = { it }) { Tile(it) } }
+            }
+        }
+        assertTile(102)
+        compose.runOnIdle {
+            width = 0
+            assertEquals(24f, state.dispatchRawDelta(24f), 0f)
+            assertEquals(344L, state.scrollOffsetPixels)
+        }
+        compose.runOnIdle {
+            assertEquals(160, state.layoutInfo.viewportSize.width)
+            width = 80
+        }
+        assertTile(102, x = -24)
+        assertTile(103, x = 56)
+        compose.runOnIdle { assertEquals(184L, state.scrollOffsetPixels) }
+    }
+
+    @Test
     fun revealingAPreviouslyVisibleRowChecksItsNewLocationBeforeReportingCompletion() {
         val state = ParchmentState(1)
         var rows by mutableStateOf(keys)

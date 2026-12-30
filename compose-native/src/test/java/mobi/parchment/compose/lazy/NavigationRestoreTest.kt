@@ -22,6 +22,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import mobi.parchment.compose.lazy.internal.core.observeScroll
 import mobi.parchment.compose.lazy.internal.layout.BaseParchmentLayoutController
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
@@ -200,6 +201,78 @@ internal class NavigationRestoreTest {
     }
 
     @Test
+    fun deferredDragSurvivesResizeAndReorderWithoutAnotherScrollEvent() {
+        for (ring in listOf(false, true)) {
+            val host = Host(Kind.PAGER)
+            host.circular = ring
+            host.load(ids)
+            host.jump(12, 7)
+            val events = mutableListOf<Long>()
+            val subscription = host.state.scrollEngine.observeScroll(events::add)
+            try {
+                host.defer = true
+                assertEquals(24f, host.state.dispatchRawDelta(24f), 0f)
+                assertEquals(-5.25f, host.state.dispatchRawDelta(-5.25f), 0f)
+                host.rows = moved
+                assertEquals(0f, host.state.dispatchRawDelta(8f), 0f)
+                host.defer = false
+                host.size = 144
+                host.measure()
+                host.assertEdge(16, 26)
+                assertEquals(-0.25, host.state.scrollEngine.fraction, 0.0)
+                host.load(ids)
+                host.assertEdge(12, 26)
+                assertEquals(listOf(24L, -5L), events)
+            } finally {
+                subscription.dispose()
+                host.close()
+            }
+        }
+    }
+
+    @Test
+    fun aFreshDragStartsAfterDeferredInputOnTheMovedPage() {
+        val host = Host(Kind.PAGER)
+        try {
+            host.load(ids)
+            host.jump(12, 7)
+            host.defer = true
+            assertEquals(24f, host.state.dispatchRawDelta(24f), 0f)
+            host.rows = moved
+            host.defer = false
+            assertEquals(-8f, host.state.dispatchRawDelta(-8f), 0f)
+            host.assertEdge(16, 23)
+            assertEquals(-8L, host.state.scrollEngine.lastConsumedPixels)
+        } finally {
+            host.close()
+        }
+    }
+
+    @Test
+    fun aJumpAndAnEmptyResetEachDiscardDeferredMotion() {
+        val host = Host(Kind.PAGER)
+        try {
+            host.load(ids)
+            host.jump(12, 7)
+            host.defer = true
+            assertEquals(24.25f, host.state.dispatchRawDelta(24.25f), 0f)
+            host.jump(5, 3)
+            host.size = 144
+            host.load(moved)
+            host.assertEdge(5, 3)
+            assertEquals(0.0, host.state.scrollEngine.fraction, 0.0)
+            assertEquals(24.25f, host.state.dispatchRawDelta(24.25f), 0f)
+            host.load(emptyList())
+            host.circular = true
+            host.load(ids)
+            host.assertEdge(0, 0)
+            assertEquals(0.0, host.state.scrollEngine.fraction, 0.0)
+        } finally {
+            host.close()
+        }
+    }
+
+    @Test
     fun unmeasuredEditsCannotConsumeInputOrReplayItAfterReset() {
         Host(Kind.PAGER).use { host ->
             host.load(ids)
@@ -215,6 +288,47 @@ internal class NavigationRestoreTest {
             assertEquals(0L, host.state.scrollOffsetPixels)
             host.load(ids)
             host.assertEdge(0, 0)
+        }
+    }
+
+    @Test
+    fun deferredDragKeepsOnlyThePixelsAcceptedAtThePreviousEnd() {
+        val host = Host(Kind.PAGER)
+        try {
+            host.load(ids)
+            host.jump(ids.lastIndex, -7)
+            host.defer = true
+            assertEquals(7f, host.state.dispatchRawDelta(24f), 0f)
+            val reordered = ids.toMutableList()
+            val key = reordered.removeAt(ids.lastIndex)
+            reordered.add(12, key)
+            host.load(reordered)
+            host.assertEdge(12, 0)
+        } finally {
+            host.close()
+        }
+    }
+
+    @Test
+    fun reorderedBoundsClampDeferredPixelsAndFractions() {
+        for (delta in listOf(-24.25f, -7.25f, 7.25f, 24.25f)) {
+            val destination = if (delta > 0f) ids.lastIndex else 0
+            val edge = if (delta > 0f) -7 else 7
+            val host = Host(Kind.PAGER)
+            try {
+                host.load(ids)
+                host.jump(12, edge)
+                host.defer = true
+                assertEquals(delta, host.state.dispatchRawDelta(delta), 0f)
+                val reordered = ids.toMutableList()
+                val key = reordered.removeAt(12)
+                reordered.add(destination, key)
+                host.load(reordered)
+                host.assertEdge(destination, 0)
+                assertEquals(0.0, host.state.scrollEngine.fraction, 0.0)
+            } finally {
+                host.close()
+            }
         }
     }
 

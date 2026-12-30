@@ -251,6 +251,8 @@ internal class SpatialScrollEngine(
     private val state: ParchmentState? = null,
 ) : RemeasurementModifier {
     private var measuredPageInput: PageInput? = null
+    private var deferredPageInput: PageInput? = null
+    private var pageOriginChanged = false
 
     // Pages can move or change size in the same frame as a gesture. Clamp that step only
     // after resolving the new reading anchor. Publish it once the new layout is visible.
@@ -265,6 +267,9 @@ internal class SpatialScrollEngine(
         private var host: Remeasurement? = null
         var pixels = 0L
             private set
+        private var deferredPixels = 0L
+        private var deferredFraction = 0.0
+        private var deferredGeneration = 0
         var measureCount = 0
             private set
 
@@ -282,12 +287,12 @@ internal class SpatialScrollEngine(
             generation = state.scrollCommandGeneration
             try {
                 if (staysWithinPixel(delta) && state.targetResolver?.needsRemeasure == false) {
-                    applyMovement()
+                    applyWithoutLayout()
                 } else if (host === engine.host && generation == state.scrollCommandGeneration) {
                     attached.forceRemeasure()
                     // A host may defer layout. Only the last measured geometry can take this step.
                     if (request != 0f && engine.viewportAvailable && state.targetResolver?.needsRemeasure == false) {
-                        applyMovement()
+                        applyWithoutLayout()
                     }
                 }
             } finally {
@@ -309,6 +314,12 @@ internal class SpatialScrollEngine(
 
         fun apply(): Long {
             measureCount++
+            if (engine.deferredPageInput === this) {
+                engine.deferredPageInput = null
+                if (engine.pageOriginChanged && deferredGeneration == state.scrollCommandGeneration) {
+                    restoreDeferredMovement()
+                }
+            }
             return applyMovement()
         }
 
@@ -329,6 +340,28 @@ internal class SpatialScrollEngine(
                     amount
                 }
             return pixels
+        }
+
+        // The caller and observers receive this movement now. The reading anchor still
+        // describes the last layout, so only a change of origin needs compensation.
+        private fun applyWithoutLayout() {
+            val movement = applyMovement()
+            if (consumed == 0f) return
+            val continuing = engine.deferredPageInput === this && deferredGeneration == generation
+            deferredPixels = if (continuing) deferredPixels + movement else movement
+            deferredFraction = engine.fraction
+            deferredGeneration = generation
+            engine.deferredPageInput = this
+            engine.pageOriginChanged = false
+        }
+
+        private fun restoreDeferredMovement() {
+            val start = engine.offset
+            val shift = deferredPixels.coerceIn(-start, engine.maximum - start)
+            val next = start + shift
+            val remainder = if (shift == deferredPixels) deferredFraction else 0.0
+            engine.offset = next
+            engine.fraction = remainder.coerceIn(-next.toDouble(), (engine.maximum - next).toDouble())
         }
     }
 
@@ -385,11 +418,13 @@ internal class SpatialScrollEngine(
         }
 
     override fun onRemeasurementAvailable(remeasurement: Remeasurement) {
+        if (host !== remeasurement) deferredPageInput = null
         host = remeasurement
     }
 
     fun detachHost() {
         host = null
+        deferredPageInput = null
         awaitingMeasure = null
         forwardThreshold = Long.MAX_VALUE
         backwardThreshold = Long.MIN_VALUE
@@ -434,6 +469,7 @@ internal class SpatialScrollEngine(
     fun updateBounds(nextMaximum: Long) {
         val clampedMax = nextMaximum.coerceAtLeast(0L)
         maximum = clampedMax
+        if (clampedMax == 0L) deferredPageInput = null
         if (offset > clampedMax || (offset == clampedMax && fraction > 0.0)) {
             offset = clampedMax
             fraction = 0.0
@@ -442,6 +478,7 @@ internal class SpatialScrollEngine(
 
     fun jumpTo(target: Long) {
         measuredPageInput = null
+        deferredPageInput = null
         measurePublishedMotion()
         finishMotion { lastConsumedPixels = it }
         val clamped = target.coerceIn(0L, maximum)
@@ -471,6 +508,7 @@ internal class SpatialScrollEngine(
 
     fun setOffsetSilently(target: Long) {
         pendingMotion?.shifted = true
+        if (deferredPageInput != null) pageOriginChanged = true
         offset = target.coerceIn(0L, maximum)
         fraction = 0.0
         velocityTracker.clear()
