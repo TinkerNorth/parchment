@@ -65,6 +65,12 @@ also checks the painted edge columns during the centered Compose resize.
 [NativeGalleryReflowTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeGalleryReflowTest.kt)
 compares individual tile bounds on Android before and after the append.
 
+When a returning tile reports its item index as its row, check
+[SpatialPinnedCellTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/SpatialPinnedCellTest.kt)
+and the pinned masonry journey in NativeGalleryReflowTest. If the width
+stayed fixed, [SpatialSameWidthCellTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/SpatialSameWidthCellTest.kt)
+covers an append that repacks the final row and changes to existing aspect ratios.
+
 For a jump requested while resolving a photo’s aspect ratio, follow
 [SpatialNestedScrollTest](../../library/src/test/java/mobi/parchment/widget/adapterview/SpatialNestedScrollTest.java)
 and [SpatialNavigationTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/SpatialNavigationTest.kt).
