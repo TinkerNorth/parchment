@@ -295,6 +295,27 @@ public final class MasonryIndexTest {
     }
 
     @Test
+    public void rangeEditsDiscardVisibleSlotsAndReassignTheNextShortestLane() {
+        final Lookup lookup = squares(4);
+        final MasonryIndex index = new MasonryIndex(lookup, 40, 2, 0, 0);
+        assertVisible(index, 20, 21, 4, 2, 3);
+        assertEquals(2, index.mEngine.visibleCount());
+        assertEquals(2, index.positionInLane(0, 1, 4));
+
+        lookup.mRatios[0] = 0.5f;
+        index.invalidateRange(0, 1, false);
+        assertEquals(0, index.mEngine.visibleCount());
+        assertVisible(index, 20, 21, 4, 0, 2);
+        assertEquals(2, index.positionInLane(1, 1, 4));
+        assertEquals(3, index.positionInLane(0, 1, 4));
+
+        index.invalidateRange(2, 4, true);
+        assertEquals(0, index.mEngine.visibleCount());
+        assertVisible(index, 20, 21, 2, 0);
+        assertEquals(-1, index.positionInLane(1, 1, 2));
+    }
+
+    @Test
     public void lazyCouplingAfterSingleItemEditMatchesFreshIndexWithBoundedReads() {
         final int count = 100_000;
         final int columns = 4;

@@ -448,7 +448,7 @@ public final class HotPathAllocationLawsTest {
                 });
     }
 
-    private static final class FixedUniformPlane implements ParallaxProjection.Plane {
+    private static final class FixedUniformPlane implements ParallaxProjection.ViewPlane {
         private final int mCount;
         private final int mViewport;
         private final int mSpacing;

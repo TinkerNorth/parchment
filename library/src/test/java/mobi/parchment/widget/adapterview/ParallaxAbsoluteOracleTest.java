@@ -155,7 +155,7 @@ public final class ParallaxAbsoluteOracleTest {
         }
     }
 
-    private static final class Plane implements ParallaxProjection.Plane {
+    private static final class Plane implements ParallaxProjection.ViewPlane {
         final int[] mStarts;
         final int[] mSizes;
         final int mGap;

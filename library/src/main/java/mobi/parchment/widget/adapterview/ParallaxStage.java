@@ -274,8 +274,10 @@ abstract class ParallaxStage extends FrameLayout {
 
     @Override
     public void addView(final View child, final int index, final ViewGroup.LayoutParams params) {
-        if (child instanceof AbstractAdapterView) {
-            validateBackground((AbstractAdapterView<?, ?>) child);
+        final AbstractAdapterView<?, ?> nativeChild =
+                AbstractAdapterView.asAdapterViewFromView(child);
+        if (nativeChild != null) {
+            validateBackground(nativeChild);
         } else if (!acceptsLoneForeground(child)) {
             throw new IllegalArgumentException(
                     "Each parallax plane must be a Parchment collection");
@@ -290,16 +292,16 @@ abstract class ParallaxStage extends FrameLayout {
         final int insertIndex = index < 0 ? count : index;
         final boolean first = insertIndex == 0 || count == 0;
         final View existingFirst = mSurfaceHostSlot.planeChildAt(0);
-        final View background = first ? child : existingFirst;
+        final AbstractAdapterView<?, ?> background =
+                first ? nativeChild : AbstractAdapterView.asAdapterViewFromView(existingFirst);
         final View foreground = count == 0 ? null : first ? existingFirst : child;
-        if (!(background instanceof AbstractAdapterView)) {
-            if (count != 0 || !acceptsLoneForeground(background)) {
+        if (background == null) {
+            if (count != 0) {
                 throw new IllegalArgumentException(
                         "The background must be a sequential Parchment collection");
             }
-        }
-        if (foreground != null) {
-            validateForeground((AbstractAdapterView<?, ?>) background, foreground);
+        } else if (foreground != null) {
+            validateForeground(background, foreground);
         }
         super.addView(child, insertIndex, params);
     }
@@ -317,11 +319,12 @@ abstract class ParallaxStage extends FrameLayout {
     }
 
     void validateForeground(final AbstractAdapterView<?, ?> background, final View foreground) {
-        if (!(foreground instanceof AbstractAdapterView)) {
+        final AbstractAdapterView<?, ?> nativeView =
+                AbstractAdapterView.asAdapterViewFromView(foreground);
+        if (nativeView == null) {
             throw new IllegalArgumentException(
                     "Each parallax plane must be a Parchment collection");
         }
-        final AbstractAdapterView<?, ?> nativeView = (AbstractAdapterView<?, ?>) foreground;
         validateBackground(nativeView);
         if (background.sceneLayout().isVerticalScroll()
                 != nativeView.sceneLayout().isVerticalScroll()) {
@@ -388,7 +391,7 @@ abstract class ParallaxStage extends FrameLayout {
     private void updatePlanes() {
         final View first = mSurfaceHostSlot.planeChildAt(0);
         final AbstractAdapterView<?, ?> background =
-                first instanceof AbstractAdapterView ? (AbstractAdapterView<?, ?>) first : null;
+                AbstractAdapterView.asAdapterViewFromView(first);
         final View foreground = background == null ? first : mSurfaceHostSlot.planeChildAt(1);
         if (background == mBackground && foreground == mForeground) {
             return;
@@ -403,10 +406,7 @@ abstract class ParallaxStage extends FrameLayout {
             mDecoration = null;
         }
         mForeground = foreground;
-        mNativeForeground =
-                foreground instanceof AbstractAdapterView
-                        ? (AbstractAdapterView<?, ?>) foreground
-                        : null;
+        mNativeForeground = AbstractAdapterView.asAdapterViewFromView(foreground);
         mBackground = background;
         if (background != null && mDecoration == null) {
             mDecoration = new Decoration(background);
@@ -426,18 +426,22 @@ abstract class ParallaxStage extends FrameLayout {
     }
 
     void disconnectForeground(final View view) {
-        ((AbstractAdapterView<?, ?>) view).setSceneHost(null, false);
+        Objects.requireNonNull(AbstractAdapterView.asAdapterViewFromView(view))
+                .setSceneHost(null, false);
     }
 
     void connectForeground(final View view) {
-        ((AbstractAdapterView<?, ?>) view).setSceneHost(mEvents, false);
+        Objects.requireNonNull(AbstractAdapterView.asAdapterViewFromView(view))
+                .setSceneHost(mEvents, false);
     }
 
     Source scenes(final View foreground) {
-        return ((AbstractAdapterView<?, ?>) foreground).sceneLayout().sceneGeometry();
+        return Objects.requireNonNull(AbstractAdapterView.asAdapterViewFromView(foreground))
+                .sceneLayout()
+                .sceneGeometry();
     }
 
-    interface Source extends ParallaxProjection.Plane {
+    interface Source extends ParallaxProjection.ViewPlane {
         int anchor();
 
         long anchorStart();
@@ -587,7 +591,7 @@ abstract class ParallaxStage extends FrameLayout {
         }
         final int anchor = front.anchor();
         final long start = front.anchorStart();
-        final ParallaxProjection.Plane back = background.sceneLayout().sceneGeometry();
+        final ParallaxProjection.ViewPlane back = background.sceneLayout().sceneGeometry();
         final long frontGeneration = front.generation();
         final long backGeneration = back.generation();
         final boolean reducedMotion =
@@ -682,7 +686,7 @@ abstract class ParallaxStage extends FrameLayout {
             final long frontGeneration,
             final int anchor,
             final long start,
-            final ParallaxProjection.Plane back,
+            final ParallaxProjection.ViewPlane back,
             final long backGeneration) {
         return configuration == mConfigurationGeneration
                 && mForeground != null

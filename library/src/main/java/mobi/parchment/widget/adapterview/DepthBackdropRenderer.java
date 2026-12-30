@@ -253,7 +253,7 @@ public final class DepthBackdropRenderer {
         canvas.drawRect(mTileRect, mPaint);
     }
 
-    private static final class FixedSpanPlane implements ParallaxProjection.Plane {
+    private static final class FixedSpanPlane implements ParallaxProjection.ViewPlane {
         private long mExtent;
         private int mViewport;
         private long mGeneration;
