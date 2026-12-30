@@ -1696,6 +1696,108 @@ public final class ParchmentLintDetectorsTest {
     }
 
     @Test
+    public void unclosedAdpfSinkDistinguishesSameNamedFieldsInNestedOwners() {
+        lint().files(
+                        ADPF_STUBS,
+                        java(
+                                "package sample;\n"
+                                    + "import mobi.parchment.adpf.AdpfWorkloadHintSink;\n"
+                                    + "public final class Presenter {\n"
+                                    + "    static final class Card { AdpfWorkloadHintSink sink; }\n"
+                                    + "    static final class Banner { AdpfWorkloadHintSink sink;"
+                                    + " }\n"
+                                    + "    void bind(Card card, Banner banner) {\n"
+                                    + "        card.sink = AdpfWorkloadHintSink.create();\n"
+                                    + "        banner.sink = AdpfWorkloadHintSink.create();\n"
+                                    + "    }\n"
+                                    + "    void unbind(Card card) { card.sink.close(); }\n"
+                                    + "}\n"),
+                        kotlin(
+                                "package sample\n"
+                                    + "import mobi.parchment.adpf.AdpfWorkloadHintSink\n"
+                                    + "class Screen {\n"
+                                    + "    class Tile { var sink: AdpfWorkloadHintSink? = null }\n"
+                                    + "    class Rail { var sink: AdpfWorkloadHintSink? = null }\n"
+                                    + "    fun bind(tile: Tile, rail: Rail) {\n"
+                                    + "        tile.sink = AdpfWorkloadHintSink.create()\n"
+                                    + "        rail.sink = AdpfWorkloadHintSink.create()\n"
+                                    + "    }\n"
+                                    + "    fun unbind(rail: Rail) { rail.sink?.let { it.close() }"
+                                    + " }\n"
+                                    + "}\n"))
+                .issues(ParchmentUnclosedAdpfSinkDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectWarningCount(2)
+                .expectContains("banner.sink = AdpfWorkloadHintSink.create()")
+                .expectContains("tile.sink = AdpfWorkloadHintSink.create()");
+    }
+
+    @Test
+    public void unclosedAdpfSinkDoesNotAcceptClosingAnotherHolderOfTheSameType() {
+        lint().files(
+                        ADPF_STUBS,
+                        java(
+                                "package sample;\n"
+                                    + "import mobi.parchment.adpf.AdpfWorkloadHintSink;\n"
+                                    + "public final class Presenter {\n"
+                                    + "    static final class Card { AdpfWorkloadHintSink sink; }\n"
+                                    + "    void bind(Card first, Card second) {\n"
+                                    + "        first.sink = AdpfWorkloadHintSink.create();\n"
+                                    + "        second.sink.close();\n"
+                                    + "    }\n"
+                                    + "}\n"),
+                        kotlin(
+                                "package sample\n"
+                                    + "import mobi.parchment.adpf.AdpfWorkloadHintSink\n"
+                                    + "class Screen {\n"
+                                    + "    class Tile { var sink: AdpfWorkloadHintSink? = null }\n"
+                                    + "    fun bind(old: Tile, next: Tile) {\n"
+                                    + "        next.sink = AdpfWorkloadHintSink.create()\n"
+                                    + "        old.sink?.apply { close() }\n"
+                                    + "    }\n"
+                                    + "}\n"))
+                .issues(ParchmentUnclosedAdpfSinkDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectWarningCount(2)
+                .expectContains("first.sink = AdpfWorkloadHintSink.create()")
+                .expectContains("next.sink = AdpfWorkloadHintSink.create()");
+    }
+
+    @Test
+    public void unclosedAdpfSinkAllowsNestedHolderToReleaseItsOwnField() {
+        lint().files(
+                        ADPF_STUBS,
+                        java(
+                                "package sample;\n"
+                                    + "import mobi.parchment.adpf.AdpfWorkloadHintSink;\n"
+                                    + "public final class Presenter {\n"
+                                    + "    static final class Card implements AutoCloseable {\n"
+                                    + "        AdpfWorkloadHintSink sink;\n"
+                                    + "        @Override public void close() { sink.close(); }\n"
+                                    + "    }\n"
+                                    + "    void bind(Card card) { card.sink ="
+                                    + " AdpfWorkloadHintSink.create(); }\n"
+                                    + "}\n"),
+                        kotlin(
+                                "package sample\n"
+                                    + "import mobi.parchment.adpf.AdpfWorkloadHintSink\n"
+                                    + "class Screen {\n"
+                                    + "    class Tile : AutoCloseable {\n"
+                                    + "        var sink: AdpfWorkloadHintSink? = null\n"
+                                    + "        override fun close() { sink?.let { it.close() } }\n"
+                                    + "    }\n"
+                                    + "    fun bind(tile: Tile) { tile.sink ="
+                                    + " AdpfWorkloadHintSink.create() }\n"
+                                    + "}\n"))
+                .issues(ParchmentUnclosedAdpfSinkDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectClean();
+    }
+
+    @Test
     public void unclosedAdpfSinkAllowsQualifiedHolderFieldClosedInPresenterOrAdapter() {
         lint().files(
                         ADPF_STUBS,
