@@ -11,10 +11,16 @@ internal data class PublicationEntry(
 
 /** Maps logical chapter and article targets to the actual row slots of one renderer. */
 internal class PublicationIndex private constructor(
-    private val starts: List<Int>,
+    private val chapters: Map<String, Int>,
     private val slots: List<Long?>,
 ) {
+    private val starts = chapters.values.toList()
+
     fun chapterStart(index: Int): Int = starts[index]
+
+    fun chapterTitle(index: Int): String = chapters.keys.elementAt(index)
+
+    fun chapterStart(title: String): Int? = chapters[title]
 
     fun positionOf(articleId: Long): Int = slots.indexOf(articleId)
 
@@ -31,10 +37,9 @@ internal class PublicationIndex private constructor(
 
     companion object {
         fun flat(articles: List<PublicationEntry>): PublicationIndex {
-            val starts = mutableListOf<Int>()
-            val chapters = mutableSetOf<String>()
+            val starts = linkedMapOf<String, Int>()
             articles.forEachIndexed { index, article ->
-                if (chapters.add(article.chapter)) starts += index
+                if (article.chapter !in starts) starts[article.chapter] = index
             }
             return PublicationIndex(starts, articles.map { it.id })
         }
@@ -43,10 +48,10 @@ internal class PublicationIndex private constructor(
             articles: List<PublicationEntry>,
             expanded: Set<String>,
         ): PublicationIndex {
-            val starts = mutableListOf<Int>()
+            val starts = linkedMapOf<String, Int>()
             val slots = mutableListOf<Long?>(null) // The first chapter includes the hero spacer.
             for ((title, group) in articles.groupBy { it.chapter }) {
-                starts += if (starts.isEmpty()) 0 else slots.size
+                starts[title] = if (starts.isEmpty()) 0 else slots.size
                 slots.add(null)
                 if (title !in expanded) continue
                 var subChapter = ""

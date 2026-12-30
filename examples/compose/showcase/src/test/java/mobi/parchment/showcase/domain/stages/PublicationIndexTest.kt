@@ -28,6 +28,18 @@ internal class PublicationIndexTest {
     }
 
     @Test
+    fun chapterTargetSurvivesAPrefaceAndRendererChangeButNotRemoval() {
+        val flat = PublicationIndex.flat(articles)
+        val title = flat.chapterTitle(requireNotNull(flat.stepChapter(0, 1)))
+        val updated = listOf(PublicationEntry(0L, "Preface", "A")) + articles
+        val accordion = PublicationIndex.accordion(updated, setOf("Preface", "Notes"))
+        assertEquals("Notes", title)
+        assertEquals(5, accordion.chapterStart(title))
+        assertEquals(3, PublicationIndex.flat(updated).chapterStart(title))
+        assertEquals(null, PublicationIndex.flat(updated.filterNot { it.chapter == title }).chapterStart(title))
+    }
+
+    @Test
     fun nativePositionsIncludeHeroChaptersAndSubheadersExactlyOnce() {
         val index = PublicationIndex.accordion(articles, setOf("Intro", "Notes", "End"))
         assertEquals(0, index.chapterStart(0))

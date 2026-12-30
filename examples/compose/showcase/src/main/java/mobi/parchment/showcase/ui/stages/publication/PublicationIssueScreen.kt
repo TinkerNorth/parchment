@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -66,14 +65,6 @@ internal const val KEY_PUB_REMOVED_CH2: String = "pub_removed_ch2"
 internal const val KEY_PUB_MILLION_MODE: String = "pub_million_mode"
 internal const val KEY_PUB_LAST_JUMP: String = "pub_last_jump"
 
-@Immutable
-internal class PublicationJumpRequest(
-    val targetIndex: Int,
-    val millionMode: Boolean,
-    val deferFrame: Boolean,
-    val requestFocus: Boolean = false,
-)
-
 @Stable
 internal data class NativePublicationStates(
     val issue: ParchmentState,
@@ -112,6 +103,22 @@ internal data class PublicationScrollHolders(
         val accordion = if (engine == ShowcaseEngine.PARCHMENT_NATIVE) accordionState else null
         return publicationIndex(articles, accordion)
     }
+
+    suspend fun jump(
+        engine: ShowcaseEngine,
+        request: PublicationJumpRequest,
+        target: Int,
+    ) {
+        when (engine) {
+            ShowcaseEngine.PARCHMENT_VIEW -> {
+                val controller = view.active(request.millionMode)
+                controller.scrollToPosition(target)
+                if (request.requestFocus) controller.focusPosition(target)
+            }
+            ShowcaseEngine.FOUNDATION -> foundation.active(request.millionMode).scrollToItem(target)
+            ShowcaseEngine.PARCHMENT_NATIVE -> native.active(request.millionMode).scrollToItem(target)
+        }
+    }
 }
 
 internal fun publicationIndex(
@@ -132,7 +139,13 @@ internal class PublicationIssueUiState(
     var millionMode: Boolean by mutableStateOf(false)
     var lastJump: String by mutableStateOf("idle")
     var pendingJump: PublicationJumpRequest? by mutableStateOf(null)
+        private set
     var pendingArchiveFocusIndex: Int by mutableIntStateOf(-1)
+
+    fun queueJump(request: PublicationJumpRequest?) {
+        pendingArchiveFocusIndex = -1
+        pendingJump = request
+    }
 
     fun saveToBundle(): Bundle =
         Bundle().apply {
@@ -162,24 +175,19 @@ internal class PublicationIssueUiState(
         lastJump = bundle.getString(KEY_PUB_LAST_JUMP) ?: "idle"
     }
 
-    fun jumpToFeature(
-        engine: ShowcaseEngine,
-        holders: PublicationScrollHolders,
-    ) {
+    fun jumpToFeature(accordion: ParchmentAccordionState) {
         val article = articles.items.firstOrNull { it.id == FEATURE_ARTICLE_ID }
-        val chapterKey = article?.let { chapterKeyFor(it.chapter) }
-        val needsExpand = chapterKey != null && !holders.accordionState.isExpanded(chapterKey)
-        if (chapterKey != null && needsExpand) {
-            holders.accordionState.expand(chapterKey)
+        if (article == null) {
+            queueJump(null)
+            lastJump = "fallback:$FEATURE_ARTICLE_ID"
+            return
         }
-        val modeChanged = article != null && millionMode
-        if (modeChanged) millionMode = false
-        val target = holders.index(engine, articles).positionOf(FEATURE_ARTICLE_ID)
-        lastJump = if (target >= 0) "hit:$FEATURE_ARTICLE_ID" else "fallback:$FEATURE_ARTICLE_ID"
-        if (target >= 0) {
-            val request = PublicationJumpRequest(target, millionMode = false, deferFrame = needsExpand || modeChanged)
-            pendingJump = request
-        }
+        val chapterKey = chapterKeyFor(article.chapter)
+        val needsExpand = !accordion.isExpanded(chapterKey)
+        if (needsExpand) accordion.expand(chapterKey)
+        queueJump(PublicationJumpRequest.Article(article.id, deferFrame = needsExpand || millionMode))
+        millionMode = false
+        lastJump = "hit:$FEATURE_ARTICLE_ID"
     }
 }
 
@@ -223,7 +231,7 @@ internal fun PublicationIssueScreen(
         statusProvider = { PublicationOps.formatStatus(chrome.engine, uiState, holders) },
         controlsContent = {
             PublicationControlsSection(millionMode = uiState.millionMode) { action ->
-                PublicationOps.applyAction(uiState, chrome.engine, holders, action)
+                PublicationOps.applyAction(uiState, holders, action)
             }
         },
     ) {
@@ -238,7 +246,7 @@ internal fun PublicationIssueScreen(
             PublicationBody(chrome.engine, chrome.loadState, uiState, holders) {
                 uiState.articles = initialArticles
                 uiState.millionMode = false
-                uiState.pendingJump = null
+                uiState.queueJump(null)
                 holders.accordionState.expandAll(initialChapterKeys)
                 callbacks.onSelectLoadState(FeedLoadState.READY)
             }
@@ -253,28 +261,24 @@ private fun PublicationJumpEffect(
     uiState: PublicationIssueUiState,
 ) {
     val request = uiState.pendingJump ?: return
-    val view = holders.view.active(request.millionMode)
-    LaunchedEffect(request, chrome.engine, chrome.loadState, view.isAttached) {
-        if (chrome.loadState != FeedLoadState.READY || request.millionMode != uiState.millionMode) {
+    val target = request.resolve(chrome.engine, uiState.articles, holders)
+    val engine = chrome.engine
+    val attached = engine != ShowcaseEngine.PARCHMENT_VIEW || holders.view.active(request.millionMode).isAttached
+    LaunchedEffect(request, target, engine, chrome.loadState, attached) {
+        if (target == null || request.millionMode != uiState.millionMode) {
+            uiState.queueJump(null)
             return@LaunchedEffect
         }
-        val target = request.targetIndex
-        val focus = request.requestFocus
-        uiState.pendingArchiveFocusIndex = -1
-        when (chrome.engine) {
-            ShowcaseEngine.PARCHMENT_VIEW -> {
-                if (!view.isAttached) return@LaunchedEffect
-                view.scrollToPosition(target)
-                if (focus) view.focusPosition(target)
-            }
-            ShowcaseEngine.FOUNDATION -> holders.foundation.active(request.millionMode).scrollToItem(target)
-            ShowcaseEngine.PARCHMENT_NATIVE -> {
-                if (request.deferFrame) withFrameNanos { }
-                holders.native.active(request.millionMode).scrollToItem(target)
+        if (!attached || chrome.loadState != FeedLoadState.READY) return@LaunchedEffect
+        if (request.deferFrame && engine == ShowcaseEngine.PARCHMENT_NATIVE) withFrameNanos { }
+        if (request !== uiState.pendingJump) return@LaunchedEffect
+        holders.jump(engine, request, target)
+        if (request === uiState.pendingJump) {
+            uiState.queueJump(null)
+            if (request.requestFocus && engine != ShowcaseEngine.PARCHMENT_VIEW) {
+                uiState.pendingArchiveFocusIndex = target
             }
         }
-        if (focus && chrome.engine != ShowcaseEngine.PARCHMENT_VIEW) uiState.pendingArchiveFocusIndex = target
-        uiState.pendingJump = null
     }
 }
 

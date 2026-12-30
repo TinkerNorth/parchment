@@ -15,6 +15,40 @@ import mobi.parchment.showcase.domain.CoastFraming
 import mobi.parchment.showcase.domain.ShowcaseEngine
 import mobi.parchment.showcase.ui.kit.ShowcaseTvKeys
 
+/** A deferred jump can outlive its renderer, chapter order, and accordion expansion. */
+@Immutable
+internal sealed class PublicationJumpRequest(
+    val millionMode: Boolean,
+    val deferFrame: Boolean,
+    val requestFocus: Boolean = false,
+) {
+    class Article(
+        val id: Long,
+        deferFrame: Boolean,
+    ) : PublicationJumpRequest(false, deferFrame)
+
+    class Chapter(
+        val title: String,
+    ) : PublicationJumpRequest(false, deferFrame = false)
+
+    class Archive(
+        val position: Int,
+        deferFrame: Boolean,
+        requestFocus: Boolean = false,
+    ) : PublicationJumpRequest(true, deferFrame, requestFocus)
+
+    fun resolve(
+        engine: ShowcaseEngine,
+        articles: PublicationArticleList,
+        holders: PublicationScrollHolders,
+    ): Int? =
+        when (this) {
+            is Article -> holders.index(engine, articles).positionOf(id).takeIf { it >= 0 }
+            is Chapter -> holders.index(engine, articles).chapterStart(title)
+            is Archive -> position
+        }
+}
+
 @Immutable
 internal object PublicationTvKeyOps {
     fun handleShortcutKey(
@@ -54,8 +88,7 @@ internal object PublicationTvKeyOps {
                 (firstVisible - MILLION_STEP_ROWS).coerceAtLeast(0)
             }
         uiState.lastJump = "jump:$target"
-        val request = PublicationJumpRequest(target, millionMode = true, deferFrame = false, requestFocus = true)
-        uiState.pendingJump = request
+        uiState.queueJump(PublicationJumpRequest.Archive(target, deferFrame = false, requestFocus = true))
         return true
     }
 
@@ -68,10 +101,8 @@ internal object PublicationTvKeyOps {
         val index = holders.index(engine, uiState.articles)
         val (firstVisible, _) = PublicationOps.resolveVisibleWindow(engine, millionMode = false, holders)
         val nextIdx = index.stepChapter(firstVisible, direction) ?: return false
-        val targetPos = index.chapterStart(nextIdx)
         uiState.lastJump = "chapter:$nextIdx"
-        val request = PublicationJumpRequest(targetPos, millionMode = false, deferFrame = false)
-        uiState.pendingJump = request
+        uiState.queueJump(PublicationJumpRequest.Chapter(index.chapterTitle(nextIdx)))
         return true
     }
 }
@@ -93,7 +124,6 @@ internal object PublicationOps {
 
     fun applyAction(
         uiState: PublicationIssueUiState,
-        engine: ShowcaseEngine,
         holders: PublicationScrollHolders,
         action: PublicationToolbarAction,
     ) {
@@ -105,27 +135,22 @@ internal object PublicationOps {
                 holders.accordionState.collapse(chapterKeyFor(REMOVABLE_CHAPTER))
                 uiState.lastJump = "drop_ch2"
             }
-            PublicationToolbarAction.JUMP_FEATURE -> uiState.jumpToFeature(engine, holders)
+            PublicationToolbarAction.JUMP_FEATURE -> uiState.jumpToFeature(holders.accordionState)
             PublicationToolbarAction.JUMP_MISSING -> {
+                uiState.queueJump(null)
                 val found = uiState.articles.items.any { it.id == MISSING_ARTICLE_ID }
                 uiState.lastJump = if (found) "hit:$MISSING_ARTICLE_ID" else "fallback:$MISSING_ARTICLE_ID"
             }
             PublicationToolbarAction.TOGGLE_MILLION -> {
                 uiState.millionMode = !uiState.millionMode
-                uiState.pendingJump = null
+                uiState.queueJump(null)
                 uiState.lastJump = if (uiState.millionMode) "million_ready" else "issue_ready"
             }
             PublicationToolbarAction.JUMP_MILLION -> {
                 val modeChanged = !uiState.millionMode
                 uiState.millionMode = true
                 uiState.lastJump = "jump:$SHOWCASE_MILLION_TARGET"
-                val request =
-                    PublicationJumpRequest(
-                        targetIndex = SHOWCASE_MILLION_TARGET,
-                        millionMode = true,
-                        deferFrame = modeChanged,
-                    )
-                uiState.pendingJump = request
+                uiState.queueJump(PublicationJumpRequest.Archive(SHOWCASE_MILLION_TARGET, deferFrame = modeChanged))
             }
         }
     }
