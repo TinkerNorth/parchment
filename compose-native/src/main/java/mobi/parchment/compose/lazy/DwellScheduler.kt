@@ -99,6 +99,9 @@ internal class DwellLayouts(
     private val invalidated = AtomicBoolean(false)
     private var previous: ParchmentLayoutInfo? = null
 
+    var unchangedAtDeadline: Boolean = false
+        private set
+
     var invalidationOnly: Boolean = false
         private set
 
@@ -106,8 +109,14 @@ internal class DwellLayouts(
     // immutable value for both change detection and evaluation so the return to A is seen.
     fun sample(): ParchmentLayoutInfo = sample(force = false)
 
-    private fun sample(force: Boolean): ParchmentLayoutInfo {
+    fun sampleAtDeadline(): ParchmentLayoutInfo = sample(force = false, deadline = true)
+
+    private fun sample(
+        force: Boolean,
+        deadline: Boolean = false,
+    ): ParchmentLayoutInfo {
         val current = if (detached.value) ParchmentLayoutInfo.Empty else layout.value
+        unchangedAtDeadline = deadline && current == previous
         invalidationOnly = force && current == previous
         previous = current
         return current
@@ -312,7 +321,7 @@ private class DwellBinding(
         }
         try {
             sample.attach(layouts, ::checkActive)
-            launch { scheduler.run { now -> evaluate(layouts.sample(), now) } }
+            launch { scheduler.run { now -> evaluate(layouts.sampleAtDeadline(), now) } }
             if (extraInput != null) {
                 launch(start = CoroutineStart.UNDISPATCHED) {
                     snapshotFlow(extraInput).drop(1).collect { update(layouts.sample()) }

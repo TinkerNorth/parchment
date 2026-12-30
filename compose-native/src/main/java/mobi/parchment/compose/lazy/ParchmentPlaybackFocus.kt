@@ -379,7 +379,11 @@ private class PlaybackSample(
         val owner = layouts ?: return NO_DEADLINE
         this.layout = layout
         now = nowMillis
-        if (!owner.invalidationOnly) {
+        // A dwell timer can run immediately before the next frame. The previous layout
+        // is still on screen, but its offset was measured earlier. Preserve that time.
+        if (owner.unchangedAtDeadline) {
+            velocity = 0f
+        } else if (!owner.invalidationOnly) {
             velocity = tracker.sample(layout.viewportStartOffset, nowMillis, state.isScrollInProgress)
             velocityAt = nowMillis
         }
