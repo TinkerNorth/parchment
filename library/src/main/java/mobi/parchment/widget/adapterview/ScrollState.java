@@ -3,6 +3,8 @@
 
 package mobi.parchment.widget.adapterview;
 
+import java.util.Objects;
+
 /** High-level scroll motion state of a Parchment collection. */
 public enum ScrollState {
     /** Collection is stationary. */
@@ -19,18 +21,9 @@ public enum ScrollState {
      * @return corresponding public scroll state
      */
     public static ScrollState from(final AdapterAnimator.State state) {
-        switch (state) {
-            case scrolling:
-                return dragging;
-            case flinging:
-            case snapingTo:
-            case animatingTo:
-            case jumpingTo:
-            case seekingTo:
-                return settling;
-            case notMoving:
-            default:
-                return idle;
-        }
+        Objects.requireNonNull(state, "state");
+        if (state == AdapterAnimator.State.scrolling) return dragging;
+        if (state == AdapterAnimator.State.notMoving) return idle;
+        return settling;
     }
 }

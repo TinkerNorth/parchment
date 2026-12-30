@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview.snapposition;
 
+import java.util.Objects;
 import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.Move;
 
@@ -27,13 +28,7 @@ public final class ContentBound {
             final int cellSize,
             final Move move) {
         final int startSizePadding = layoutManager.getStartSizePadding();
-        switch (move) {
-            case back:
-                return startSizePadding + size - cellSize;
-            case forward:
-            case none:
-            default:
-                return startSizePadding;
-        }
+        Objects.requireNonNull(move, "move");
+        return move == Move.back ? startSizePadding + size - cellSize : startSizePadding;
     }
 }

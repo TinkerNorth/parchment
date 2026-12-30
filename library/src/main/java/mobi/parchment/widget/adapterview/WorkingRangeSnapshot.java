@@ -254,22 +254,20 @@ public final class WorkingRangeSnapshot {
         if (position < 0) {
             return false;
         }
-        switch (tier) {
-            case PRELOAD:
-                return mPreloadFirst != EMPTY_POSITION
-                        && position >= mPreloadFirst
-                        && position <= mPreloadLast;
-            case DISPLAY:
-                return mDisplayFirst != EMPTY_POSITION
-                        && position >= mDisplayFirst
-                        && position <= mDisplayLast;
-            case TRAILING:
-                return mTrailingFirst != EMPTY_POSITION
-                        && position >= mTrailingFirst
-                        && position <= mTrailingLast;
-            default:
-                return false;
+        if (tier == WorkingRangeTier.PRELOAD) {
+            return mPreloadFirst != EMPTY_POSITION
+                    && position >= mPreloadFirst
+                    && position <= mPreloadLast;
         }
+        if (tier == WorkingRangeTier.DISPLAY) {
+            return mDisplayFirst != EMPTY_POSITION
+                    && position >= mDisplayFirst
+                    && position <= mDisplayLast;
+        }
+        return tier == WorkingRangeTier.TRAILING
+                && mTrailingFirst != EMPTY_POSITION
+                && position >= mTrailingFirst
+                && position <= mTrailingLast;
     }
 
     @Override

@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview.snapposition;
 
+import java.util.Objects;
 import mobi.parchment.widget.adapterview.SnapPosition;
 
 /** Selects a {@link SnapPositionInterface} for a {@link SnapPosition} mode and edge policy. */
@@ -41,16 +42,10 @@ public final class SnapPositionSelector {
 
     private static <Cell> SnapPositionInterface<Cell> getUnboundedSnapPosition(
             final SnapPosition snapPosition) {
-        switch (snapPosition) {
-            case center:
-                return new CenterSnapPosition<Cell>();
-            case end:
-                return new EndSnapPosition<Cell>();
-            case start:
-                return new StartSnapPosition<Cell>();
-            case onScreen:
-            default:
-                return new OnScreenSnapPosition<Cell>();
-        }
+        Objects.requireNonNull(snapPosition, "snapPosition");
+        if (snapPosition == SnapPosition.center) return new CenterSnapPosition<Cell>();
+        if (snapPosition == SnapPosition.end) return new EndSnapPosition<Cell>();
+        if (snapPosition == SnapPosition.start) return new StartSnapPosition<Cell>();
+        return new OnScreenSnapPosition<Cell>();
     }
 }

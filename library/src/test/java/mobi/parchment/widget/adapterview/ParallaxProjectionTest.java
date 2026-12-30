@@ -34,6 +34,20 @@ public final class ParallaxProjectionTest {
     }
 
     @Test
+    public void snapAlignmentFollowsTheEndAndReturnsToCenterForOnScreenAndFreeScroll() {
+        final Plane front = new Plane(100, 0, 100, 100, 100);
+        final Plane back = new Plane(120, 0, 80, 80, 80);
+        final ParallaxOptions snap = ParallaxOptions.DEFAULT;
+
+        assertTrue(mProjection.resolve(front, 1, 0, SnapPosition.end, back, snap, false));
+        assertEquals(40, mProjection.mStart);
+        assertTrue(mProjection.resolve(front, 1, 0, SnapPosition.onScreen, back, snap, false));
+        assertEquals(20, mProjection.mStart);
+        assertTrue(mProjection.resolve(front, 1, 0, null, back, snap, false));
+        assertEquals(20, mProjection.mStart);
+    }
+
+    @Test
     public void fiveUnequalScenesMatchIndependentOracleAtEveryPixelInBothDirections() {
         final long[] positions = {0, 260, 520, 760, 1050, 1340};
         final long[] scrolls = {0, 470, 850, 850, 1170, 1580};
