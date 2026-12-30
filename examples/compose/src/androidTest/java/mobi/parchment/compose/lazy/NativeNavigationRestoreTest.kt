@@ -28,10 +28,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -40,7 +42,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
+import mobi.parchment.widget.adapterview.ItemAspectRatios
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,6 +57,45 @@ class NativeNavigationRestoreTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val keys = (100L..107L).toList()
+
+    @Test
+    fun masonryRatioCallbackReplacesANavigationActionAtTheRequestedEdge() {
+        val state = ParchmentState().apply { prefetchConfig = ParchmentPrefetchConfig.Disabled }
+        var armed = false
+        val ratios =
+            ItemAspectRatios {
+                if (armed) {
+                    armed = false
+                    runBlocking { state.scrollToItem(41, -9) }
+                }
+                1f
+            }
+        compose.setContent {
+            Viewport {
+                LazyParchmentMasonryGrid(
+                    columns = ParchmentGridCells.Fixed(2),
+                    aspectRatios = ratios,
+                    modifier = Modifier.testTag("masonry"),
+                    state = state,
+                    overscrollEffect = null,
+                ) {
+                    items(60, key = { 100L + it }) { Tile(100L + it) }
+                }
+            }
+        }
+        assertTile(100)
+        val grid = compose.onNodeWithTag("masonry")
+        grid.performSemanticsAction(SemanticsActions.ScrollToIndex) { jump ->
+            armed = true
+            assertFalse(jump(24))
+            assertFalse(armed)
+        }
+        assertTile(140, y = 9)
+        assertTile(141, x = 80, y = 9)
+        assertTile(142, y = 89)
+        grid.performSemanticsAction(SemanticsActions.ScrollToIndex) { jump -> assertTrue(jump(6)) }
+        assertTile(106)
+    }
 
     @Test
     fun pagerFollowsTheNearestPageAcrossReordersAndLeavingCircularMode() {
