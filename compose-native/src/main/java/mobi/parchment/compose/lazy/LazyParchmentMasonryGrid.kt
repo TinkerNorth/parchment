@@ -31,7 +31,9 @@ import mobi.parchment.widget.adapterview.ItemAspectRatios
  * across width changes, zero-jump top prepend anchoring, 64-bit scrolling, and item animations.
  *
  * @param columns fixed or adaptive lane sizing strategy
- * @param aspectRatios [ItemAspectRatios] supplying width-to-height aspect ratios per position
+ * @param aspectRatios [ItemAspectRatios] supplying width-to-height aspect ratios per position.
+ *   A new snapshot can recheck previously requested ratios. Supply a new lookup instance if
+ *   ratios change while retaining the same snapshot.
  * @param modifier layout modifier applied to the masonry grid surface
  * @param state hoistable, saveable [ParchmentState] owning scroll position and reading anchor
  * @param contentPadding outer padding applied around masonry content
@@ -102,7 +104,9 @@ public fun LazyParchmentMasonryGrid(
  * incremental appends.
  *
  * @param targetRowHeight positive preferred row height in `Dp`
- * @param aspectRatios [ItemAspectRatios] supplying width-to-height aspect ratios per position
+ * @param aspectRatios [ItemAspectRatios] supplying width-to-height aspect ratios per position.
+ *   A new snapshot can recheck previously requested ratios. Supply a new lookup instance if
+ *   ratios change while retaining the same snapshot.
  * @param modifier layout modifier applied to the justified grid surface
  * @param state hoistable, saveable [ParchmentState] owning scroll position and reading anchor
  * @param contentPadding outer padding applied around justified grid content

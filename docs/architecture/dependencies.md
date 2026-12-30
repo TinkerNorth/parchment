@@ -32,6 +32,19 @@ sibling artifacts call them. Applications use the host APIs. Keep new shared cal
 here so the hosts agree about rounding, sparse geometry and boundaries. Keep platform
 resources, view hierarchies and Compose state in their respective modules.
 
+A grid search uses the caller's item count even if the engine has packed more
+items. The pixel calculations keep the requested lane count and reduce spacing
+to leave one pixel per lane where possible. When lanes outnumber pixels, the
+remaining lanes share the final pixel. The configured spacing stays available
+for layout comparisons. For a separating vertical hinge, the native Compose
+grid resolves the split before packing the bands. It maps physical pane policies
+to logical lane order, retains the split in the geometry cache and sizes each
+pane independently.
+
+For an empty masonry viewport, the nearest anchor can be in any occupied
+column. The engine compares the last end before the gap across all columns
+with the first start after it. Equal distances favor the preceding item.
+
 The sparse extent index keeps one pending position shift on each tree node.
 An insertion changes the keys of at most one boundary leaf. Later branches move
 as units. Each node exposes its shifted maximum to the parent and keeps its own

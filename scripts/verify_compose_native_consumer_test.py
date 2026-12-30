@@ -14,7 +14,7 @@ import tomllib
 import unittest
 from unittest.mock import call, patch
 import xml.etree.ElementTree as ET
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
@@ -36,6 +36,7 @@ from verify_compose_native_consumer import (  # noqa: E402
     verify_inputs,
     verify_payload,
     verify_reader,
+    verify_repackaging,
     verify_sibling_zero_foundation,
     verify_sources,
 )
@@ -91,6 +92,58 @@ def synthetic_payload() -> dict[str, bytes | str]:
     if consumer_rules.is_file():
         payload["proguard.txt"] = consumer_rules.read_bytes()
     return payload
+
+
+class ReleasePackagingTest(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.original = Path(directory.name) / "original.aar"
+        self.release = self.original.with_name("release.aar")
+        self.entries = {"META-INF/MANIFEST.MF": b"manifest", "A.class": b"bytecode", "data": b"data"}
+        self.write_aar(self.original, self.entries, compress=True)
+
+    @staticmethod
+    def write_aar(path, entries, *, compress=False, profile=b"profile", mode=0o644):
+        jar = io.BytesIO()
+        with ZipFile(jar, "w") as archive:
+            for name, data in entries.items():
+                entry = ZipInfo(name)
+                entry.external_attr = mode << 16
+                if compress:
+                    entry.compress_type = ZIP_DEFLATED
+                archive.writestr(entry, data)
+        with ZipFile(path, "w") as archive:
+            archive.writestr(ZipInfo("classes.jar"), jar.getvalue())
+            archive.writestr(ZipInfo("baseline-prof.txt"), profile)
+
+    def test_inner_compression_can_change(self) -> None:
+        self.write_aar(self.release, self.entries)
+        self.assertNotEqual(self.original.read_bytes(), self.release.read_bytes())
+        verify_repackaging(self.original, self.release)
+
+    def test_changed_class_resource_or_profile_fails(self) -> None:
+        for name in self.entries:
+            with self.subTest(name=name):
+                self.write_aar(self.release, {**self.entries, name: b"other"})
+                with self.assertRaisesRegex(ValueError, "classes.jar payload"):
+                    verify_repackaging(self.original, self.release)
+        self.write_aar(self.release, self.entries, profile=b"other")
+        with self.assertRaisesRegex(ValueError, "AAR payload"):
+            verify_repackaging(self.original, self.release)
+
+    def test_lost_manifest_added_entry_or_reordering_fails(self) -> None:
+        items = list(self.entries.items())
+        for entries in (dict(items[1:]), {**self.entries, "extra": b""}, dict(reversed(items))):
+            with self.subTest(entries=entries):
+                self.write_aar(self.release, entries)
+                with self.assertRaisesRegex(ValueError, "entries or order"):
+                    verify_repackaging(self.original, self.release)
+
+    def test_changed_permissions_fail(self) -> None:
+        self.write_aar(self.release, self.entries, mode=0o600)
+        with self.assertRaisesRegex(ValueError, "metadata changed"):
+            verify_repackaging(self.original, self.release)
 
 
 class ComposeNativeMetadataTest(KotlinMetadataFixture):
@@ -337,9 +390,10 @@ class ComposeNativePayloadAndGraphTest(unittest.TestCase):
             repo = self.root / "repo"
             staged = repo / "mobi/parchment" / COMPANION / VERSION / f"{COMPANION}-{VERSION}.aar"
             release = self.root / "compose-native/build/outputs/aar" / f"{COMPANION}-release.aar"
-            for path in (staged, release):
+            original = self.root / "compose-native/build/intermediates/aar/release/bundleReleaseAar" / release.name
+            for path in (staged, release, original):
                 path.parent.mkdir(parents=True)
-                path.write_bytes(b"same-bytes")
+                ReleasePackagingTest.write_aar(path, {"A.class": b"bytecode"}, compress=path == original)
             stage(repo, True)
             flags = (f"-Dmaven.repo.local={repo}", f"-PVERSION_NAME={VERSION}")
             self.assertEqual(gradle.call_args_list, [

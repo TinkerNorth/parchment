@@ -27,6 +27,7 @@ import mobi.parchment.compose.lazy.internal.core.MeasuredTilePlacement
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
+import mobi.parchment.compose.lazy.internal.core.SafeMeasuredContent
 import mobi.parchment.engine.GridSpanEngine
 import mobi.parchment.widget.adapterview.HingeSpanPolicy
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
@@ -47,12 +48,31 @@ internal class GridLayoutConfig(
         return this
     }
 
+    fun laneCount(breadth: Int): Int =
+        if (minLanePx > 0) {
+            GridSpanEngine.resolveAdaptiveLaneCount(breadth, minLanePx, horizontalSpacingPx)
+        } else {
+            fixedLanes
+        }
+
+    fun createSpanEngine(
+        breadth: Int,
+        panes: GridPaneGeometry?,
+    ): GridSpanEngine {
+        val lookup = spanSizeLookup?.let { GridSpanLookupBridge(it, panes?.rtl == true) }
+        return if (panes == null) {
+            GridSpanEngine.fixed(breadth, horizontalSpacingPx, laneCount(breadth), lookup)
+        } else {
+            GridSpanEngine.withHinge(breadth, horizontalSpacingPx, panes.totalLanes, panes.startLanes, lookup)
+        }
+    }
+
     fun matchesLayout(other: GridLayoutConfig): Boolean =
         fixedLanes == other.fixedLanes &&
             minLanePx == other.minLanePx &&
             horizontalSpacingPx == other.horizontalSpacingPx &&
             verticalSpacingPx == other.verticalSpacingPx &&
-            spanSizeLookup == other.spanSizeLookup &&
+            spanSizeLookup === other.spanSizeLookup &&
             contentPadding == other.contentPadding &&
             hingeBounds == other.hingeBounds
 }
@@ -75,11 +95,7 @@ internal class GridOffsetRestoreContext(
     @JvmField val previousOffset: Long,
     @JvmField val previousAnchor: ParchmentAnchor?,
     @JvmField val prependOptions: PrependAnchorOptions,
-) {
-    @JvmField var silentShift: Long = 0L
-
-    @JvmField var anchorBand: Int = -1
-}
+)
 
 private fun Long.clampedCoordinate(): Int = coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
 
@@ -103,6 +119,83 @@ internal class GridMeasurePass(
 
     @JvmField var paneGeometry: GridPaneGeometry? = null
 
+    @JvmField var measurements: GridBandMeasurements? = null
+
+    private var preparedStart = -1
+    private var preparedItems: List<SafeMeasuredContent>? = null
+
+    val maximumOffset: Long
+        get() {
+            val span = bands.totalContentExtent() + padding.beforePx + padding.afterPx
+            return (span - viewportSize.height).coerceAtLeast(0L)
+        }
+
+    fun measureTile(
+        scope: LazyLayoutMeasureScope,
+        position: Int,
+        width: Int,
+    ): SafeMeasuredContent {
+        val prepared = preparedItems?.getOrNull(position - preparedStart)
+        if (prepared != null) return prepared
+        val constraints = Constraints(width, width, 0, Constraints.Infinity)
+        return LayoutPlacementCore.measureItemSafely(scope, position, constraints)
+    }
+
+    // Fresh estimates can clamp the offset or skip the reader's band. Keep the placeables
+    // until placement so Compose measures each child only once.
+    private fun prepareAnchorWindow(
+        scope: LazyLayoutMeasureScope,
+        band: Int,
+        target: Long,
+    ) {
+        val tiles = ArrayList<SafeMeasuredContent>()
+        val viewportEnd = target + viewportSize.height - padding.beforePx - padding.afterPx
+        preparedStart = spans.firstInBand(band, provider.itemCount)
+        var first = preparedStart
+        var current = band
+        do {
+            val end = spans.firstInBand(current + 1, provider.itemCount)
+            var height = 1
+            for (index in first until end) {
+                val width = spanWidth(spans.lane(index), spans.span(index))
+                val tile = measureTile(scope, index, width)
+                height = maxOf(height, tile.height)
+                tiles.add(tile)
+            }
+            observeBand(current, height)
+            first = end
+            current++
+            val nextStart = bands.startOf(current)
+            if (target >= nextStart || nextStart >= viewportEnd) break
+        } while (current < bands.itemCount)
+        preparedItems = tiles
+    }
+
+    fun restoreBand(
+        scope: LazyLayoutMeasureScope,
+        state: ParchmentState,
+        position: Int,
+        offset: Long,
+    ) {
+        val band = spans.band(position)
+        upwardAnchorBand = band
+        val target = bands.startOf(band) + offset
+        if (target > state.scrollEngine.maximum || target >= bands.startOf(band + 1)) {
+            prepareAnchorWindow(scope, band, target)
+            state.scrollEngine.updateBounds(maximumOffset)
+        }
+        state.scrollEngine.setOffsetSilently(target)
+    }
+
+    fun observeBand(
+        band: Int,
+        height: Int,
+    ): Boolean {
+        val changed = bands.observeMeasured(band, height)
+        if (changed) measurements?.record(this, band, height)
+        return changed
+    }
+
     fun laneLeft(lane: Int): Int = paneGeometry?.laneLeft(lane) ?: spans.laneLeft(lane)
 
     fun spanWidth(
@@ -112,19 +205,15 @@ internal class GridMeasurePass(
 
     fun configureUpwardHeal(
         state: ParchmentState,
-        restoredBand: Int,
         programmaticJump: Boolean,
         initialOffset: Long,
     ) {
+        if (upwardAnchorBand >= 0) return
         val scrollingUp = state.scrollEngine.lastConsumedPixels < 0L && initialOffset > 0L
         val index = if (programmaticJump) state.pendingJumpIndex else state.anchor?.position ?: -1
-        upwardAnchorBand =
-            when {
-                restoredBand >= 0 -> restoredBand
-                (programmaticJump || scrollingUp) && index >= 0 ->
-                    spans.band(index.coerceAtMost(provider.itemCount - 1))
-                else -> -1
-            }
+        if ((programmaticJump || scrollingUp) && index >= 0) {
+            upwardAnchorBand = spans.band(index.coerceAtMost(provider.itemCount - 1))
+        }
     }
 
     fun placementY(
@@ -211,8 +300,7 @@ internal fun LazyLayoutMeasureScope.measurePinnedGridItems(
         if (band in visibleBands || band == measuredFocusBand) continue
         val lane = pass.spans.lane(pos)
         val width = pass.spanWidth(lane, pass.spans.span(pos))
-        val measured =
-            LayoutPlacementCore.measureItemSafely(this, pos, Constraints(width, width, 0, Constraints.Infinity))
+        val measured = pass.measureTile(this, pos, width)
         val primary = measured.primary
         if (primary != null) {
             val rawMain = pass.bands.startOf(band) - offset + pass.padding.beforePx.toLong()
@@ -239,10 +327,9 @@ private fun observeGridBandHeal(
 ): Long {
     val prevHeight = pass.bands.extentOf(band)
     val measuredHeight = prevHeight + deltaPx
-    if (measuredHeight <= 0 || !pass.bands.observeMeasured(band, measuredHeight)) return 0L
+    if (measuredHeight <= 0 || !pass.observeBand(band, measuredHeight)) return 0L
     val prevOffset = state.scrollEngine.offset
-    val contentSpan = pass.bands.totalContentExtent() + pass.padding.beforePx + pass.padding.afterPx
-    state.scrollEngine.updateBounds((contentSpan - pass.viewportSize.height).coerceAtLeast(0L))
+    state.scrollEngine.updateBounds(pass.maximumOffset)
     val anchor = pass.upwardAnchorBand
     val aboveLead = if (anchor >= 0) band < anchor else bandStart < prevOffset
     if (deltaPx != 0 && aboveLead) {
@@ -272,8 +359,7 @@ internal fun LazyLayoutMeasureScope.measureGridBand(
     for (pos in firstPos until endPos) {
         val lane = pass.spans.lane(pos)
         val width = pass.spanWidth(lane, pass.spans.span(pos))
-        val measured =
-            LayoutPlacementCore.measureItemSafely(this, pos, Constraints(width, width, 0, Constraints.Infinity))
+        val measured = pass.measureTile(this, pos, width)
         val primary = measured.primary ?: continue
         if (measured.height > maxHeight) maxHeight = measured.height
         val rawLeft = pass.padding.crossStartPx + pass.laneLeft(lane)
@@ -304,8 +390,7 @@ internal fun LazyLayoutMeasureScope.measureExtraFocusGridBand(
     for (pos in firstPos until endPos) {
         val lane = pass.spans.lane(pos)
         val width = pass.spanWidth(lane, pass.spans.span(pos))
-        val measured =
-            LayoutPlacementCore.measureItemSafely(this, pos, Constraints(width, width, 0, Constraints.Infinity))
+        val measured = pass.measureTile(this, pos, width)
         val primary = measured.primary ?: continue
         if (measured.height > maxHeight) maxHeight = measured.height
         val mainCoord =
@@ -320,74 +405,63 @@ internal fun LazyLayoutMeasureScope.measureExtraFocusGridBand(
         val key = pass.provider.idAt(pos)
         pass.placed.add(MeasuredTilePlacement(key, primary, IntOffset(x, y), measured.extras))
     }
-    if (pass.bands.observeMeasured(band, maxHeight)) {
-        val contentSpan = pass.bands.totalContentExtent() + pass.padding.beforePx + pass.padding.afterPx
-        state.scrollEngine.updateBounds((contentSpan - pass.viewportSize.height).coerceAtLeast(0L))
+    if (pass.observeBand(band, maxHeight)) {
+        state.scrollEngine.updateBounds(pass.maximumOffset)
     }
 }
 
-internal fun restoreGridOffset(
+internal fun LazyLayoutMeasureScope.restoreGridOffset(
     state: ParchmentState,
-    provider: PatternItemProvider,
-    spans: GridSpanEngine,
-    bands: ListExtentSurface,
+    pass: GridMeasurePass,
     context: GridOffsetRestoreContext,
 ) {
+    state.scrollEngine.updateBounds(pass.maximumOffset)
     val pending = state.pendingTarget
+    val clampedAppend =
+        context.resolveResult.mode == ExtentReuseMode.APPENDED && context.previousOffset > state.scrollEngine.maximum
     when {
         pending != null -> {
             state.pendingTarget = null
-            val band = spans.band(pending.index.coerceIn(0, provider.itemCount - 1))
-            context.anchorBand = band
-            state.scrollEngine.setOffsetSilently(bands.startOf(band) + pending.scrollOffset.toLong())
+            val position = pending.index.coerceIn(0, pass.provider.itemCount - 1)
+            pass.restoreBand(this, state, position, pending.scrollOffset.toLong())
         }
         context.resolveResult.mode == ExtentReuseMode.PREPENDED ->
-            applyGridPrependAnchor(state, provider, spans, bands, context)
-        !context.resolveResult.isReusable -> {
+            applyGridPrependAnchor(state, pass, context)
+        !context.resolveResult.isReusable || clampedAppend -> {
             val saved = context.previousAnchor
-            val resolved = saved?.positionIn(provider)
+            val resolved = saved?.positionIn(pass.provider)
             if (saved != null && resolved != null && resolved >= 0) {
-                val before = state.scrollEngine.offset
-                context.anchorBand = spans.band(resolved)
-                val target = bands.startOf(context.anchorBand) - saved.edgeFromPadding.toLong()
-                state.scrollEngine.setOffsetSilently(target)
-                context.silentShift = state.scrollEngine.offset - before
+                pass.restoreBand(this, state, resolved, -saved.edgeFromPadding.toLong())
+                pass.silentOffsetShift = state.scrollEngine.offset - context.previousOffset
             }
         }
     }
 }
 
-private fun applyGridPrependAnchor(
+private fun LazyLayoutMeasureScope.applyGridPrependAnchor(
     state: ParchmentState,
-    provider: PatternItemProvider,
-    spans: GridSpanEngine,
-    bands: ListExtentSurface,
+    pass: GridMeasurePass,
     context: GridOffsetRestoreContext,
 ) {
     val target =
         PrependAnchorCore.resolvePrependAnchor(
-            provider = provider,
+            provider = pass.provider,
             previousOffset = context.previousOffset,
             previousAnchor = context.previousAnchor,
             resolveResult = context.resolveResult,
             policy = context.prependOptions.policy,
         ) ?: return
-    val before = state.scrollEngine.offset
     if (target.pinToStart) {
         state.scrollEngine.setOffsetSilently(0L)
-        context.silentShift = state.scrollEngine.offset - before
     } else {
-        val anchorBand = spans.band(target.anchorPosition)
-        val desiredOffset = bands.startOf(anchorBand) - target.anchorEdgeFromPadding.toLong()
-        state.scrollEngine.setOffsetSilently(desiredOffset)
+        pass.restoreBand(this, state, target.anchorPosition, -target.anchorEdgeFromPadding.toLong())
         val event = target.event
         if (event != null) {
             state.anchor = ParchmentAnchor(event.anchorKey, target.anchorPosition, target.anchorEdgeFromPadding)
             PrependAnchorCore.dispatchPrependEvent(context.prependOptions.onPrepend, event)
         }
-        context.silentShift = state.scrollEngine.offset - before
-        context.anchorBand = anchorBand
     }
+    pass.silentOffsetShift = state.scrollEngine.offset - context.previousOffset
 }
 
 internal fun recordGridState(
@@ -412,140 +486,102 @@ internal fun recordGridState(
     state.applyMeasureResult(info, first?.index ?: 0, (-edgeFromPadding).coerceAtLeast(0), anchor)
 }
 
-internal class GridPaneGeometry(
-    @JvmField val split: ParchmentHingePaneSplit,
-    @JvmField val breadthPx: Int,
-    horizontalSpacingPx: Int,
-    @JvmField val totalLanes: Int,
-) {
-    private val leftSpacing: Int = resolvePaneSpacing(split.leftPaneWidthPx, split.leftLaneCount, horizontalSpacingPx)
-    private val rightSpacing: Int =
-        resolvePaneSpacing(split.rightPaneWidthPx, split.rightLaneCount, horizontalSpacingPx)
-    private val leftBase: Int
-    private val leftExtra: Int
-    private val rightBase: Int
-    private val rightExtra: Int
+private class GridSpanLookupBridge(
+    private val source: GridSpanSizeLookup,
+    private val rtl: Boolean,
+) : GridSpanEngine.SpanLookup {
+    override fun getSpanSize(
+        position: Int,
+        laneCount: Int,
+    ): Int = source.getSpanSize(position, laneCount)
 
-    init {
-        val leftUsable = (split.leftPaneWidthPx - leftSpacing * (split.leftLaneCount - 1)).coerceAtLeast(0)
-        leftBase = leftUsable / split.leftLaneCount
-        leftExtra = leftUsable % split.leftLaneCount
-        val rightUsable = (split.rightPaneWidthPx - rightSpacing * (split.rightLaneCount - 1)).coerceAtLeast(0)
-        rightBase = rightUsable / split.rightLaneCount
-        rightExtra = rightUsable % split.rightLaneCount
+    override fun getHingeSpanPolicy(
+        position: Int,
+        laneCount: Int,
+    ): Int {
+        // The lookup names physical panes. The engine packs logical lanes before RTL placement.
+        val policy = source.getHingeSpanPolicy(position, laneCount)
+        return when (policy) {
+            HingeSpanPolicy.LEFT_PANE_ONLY ->
+                if (rtl) GridSpanEngine.HINGE_RIGHT_PANE_ONLY else GridSpanEngine.HINGE_LEFT_PANE_ONLY
+            HingeSpanPolicy.RIGHT_PANE_ONLY ->
+                if (rtl) GridSpanEngine.HINGE_LEFT_PANE_ONLY else GridSpanEngine.HINGE_RIGHT_PANE_ONLY
+            HingeSpanPolicy.SPAN_ACROSS -> GridSpanEngine.HINGE_SPAN_ACROSS
+        }
     }
+}
+
+internal class GridPaneGeometry private constructor(
+    private val split: ParchmentHingePaneSplit,
+    spacingPx: Int,
+    val rtl: Boolean,
+) {
+    val startLanes = split.leftLaneCount
+    val totalLanes = startLanes + split.rightLaneCount
+    private val start = GridSpanEngine.fixed(split.leftPaneWidthPx, spacingPx, startLanes, null)
+    private val end = GridSpanEngine.fixed(split.rightPaneWidthPx, spacingPx, split.rightLaneCount, null)
 
     fun laneLeft(laneIndex: Int): Int =
-        if (laneIndex < split.leftLaneCount) {
-            laneIndex * (leftBase + leftSpacing) + minOf(laneIndex, leftExtra)
+        if (laneIndex < startLanes) {
+            start.laneLeft(laneIndex)
         } else {
-            val rightIndex = laneIndex - split.leftLaneCount
-            split.rightPaneStartPx + rightIndex * (rightBase + rightSpacing) + minOf(rightIndex, rightExtra)
+            split.rightPaneStartPx + end.laneLeft(laneIndex - startLanes)
         }
-
-    fun laneRight(laneIndex: Int): Int {
-        val left = laneLeft(laneIndex)
-        return if (laneIndex < split.leftLaneCount) {
-            val width = (leftBase + if (laneIndex < leftExtra) 1 else 0).coerceAtLeast(1)
-            minOf(left + width, split.leftPaneWidthPx)
-        } else {
-            val rightIndex = laneIndex - split.leftLaneCount
-            val width = (rightBase + if (rightIndex < rightExtra) 1 else 0).coerceAtLeast(1)
-            minOf(left + width, split.rightPaneStartPx + split.rightPaneWidthPx)
-        }
-    }
 
     fun spanWidth(
         laneIndex: Int,
         spanCount: Int,
     ): Int {
-        if (laneIndex == 0 && spanCount >= totalLanes) return breadthPx.coerceAtLeast(1)
-        val endLane = (laneIndex + spanCount - 1).coerceIn(laneIndex, totalLanes - 1)
-        return (laneRight(endLane) - laneLeft(laneIndex)).coerceAtLeast(1)
+        if (laneIndex >= startLanes) return end.spanWidth(laneIndex - startLanes, spanCount)
+        val endSpan = spanCount - (startLanes - laneIndex)
+        return if (endSpan <= 0) {
+            start.spanWidth(laneIndex, spanCount)
+        } else {
+            split.rightPaneStartPx + end.spanWidth(0, endSpan) - start.laneLeft(laneIndex)
+        }
     }
 
+    private fun matches(
+        breadth: Int,
+        lanes: Int,
+        spacing: Int,
+        hingeStart: Int,
+        hingeEnd: Int,
+    ): Boolean =
+        lanes == totalLanes &&
+            spacing == start.spacingPx() &&
+            hingeStart == split.leftPaneWidthPx &&
+            hingeEnd == split.rightPaneStartPx &&
+            breadth - hingeEnd == split.rightPaneWidthPx
+
     companion object {
-        fun createSpanEngine(
-            breadthPx: Int,
-            horizontalSpacingPx: Int,
-            fixedLanes: Int,
-            minLaneSizePx: Int,
-            lookup: GridSpanSizeLookup?,
-        ): GridSpanEngine {
-            val spanLookup =
-                lookup?.let { source ->
-                    object : GridSpanEngine.SpanLookup {
-                        override fun getSpanSize(
-                            position: Int,
-                            laneCount: Int,
-                        ): Int = source.getSpanSize(position, laneCount)
-
-                        override fun getHingeSpanPolicy(
-                            position: Int,
-                            laneCount: Int,
-                        ): Int {
-                            val policy = source.getHingeSpanPolicy(position, laneCount)
-                            return if (policy == HingeSpanPolicy.LEFT_PANE_ONLY) {
-                                GridSpanEngine.HINGE_LEFT_PANE_ONLY
-                            } else if (policy == HingeSpanPolicy.RIGHT_PANE_ONLY) {
-                                GridSpanEngine.HINGE_RIGHT_PANE_ONLY
-                            } else {
-                                GridSpanEngine.HINGE_SPAN_ACROSS
-                            }
-                        }
-                    }
-                }
-            return if (minLaneSizePx > 0) {
-                GridSpanEngine.adaptive(breadthPx, horizontalSpacingPx, minLaneSizePx, spanLookup)
-            } else {
-                GridSpanEngine.fixed(breadthPx, horizontalSpacingPx, fixedLanes, spanLookup)
-            }
-        }
-
         fun resolve(
-            hingeBounds: ParchmentHingeBounds,
+            config: GridLayoutConfig,
             viewportWidthPx: Int,
             padding: ResolvedContentPadding,
             layoutDirection: LayoutDirection,
-            spans: GridSpanEngine,
+            cached: GridPaneGeometry?,
         ): GridPaneGeometry? {
-            val active =
-                hingeBounds.isVerticalHinge &&
-                    hingeBounds.isSeparating &&
-                    !hingeBounds.isEmpty &&
-                    spans.laneCount() >= 2
-            if (!active || spans.breadthPx() <= 0) return null
-            val physicalLeft = hingeBounds.leftPx.coerceIn(0, viewportWidthPx)
-            val physicalRight = hingeBounds.rightPx.coerceIn(physicalLeft, viewportWidthPx)
-            val logicalLeft =
-                if (layoutDirection == LayoutDirection.Rtl) viewportWidthPx - physicalRight else physicalLeft
-            val logicalRight =
-                if (layoutDirection == LayoutDirection.Rtl) viewportWidthPx - physicalLeft else physicalRight
-            val localHinge =
-                ParchmentHingeBounds(
-                    leftPx = logicalLeft - padding.crossStartPx,
-                    topPx = hingeBounds.topPx,
-                    rightPx = logicalRight - padding.crossStartPx,
-                    bottomPx = hingeBounds.bottomPx,
-                    isVerticalHinge = true,
-                    isSeparating = true,
-                )
-            val split = localHinge.computeBookPaneSplit(spans.breadthPx(), spans.laneCount(), spans.spacingPx())
-            return if (split.isSplit) {
-                GridPaneGeometry(split, spans.breadthPx(), spans.spacingPx(), spans.laneCount())
-            } else {
-                null
+            val hinge = config.hingeBounds
+            if (!hinge.isVerticalHinge || !hinge.isSeparating || hinge.isEmpty) return null
+            val rtl = layoutDirection == LayoutDirection.Rtl
+            val breadth = viewportWidthPx - padding.crossTotalPx
+            val left = if (rtl) padding.crossEndPx else padding.crossStartPx
+            val right = left + breadth
+            val foldLeft = hinge.leftPx.coerceIn(left, right)
+            val foldRight = hinge.rightPx.coerceIn(left, right)
+            val hingeStart = if (rtl) right - foldRight else foldLeft - left
+            val hingeEnd = if (rtl) right - foldLeft else foldRight - left
+            val lanes = config.laneCount(breadth)
+            val spacing = config.horizontalSpacingPx
+            return when {
+                lanes < 2 || hingeStart == 0 || hingeEnd == breadth -> null
+                cached?.rtl == rtl && cached.matches(breadth, lanes, spacing, hingeStart, hingeEnd) -> cached
+                else -> {
+                    val local = ParchmentHingeBounds(hingeStart, hinge.topPx, hingeEnd, hinge.bottomPx, true, true)
+                    GridPaneGeometry(local.computeBookPaneSplit(breadth, lanes, spacing), spacing, rtl)
+                }
             }
-        }
-
-        private fun resolvePaneSpacing(
-            paneWidthPx: Int,
-            laneCount: Int,
-            requestedSpacingPx: Int,
-        ): Int {
-            if (laneCount <= 1 || requestedSpacingPx <= 0) return 0
-            val maxTotalGap = (paneWidthPx - laneCount).coerceAtLeast(0)
-            return minOf(requestedSpacingPx, maxTotalGap / (laneCount - 1))
         }
     }
 }

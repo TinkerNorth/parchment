@@ -1,3 +1,6 @@
+import com.android.build.api.artifact.SingleArtifact
+import mobi.parchment.buildlogic.PackageClassArchive
+
 plugins {
     id("parchment.compose-library")
     id("parchment.maven-publish")
@@ -10,6 +13,15 @@ parchmentKotlin {
 android {
     // As in :parchment-compose, keep generated resources out of the Kotlin API package.
     namespace = "mobi.parchment.compose.lazy.library"
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+    val pack = tasks.register<PackageClassArchive>("package${variant.name.replaceFirstChar { it.uppercaseChar() }}ClassArchive")
+    variant.artifacts
+        .use(pack)
+        .wiredWithFiles(PackageClassArchive::original, PackageClassArchive::packaged)
+        .withName("${project.name}-${variant.name}.aar")
+        .toTransform(SingleArtifact.AAR)
 }
 
 // Match :library in the local composite for @RestrictTo(LIBRARY_GROUP) on the shared engine.

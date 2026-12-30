@@ -61,6 +61,14 @@ of the former mutable state. Read its index, key, progress, focus and visible
 fraction during `drawSlot`. The same scope is reused for subsequent draws, so
 copy individual values if they must outlive that call.
 
+Keep grid span, hinge policy and aspect ratio lookups cheap and consistent within
+each snapshot. If any of those values change while you keep the same snapshot,
+supply a new lookup instance. A new snapshot can recheck previous results even
+when it only appends items. Regular grids with a custom span lookup can read
+every position to determine the total row count. Omit the lookup for uniform
+spans. Masonry and justified grids check only previously requested ratios,
+including lookahead for justified rows. Unchanged frames reuse cached geometry.
+
 Use the `items` extension for a list of models and the `items(count, key)`
 member for an indexed source. `Modifier.animateItem()` is available inside
 `ParchmentItemScope`. The card deck uses its own swipe and settle animations.
@@ -447,8 +455,13 @@ internal fun Chapters() {
 - **Foldable hinge bounds:** Provide host-local hinge geometry through
   `LocalParchmentHingeBounds` using dependency-free `ParchmentHingeBounds`
   (`ParchmentHingeBounds.None`, `computeBookPaneSplit`, `preferredSnapAlignment`,
-  `ParchmentHingePaneSplit`). `LazyParchmentGrid` splits
-  columns cleanly around vertical book-posture hinges and
+  `ParchmentHingePaneSplit`). `LazyParchmentGrid` splits two or more columns
+  around a separating vertical hinge inside the padded content. Override
+  `GridSpanSizeLookup.getHingeSpanPolicy` with `LEFT_PANE_ONLY` or
+  `RIGHT_PANE_ONLY` to limit an item to the physical left or right pane,
+  including in RTL. The default `SPAN_ACROSS` allows banners to cross the
+  fold. Each pane reduces horizontal gaps to fit its columns. When columns
+  outnumber pixels, the remaining columns share the last available pixel.
   `ParchmentParallaxStage` splits background and foreground panes across
   horizontal tabletop hinges. Both overloads of `ParchmentParallaxStage`
   accept `contentPadding` for the interactive foreground. The background

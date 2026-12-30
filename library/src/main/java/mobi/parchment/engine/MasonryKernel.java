@@ -495,8 +495,44 @@ final class MasonryKernel extends SpatialKernel {
 
     @Override
     int gapAnchor(final long pixel, final int itemCount) {
-        final int row = rowNear(0, pixel, itemCount);
-        return positionInLane(0, row, itemCount);
+        if (mColumns == 0 || itemCount <= 0) {
+            return -1;
+        }
+        ensureThrough(pixel, itemCount);
+        final int limit = Math.min(itemCount, mCount);
+        final int next = firstStartAtOrAfter(pixel, limit);
+        if (next == 0) {
+            ensurePosition(0);
+            return 0;
+        }
+        final int previous = latestEndBefore(next);
+        if (next == itemCount) {
+            return previous;
+        }
+        final long nextStart = next < mCount ? packedTop(next) : nextTop();
+        final long distanceToNext = nextStart - pixel;
+        final long distanceToPrevious = pixel - packedBottom(previous);
+        if (distanceToPrevious <= distanceToNext) {
+            return previous;
+        }
+        ensurePosition(next);
+        return next;
+    }
+
+    private int latestEndBefore(final int limit) {
+        final int lanes = Math.min(limit, mOccupied);
+        int best = -1;
+        long latest = Long.MIN_VALUE;
+        for (int lane = 0; lane < lanes; lane++) {
+            final int rows = countBefore(lane, limit);
+            final int candidate = packedPosition(lane, rows - 1);
+            final long bottom = packedBottom(candidate);
+            if (bottom > latest || (bottom == latest && candidate < best)) {
+                best = candidate;
+                latest = bottom;
+            }
+        }
+        return best;
     }
 
     @Override
