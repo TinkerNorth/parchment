@@ -32,7 +32,7 @@ import java.util.IdentityHashMap;
  * <p>All API 26+ and API 29+ platform references are bytecode-isolated inside {@code @RequiresApi}
  * static helper classes so older runtimes never attempt to verify them.
  */
-final class FlingLayerCache {
+final class FlingLayerCache implements Runnable {
 
     static final float ENTER_VELOCITY_DP_PER_SEC = 600f;
     static final float EXIT_VELOCITY_DP_PER_SEC = 250f;
@@ -68,7 +68,6 @@ final class FlingLayerCache {
     private final Host mHost;
     private final IdentityHashMap<View, Slot> mSlots = new IdentityHashMap<>();
     private final ArrayList<LayerHandle> mDeferredDiscards = new ArrayList<>();
-    private final Runnable mFlushDeferredDiscardsRunnable = new FlushDeferredDiscardsRunnable(this);
 
     private ReducedMotionObserver mReducedMotionObserver;
     private boolean mObserverRegistered;
@@ -142,7 +141,7 @@ final class FlingLayerCache {
             }
         }
         if (mDeferredDiscardScheduled && mHost != null) {
-            mHost.removeDeferredDiscard(mFlushDeferredDiscardsRunnable);
+            mHost.removeDeferredDiscard(this);
         }
         mInDispatchDraw = false;
         flushDeferredDiscards();
@@ -563,7 +562,7 @@ final class FlingLayerCache {
             return;
         }
         mDeferredDiscardScheduled = true;
-        mHost.postDeferredDiscard(mFlushDeferredDiscardsRunnable);
+        mHost.postDeferredDiscard(this);
     }
 
     private boolean canCommitRecordedSlot(
@@ -592,17 +591,9 @@ final class FlingLayerCache {
         }
     }
 
-    private static final class FlushDeferredDiscardsRunnable implements Runnable {
-        private final FlingLayerCache mCache;
-
-        FlushDeferredDiscardsRunnable(final FlingLayerCache cache) {
-            mCache = cache;
-        }
-
-        @Override
-        public void run() {
-            mCache.flushDeferredDiscards();
-        }
+    @Override
+    public void run() {
+        flushDeferredDiscards();
     }
 
     private static final class ReducedMotionObserver extends ContentObserver {

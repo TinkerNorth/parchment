@@ -160,10 +160,6 @@ final class LayoutRequestCoordinator<Cell> {
         return mHasSelectedId ? mSelectedId : null;
     }
 
-    boolean hasSelectedId() {
-        return mHasSelectedId;
-    }
-
     boolean hasUndrawnSelection() {
         final int target = mLayout.snapEngine().alignmentTarget();
         return target != LayoutManager.INVALID_POSITION

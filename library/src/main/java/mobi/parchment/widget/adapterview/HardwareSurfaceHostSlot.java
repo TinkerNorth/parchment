@@ -11,9 +11,8 @@ import java.util.ArrayList;
  * ParallaxStage}, isolating hierarchy mutations, drawing order, layout bounds, accessibility
  * exclusion, and deferred pre-draw synchronization.
  */
-final class HardwareSurfaceHostSlot {
+final class HardwareSurfaceHostSlot implements Runnable {
     private final ParallaxStage mStage;
-    private final Runnable mDeferredSyncRunnable;
     private HardwareParallaxPlane.ParallaxSurfaceHost mSurfaceHost;
     private boolean mMutatingSurfaceHost;
     private boolean mInHardwarePreDraw;
@@ -21,7 +20,6 @@ final class HardwareSurfaceHostSlot {
 
     HardwareSurfaceHostSlot(final ParallaxStage stage) {
         mStage = stage;
-        mDeferredSyncRunnable = new DeferredSyncRunnable(this);
     }
 
     HardwareParallaxPlane.ParallaxSurfaceHost surfaceHost() {
@@ -93,7 +91,7 @@ final class HardwareSurfaceHostSlot {
 
     void cancelDeferredDetach() {
         if (mDeferredSyncPosted) {
-            mStage.removeCallbacks(mDeferredSyncRunnable);
+            mStage.removeCallbacks(this);
             mDeferredSyncPosted = false;
         }
     }
@@ -202,7 +200,7 @@ final class HardwareSurfaceHostSlot {
             return;
         }
         mDeferredSyncPosted = true;
-        mStage.post(mDeferredSyncRunnable);
+        mStage.post(this);
     }
 
     private void syncDeferred() {
@@ -217,16 +215,8 @@ final class HardwareSurfaceHostSlot {
         }
     }
 
-    private static final class DeferredSyncRunnable implements Runnable {
-        private final HardwareSurfaceHostSlot mSlot;
-
-        DeferredSyncRunnable(final HardwareSurfaceHostSlot slot) {
-            mSlot = slot;
-        }
-
-        @Override
-        public void run() {
-            mSlot.syncDeferred();
-        }
+    @Override
+    public void run() {
+        syncDeferred();
     }
 }

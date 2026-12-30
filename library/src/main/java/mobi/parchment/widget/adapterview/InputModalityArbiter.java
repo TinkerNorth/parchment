@@ -30,12 +30,6 @@ final class InputModalityArbiter {
     static final int KEY_CHANNEL_UP = 166;
     static final int KEY_CHANNEL_DOWN = 167;
 
-    static final int MODALITY_NONE = 0;
-    static final int MODALITY_TOUCH = 1;
-    static final int MODALITY_DPAD = 2;
-    static final int MODALITY_JOYSTICK = 3;
-    static final int MODALITY_SCROLL_AXIS = 4;
-
     static final int SOURCE_DPAD = 1;
     static final int SOURCE_HAT = 2;
     static final int SOURCE_STICK = 3;
@@ -149,7 +143,6 @@ final class InputModalityArbiter {
     private final EffectTape[] mEffectTapes = new EffectTape[] {new EffectTape(), new EffectTape()};
     private int mDepth;
 
-    private int mModality = MODALITY_NONE;
     private int mSelfMoveDepth;
 
     // Single swallowed key code awaiting matching ACTION_UP.
@@ -206,10 +199,6 @@ final class InputModalityArbiter {
         return mDepth;
     }
 
-    int activeModality() {
-        return mModality;
-    }
-
     int swallowKeyCode() {
         return mSwallowKeyCode;
     }
@@ -248,24 +237,8 @@ final class InputModalityArbiter {
         return mStickRepeatScheduled;
     }
 
-    int hatDirection() {
-        return mHatDirection;
-    }
-
     boolean isTouchActive() {
         return mTouchActive;
-    }
-
-    int confirmKeyCode() {
-        return mConfirmKeyCode;
-    }
-
-    long confirmRowToken() {
-        return mConfirmRowToken;
-    }
-
-    int confirmBindGen() {
-        return mConfirmBindGen;
     }
 
     boolean isConfirmLongPressed() {
@@ -311,7 +284,6 @@ final class InputModalityArbiter {
         if (!isNavigationKey(keyCode)) {
             return tape;
         }
-        mModality = MODALITY_DPAD;
         final boolean repeating = repeatCount > 0;
         if (!repeating && isDirectionalKey(keyCode) && isRecentHatMatch(keyCode, eventTimeMs)) {
             mLastHatTimeMs = -1L;
@@ -409,7 +381,6 @@ final class InputModalityArbiter {
         if (nextHat != mHatDirection) {
             mHatDirection = nextHat;
             if (nextHat != KEY_UNKNOWN) {
-                mModality = MODALITY_JOYSTICK;
                 if (isRecentDpadMatch(nextHat, eventTimeMs)) {
                     mLastDpadKeyTimeMs = -1L;
                     tape.append(OP_CONSUME_NOOP, CONSUME_REASON_DEDUPED, nextHat);
@@ -438,7 +409,6 @@ final class InputModalityArbiter {
                     mStickRepeatScheduled = false;
                     tape.append(OP_CANCEL_STICK_REPEAT, 0, 0);
                 }
-                mModality = MODALITY_JOYSTICK;
                 mStickDirection = candidate;
                 tape.append(OP_NAVIGATE, candidate, SOURCE_STICK);
             } else if (!isStickHeld(mStickDirection, x, y, releaseX, releaseY)) {
@@ -451,7 +421,6 @@ final class InputModalityArbiter {
                 tape.append(OP_CONSUME_NOOP, CONSUME_REASON_STICK_HELD, mStickDirection);
             }
         } else if (candidate != KEY_UNKNOWN) {
-            mModality = MODALITY_JOYSTICK;
             mStickDirection = candidate;
             tape.append(OP_NAVIGATE, candidate, SOURCE_STICK);
         }
@@ -463,7 +432,6 @@ final class InputModalityArbiter {
             }
         } else if (leftTrigger >= TRIGGER_ENGAGE) {
             mLeftTriggerEngaged = true;
-            mModality = MODALITY_JOYSTICK;
             tape.append(OP_NAVIGATE, KEY_PAGE_UP, SOURCE_TRIGGER);
         }
 
@@ -474,7 +442,6 @@ final class InputModalityArbiter {
             }
         } else if (rightTrigger >= TRIGGER_ENGAGE) {
             mRightTriggerEngaged = true;
-            mModality = MODALITY_JOYSTICK;
             tape.append(OP_NAVIGATE, KEY_PAGE_DOWN, SOURCE_TRIGGER);
         }
         return tape;
@@ -527,7 +494,6 @@ final class InputModalityArbiter {
             mScrollSource = source;
             mScrollAxis = axis;
         }
-        mModality = MODALITY_SCROLL_AXIS;
         final double distance = signedUnits * scale + mScrollFraction;
         final int pixels =
                 (int) Math.max(-Integer.MAX_VALUE, Math.min(Integer.MAX_VALUE, distance));
@@ -549,7 +515,6 @@ final class InputModalityArbiter {
 
     EffectTape onTouchDown(final int pointerId) {
         final EffectTape tape = acquireTape();
-        mModality = MODALITY_TOUCH;
         mTouchActive = true;
         mActiveTouchPointerId = pointerId;
         mSwallowKeyCode = KEY_UNKNOWN;
@@ -571,7 +536,6 @@ final class InputModalityArbiter {
         if (!mTouchActive) {
             mTouchActive = true;
             mActiveTouchPointerId = pointerId;
-            mModality = MODALITY_TOUCH;
         }
         return tape;
     }
@@ -607,7 +571,6 @@ final class InputModalityArbiter {
                 clearConfirmPressInternal();
                 tape.append(OP_CLEAR_CONFIRM_PRESS, 0, 0);
             }
-            mModality = MODALITY_DPAD;
             mConfirmKeyCode = keyCode;
             mConfirmRowToken = rowToken;
             mConfirmBindGen = bindGen;
