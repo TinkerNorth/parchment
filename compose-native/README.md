@@ -135,8 +135,15 @@ across two active layouts throws `IllegalStateException`), and persists both its
 - **Restoring a position.** A saved anchor survives initial empty pages, another
   save while loading, and a viewport temporarily consumed by padding. When data
   arrives, Parchment looks up the saved key before falling back to its index.
-  A new scroll request takes precedence, including a jump to the first item.
+  Turning off circular scrolling keeps the key and its signed edge within
+  finite scroll bounds. A live pager follows the keyed page across reorders.
   Clearing a populated collection resets its position.
+- **Scrolling after an edit.** Once the layout provider exposes new rows,
+  you can call `scrollToItem` before the next measurement. The new index and
+  signed pixel offset take precedence over the previous anchor, including
+  when jumping to the start. With empty data or no viewport, the latest
+  request waits for a usable layout. If the provider still exposes the old
+  nonempty collection, its bounds still apply.
 - **Deterministic programmatic reveals:** Use `scrollToItem(index, scrollOffset = 0)`,
   `animateScrollToItem(index, scrollOffset = 0)`, or
   `revealItem(key: Long, animate: Boolean = true): ParchmentScrollOutcome` which
@@ -279,7 +286,12 @@ card first run when it appears.
 `CENTERED_HERO`, `UNCONTAINED`, and `FULL_SCREEN`) with
 `preferredCardWidth: Dp = 180.dp`, `spacing: Dp = 0.dp`,
 `cornerRadius: Dp = 0.dp`, and `focalSnap: Boolean = false`. Enable
-`focalSnap` to settle flings at reachable focal offsets.
+`focalSnap` to settle flings at reachable focal offsets. Give cards stable
+keys to retain the reading position across reorders. On resize and restore,
+the signed distance from the saved card’s focal point scales with the card
+width plus spacing. Explicit scroll offsets remain in pixels. If a circular
+preview appears at both edges, the larger visible copy owns the card.
+Directional focus searches can select the other edge.
 
 - **`ParchmentCarouselOptions`:** Configures `orientation: Orientation = Orientation.Horizontal`
   (`Horizontal` or `Vertical`), `circular: Boolean = false`,
@@ -301,8 +313,11 @@ card first run when it appears.
   `5..9`, default `7`), and `SEGMENTED_BAR` (story bars driven by
   `autoPlayProgress: () -> Float`), configured via `ParchmentIndicatorColors`
   and `ParchmentIndicatorDimensions`. Unbounded indicators stop growing at
-  Compose’s measurement limit. For large page counts, use `SCROLLING_DOTS`
-  to bound drawing work as well. The other styles draw each page.
+  Compose’s measurement limit. The final interval of an uncontained
+  carousel can be shorter than one card. Its midpoint advances the indicator
+  and the spoken page number. The page count includes all items. The canvas
+  clip limits drawing of dots, pills and bars. For a fixed window that follows
+  the current page on large collections, use `SCROLLING_DOTS`.
 - **`rememberParchmentAutoPlayController`:** Creates a
   `ParchmentAutoPlayController` (`intervalMillis = 4_000L`, `enabled = true`,
   `loopMode = ParchmentAutoPlayLoopMode.WRAP` — `WRAP`, `PING_PONG`, or `STOP` —

@@ -114,9 +114,9 @@ internal fun StageViewport.prepareForeground(
         state.applyEmptyMeasure(ParchmentLayoutInfo(emptyList(), edge, edge, entries.size, pane, axis))
         return null
     }
-    state.prepareForMeasure()
     val strip = cache.resolve(content, foreground.gapPx, entries)
     val changed = strip !== resolver.currentForegroundStrip
+    state.prepareForMeasure(reapplyJump = changed)
     resolver.update(strip, content.height)
     state.scrollEngine.updateBounds(strip.maximumScroll)
     restoreParallaxScrollOffset(state, strip, changed)

@@ -130,7 +130,6 @@ internal class PatternLayoutController(
         val prevConfig = config
         val prevInspection = isInspection
         if (prevConfig?.circular != nextConfig.circular) {
-            circularInitialized = false
             wrapTracker.clear()
         }
         config = nextConfig
@@ -322,11 +321,12 @@ internal class PatternLayoutController(
             } else {
                 val restoreContext =
                     PatternOffsetRestoreContext(
-                        resolveResult = resolveResult,
+                        resolveResult = resolveResult.forFiniteLayout(circularInitialized),
                         previousOffset = previousOffset,
                         previousAnchor = previousAnchor,
                         prependOptions = currentConfig.prependOptions,
                     )
+                circularInitialized = false
                 restorePatternOffset(state, provider, window, restoreContext)
             }
         return window

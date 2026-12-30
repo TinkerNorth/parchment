@@ -96,7 +96,6 @@ internal class PagerLayoutController private constructor(
         val prevConfig = config
         val previouslySynced = hasSynced
         if (prevConfig.circular != next.circular) {
-            circularInitialized = false
             wrapTracker.clear()
         }
         config = next
@@ -232,12 +231,12 @@ internal class PagerLayoutController private constructor(
         val pageMain = (viewportMain - padding.beforePx - padding.afterPx).coerceAtLeast(1)
         val pageCross = (viewportCross - padding.crossTotalPx).coerceAtLeast(1)
         val stride = (pageMain + config.spacingPx).coerceAtLeast(1)
+        val effectiveCircular = config.circular && count > 1
         val geometryChanged = !hasMeasuredGeometry || stride != lastStridePx || count != lastItemCount
-        val restoreAnchor = geometryChanged || anchorMovedOnResume(currentProvider)
+        val restoreAnchor = geometryChanged || effectiveCircular != circularInitialized || anchorMoved(currentProvider)
         lastStridePx = stride
         lastItemCount = count
         hasMeasuredGeometry = true
-        val effectiveCircular = config.circular && count > 1
         val totalSlots = if (effectiveCircular) circularTotalSlots(count) else count.toLong()
         state.scrollEngine.updateBounds(((totalSlots - 1L) * stride.toLong()).coerceAtLeast(0L))
         val restore =

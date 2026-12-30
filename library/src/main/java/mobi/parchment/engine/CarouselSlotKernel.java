@@ -42,7 +42,10 @@ final class CarouselSlotKernel {
         final int safePreview = Math.max(0, preview);
 
         if (mPreset == CarouselEngine.Preset.FULL_SCREEN) {
-            mGap = mEpochCycles == 0L ? cappedGap : safeSpacing;
+            mGap =
+                    mEpochCycles == 0L
+                            ? cappedGap
+                            : Math.min(safeSpacing, Integer.MAX_VALUE - mWidth);
             mSymmetricPreviews = false;
             mTwoCardCentered = false;
             mLarge = (mCount == 0 || mWidth == 0) ? 0 : 1;
@@ -158,8 +161,11 @@ final class CarouselSlotKernel {
         if (mCircularActive && st > 0 && mCount > 0) {
             mPeriodLength = (long) mCount * (long) st;
             if (mEpochCycles > 0L) {
-                mMaxScroll = mPeriodLength * mEpochCycles;
-                mCenterScrollOffset = mPeriodLength * (mEpochCycles / 2L);
+                // Keep complete cycles and leave room for a viewport or signed pixel command.
+                final long capacity = (Long.MAX_VALUE - Integer.MAX_VALUE) / mPeriodLength;
+                final long cycles = Math.min(mEpochCycles, capacity);
+                mMaxScroll = mPeriodLength * cycles;
+                mCenterScrollOffset = mPeriodLength * (cycles / 2L);
             } else {
                 mMaxScroll = mPeriodLength;
                 mCenterScrollOffset = 0L;
@@ -230,8 +236,20 @@ final class CarouselSlotKernel {
             }
             return best;
         }
-        return resolveNearestCircularScroll(
-                currentScroll, mPeriodLength, targetInPeriod, mMaxScroll);
+        final long offset = clamp(currentScroll);
+        final long cycleStart = offset - offset % mPeriodLength;
+        if (targetInPeriod > mMaxScroll - cycleStart) {
+            return cycleStart - mPeriodLength + targetInPeriod;
+        }
+        final long base = cycleStart + targetInPeriod;
+        final long half = mPeriodLength / 2L;
+        if (base - offset > half && cycleStart > 0L) {
+            return base - mPeriodLength;
+        }
+        if (offset - base > half && base <= mMaxScroll - mPeriodLength) {
+            return base + mPeriodLength;
+        }
+        return base;
     }
 
     int maxFocalIndex() {
@@ -624,28 +642,6 @@ final class CarouselSlotKernel {
         final long stepLong = step;
         final long numerator = (stepLong - fraction) * from + fraction * to + stepLong / 2L;
         return (int) (numerator / stepLong);
-    }
-
-    private static long resolveNearestCircularScroll(
-            final long currentOffset,
-            final long periodLength,
-            final long targetInPeriod,
-            final long maxScroll) {
-        final long normalizedTarget = floorModLong(targetInPeriod, periodLength);
-        final long currentCycle = floorDivLong(currentOffset, periodLength);
-        final long base = currentCycle * periodLength + normalizedTarget;
-        long best = Math.max(0L, Math.min(maxScroll, base));
-        long bestDist = Math.abs(best - currentOffset);
-        final long prev = base - periodLength;
-        if (prev >= 0L && prev <= maxScroll && Math.abs(prev - currentOffset) < bestDist) {
-            best = prev;
-            bestDist = Math.abs(prev - currentOffset);
-        }
-        final long next = base + periodLength;
-        if (next >= 0L && next <= maxScroll && Math.abs(next - currentOffset) < bestDist) {
-            best = next;
-        }
-        return best;
     }
 
     private static long floorDivLong(final long x, final long y) {

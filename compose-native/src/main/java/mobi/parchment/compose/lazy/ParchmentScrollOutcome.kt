@@ -47,7 +47,7 @@ public suspend fun ParchmentState.revealItem(
     val earlyOutcome =
         when {
             initialIndex < 0 -> ParchmentScrollOutcome.TARGET_REMOVED
-            isItemCompletelyVisible(key) -> ParchmentScrollOutcome.COMPLETED
+            targetResolver?.needsRemeasure != true && isItemCompletelyVisible(key) -> ParchmentScrollOutcome.COMPLETED
             else -> null
         }
     return earlyOutcome ?: executeRevealScroll(key, animate, generation)
@@ -61,12 +61,12 @@ private suspend fun ParchmentState.executeRevealScroll(
     try {
         var finalTarget: Long? = null
         scroll {
-            val resolver = targetResolver
+            val resolver = refreshedResolver()
             val resolvedIndex = resolver?.indexForKey(key) ?: -1
             val target = if (resolvedIndex >= 0) resolver?.scrollOffsetForItem(resolvedIndex, 0) else null
             finalTarget = target
             if (resolver != null && target != null) {
-                pendingTarget = null
+                applyScrollRequest(resolvedIndex, 0, target, animate)
                 if (animate) {
                     animateToTarget(this@executeRevealScroll, target, resolver.viewportExtent) {
                         val latestResolver = targetResolver
@@ -76,8 +76,6 @@ private suspend fun ParchmentState.executeRevealScroll(
                         finalTarget = refreshed
                         refreshed
                     }
-                } else {
-                    scrollEngine.jumpTo(target)
                 }
             }
         }
@@ -103,6 +101,7 @@ private fun ParchmentState.resolveRevealPostState(
     return when {
         scrollCommandGeneration != generation -> ParchmentScrollOutcome.REPLACED
         resolvedIndex < 0 -> ParchmentScrollOutcome.TARGET_REMOVED
+        resolver?.needsRemeasure == true -> ParchmentScrollOutcome.INTERRUPTED
         isRevealSatisfied(key, targetOffset, resolver?.viewportExtent ?: 0) -> ParchmentScrollOutcome.COMPLETED
         else -> ParchmentScrollOutcome.INTERRUPTED
     }

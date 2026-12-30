@@ -58,6 +58,9 @@ internal class ListLayoutController(
     val currentProvider: ListItemProvider
         get() = providerState.value
 
+    override val needsRemeasure: Boolean
+        get() = super.needsRemeasure || extentCache.generationChanged()
+
     override val activeItemProvider: LazyLayoutItemProvider
         get() = currentProvider
 
@@ -111,7 +114,6 @@ internal class ListLayoutController(
         val prevClip = clipToPadding
         val prevInspection = isInspection
         if (prevConfig?.circular != nextConfig.circular) {
-            circularInitialized = false
             wrapTracker.clear()
         }
         config = nextConfig
@@ -253,16 +255,16 @@ internal class ListLayoutController(
             pendingSilentShift = if (preserveOffset) 0L else state.scrollEngine.offset - before
             pendingAnchorPos = -1
         } else {
-            circularInitialized = false
             val restoreContext =
                 ListOffsetRestoreContext(
-                    resolveResult = resolved,
+                    resolveResult = resolved.forFiniteLayout(circularInitialized),
                     previousOffset = previousOffset,
                     previousAnchor = previousAnchor,
                     wasNearTail = wasNearTail,
                     contentViewport = contentViewport,
                     prependOptions = currentConfig.prependOptions,
                 )
+            circularInitialized = false
             restoreListOffset(state, provider, surface, restoreContext)
             pendingSilentShift = restoreContext.silentShift
             pendingAnchorPos = restoreContext.anchorPosition
@@ -386,6 +388,8 @@ private class ListExtentCache {
     private var breadthPx: Int = -1
     private var vertical: Boolean = true
     private var boundary: SnapshotBoundaryMeta = PrependAnchorCore.EMPTY_BOUNDARY
+
+    fun generationChanged(): Boolean = generation != (providerRef?.getItemExtentGeneration(vertical) ?: 0L)
 
     fun clear() {
         current = null

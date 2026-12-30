@@ -374,7 +374,7 @@ internal class CarouselLayoutController(
         }
         val previousEngine = engineCache.current
         val geometry = engineCache.resolve(mainExtent, currentConfig, provider.itemCount)
-        val reusable = geometry === previousEngine && !anchorMovedOnResume(provider)
+        val reusable = geometry === previousEngine && (provider === lastProvider || state.canRetainOffset(provider))
         state.scrollEngine.updateBounds(geometry.maxScroll())
         if (!geometry.isCircular()) {
             circularInitialized = false
@@ -432,6 +432,11 @@ internal class CarouselLayoutController(
             }
         }
     }
+}
+
+private fun ParchmentState.canRetainOffset(provider: MaskedCarouselItemProvider): Boolean {
+    val saved = anchor
+    return pendingJumpIndex >= 0 || saved == null || provider.idAt(saved.position) == saved.itemId
 }
 
 private class CarouselMeasurePass(
@@ -495,7 +500,8 @@ private class CarouselMeasurePass(
                 geometry.isCircular() &&
                     exposed > 0 &&
                     (extraFocusIndex == dataIndex || isOppositeCircularSlot(preferredDir, start, exposed))
-            if (!deferForCircularFocus) {
+            val ownsSlot = preferredDir != null || geometry.isPrimarySlotForPosition(slot, offset, firstSlot, endSlot)
+            if (!deferForCircularFocus && ownsSlot) {
                 measureCardSlot(scope, dataIndex, start, exposed)
             }
             slot++

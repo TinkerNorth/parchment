@@ -48,6 +48,8 @@ internal interface ScrollTargetResolver {
     val itemCount: Int
     val activeSnapshot: ParchmentSnapshot?
         get() = null
+    val needsRemeasure: Boolean
+        get() = false
     val isCircular: Boolean
         get() = false
     val circularPeriod: Long
