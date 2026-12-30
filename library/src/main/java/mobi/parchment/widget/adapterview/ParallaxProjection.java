@@ -41,30 +41,24 @@ final class ParallaxProjection {
     int mScene;
     int mForegroundFirstCell = -1;
     int mForegroundLastCell = -1;
-    int mForwardHandoffScene = -1;
-    double mForwardHandoffDistancePx = Double.POSITIVE_INFINITY;
-    int mBackwardHandoffScene = -1;
-    double mBackwardHandoffDistancePx = Double.POSITIVE_INFINITY;
     long mStart;
     double mSubpixel;
     boolean mIsolated;
     boolean mWrap;
     int mReadingLine;
 
+    private SceneGeometry<?> mNativeForeground;
     private final ParallaxProjectionEngine mEngine = new ParallaxProjectionEngine();
     private final ParallaxProjectionEngine.Config mConfig = new ParallaxProjectionEngine.Config();
 
     void clear() {
+        mNativeForeground = null;
         mEngine.clear();
         ParallaxOptions.Projection.configure(ParallaxOptions.DEFAULT, mConfig);
         mWrap = false;
         mSubpixel = 0.0;
         mForegroundFirstCell = -1;
         mForegroundLastCell = -1;
-        mForwardHandoffScene = -1;
-        mForwardHandoffDistancePx = Double.POSITIVE_INFINITY;
-        mBackwardHandoffScene = -1;
-        mBackwardHandoffDistancePx = Double.POSITIVE_INFINITY;
     }
 
     int peekTargetScene(final int foregroundCell, final int backgroundCount) {
@@ -76,7 +70,9 @@ final class ParallaxProjection {
     }
 
     double handoffDistancePx(final int adapterDirection) {
-        return mEngine.handoffDistancePx(adapterDirection);
+        return mNativeForeground == null
+                ? mEngine.handoffDistancePx(adapterDirection)
+                : mNativeForeground.handoffDistancePx(mEngine, adapterDirection);
     }
 
     boolean resolve(
@@ -107,6 +103,8 @@ final class ParallaxProjection {
             final ViewPlane background,
             final ParallaxOptions options,
             final boolean reducedMotion) {
+        mNativeForeground =
+                foreground instanceof SceneGeometry<?> ? (SceneGeometry<?>) foreground : null;
         ParallaxOptions.Projection.configure(options, mConfig);
         final boolean resolved =
                 mEngine.resolve(
@@ -128,10 +126,6 @@ final class ParallaxProjection {
         mScene = mEngine.scene();
         mForegroundFirstCell = mEngine.foregroundFirstCell();
         mForegroundLastCell = mEngine.foregroundLastCell();
-        mForwardHandoffScene = mEngine.handoffScene(1);
-        mForwardHandoffDistancePx = mEngine.handoffDistancePx(1);
-        mBackwardHandoffScene = mEngine.handoffScene(-1);
-        mBackwardHandoffDistancePx = mEngine.handoffDistancePx(-1);
         if (resolved) {
             mStart = mEngine.start();
         }

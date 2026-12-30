@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
@@ -66,8 +67,8 @@ internal class GridLayoutController(
     override val reverseLayout: Boolean
         get() = flags.reverseLayout
 
-    override val lineCount: Int
-        get() = bandExtents?.itemCount ?: 0
+    override var lineCount: Int by mutableIntStateOf(0)
+        private set
 
     override fun collectionItemInfo(index: Int): CollectionItemInfo {
         val spans = spanEngine ?: return super.collectionItemInfo(index)
@@ -153,8 +154,9 @@ internal class GridLayoutController(
                 layoutDirection,
                 flags.reverseLayout,
             )
-        if (!prepareMeasure(provider, viewportSize, padding, flags.animationsDisabled)) {
+        if (!prepareMeasure(provider, viewportSize, padding, flags.animationsDisabled, boundedChildMain = false)) {
             if (provider.itemCount == 0) {
+                lineCount = 0
                 spanEngine = null
                 bandExtents = null
                 surfaceCache.clear()
@@ -185,6 +187,7 @@ internal class GridLayoutController(
         val bands = checkNotNull(surfaceCache.bands)
         spanEngine = spans
         bandExtents = bands
+        lineCount = bands.itemCount
         val pass = GridMeasurePass(provider, spans, bands, viewportSize, padding, flags.reverseLayout)
         pass.animations = animator.frame
         pass.paneGeometry = panes
@@ -208,6 +211,9 @@ internal class GridLayoutController(
         val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
         val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
         lastMeasureCommandGeneration = jumpGeneration
+        if (!programmaticJump && state.needsScrollWindow(lastScrollOffset)) {
+            pass.prepareScrollWindow(this, state, flags.clipToPadding)
+        }
         pass.configureUpwardHeal(state, programmaticJump, initialOffset)
 
         val visibleBands = measureGridWindow(state, pass, flags.clipToPadding, extraFocusBand)
@@ -225,8 +231,10 @@ internal class GridLayoutController(
         val shift = IntOffset(0, if (flags.reverseLayout) clampedDelta else -clampedDelta)
         animator.frame.prepare(animator, shift)
         recordGridState(state, pass, flags.clipToPadding)
-        if (spansChanged) prefetcher.cancelAll()
-        updateGridPrefetch(pass, isInitialBind || spansChanged)
+        val remaining = pass.bands.itemCount - 1 - visibleBands.last
+        state.recordScrollWindow(viewportExtent, pass.padding, remaining)
+        if (spansChanged) prefetcher.invalidateConstraints()
+        updateGridPrefetch(pass, isInitialBind)
         return layout(pass.viewportSize.width, pass.viewportSize.height) {
             LayoutPlacementCore.placeAnimatedItems(this, pass.placed, animator)
         }
@@ -236,10 +244,13 @@ internal class GridLayoutController(
         pass: GridMeasurePass,
         isInitialBind: Boolean,
     ) {
-        if (flags.isInspection || pass.infos.isEmpty()) return
+        if (flags.isInspection || pass.infos.isEmpty()) {
+            prefetcher.cancelAll()
+            return
+        }
         val window =
             PrefetchWindow(
-                scrollDelta = state.scrollEngine.lastConsumedPixels,
+                scrollDelta = prefetcher.motion.delta(state),
                 firstVisible = pass.infos.first().index,
                 lastVisible = pass.infos.last().index,
                 itemCount = pass.provider.itemCount,

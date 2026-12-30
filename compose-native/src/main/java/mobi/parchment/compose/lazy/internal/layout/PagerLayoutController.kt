@@ -178,7 +178,7 @@ internal class PagerLayoutController private constructor(
             return layout(viewportSize.width, viewportSize.height) {}
         }
         val viewportSpec = buildViewportSpec(viewportSize, padding, vertical, count)
-        pageInput.apply()
+        prefetcher.motion.onPageScroll(pageInput.apply())
         val pinned = FocusNav.collectPinnedIndices(state, this@PagerLayoutController)
         val frame =
             PagerMeasureFrame(
@@ -244,6 +244,9 @@ internal class PagerLayoutController private constructor(
         val restore =
             PagerRestoreRequest(count, stride.toLong(), effectiveCircular, circularInitialized, restoreAnchor)
         val initialized = restorePagerScrollOffset(state, currentProvider, restore)
+        // Restoring a key can move the virtual origin by millions of pages without
+        // moving its pixels. Compare subsequent placement against the restored origin.
+        if (restoreAnchor && lastScrollOffset != null) lastScrollOffset = state.scrollEngine.offset
         circularInitialized = effectiveCircular && initialized
         return PagerViewportSpec(viewportSize.width, viewportSize.height, viewportMain, pageMain, pageCross, stride)
     }
@@ -261,21 +264,21 @@ internal class PagerLayoutController private constructor(
         val scrollDelta = lastScrollOffset?.let { frame.currentOffset - it } ?: 0L
         lastScrollOffset = frame.currentOffset
         val shift = PagerWindowCore.resolveScrollShift(scrollDelta, axisMask)
-        animator.frame.prepare(animator, shift)
+        animator.frame.prepare(animator, shift, frame.viewport.stride)
         val isRtl = (axisMask and PagerWindowCore.AXIS_RTL) != 0
         PagerWindowCore.publishInfo(state, config, frame, measured, isRtl = isRtl)
         if (!config.isInspection && !frame.effectiveCircular && batch.firstVisibleIndex >= 0) {
             val childConstraints = pagerChildConstraints(config.orientation, frame.viewport)
             val window =
                 PrefetchWindow(
-                    scrollDelta = state.scrollEngine.lastConsumedPixels,
+                    scrollDelta = prefetcher.motion.delta(state),
                     firstVisible = batch.firstVisibleIndex,
                     lastVisible = batch.lastVisibleIndex,
                     itemCount = frame.provider.itemCount,
                     initialBind = isInitialBind,
                 )
             prefetcher.update(window, state.prefetchConfig) { childConstraints }
-        } else if (frame.effectiveCircular || batch.firstVisibleIndex < 0) {
+        } else {
             prefetcher.cancelAll()
         }
     }

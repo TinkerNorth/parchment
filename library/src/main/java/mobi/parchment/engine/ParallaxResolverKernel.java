@@ -24,6 +24,18 @@ final class ParallaxResolverKernel {
         int mChapter;
         int mCycle;
         Pose mPose;
+        long mChapterStart;
+        long mChapterEnd;
+        long mEntry;
+        long mExit;
+
+        void set(final Chapter chapter, final long source, final Pose pose) {
+            set(source, chapter.mTarget, chapter.mFirst, chapter.mCycle, pose);
+            mChapterStart = chapter.mStart;
+            mChapterEnd = chapter.mStart + chapter.mExtent;
+            mEntry = chapter.mEntry;
+            mExit = chapter.mExit;
+        }
 
         void set(
                 final long source,
@@ -54,10 +66,6 @@ final class ParallaxResolverKernel {
     int mScene;
     int mForegroundFirstCell = -1;
     int mForegroundLastCell = -1;
-    int mForwardHandoffScene = -1;
-    double mForwardHandoffDistancePx = Double.POSITIVE_INFINITY;
-    int mBackwardHandoffScene = -1;
-    double mBackwardHandoffDistancePx = Double.POSITIVE_INFINITY;
     long mStart;
     double mSubpixel;
     boolean mIsolated;
@@ -99,10 +107,6 @@ final class ParallaxResolverKernel {
         mForegroundSubpixel = 0.0;
         mForegroundFirstCell = -1;
         mForegroundLastCell = -1;
-        mForwardHandoffScene = -1;
-        mForwardHandoffDistancePx = Double.POSITIVE_INFINITY;
-        mBackwardHandoffScene = -1;
-        mBackwardHandoffDistancePx = Double.POSITIVE_INFINITY;
         clearMap();
     }
 
@@ -173,10 +177,6 @@ final class ParallaxResolverKernel {
         mScene = -1;
         mForegroundFirstCell = -1;
         mForegroundLastCell = -1;
-        mForwardHandoffScene = -1;
-        mForwardHandoffDistancePx = Double.POSITIVE_INFINITY;
-        mBackwardHandoffScene = -1;
-        mBackwardHandoffDistancePx = Double.POSITIVE_INFINITY;
         mSubpixel = 0.0;
         if (Double.isNaN(foregroundSubpixel) || Double.isInfinite(foregroundSubpixel)) {
             return false;
@@ -209,6 +209,10 @@ final class ParallaxResolverKernel {
         }
         if (!prepareMap(foregroundToken, backgroundToken)) {
             return false;
+        }
+        if (mIsolated && mMapToken == null) {
+            mForegroundGeneration = foreground.generation();
+            mBackgroundGeneration = background.generation();
         }
         final int first = first(foregroundCell);
         final long fromFirst = distance(foreground, first, foregroundCell);
@@ -390,12 +394,25 @@ final class ParallaxResolverKernel {
     }
 
     private boolean chapter(final Chapter out, final int first, final long start, final int cycle) {
+        return chapter(
+                out,
+                first,
+                start,
+                cycle,
+                mConfig.mFallback == ParallaxProjectionEngine.FALLBACK_MEASURE);
+    }
+
+    private boolean chapter(
+            final Chapter out,
+            final int first,
+            final long start,
+            final int cycle,
+            final boolean traverse) {
         final int last = last(first);
-        final long dist = distance(mForeground, first, last);
+        final long dist = first == last ? 0L : mForeground.distance(first, last, traverse);
+        if (dist == ParallaxProjectionEngine.UNKNOWN) return false;
         final long lastExtent = mForeground.extent(last);
-        if (dist == ParallaxProjectionEngine.UNKNOWN || lastExtent < 0L) {
-            return false;
-        }
+        if (lastExtent < 0L) return false;
         out.mFirst = first;
         out.mLast = last;
         out.mCycle = cycle;
@@ -444,13 +461,13 @@ final class ParallaxResolverKernel {
                 && (mLower.mPose == null
                         || source > mLower.mSource
                         || recoversMissing(mLower, source, chapter))) {
-            mLower.set(source, chapter.mTarget, chapter.mFirst, chapter.mCycle, pose);
+            mLower.set(chapter, source, pose);
         }
         if (isAtOrAfterOrigin(source)
                 && (mUpper.mPose == null
                         || source < mUpper.mSource
                         || recoversMissing(mUpper, source, chapter))) {
-            mUpper.set(source, chapter.mTarget, chapter.mFirst, chapter.mCycle, pose);
+            mUpper.set(chapter, source, pose);
         }
     }
 
@@ -595,8 +612,13 @@ final class ParallaxResolverKernel {
         if (begin >= end) {
             return true;
         }
-        registerEndpoint(begin, 0, 0, Pose.CONTENT_START, true);
-        registerEndpoint(end, mBackground.count() - 1, last, Pose.CONTENT_END, false);
+        registerEndpoint(begin, target(0) < 0 ? -1 : 0, 0, Pose.CONTENT_START, true);
+        registerEndpoint(
+                end,
+                target(last) < 0 ? -1 : mBackground.count() - 1,
+                first(last),
+                Pose.CONTENT_END,
+                false);
         return true;
     }
 
@@ -606,13 +628,16 @@ final class ParallaxResolverKernel {
             final int chapter,
             final Pose pose,
             final boolean first) {
+        final Stop stop = first ? mLower : mUpper;
+        if (target < 0 && stop.mPose != null && stop.mSource == source && stop.mTarget >= 0) {
+            return;
+        }
         final boolean outside = first ? isAtOrAfterOrigin(source) : isAtOrBeforeOrigin(source);
         if (outside) {
             mLower.set(source, target, chapter, 0, pose);
             mUpper.set(source, target, chapter, 0, pose);
             return;
         }
-        final Stop stop = first ? mLower : mUpper;
         final boolean closer = first ? stop.mSource <= source : stop.mSource >= source;
         if (stop.mPose == null || closer) {
             stop.set(source, target, chapter, 0, pose);
@@ -677,12 +702,6 @@ final class ParallaxResolverKernel {
             return mUpper.mPose != null && hold(mUpper);
         }
         if (mUpper.mPose == null || mLower.mSource == mUpper.mSource) {
-            if (mIsolated && mAnchor.mExtent > 0L) {
-                final double stride =
-                        (double) Math.max(1L, mAnchor.mExtent + mForeground.spacing());
-                mForwardHandoffDistancePx = mConfig.mHandoff * stride;
-                mBackwardHandoffDistancePx = (1.0 - mConfig.mHandoff) * stride;
-            }
             return hold(mLower);
         }
         if (mLower.mTarget < 0 || mUpper.mTarget < 0) {
@@ -701,29 +720,64 @@ final class ParallaxResolverKernel {
                     fraction > mConfig.mHandoff
                             || (fraction == mConfig.mHandoff && fractionLo >= 0.0);
             final boolean later = !holdAcrossSeam && reachedHandoff;
-            if (mIsolated) {
-                final double spanPx = (double) span;
-                if (!later) {
-                    if (!holdAcrossSeam && mUpper.mTarget != mLower.mTarget) {
-                        mForwardHandoffScene = mUpper.mTarget;
-                        mForwardHandoffDistancePx =
-                                Math.max(0.0, (mConfig.mHandoff - fraction) * spanPx);
-                    }
-                    mBackwardHandoffDistancePx =
-                            Math.max(0.0, (fraction + (1.0 - mConfig.mHandoff)) * spanPx);
-                } else {
-                    if (mLower.mTarget != mUpper.mTarget) {
-                        mBackwardHandoffScene = mLower.mTarget;
-                        mBackwardHandoffDistancePx =
-                                Math.max(0.0, (fraction - mConfig.mHandoff) * spanPx);
-                    }
-                    mForwardHandoffDistancePx =
-                            Math.max(0.0, ((1.0 - fraction) + mConfig.mHandoff) * spanPx);
-                }
-            }
             return hold(later ? mUpper : mLower);
         }
         return interpolate(fraction, seam);
+    }
+
+    private int adjacentCell(final boolean forward) {
+        if (!mIsolated
+                || mForegroundFirstCell < 0
+                || mForeground.generation() != mForegroundGeneration
+                || mBackground.generation() != mBackgroundGeneration) return -1;
+        final int cell = forward ? mForegroundLastCell + 1 : mForegroundFirstCell - 1;
+        final int count = mForeground.count();
+        if (count == 0 || (mTargets != null && mTargets.length != count)) return -1;
+        if (cell >= 0 && cell < count) return cell;
+        if (!mForeground.circular()) return -1;
+        return forward ? 0 : count - 1;
+    }
+
+    int handoffScene(final int direction) {
+        final int cell = adjacentCell(direction > 0);
+        final int scene = cell < 0 ? -1 : target(cell);
+        return scene == mScene ? -1 : scene;
+    }
+
+    double handoffDistancePx(final int direction) {
+        final boolean forward = direction > 0;
+        final int cell = adjacentCell(forward);
+        if (cell < 0 || target(cell) < 0 || target(cell) == mScene) return Double.POSITIVE_INFINITY;
+        final boolean seam = forward ? cell == 0 : mForegroundFirstCell == 0;
+        final Stop active =
+                mLower.mPose != null && mLower.mChapter == mForegroundFirstCell ? mLower : mUpper;
+        final Stop adjacent = forward ? mUpper : mLower;
+        final long exit;
+        final long entry;
+        if (adjacent.mPose != null && adjacent.mChapter == first(cell)) {
+            exit = mLower.mSource;
+            entry = mUpper.mSource;
+        } else {
+            // A drag can cross the cut before leaving a pan. Only query the next
+            // chapter on demand, never walk the intervening cells for speculation.
+            if (!chapter(mNext, first(cell), 0L, 0, false)
+                    || mForeground.generation() != mForegroundGeneration) {
+                return Double.POSITIVE_INFINITY;
+            }
+            final int gap = mForeground.spacing();
+            exit =
+                    forward
+                            ? active.mExit
+                            : active.mChapterStart - gap - mNext.mExtent + mNext.mExit;
+            entry = forward ? active.mChapterEnd + gap + mNext.mEntry : active.mEntry;
+        }
+        if (exit >= entry) return Double.POSITIVE_INFINITY;
+        final double handoff =
+                seam && mConfig.mSeam == ParallaxProjectionEngine.SEAM_HOLD
+                        ? 1.0
+                        : mConfig.mHandoff;
+        final double offset = mBounder.handoffOffset(exit, entry, handoff, mForegroundSubpixel);
+        return Math.max(0.0, forward ? offset : -offset);
     }
 
     private long targetTravel(final int from, final int to, final boolean seam) {
@@ -756,6 +810,10 @@ final class ParallaxResolverKernel {
         }
         final long span = travel + end - start;
         if (span < 0L) {
+            // A short edge scene can put both stops beyond the same finite bound.
+            // The strip bounder supplies the inset when the whole strip fits.
+            if (mLower.mPose == Pose.CONTENT_START) return hold(mLower);
+            if (mUpper.mPose == Pose.CONTENT_END) return hold(mUpper);
             throw conflict(mLower.mChapter, mUpper.mChapter);
         }
         final boolean smooth = mConfig.mCurve == ParallaxProjectionEngine.CURVE_SMOOTHSTEP;

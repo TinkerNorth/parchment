@@ -117,7 +117,7 @@ internal fun StageViewport.prepareForeground(
     val strip = cache.resolve(content, foreground.gapPx, entries)
     val changed = strip !== resolver.currentForegroundStrip
     state.prepareForMeasure(reapplyJump = changed)
-    resolver.update(strip, content.height)
+    resolver.update(strip, content.height, foreground)
     state.scrollEngine.updateBounds(strip.maximumScroll)
     restoreParallaxScrollOffset(state, strip, changed)
     return strip

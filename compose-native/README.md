@@ -124,6 +124,12 @@ across two active layouts throws `IllegalStateException`), and persists both its
   `firstVisibleItemScrollOffset`, `scrollOffsetPixels`, `layoutInfo`
   (`ParchmentLayoutInfo` and `ParchmentItemInfo`), `interactionSource`,
   `prefetchConfig`, and `candidateOverscanPx`.
+- **Keyboard and accessibility navigation.** Home, End and jumps to an
+  item take precedence over an ongoing programmatic animation. They leave
+  an active drag or protected scroll in control. Page navigation uses the
+  visible area inside clipped padding. An incompletely measured spatial
+  collection reports unknown dimensions until it has packed the remaining
+  items. Masonry can report its column count immediately.
 - **`ParchmentSnapshot` and `ParchmentAnchor`:** Implement `ParchmentSnapshot`
   (extending core `StableIdLookup` with `itemCount`, `idAt(position)`, and
   `positionForStableId(stableId)`) and pass it to `snapshot(snapshot)` inside
@@ -137,6 +143,9 @@ across two active layouts throws `IllegalStateException`), and persists both its
   arrives, Parchment looks up the saved key before falling back to its index.
   Turning off circular scrolling keeps the key and its signed edge within
   finite scroll bounds. A live pager follows the keyed page across reorders.
+  Item placement animations follow changes in screen position. Resizing
+  a circular layout can move its virtual origin without moving the
+  anchored item on screen.
   Clearing a populated collection resets its position.
 - **Scrolling after an edit.** Once the layout provider exposes new rows,
   you can call `scrollToItem` before the next measurement. The new index and
@@ -148,6 +157,13 @@ across two active layouts throws `IllegalStateException`), and persists both its
   `animateScrollToItem(index, scrollOffset = 0)`, or
   `revealItem(key: Long, animate: Boolean = true): ParchmentScrollOutcome` which
   returns `COMPLETED`, `INTERRUPTED`, `REPLACED`, or `TARGET_REMOVED`.
+- **Scrolling past estimated rows.** On finite lists, shelves and grids,
+  a drag or fling can expose rows whose measured size differs from the
+  estimate. The first layout fills the space left by shorter rows. If an
+  end is closer than estimated, the scroll returns the remaining distance
+  to its caller. A large overestimate can also cause a step to stop early
+  to bound the number of offscreen rows measured in one frame. Use an
+  index-based jump when the destination is a particular item.
 - **Jumping through a million rows.** Pass a `ParchmentItemExtentProvider` to
   `LazyParchmentList` or `LazyParchmentShelf` via `extentProvider`. Provide the
   main-axis size in pixels in `getItemExtent(position, vertical)`. For fast
@@ -533,6 +549,14 @@ internal fun Chapters() {
   with `ParchmentPrefetchConfig(lookaheadCount = 2, workingRangeObserver = null)`
   (`Default`, `Disabled`) and observe entering/exiting indices via
   `ParchmentWorkingRangeObserver` receiving `ParchmentWorkingRange(firstIndex, lastIndex, direction)`.
+  The next measure updates the range even at rest. For example, when a list
+  grows from one visible row to two, the default range moves from indices
+  1–2 to 2–3 if those rows exist. Only 1 exits and 3 enters. Disabling
+  prefetch or replacing the observer sends exits for all its active indices.
+  A replacement observer receives the current indices as entries.
+  Callbacks run synchronously during measurement or disposal. Keep them
+  short and defer programmatic scrolling to a later frame while the layout
+  is attached. Scrolling directly in the callback can reenter measurement.
 - **Adaptive Refresh Rate (ARR) and workload hints:** Attach
   `Modifier.parchmentFrameRate(state, enabled = true)` (`resolveParchmentFrameRateCategory`)
   to vote `FrameRateCategory.High` while scrolling and `FrameRateCategory.Default`

@@ -206,11 +206,15 @@ internal class ParchmentKeyboardNavNode(
             explicitLayoutDirection ?: if (isAttached) requireLayoutDirection() else ComposeLayoutDirection.Ltr
         val state = surface.scrollHostState
         val previousOffset = surface.scrollOffset
+        val pages = state.targetResolver?.pageInput
+        val skipped = pages?.skippedKeys
         state.suppressOffscreenPinned = true
         val handled = KeyboardNav.executeNavigationAction(surface, action, resolvedDirection)
         if (!handled) {
             state.suppressOffscreenPinned = false
-            return false
+            // If the parent skipped this layout, keep Foundation from replaying the key
+            // asynchronously as a pixel scroll using the previous viewport.
+            return skipped != pages?.skippedKeys
         }
         lastNavKeyTimeMs = eventTimeMs
         val view = if (isAttached) currentValueOf(LocalView) else null

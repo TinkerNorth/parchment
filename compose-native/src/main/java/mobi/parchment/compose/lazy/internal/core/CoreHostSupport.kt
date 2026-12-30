@@ -45,6 +45,7 @@ import mobi.parchment.compose.lazy.ParchmentItemAnimator
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.extractItemAnimationSpec
 import mobi.parchment.compose.lazy.extractZIndexProvider
+import mobi.parchment.compose.lazy.interruptForInput
 
 private const val SEMANTICS_HASH_MULTIPLIER = 31
 
@@ -119,6 +120,34 @@ internal interface ParchmentSemantics {
     fun scrollToIndex(position: Int): Boolean
 }
 
+internal val ParchmentSemantics.pageExtent: Int
+    get() {
+        val extent = viewportExtent
+        val axis = scrollHostState.layoutInfo.axisConfig
+        return if (axis.clipToPadding && extent > 0) {
+            (extent - axis.beforeContentPadding - axis.afterContentPadding).coerceAtLeast(0)
+        } else {
+            extent
+        }
+    }
+
+internal val ParchmentSemantics.acceptsInput: Boolean
+    get() =
+        scrollHostState.scrollMutations.interruptible &&
+            (this !is ScrollTargetResolver || scrollHostState.targetResolver === this)
+
+internal fun ParchmentSemantics.scrollFromInput(
+    delta: Float,
+    byPage: Boolean,
+): Float {
+    val state = scrollHostState
+    // Page keys already refreshed the surface before checking its directional bounds.
+    val ready = acceptsInput && (byPage || state.refreshForInput())
+    val possible = if (delta > 0f) state.canScrollForward else state.canScrollBackward
+    if (!ready || !possible || !acceptsInput) return 0f
+    return if (state.interruptForInput(jump = false) && acceptsInput) state.scrollEngine.consume(delta, byPage) else 0f
+}
+
 internal object SemanticsCore {
     fun resolveCircularSemanticsPeriod(surface: ParchmentSemantics): Long {
         val explicit = surface.circularPeriod
@@ -188,7 +217,7 @@ internal object SemanticsCore {
                 layoutDirection,
             )
         val signed = if (effectiveReverse) -raw else raw
-        val consumed = surface.scrollHostState.dispatchRawDelta(signed)
+        val consumed = surface.scrollFromInput(signed, byPage = false)
         return consumed != 0f
     }
 
@@ -199,7 +228,7 @@ internal object SemanticsCore {
     ): Offset {
         val vertical = surface.orientation == Orientation.Vertical
         val raw = if (vertical) delta.y else delta.x
-        if (!raw.isFinite() || raw == 0f) return Offset.Zero
+        if (!raw.isFinite() || raw == 0f || !surface.acceptsInput) return Offset.Zero
         val effectiveReverse =
             CircularVirtualSpace.isEffectiveReverseScrolling(
                 surface.orientation,
@@ -330,7 +359,7 @@ internal class ParchmentSemanticsNode(
         } else {
             horizontalScrollAxisRange = axisRange
         }
-        getScrollViewportLength { surface.viewportExtent.toFloat() }
+        getScrollViewportLength { surface.pageExtent.toFloat() }
         indexForKey { key -> surface.indexForKey(key) }
         scrollToIndex { position -> surface.scrollToIndex(position) }
         scrollBy { x, y ->

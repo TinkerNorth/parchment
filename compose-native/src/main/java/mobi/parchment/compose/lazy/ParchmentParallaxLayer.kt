@@ -25,12 +25,12 @@ import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
 import mobi.parchment.compose.lazy.internal.focus.LocalParchmentSurface
 import mobi.parchment.compose.lazy.internal.motion.MultiLayerParallaxCache
 import mobi.parchment.compose.lazy.internal.motion.MultiLayerStageParams
-import mobi.parchment.compose.lazy.internal.motion.ParallaxStageResolver
 import mobi.parchment.compose.lazy.internal.motion.StageForeground
 import mobi.parchment.compose.lazy.internal.motion.measureMultiLayerStage
 import mobi.parchment.compose.lazy.internal.motion.parchmentParallaxSurface
 import mobi.parchment.compose.lazy.internal.motion.rememberPreparedLayers
 import mobi.parchment.compose.lazy.internal.motion.rememberSceneEntries
+import mobi.parchment.compose.lazy.internal.motion.rememberStageResolver
 import mobi.parchment.widget.adapterview.ParallaxOptions
 
 private const val LAYER_HASH_MULTIPLIER = 31
@@ -188,7 +188,7 @@ public fun ParchmentParallaxStage(
             isInspection = LocalInspectionMode.current,
             reducedMotion = reducedMotion,
         )
-    val resolver = remember(state) { ParallaxStageResolver(state) }
+    val resolver = rememberStageResolver(state, params.foreground)
     val cache = remember(state) { MultiLayerParallaxCache() }
 
     val scrollOptions =

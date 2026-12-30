@@ -42,6 +42,15 @@ final class ParallaxStripBounder {
         mFractionLo = mDdU.mLo;
     }
 
+    double handoffOffset(
+            final long exit, final long entry, final double fraction, final double subpixel) {
+        mDdNum.setLong(entry - exit);
+        mDdU.setMulDouble(mDdNum, fraction);
+        mDdDen.setLong(exit);
+        mDdU.setAdd(mDdU, mDdDen);
+        return mDdU.mHi + (mDdU.mLo + subpixel);
+    }
+
     long linearProgress(final long numerator, final long denominator, final long travel) {
         if (travel == 0L || numerator == 0L) {
             mSubpixel = 0.0;

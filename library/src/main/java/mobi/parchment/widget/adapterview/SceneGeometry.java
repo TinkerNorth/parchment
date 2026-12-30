@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview;
 
 import java.util.Arrays;
+import mobi.parchment.engine.ParallaxProjectionEngine;
 
 /** Local measurements and lazy access to a plane's exact pixel index. */
 final class SceneGeometry<Cell> implements ParallaxStage.Source {
@@ -16,6 +17,7 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
     private boolean mUsingIndex;
     private boolean mIndexChecked;
     private boolean mLayoutRequested;
+    private boolean mPredictingHandoff;
     private int mWidth;
     private int mHeight;
     private int mPaddingLeft;
@@ -187,6 +189,16 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
         return key;
     }
 
+    double handoffDistancePx(final ParallaxProjectionEngine engine, final int direction) {
+        final boolean previous = mPredictingHandoff;
+        mPredictingHandoff = true;
+        try {
+            return engine.handoffDistancePx(direction);
+        } finally {
+            mPredictingHandoff = previous;
+        }
+    }
+
     @Override
     public long extent(final int cell) {
         if (cell < 0 || cell >= count()) return -1;
@@ -209,6 +221,7 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
             disagreed();
             return -1;
         }
+        if (mPredictingHandoff) return -1;
         final int generation = mGeneration;
         final int clears = mLayout.passiveClearCount();
         final int size;

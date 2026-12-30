@@ -226,6 +226,28 @@ internal class CarouselReflowTest {
     }
 
     @Test
+    fun deferredDragAddsPixelsAfterTheFocalEdgeScales() {
+        for (options in listOf(ParchmentCarouselOptions.Default, ring)) {
+            val host = CarouselHost(10, options = options)
+            try {
+                host.measure(288)
+                host.jump(3, 8)
+                host.defer = true
+                assertEquals(24.25f, host.state.dispatchRawDelta(24.25f), 0f)
+                host.reverse()
+                host.defer = false
+                host.measure(144)
+                assertEquals(ParchmentAnchor(3L, 6, -28), host.state.anchor)
+                assertEquals(0.25, host.state.scrollEngine.fraction, 0.0)
+                host.measure(288)
+                assertEquals(ParchmentAnchor(3L, 6, -56), host.state.anchor)
+            } finally {
+                host.close()
+            }
+        }
+    }
+
+    @Test
     fun queuedPixelCommandsWinOverResizeAndReorder() {
         CarouselHost(10).use { host ->
             host.measure(1080)
@@ -280,6 +302,7 @@ private class CarouselHost(
     private var ids = List(count) { it.toLong() }
     private val provider = mutableStateOf(providerFor(ids))
     private var extent = 0
+    var defer = false
     val controller = CarouselLayoutController(state, provider, scope, null, store)
 
     val engine: CarouselEngine get() = checkNotNull(controller.currentEngine)
@@ -308,6 +331,7 @@ private class CarouselHost(
     }
 
     override fun forceRemeasure() {
+        if (defer) return
         val bounds = if (vertical) Constraints.fixed(100, extent) else Constraints.fixed(extent, 100)
         with(controller) { measureScope.measure(bounds) }.placeChildren()
     }

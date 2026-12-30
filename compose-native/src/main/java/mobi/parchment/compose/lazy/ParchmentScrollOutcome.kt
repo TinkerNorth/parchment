@@ -68,14 +68,16 @@ private suspend fun ParchmentState.executeRevealScroll(
             if (resolver != null && target != null) {
                 applyScrollRequest(resolvedIndex, 0, target, animate)
                 if (animate) {
-                    animateToTarget(this@executeRevealScroll, target, resolver.viewportExtent) {
-                        val latestResolver = targetResolver
-                        val latestIndex = latestResolver?.indexForKey(key) ?: -1
-                        val refreshed =
-                            if (latestIndex >= 0) latestResolver?.scrollOffsetForItem(latestIndex, 0) else null
-                        finalTarget = refreshed
-                        refreshed
-                    }
+                    val correction =
+                        animateToTarget(this@executeRevealScroll, target, resolver.viewportExtent) {
+                            val latestResolver = targetResolver
+                            val latestIndex = latestResolver?.indexForKey(key) ?: -1
+                            val refreshed =
+                                if (latestIndex >= 0) latestResolver?.scrollOffsetForItem(latestIndex, 0) else null
+                            finalTarget = refreshed
+                            refreshed
+                        }
+                    if (correction != null && finalTarget != null) scrollEngine.jumpTo(correction)
                 }
             }
         }

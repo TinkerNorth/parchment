@@ -535,6 +535,7 @@ internal fun createCircularAxisMeasureScope(
     layoutDirection: LayoutDirection,
     vertical: Boolean,
     density: Float = 1f,
+    parentData: Any? = null,
     mainExtentForIndex: (Int) -> Int,
 ): LazyLayoutMeasureScope {
     val delegate = CircularHardeningMeasureScope(layoutDirection, density)
@@ -544,7 +545,7 @@ internal fun createCircularAxisMeasureScope(
     ) { _, method, args ->
         val safeArgs = args ?: emptyArray()
         if (method.name == "compose" && safeArgs.size == 1 && safeArgs[0] is Int) {
-            listOf(CircularHardeningMeasurable(mainExtentForIndex(safeArgs[0] as Int), vertical))
+            listOf(CircularHardeningMeasurable(mainExtentForIndex(safeArgs[0] as Int), vertical, parentData))
         } else {
             val target = delegate.javaClass.getMethod(method.name, *method.parameterTypes)
             target.invoke(delegate, *safeArgs)

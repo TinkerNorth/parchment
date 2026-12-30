@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
@@ -35,6 +36,7 @@ import mobi.parchment.compose.lazy.ParchmentPatternScope
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.PatternItemProvider
+import mobi.parchment.compose.lazy.inputJump
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
 import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
 import mobi.parchment.compose.lazy.internal.core.ParchmentPrefetcher
@@ -115,18 +117,7 @@ internal abstract class BaseParchmentLayoutController(
     protected open fun canScrollToIndex(position: Int): Boolean =
         state.scrollEngine.host != null && position in 0 until itemCount && measuredViewportExtent > 0
 
-    override fun scrollToIndex(position: Int): Boolean {
-        val generation = state.scrollCommandGeneration
-        val available = state.targetResolver === this && canScrollToIndex(position)
-        val stale = available && pageInput != null && needsRemeasure
-        val target = if (available && !stale) scrollOffsetForItem(position, 0) else null
-        val current = state.targetResolver === this && generation == state.scrollCommandGeneration
-        if (!current || (!stale && target == null)) return false
-        state.scrollCommandGeneration++
-        state.applyScrollRequest(position, 0, target, animate = false)
-        if (stale) state.scrollEngine.host?.forceRemeasure()
-        return true
-    }
+    override fun scrollToIndex(position: Int): Boolean = canScrollToIndex(position) && state.inputJump(this, position)
 
     override fun <T> searchBeyondBounds(
         forward: Boolean,
@@ -184,6 +175,7 @@ internal abstract class BaseParchmentLayoutController(
         viewport: IntSize,
         padding: ResolvedContentPadding,
         animationsDisabled: Boolean,
+        boundedChildMain: Boolean = true,
     ): Boolean {
         val vertical = orientation == Orientation.Vertical
         val main = if (vertical) viewport.height else viewport.width
@@ -195,8 +187,20 @@ internal abstract class BaseParchmentLayoutController(
         val disabled = animationsDisabled || (count > 0 && measuredViewportExtent == 0)
         animator.frame.reset(provider, disabled, animator.hasActiveAnimations)
         if (measuredViewportExtent > 0) {
+            prefetcher.onMeasure(
+                cross - padding.crossTotalPx,
+                main - padding.beforePx - padding.afterPx,
+                boundedChildMain,
+                measuredVersion != layoutConfigVersion,
+            )
             val reapplyJump = state.pendingJumpIndex >= 0 && (measuredSize != viewport || needsRemeasure)
             state.prepareForMeasure(reapplyJump)
+            prefetcher.motion.prepare(state, lastScrollOffset)
+            if (state.pendingTarget != null) {
+                Snapshot.withoutReadObservation {
+                    animator.frame.prepareJump(state.layoutInfo.visibleItemsInfo, provider)
+                }
+            }
             providerChanged = measuredProvider !== provider
             measuredProvider = provider
             measuredVersion = layoutConfigVersion

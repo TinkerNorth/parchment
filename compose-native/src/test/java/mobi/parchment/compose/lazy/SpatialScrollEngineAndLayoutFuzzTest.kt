@@ -267,15 +267,15 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
         assertTrue("Offset ${engine.offset} out of 0..${engine.maximum}", engine.offset in 0L..engine.maximum)
         assertEquals(
             fuzz.attached && (engine.offset < engine.maximum || engine.fraction < 0.0),
-            engine.canScrollForward(),
+            engine.canScrollForward,
         )
         assertEquals(
             fuzz.attached && (engine.offset > 0L || engine.fraction > 0.0),
-            engine.canScrollBackward(),
+            engine.canScrollBackward,
         )
         if (!fuzz.attached) {
-            assertFalse(engine.canScrollForward())
-            assertFalse(engine.canScrollBackward())
+            assertFalse(engine.canScrollForward)
+            assertFalse(engine.canScrollBackward)
         }
     }
 

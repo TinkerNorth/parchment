@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayoutPinnableItem
 import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -27,6 +29,7 @@ import mobi.parchment.compose.lazy.ParchmentHingeBounds
 import mobi.parchment.compose.lazy.ParchmentParallaxLayerList
 import mobi.parchment.compose.lazy.ParchmentSceneList
 import mobi.parchment.compose.lazy.ParchmentState
+import mobi.parchment.compose.lazy.inputJump
 import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
 import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
 import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
@@ -80,12 +83,25 @@ internal class StagePlacedChild(
     @JvmField val x: Int = 0,
 )
 
+@Composable
+internal fun rememberStageResolver(
+    state: ParchmentState,
+    foreground: StageForeground,
+): ParallaxStageResolver {
+    val latest = rememberUpdatedState(foreground)
+    return remember(state) { ParallaxStageResolver(state, latest) }
+}
+
 internal class ParallaxStageResolver(
     private val state: ParchmentState,
+    private val latest: State<StageForeground>? = null,
 ) : ScrollTargetResolver,
     ParchmentSemantics,
     BeyondBoundsNavigator {
     private var foreground: ParallaxPlaneStrip? by mutableStateOf(null)
+    private var measured: StageForeground? = null
+    private val pendingForeground: Boolean
+        get() = latest != null && measured !== latest.value
     private var extraFocusIndex: Int = -1
     private var measuredViewportHeight: Int by mutableIntStateOf(0)
 
@@ -107,8 +123,13 @@ internal class ParallaxStageResolver(
     override val viewportExtent: Int
         get() = measuredViewportHeight
 
-    override var itemCount: Int by mutableIntStateOf(0)
-        private set
+    private var measuredCount by mutableIntStateOf(0)
+
+    override val itemCount: Int
+        get() = latest?.value?.entries?.size ?: measuredCount
+
+    override val needsRemeasure: Boolean
+        get() = pendingForeground
 
     override val scrollOffset: Long
         get() = state.scrollOffsetPixels
@@ -131,21 +152,24 @@ internal class ParallaxStageResolver(
     fun update(
         strip: ParallaxPlaneStrip,
         viewportPx: Int,
+        source: StageForeground? = null,
     ) {
+        measured = source
         foreground = strip
-        itemCount = strip.entries.size
+        measuredCount = strip.entries.size
         measuredViewportHeight = viewportPx
     }
 
     fun clearViewport(count: Int) {
+        measured = null
         foreground = null
-        itemCount = count
+        measuredCount = count
         measuredViewportHeight = 0
     }
 
     override fun indexForKey(key: Any): Int =
         if (key is Long) {
-            foreground?.entries?.indexOfFirst { it.id == key } ?: -1
+            (latest?.value?.entries ?: foreground?.entries)?.indexOfFirst { it.id == key } ?: -1
         } else {
             -1
         }
@@ -154,24 +178,23 @@ internal class ParallaxStageResolver(
         index: Int,
         edgeFromPadding: Int,
     ): Long? {
-        val strip = foreground ?: return null
-        return if (strip.entries.isEmpty()) {
-            0L
-        } else {
-            val idx = index.coerceIn(0, strip.entries.lastIndex)
-            (strip.starts[idx] + edgeFromPadding.toLong()).coerceIn(0L, state.scrollEngine.maximum)
+        // A launch after composition can target an appended scene before the new strip is measured.
+        if (pendingForeground) state.scrollEngine.host?.forceRemeasure()
+        val strip = foreground
+        return when {
+            strip == null || pendingForeground -> null
+            strip.entries.isEmpty() -> 0L
+            else -> {
+                val idx = index.coerceIn(0, strip.entries.lastIndex)
+                (strip.starts[idx] + edgeFromPadding.toLong()).coerceIn(0L, state.scrollEngine.maximum)
+            }
         }
     }
 
     override fun scrollToIndex(position: Int): Boolean {
-        val strip = foreground
         val attached = state.scrollEngine.host != null && measuredViewportHeight > 0
-        val inBounds = strip != null && position in strip.entries.indices
-        val target = if (attached && inBounds) scrollOffsetForItem(position, 0) else null
-        if (target != null) {
-            state.scrollEngine.jumpTo(target)
-        }
-        return target != null
+        val inBounds = foreground != null && position in 0 until itemCount
+        return attached && inBounds && state.inputJump(this, position)
     }
 
     override fun <T> searchBeyondBounds(

@@ -3,8 +3,11 @@
 
 package mobi.parchment.compose.lazy
 
+import android.view.KeyEvent
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -18,13 +21,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -34,6 +42,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -132,6 +141,96 @@ class NativeNavigationRestoreTest {
     }
 
     @Test
+    fun pagerUsesTheResizedWidthForPageDown() {
+        checkPageDown(LayoutDirection.Ltr) { modifier, state, pages ->
+            LazyParchmentPager(modifier = modifier, state = state, overscrollEffect = null, content = pages)
+        }
+    }
+
+    @Test
+    fun carouselUsesTheResizedWidthForPageDownInRtl() {
+        checkPageDown(LayoutDirection.Rtl) { modifier, state, cards ->
+            LazyParchmentCarousel(
+                modifier = modifier,
+                state = state,
+                preset = ParchmentCarouselPreset.FULL_SCREEN,
+                overscrollEffect = null,
+                content = cards,
+            )
+        }
+    }
+
+    @Test
+    fun skippedPagerDoesNotReplayPageDownAtTheOldWidth() {
+        checkPageDown(LayoutDirection.Ltr, skip = true) { modifier, state, pages ->
+            LazyParchmentPager(modifier = modifier, state = state, overscrollEffect = null, content = pages)
+        }
+    }
+
+    @Test
+    fun skippedCarouselDoesNotReplayPageDownAtTheOldWidthInRtl() {
+        checkPageDown(LayoutDirection.Rtl, skip = true) { modifier, state, cards ->
+            LazyParchmentCarousel(
+                modifier = modifier,
+                state = state,
+                preset = ParchmentCarouselPreset.FULL_SCREEN,
+                overscrollEffect = null,
+                content = cards,
+            )
+        }
+    }
+
+    private fun checkPageDown(
+        direction: LayoutDirection,
+        skip: Boolean = false,
+        surface: @Composable (Modifier, ParchmentState, ParchmentPatternScope.() -> Unit) -> Unit,
+    ) {
+        val expectedIndex = if (direction == LayoutDirection.Ltr) 3 else 1
+        val state = ParchmentState(2)
+        val focus = FocusRequester()
+        var width by mutableIntStateOf(160)
+        lateinit var view: View
+        compose.setContent {
+            Viewport {
+                view = LocalView.current
+                val resize =
+                    Modifier.layout { measurable, constraints ->
+                        if (width == 0) return@layout layout(0, 0) {}
+                        val child = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
+                        layout(child.width, child.height) { child.place(0, 0) }
+                    }
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    surface(resize, state) {
+                        items(keys, key = { it }) { key ->
+                            val target = if (key == 102L) Modifier.focusRequester(focus) else Modifier
+                            Tile(key, target.focusable())
+                        }
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { assertTrue(focus.requestFocus()) }
+        assertTile(102)
+        compose.runOnIdle {
+            // The new width first reaches the controller during the key's synchronous measurement.
+            width = if (skip) 0 else 80
+            assertTrue(view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PAGE_DOWN)))
+            assertEquals(if (skip) 320L else expectedIndex * 80L, state.scrollOffsetPixels)
+        }
+        if (skip) {
+            compose.runOnIdle {
+                // A key passed to Foundation can execute asynchronously at the earlier width.
+                assertEquals(320L, state.scrollOffsetPixels)
+                width = 80
+            }
+            assertTile(102)
+            compose.runOnIdle { assertEquals(160L, state.scrollOffsetPixels) }
+        } else {
+            assertTile(keys[expectedIndex])
+        }
+    }
+
+    @Test
     fun appendAndPrependJumpsUseTheEditedIndicesWhileTheOldRowIsStillVisible() {
         val state = ParchmentState(4, 7)
         var rows by mutableStateOf(keys)
@@ -153,6 +252,71 @@ class NativeNavigationRestoreTest {
             assertEquals(13, state.firstVisibleItemIndex)
             assertEquals(51, state.firstVisibleItemScrollOffset)
         }
+    }
+
+    @Test
+    fun pagerKeepsPixelsAcceptedWhileItsLayoutWasSkipped() {
+        deferScroll { modifier, state, pages ->
+            LazyParchmentPager(modifier = modifier, state = state, overscrollEffect = null, content = pages)
+        }
+    }
+
+    @Test
+    fun rejectedRevealPreservesPixelsWhileThePagerSkipsLayout() {
+        deferScroll(rejectReveal = true) { modifier, state, pages ->
+            LazyParchmentPager(modifier = modifier, state = state, overscrollEffect = null, content = pages)
+        }
+    }
+
+    @Test
+    fun carouselKeepsPixelsAcceptedWhileItsLayoutWasSkipped() {
+        deferScroll { modifier, state, cards ->
+            LazyParchmentCarousel(
+                modifier = modifier,
+                state = state,
+                preset = ParchmentCarouselPreset.FULL_SCREEN,
+                options = ParchmentCarouselOptions(itemMaskParallaxFactor = 0f),
+                overscrollEffect = null,
+                content = cards,
+            )
+        }
+    }
+
+    private fun deferScroll(
+        rejectReveal: Boolean = false,
+        surface: @Composable (Modifier, ParchmentState, ParchmentPatternScope.() -> Unit) -> Unit,
+    ) {
+        val state = ParchmentState(2)
+        var width by mutableIntStateOf(160)
+        compose.setContent {
+            Viewport {
+                val resize =
+                    Modifier.layout { measurable, constraints ->
+                        if (width == 0) return@layout layout(0, 0) {}
+                        val child = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
+                        layout(child.width, child.height) { child.place(0, 0) }
+                    }
+                surface(resize, state) { items(keys, key = { it }) { Tile(it) } }
+            }
+        }
+        assertTile(102)
+        compose.runOnIdle {
+            width = 0
+            assertEquals(24f, state.dispatchRawDelta(24f), 0f)
+            assertEquals(344L, state.scrollOffsetPixels)
+        }
+        compose.runOnIdle {
+            assertEquals(160, state.layoutInfo.viewportSize.width)
+            if (rejectReveal) {
+                val outcome = runBlocking { state.revealItem(-1L, animate = false) }
+                assertEquals(ParchmentScrollOutcome.TARGET_REMOVED, outcome)
+                assertEquals(344L, state.scrollOffsetPixels)
+            }
+            width = 80
+        }
+        assertTile(102, x = -24)
+        assertTile(103, x = 56)
+        compose.runOnIdle { assertEquals(184L, state.scrollOffsetPixels) }
     }
 
     @Test

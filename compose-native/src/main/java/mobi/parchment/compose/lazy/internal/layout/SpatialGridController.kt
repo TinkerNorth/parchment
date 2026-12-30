@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
@@ -17,7 +18,6 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
@@ -42,7 +42,6 @@ internal class SpatialGridController(
     private var surfaceCache: SpatialSurfaceCache? = null
     private var pendingSilentShift: Long = 0L
     private var resetPrefetch: Boolean = false
-    private var prefetchViewport: IntSize = IntSize.Zero
     private var lastPaddingTotalPx: Int = 0
     private var lastMeasureCommandGeneration: Int = 0
     private var extraFocusStart: Int = -1
@@ -66,8 +65,8 @@ internal class SpatialGridController(
     override val reverseLayout: Boolean
         get() = flags.reverseLayout
 
-    override val lineCount: Int
-        get() = engine?.knownRowCount() ?: 0
+    override var lineCount: Int by mutableIntStateOf(0)
+        private set
 
     override fun collectionItemInfo(index: Int): CollectionItemInfo {
         val spatial = engine
@@ -78,8 +77,8 @@ internal class SpatialGridController(
         }
     }
 
-    override val breadthUnits: Int
-        get() = engine?.columnCount() ?: 1
+    override var breadthUnits: Int by mutableIntStateOf(1)
+        private set
 
     fun sync(
         nextConfig: SpatialGridConfig,
@@ -94,7 +93,6 @@ internal class SpatialGridController(
                 (!prevConfig.matchesLayout(nextConfig) || !prevFlags.matchesLayout(nextFlags))
         if (changed) {
             layoutConfigVersion++
-            prefetchViewport = IntSize.Zero
         }
     }
 
@@ -109,6 +107,8 @@ internal class SpatialGridController(
             count <= 0 -> 0L
             else -> {
                 val bounded = index.coerceIn(0, count - 1)
+                val owner = state.targetResolver
+                val generation = state.scrollCommandGeneration
                 val top = current.topOf(bounded, count)
                 val target = (top + edgeFromPadding.toLong()).coerceAtLeast(0L)
                 current.ensureThrough(target + measuredViewportExtent.toLong(), count)
@@ -120,6 +120,8 @@ internal class SpatialGridController(
                     } else {
                         rawMax
                     }
+                // ItemAspectRatios can synchronously replace the command or the attached layout.
+                if (state.targetResolver !== owner || generation != state.scrollCommandGeneration) return null
                 state.scrollEngine.updateBounds(bound)
                 target.coerceIn(0L, state.scrollEngine.maximum)
             }
@@ -180,8 +182,10 @@ internal class SpatialGridController(
                 layoutDirection,
                 flags.reverseLayout,
             )
-        if (!prepareMeasure(provider, viewportSize, padding, flags.animationsDisabled)) {
+        if (!prepareMeasure(provider, viewportSize, padding, flags.animationsDisabled, boundedChildMain = false)) {
             if (provider.itemCount == 0) {
+                lineCount = 0
+                breadthUnits = 1
                 engine = null
                 surfaceCache = null
             }
@@ -223,6 +227,7 @@ internal class SpatialGridController(
         val provider = frame.provider
         val reusable = canReuseSpatialSurface(cached, currentConfig, provider, breadth)
         val resolveResult: ExtentResolveResult
+        var geometryOnly = false
         val built =
             if (reusable) {
                 resetPrefetch = false
@@ -244,10 +249,23 @@ internal class SpatialGridController(
                     )
                 cached.engine
             } else {
-                val previous = cached?.boundary ?: PrependAnchorCore.EMPTY_BOUNDARY
-                resolveResult = previous.afterRebuild(provider, state.anchor)
+                // A width change invalidates tile coordinates, but the snapshot still owns its
+                // keys and the ratios already read from the same lookup.
+                val unchanged = cached?.takeIf { it.matchesData(provider) }
+                geometryOnly = unchanged != null
+                resolveResult =
+                    if (geometryOnly) {
+                        ExtentResolveResult(ExtentReuseMode.REBUILT)
+                    } else {
+                        (cached?.boundary ?: PrependAnchorCore.EMPTY_BOUNDARY).afterRebuild(provider, state.anchor)
+                    }
                 resetPrefetch = cached != null
-                val ratios = SpatialRatioCache(currentConfig.aspectRatios)
+                val ratios =
+                    if (unchanged != null && unchanged.config.aspectRatios === currentConfig.aspectRatios) {
+                        unchanged.ratios
+                    } else {
+                        SpatialRatioCache(currentConfig.aspectRatios)
+                    }
                 val created = buildSpatialEngine(currentConfig, breadth, ratios)
                 engine = created
                 surfaceCache =
@@ -256,12 +274,12 @@ internal class SpatialGridController(
                         config = currentConfig,
                         itemCount = provider.itemCount,
                         snapshot = provider.snapshot,
-                        boundary = PrependAnchorCore.capture(provider),
+                        boundary = unchanged?.boundary ?: PrependAnchorCore.capture(provider),
                         ratios = ratios,
                     )
                 created
             }
-        pendingSilentShift = restoreSpatialOffset(state, frame, built, resolveResult)
+        pendingSilentShift = restoreSpatialOffset(state, frame, built, resolveResult, geometryOnly)
         return built
     }
 
@@ -311,24 +329,35 @@ internal class SpatialGridController(
         animator.frame.prepare(animator, shift)
         recordSpatialState(state, frame, firstPos, firstTop, frame.infos)
 
-        val restartPrefetch = resetPrefetch || prefetchViewport != frame.viewportSize
-        prefetchViewport = frame.viewportSize
-        if (restartPrefetch) prefetcher.cancelAll()
+        if (resetPrefetch) prefetcher.invalidateConstraints()
         if (!flags.isInspection && firstPos >= 0) {
             val window =
                 PrefetchWindow(
-                    scrollDelta = state.scrollEngine.lastConsumedPixels,
+                    scrollDelta = prefetcher.motion.delta(state),
                     firstVisible = firstPos,
                     lastVisible = lastPos,
                     itemCount = frame.provider.itemCount,
-                    initialBind = isInitialBind || restartPrefetch,
+                    initialBind = isInitialBind,
                 )
             prefetcher.update(window, state.prefetchConfig) { pos ->
                 indexEngine.tileConstraints(pos, frame.provider.itemCount)
             }
+        } else {
+            prefetcher.cancelAll()
         }
+        updateCollectionDimensions(indexEngine, frame.provider.itemCount)
         return layout(frame.viewportSize.width, frame.viewportSize.height) {
             LayoutPlacementCore.placeAnimatedItems(this, frame.placed, animator)
         }
+    }
+
+    private fun updateCollectionDimensions(
+        indexEngine: SpatialIndexEngine,
+        itemCount: Int,
+    ) {
+        // Packing mutates the same engine. Compose uses -1 for a dimension that is still unknown.
+        val complete = indexEngine.packedCount() == itemCount
+        lineCount = if (complete) indexEngine.knownRowCount() else -1
+        breadthUnits = if (complete || config?.isMasonry == true) indexEngine.columnCount() else -1
     }
 }

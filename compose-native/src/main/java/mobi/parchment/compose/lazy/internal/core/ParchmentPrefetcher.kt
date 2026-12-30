@@ -4,11 +4,15 @@
 package mobi.parchment.compose.lazy.internal.core
 
 import androidx.collection.IntList
+import androidx.collection.IntObjectMap
 import androidx.collection.MutableIntList
 import androidx.collection.MutableIntObjectMap
 import androidx.compose.foundation.lazy.layout.LazyLayoutPrefetchState
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
+import mobi.parchment.compose.lazy.ParchmentAnchor
 import mobi.parchment.compose.lazy.ParchmentPrefetchConfig
+import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.ParchmentWorkingRange
 import mobi.parchment.compose.lazy.ParchmentWorkingRangeObserver
 
@@ -18,17 +22,72 @@ internal class PrefetchWindow(
     @JvmField val lastVisible: Int,
     @JvmField val itemCount: Int,
     @JvmField val initialBind: Boolean = false,
-)
+) {
+    fun direction(
+        previous: Int,
+        refresh: Boolean,
+    ): Int =
+        when {
+            scrollDelta < 0L -> -1
+            scrollDelta > 0L -> 1
+            refresh && previous < 0 -> -1
+            refresh || (initialBind && previous == 0) -> 1
+            else -> 0
+        }
+}
+
+// A pending jump is resolved silently during layout. The engine's last consumed delta
+// can still describe a previous gesture, including on later stationary measurements.
+internal class PrefetchMotion {
+    private var previousAnchor: ParchmentAnchor? = null
+    private var pendingJump = false
+    private var moved = false
+
+    fun prepare(
+        state: ParchmentState,
+        previousOffset: Long?,
+    ) {
+        pendingJump = state.pendingTarget != null && previousOffset != null
+        moved = previousOffset == null || state.scrollOffsetPixels != previousOffset
+    }
+
+    fun onPageScroll(pixels: Long) {
+        if (pixels != 0L) moved = true
+    }
+
+    fun delta(state: ParchmentState): Long {
+        val previous = previousAnchor
+        val current = state.anchor
+        previousAnchor = current
+        return when {
+            pendingJump && previous != null && current != null -> {
+                // A resize can increase absolute pixels even on a jump to an earlier item.
+                if (current.position == previous.position) {
+                    previous.edgeFromPadding.toLong() - current.edgeFromPadding
+                } else {
+                    current.position.toLong() - previous.position
+                }
+            }
+            moved -> state.scrollEngine.lastConsumedPixels
+            else -> 0L
+        }
+    }
+}
 
 internal class ParchmentPrefetcher(
     val prefetchState: LazyLayoutPrefetchState = LazyLayoutPrefetchState(),
 ) {
+    val motion = PrefetchMotion()
     private val activeHandles = MutableIntObjectMap<LazyLayoutPrefetchState.PrefetchHandle>()
     private val scratchEntered = MutableIntList()
     private val scratchExited = MutableIntList()
     private var activeRange: ParchmentWorkingRange = ParchmentWorkingRange.Empty
     private var lastObserver: ParchmentWorkingRangeObserver? = null
     private var lastDirection = 0
+    private var lastLookahead = -1
+    private var measured = false
+    private var childBounds = IntSize.Zero
+    private var constraintsChanged = false
 
     val activeHandleCount: Int
         get() = activeHandles.size
@@ -36,13 +95,60 @@ internal class ParchmentPrefetcher(
     val currentWorkingRange: ParchmentWorkingRange
         get() = activeRange
 
+    /** A complete measure can change coverage at rest, even with no change to child constraints. */
+    fun onMeasure(
+        breadth: Int,
+        extent: Int,
+        boundedMain: Boolean,
+        layoutChanged: Boolean,
+    ) {
+        // Rows and tiles are sized from their breadth. Pages and carousel cards also depend on length.
+        val bounds = IntSize(breadth, if (boundedMain) extent else 0)
+        measured = true
+        constraintsChanged = layoutChanged || childBounds != bounds
+        childBounds = bounds
+    }
+
+    fun invalidateConstraints() {
+        constraintsChanged = true
+    }
+
     fun update(
         window: PrefetchWindow,
         config: ParchmentPrefetchConfig = ParchmentPrefetchConfig.Default,
         constraintsFor: (Int) -> Constraints?,
     ) {
-        lastObserver = config.workingRangeObserver
-        val lookahead = config.lookaheadCount
+        val observer = config.workingRangeObserver
+        if (lastObserver === observer || activeHandles.isEmpty()) {
+            lastObserver = observer
+            updateWindow(window, config.lookaheadCount, constraintsFor)
+            return
+        }
+
+        // Close the previous subscription, then give its successor only the final membership.
+        // Changing observers does not invalidate already scheduled measurements.
+        val previous = lastObserver
+        val empty = LayoutPlacementCore.EmptyIntArray
+        val exited = if (previous != null) activeHandles.indicesArray() else empty
+        lastObserver = null
+        updateWindow(window, config.lookaheadCount, constraintsFor)
+        previous?.onWorkingRangeChanged(empty, exited, ParchmentWorkingRange.Empty)
+        if (activeHandles.isNotEmpty() && lastObserver == null) {
+            lastObserver = observer
+            observer?.onWorkingRangeChanged(activeHandles.indicesArray(), empty, activeRange)
+        }
+    }
+
+    private fun updateWindow(
+        window: PrefetchWindow,
+        lookahead: Int,
+        constraintsFor: (Int) -> Constraints?,
+    ) {
+        val refresh = measured || (lastLookahead >= 0 && lastLookahead != lookahead)
+        val remeasure = constraintsChanged
+        measured = false
+        constraintsChanged = false
+        lastLookahead = lookahead
         val firstVisible = window.firstVisible
         val lastVisible = window.lastVisible
         val itemCount = window.itemCount
@@ -50,64 +156,55 @@ internal class ParchmentPrefetcher(
             cancelAll()
             return
         }
-        if (window.scrollDelta == 0L) {
-            if (window.initialBind && lastDirection == 0 && activeHandles.isEmpty()) {
-                scheduleInitialForwardLookahead(lastVisible, itemCount, lookahead, constraintsFor)
-            } else {
-                cancelOutsideOrVisible(firstVisible, lastVisible, itemCount)
-            }
+        val direction = window.direction(lastDirection, refresh)
+        if (direction == 0) {
+            cancelOutsideOrVisible(firstVisible, lastVisible, itemCount)
             return
         }
-        val direction = if (window.scrollDelta > 0L) 1 else -1
         if (lastDirection != 0 && direction != lastDirection) {
+            val observer = lastObserver
             cancelAll()
+            lastObserver = observer
         }
         lastDirection = direction
         val start = if (direction > 0) lastVisible + 1 else maxOf(0, firstVisible - lookahead)
-        val end = if (direction > 0) minOf(itemCount - 1, lastVisible + lookahead) else firstVisible - 1
-        scheduleRange(start, end, direction, constraintsFor)
+        val remaining = itemCount - 1 - lastVisible
+        val end = if (direction > 0) lastVisible + minOf(lookahead, remaining) else firstVisible - 1
+        scheduleRange(start, end, direction, remeasure, constraintsFor)
     }
 
     fun cancelAll() {
-        if (activeHandles.isEmpty() && activeRange == ParchmentWorkingRange.Empty) {
-            lastDirection = 0
-            return
-        }
-        scratchEntered.clear()
-        scratchExited.clear()
-        activeHandles.forEach { index, handle ->
-            handle.cancel()
-            scratchExited += index
-        }
-        activeHandles.clear()
+        val observer = lastObserver
+        lastObserver = null
         lastDirection = 0
-        notifyRangeDiff(scratchEntered, scratchExited, 0, -1, 0)
-    }
-
-    private fun scheduleInitialForwardLookahead(
-        lastVisible: Int,
-        itemCount: Int,
-        lookahead: Int,
-        constraintsFor: (Int) -> Constraints?,
-    ) {
-        val start = lastVisible + 1
-        val end = minOf(itemCount - 1, lastVisible + lookahead)
-        if (start > end) return
-        lastDirection = 1
-        scheduleRange(start, end, direction = 1, constraintsFor = constraintsFor)
+        measured = false
+        constraintsChanged = false
+        if (activeHandles.isEmpty()) return
+        val empty = LayoutPlacementCore.EmptyIntArray
+        val exited = if (observer != null) activeHandles.indicesArray() else empty
+        activeHandles.forEachValue { it.cancel() }
+        activeHandles.clear()
+        activeRange = ParchmentWorkingRange.Empty
+        observer?.onWorkingRangeChanged(empty, exited, activeRange)
     }
 
     private fun scheduleRange(
         start: Int,
         end: Int,
         direction: Int,
+        remeasure: Boolean,
         constraintsFor: (Int) -> Constraints?,
     ) {
+        val unchanged =
+            activeRange.firstIndex == start && activeRange.lastIndex == end && activeRange.direction == direction
+        if (unchanged && !remeasure && activeHandles.size == end - start + 1) return
         scratchEntered.clear()
         scratchExited.clear()
         retainRange(start, end, scratchExited)
         for (index in start..end) {
-            if (!activeHandles.containsKey(index)) {
+            val previous = activeHandles[index]
+            if (previous == null || remeasure) {
+                previous?.cancel()
                 val constraints = constraintsFor(index)
                 val handle =
                     if (constraints != null) {
@@ -116,7 +213,7 @@ internal class ParchmentPrefetcher(
                         prefetchState.schedulePrecomposition(index)
                     }
                 activeHandles[index] = handle
-                scratchEntered += index
+                if (previous == null) scratchEntered += index
             }
         }
         notifyRangeDiff(scratchEntered, scratchExited, start, end, direction)
@@ -175,26 +272,6 @@ internal class ParchmentPrefetcher(
         notifyRangeDiff(scratchEntered, scratchExited, minIndex, maxIndex, lastDirection)
     }
 
-    private fun resolveWorkingRange(
-        firstIndex: Int,
-        lastIndex: Int,
-        direction: Int,
-    ): ParchmentWorkingRange {
-        val isEmpty = firstIndex > lastIndex
-        val normFirst = if (isEmpty) 0 else firstIndex
-        val normLast = if (isEmpty) -1 else lastIndex
-        val normDir = if (isEmpty) 0 else direction
-        val unchanged =
-            activeRange.firstIndex == normFirst &&
-                activeRange.lastIndex == normLast &&
-                activeRange.direction == normDir
-        return when {
-            unchanged -> activeRange
-            isEmpty -> ParchmentWorkingRange.Empty
-            else -> ParchmentWorkingRange(normFirst, normLast, normDir)
-        }
-    }
-
     private fun notifyRangeDiff(
         entered: IntList,
         exited: IntList,
@@ -202,7 +279,7 @@ internal class ParchmentPrefetcher(
         lastIndex: Int,
         direction: Int,
     ) {
-        val nextRange = resolveWorkingRange(firstIndex, lastIndex, direction)
+        val nextRange = activeRange.resolveWorkingRange(firstIndex, lastIndex, direction)
         if (entered.isEmpty() && exited.isEmpty() && nextRange === activeRange) return
         activeRange = nextRange
         val observer = lastObserver ?: return
@@ -210,5 +287,32 @@ internal class ParchmentPrefetcher(
         val enteredArray = if (entered.isEmpty()) empty else IntArray(entered.size) { entered[it] }
         val exitedArray = if (exited.isEmpty()) empty else IntArray(exited.size) { exited[it] }
         observer.onWorkingRangeChanged(enteredArray, exitedArray, nextRange)
+    }
+}
+
+private fun IntObjectMap<*>.indicesArray(): IntArray {
+    val indices = IntArray(size)
+    var position = 0
+    forEachKey { indices[position++] = it }
+    return indices
+}
+
+private fun ParchmentWorkingRange.resolveWorkingRange(
+    firstIndex: Int,
+    lastIndex: Int,
+    direction: Int,
+): ParchmentWorkingRange {
+    val isEmpty = firstIndex > lastIndex
+    val normFirst = if (isEmpty) 0 else firstIndex
+    val normLast = if (isEmpty) -1 else lastIndex
+    val normDir = if (isEmpty) 0 else direction
+    val unchanged =
+        this.firstIndex == normFirst &&
+            this.lastIndex == normLast &&
+            this.direction == normDir
+    return when {
+        unchanged -> this
+        isEmpty -> ParchmentWorkingRange.Empty
+        else -> ParchmentWorkingRange(normFirst, normLast, normDir)
     }
 }

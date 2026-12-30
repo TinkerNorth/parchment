@@ -548,7 +548,7 @@ public final class ParallaxProjectionEngine {
      * @return target background scene ordinal, or {@code -1}
      */
     public int handoffScene(final int adapterDirection) {
-        return adapterDirection > 0 ? mKernel.mForwardHandoffScene : mKernel.mBackwardHandoffScene;
+        return mKernel.handoffScene(adapterDirection);
     }
 
     /**
@@ -558,9 +558,7 @@ public final class ParallaxProjectionEngine {
      * @return remaining handoff distance in pixels, or {@link Double#POSITIVE_INFINITY}
      */
     public double handoffDistancePx(final int adapterDirection) {
-        return adapterDirection > 0
-                ? mKernel.mForwardHandoffDistancePx
-                : mKernel.mBackwardHandoffDistancePx;
+        return mKernel.handoffDistancePx(adapterDirection);
     }
 
     /**

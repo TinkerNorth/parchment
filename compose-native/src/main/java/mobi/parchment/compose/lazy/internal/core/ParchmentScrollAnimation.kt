@@ -12,12 +12,14 @@ private const val DEFAULT_GLIDE_VIEWPORT_PX = 800
 private const val GLIDE_VIEWPORT_MULTIPLIER = 2L
 private const val MAX_CONVERGENCE_PASSES = 2
 
+// Return the last correction to the caller. A pixel-only jump cannot distinguish
+// a newly measured target from a row above it when preserving the leading edge.
 internal suspend fun ScrollScope.animateToTarget(
     state: ParchmentState,
     target: Long,
     viewportExtent: Int,
     resolveTarget: (() -> Long?)? = null,
-) {
+): Long? {
     val scrollEngine = state.scrollEngine
     val glideSpan = viewportExtent.coerceAtLeast(DEFAULT_GLIDE_VIEWPORT_PX).toLong() * GLIDE_VIEWPORT_MULTIPLIER
     var desiredTarget = target
@@ -47,13 +49,13 @@ internal suspend fun ScrollScope.animateToTarget(
             converged = true
         } else if (refreshed == null || pass >= MAX_CONVERGENCE_PASSES || withinPixel) {
             state.programmaticJumpGeneration++
-            scrollEngine.jumpTo(liveTarget)
-            converged = true
+            return liveTarget
         } else {
             desiredTarget = refreshed
             pass++
         }
     }
+    return null
 }
 
 private suspend fun ScrollScope.runGlideAnimation(

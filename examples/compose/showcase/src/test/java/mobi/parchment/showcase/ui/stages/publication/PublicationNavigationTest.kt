@@ -15,6 +15,7 @@ import androidx.test.core.app.ApplicationProvider
 import mobi.parchment.showcase.ShowcaseActivity
 import mobi.parchment.showcase.domain.ShowcaseEngine
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,6 +41,14 @@ internal class PublicationNavigationTest {
         click("engine:native")
         click("load:ready")
         assertFeatureAt(11)
+        // The scrubber and list share a padded leading edge. A pinned header must not shift the article.
+        val leadingEdge =
+            compose
+                .onNodeWithTag("g3:scrubber")
+                .fetchSemanticsNode()
+                .positionInRoot.y
+        val feature = compose.onNodeWithTag("g3:article_3006").fetchSemanticsNode()
+        assertEquals(leadingEdge, feature.positionInRoot.y, 0f)
     }
 
     @Test
