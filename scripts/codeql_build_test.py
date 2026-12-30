@@ -129,6 +129,7 @@ class CodeQLBuildTest(unittest.TestCase):
             else:
                 plugin_call = [
                     "--console=plain",
+                    "--no-daemon",
                     "--no-configuration-cache",
                     "--no-build-cache",
                     "-p",
@@ -138,6 +139,7 @@ class CodeQLBuildTest(unittest.TestCase):
                 ]
                 lint_call = [
                     "--console=plain",
+                    "--no-daemon",
                     "--no-configuration-cache",
                     "--no-build-cache",
                     "-p",
@@ -147,6 +149,7 @@ class CodeQLBuildTest(unittest.TestCase):
                 ]
                 android_call = [
                     "--console=plain",
+                    "--no-daemon",
                     "--no-configuration-cache",
                     "--no-build-cache",
                     "clean",
@@ -158,6 +161,7 @@ class CodeQLBuildTest(unittest.TestCase):
                 ]
                 kotlin_call = [
                     "--console=plain",
+                    "--no-daemon",
                     "--no-configuration-cache",
                     "--no-build-cache",
                     "-p",

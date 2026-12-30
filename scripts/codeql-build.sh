@@ -2,13 +2,14 @@
 set -euo pipefail
 
 # Clean on every attempt so CodeQL traces both compilers after a partial build.
-"$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-configuration-cache \
+# Release Gradle daemon memory before CodeQL evaluates its queries.
+"$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-daemon --no-configuration-cache \
     --no-build-cache -p layout-compiler clean compileJava
-"$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-configuration-cache \
+"$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-daemon --no-configuration-cache \
     --no-build-cache -p lint clean compileJava
-"$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-configuration-cache \
+"$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-daemon --no-configuration-cache \
     --no-build-cache clean :recyclerview:resolveRuntimeDependencies \
     :library:assembleDebug :recyclerview:assembleDebug :adpf:assembleDebug :sample:assembleDebug
-exec "$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-configuration-cache \
+exec "$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-daemon --no-configuration-cache \
     --no-build-cache -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
     clean :checkAnalysisSources
