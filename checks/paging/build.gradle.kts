@@ -21,6 +21,7 @@ dependencies {
     }
     testImplementation(project(":parchment-compose"))
     testImplementation(project(":parchment-compose-native"))
+    testImplementation(project(":parchment-coroutines"))
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.foundation)
     testImplementation(libs.activity)

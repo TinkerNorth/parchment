@@ -5,6 +5,7 @@ package mobi.parchment.compose
 
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Adapter
 import android.widget.FrameLayout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -12,6 +13,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.ReusableContent
+import androidx.compose.runtime.ReusableContentHost
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -152,6 +154,68 @@ class ComposeLifecycleHardeningTest {
             assertTrue(controller.checkedItemIds.isEmpty())
             screen.setContentView(View(screen))
         }
+
+    @Test
+    fun equalReplacementOnNestedListTransfersSelectionEventsAndSurvivesPooling() =
+        onMainScreen { screen ->
+            val controller = ParchmentListController(ShelfStateStore())
+            val first = CollectionRows(100L)
+            val second = CollectionRows(200L)
+            val old = EqualRows(first)
+            val next = EqualRows(second)
+            val previousEvents = mutableListOf<List<Long>>()
+            val nextEvents = mutableListOf<List<Long>>()
+            val previousCallbacks = selectionCallbacks(previousEvents)
+            val nextCallbacks = selectionCallbacks(nextEvents)
+            val replace = mutableStateOf(false)
+            val active = mutableStateOf(true)
+            val host = ComposeView(screen)
+            host.setContent {
+                ReusableContentHost(active.value) {
+                    ParchmentList(
+                        1L,
+                        if (replace.value) next else old,
+                        controller,
+                        Modifier.fillMaxSize(),
+                        if (replace.value) nextCallbacks else previousCallbacks,
+                        ParchmentNestedScroll.DRAG_AND_FLING,
+                    )
+                }
+            }
+            screen.setContentView(host, ViewGroup.LayoutParams(240, 320))
+            val list = awaitReadyList(screen, controller)
+            controller.setItemChecked(1, true)
+            replace.value = true
+            awaitCondition { list.adapter === next && !list.isLayoutRequested }
+            assertEquals(0, first.observers)
+            assertEquals(1, second.observers)
+            assertEquals(listOf(emptyList<Long>()), nextEvents)
+
+            active.value = false
+            awaitCondition { !controller.isAttached && list.adapter == null }
+            assertEquals(0, second.observers)
+            active.value = true
+            assertSame(list, awaitReadyList(screen, controller))
+            controller.setItemChecked(2, true)
+            host.disposeComposition()
+            assertEquals(0, second.observers)
+            assertEquals(listOf(listOf(101L)), previousEvents)
+            assertEquals(listOf(emptyList(), listOf(202L)), nextEvents)
+        }
+
+    private fun selectionCallbacks(events: MutableList<List<Long>>) =
+        ParchmentItemCallbacks(
+            multiSelectEnabled = true,
+            onCheckedItemsChanged = { events.add(it.toList()) },
+        )
+
+    private class EqualRows(
+        rows: CollectionRows,
+    ) : Adapter by rows {
+        override fun equals(other: Any?): Boolean = other is EqualRows
+
+        override fun hashCode(): Int = EqualRows::class.java.hashCode()
+    }
 
     @Test
     fun detachedHostSmoothScrollReturnsNullImmediatelyWithoutHanging() =

@@ -68,7 +68,9 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private boolean mInitialAnchor = true;
 
     private WeakReference<RecyclerView> mHost = new WeakReference<RecyclerView>(null);
-    private RecyclerView.Adapter<?> mAdapter;
+    // RecyclerView can remove its manager without an adapter callback, even off-window.
+    // A cleared reference still identifies a previous binding for focus and anchor invalidation.
+    private WeakReference<RecyclerView.Adapter<?>> mAdapter;
     private PatternPinnedHeader mPinnedHeader;
     private RecyclerPolicyAnchor mPolicyAnchor;
     private boolean mPolicyAnchorAwaitingData;
@@ -189,11 +191,12 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     public CommittedScenes committedScenes(final RecyclerView host) {
         final PatternViewportEngine engine = currentEngine();
-        if (host.getLayoutManager() != this
+        if (!isAttachedToWindow()
+                || host.getLayoutManager() != this
                 || host.isComputingLayout()
                 || host.hasPendingAdapterUpdates()
                 || mHost.get() != host
-                || host.getAdapter() != mAdapter
+                || host.getAdapter() != currentAdapter()
                 || engine == null
                 || !mSectionCache.isCommittedVersionCurrent()) {
             return null;
@@ -201,7 +204,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         if (mCommittedScenes == null
                 || mCommittedScenes.mEngine != engine
                 || mCommittedScenes.mViewport != viewport()
-                || mCommittedScenes.mAdapter != mAdapter) {
+                || mCommittedScenes.mAdapter != currentAdapter()) {
             mCommittedScenes = new CommittedScenes(this, engine, host);
         }
         return mCommittedScenes;
@@ -396,7 +399,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final int focusableMode) {
         if (!recyclerView.hasFocus() && !recyclerView.isInTouchMode() && mFocusMemory.hasMemory()) {
             final View target =
-                    mFocusMemory.findTarget(recyclerView, mAdapter, this, mCount, mCallbacks, null);
+                    mFocusMemory.findTarget(
+                            recyclerView, currentAdapter(), this, mCount, mCallbacks, null);
             if (target != null) {
                 final int before = views.size();
                 target.addFocusables(views, direction, focusableMode);
@@ -479,8 +483,12 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         updateAdapter(next);
     }
 
+    private RecyclerView.Adapter<?> currentAdapter() {
+        return mAdapter == null ? null : mAdapter.get();
+    }
+
     private void updateAdapter(final RecyclerView.Adapter<?> adapter) {
-        if (mAdapter == adapter) return;
+        if (adapter == null ? mAdapter == null : adapter == currentAdapter()) return;
         finishRequest(ScrollCompletion.Outcome.INTERRUPTED);
         mItemVersion++;
         mCommittedScenes = null;
@@ -489,7 +497,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             mFocusMemory.clear();
         }
         mSectionBridge.clearHeadingZ();
-        mAdapter = adapter;
+        mAdapter = adapter == null ? null : new WeakReference<>(adapter);
         mSectionCache.onAdapterReplaced();
     }
 
@@ -552,7 +560,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         if (!preLayout
                 && (mSectionCache.hasLookup() || mPolicyAnchor != null)
                 && mCount > 0
-                && (mHost.get() == null || mAdapter == null)) {
+                && (mHost.get() == null || currentAdapter() == null)) {
             // A detached host may install its adapter before this manager. AndroidX supplies
             // neither an attach nor an adapter-change callback in that order.
             final View first = recycler.getViewForPosition(Math.min(mCount - 1, mAnchor));
@@ -600,7 +608,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final PatternSectionIndexCache.Snapshot priorSnapshot = mSectionCache.layoutSnapshot();
         mAnchor =
                 mSectionCache.measureAndCommit(
-                        mCount, breadth, isAttachedToWindow(), host, mAdapter, mAnchor);
+                        mCount, breadth, isAttachedToWindow(), host, currentAdapter(), mAnchor);
         final PatternSectionIndexCache.Snapshot snapshot = mSectionCache.layoutSnapshot();
         if (snapshot != priorSnapshot) {
             mCommittedScenes = null;
@@ -612,7 +620,9 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final RecyclerPolicyAnchor policy =
                 !preLayout && mSectionCache.isCommittedVersionCurrent() ? mPolicyAnchor : null;
         final int policyPosition =
-                policy == null ? RecyclerView.NO_POSITION : policy.resolve(mAdapter, mCount);
+                policy == null
+                        ? RecyclerView.NO_POSITION
+                        : policy.resolve(currentAdapter(), mCount);
         final boolean placingTile = !preLayout && mPendingPosition != RecyclerView.NO_POSITION;
         if (preLayout) {
             mOffset =
@@ -689,7 +699,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             if (ownedKeyboard || host.hasFocus() || host.getRootView().findFocus() == null) {
                 final View target =
                         mFocusMemory.findTarget(
-                                host, mAdapter, this, mCount, mCallbacks, mLaidOutViewport);
+                                host, currentAdapter(), this, mCount, mCallbacks, mLaidOutViewport);
                 if (target != null && !target.isFocused()) target.requestFocus();
             }
         }
@@ -711,8 +721,9 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     private long removedExtent(final PatternViewportEngine engine, final int viewportSize) {
         if (viewportSize <= 0) return 0L;
+        final RecyclerView.Adapter<?> adapter = currentAdapter();
         final int insertedDelta =
-                mAdapter != null ? Math.max(0, mAdapter.getItemCount() - mCount) : 0;
+                adapter != null ? Math.max(0, adapter.getItemCount() - mCount) : 0;
         final Rect decor = new Rect();
         long extra = 0L;
         for (int index = 0; index < getChildCount(); index++) {
@@ -987,7 +998,11 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final PatternSectionIndexCache.Snapshot snapshot =
                 target == RecyclerView.NO_POSITION
                         ? mSectionCache.resolveRequested(
-                                itemCount, isAttachedToWindow(), mHost.get(), mAdapter, false)
+                                itemCount,
+                                isAttachedToWindow(),
+                                mHost.get(),
+                                currentAdapter(),
+                                false)
                         : null;
         PatternPrefetchPlanner.collectInitial(
                 itemCount,
@@ -1017,7 +1032,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 || !mSectionCache.isCommittedVersionCurrent()
                 || (mSectionCache.hasLookup()
                         && mSectionCache.isSectionDataPending(
-                                isAttachedToWindow(), mHost.get(), mAdapter))
+                                isAttachedToWindow(), mHost.get(), currentAdapter()))
                 || mPendingPosition != RecyclerView.NO_POSITION) {
             return;
         }
@@ -1046,7 +1061,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 || mPendingPosition != RecyclerView.NO_POSITION
                 || (mSectionCache.hasLookup()
                         && mSectionCache.isSectionDataPending(
-                                isAttachedToWindow(), host, mAdapter))) {
+                                isAttachedToWindow(), host, currentAdapter()))) {
             return false;
         }
         PatternPrefetchPlanner.collectAdjacent(
@@ -1497,7 +1512,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         if (position < 0 || position >= itemCount) return;
         final PatternSectionIndexCache.Snapshot snapshot =
                 mSectionCache.accessibilitySnapshot(
-                        itemCount, isAttachedToWindow(), mHost.get(), mAdapter);
+                        itemCount, isAttachedToWindow(), mHost.get(), currentAdapter());
         PatternAccessibilityBridge.populateItemInfo(
                 snapshot.engine(), snapshot, position, mVertical, host, info);
     }
@@ -1583,7 +1598,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         if (count == 0) return 0;
         final PatternSectionIndexCache.Snapshot snapshot =
                 mSectionCache.accessibilitySnapshot(
-                        count, isAttachedToWindow(), mHost.get(), mAdapter);
+                        count, isAttachedToWindow(), mHost.get(), currentAdapter());
         return PatternAccessibilityBridge.collectionSize(snapshot.engine(), along);
     }
 
@@ -1761,7 +1776,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
         @Override
         public RecyclerView.Adapter<?> currentAdapter() {
-            return mOwner.mAdapter;
+            return mOwner.currentAdapter();
         }
 
         @Override

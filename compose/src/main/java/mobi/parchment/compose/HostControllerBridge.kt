@@ -6,6 +6,7 @@ package mobi.parchment.compose
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.widget.Adapter
 import android.widget.AdapterView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,7 +74,6 @@ internal class HostControllerBridge(
 
     internal var callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None
     internal var pendingPreDrawSync: OneShotPreDrawListener? = null
-    private var callbacksAppliedView: AbstractAdapterView<*, *>? = null
     private var appliedCallbackMultiSelect: Boolean = false
     private var activeScrollReceipt: ControllerScrollReceipt? = null
     private val playbackFocusHandles = mutableListOf<ParchmentPlaybackFocusHandle>()
@@ -81,7 +81,7 @@ internal class HostControllerBridge(
 
     fun attach(
         view: AbstractAdapterView<*, *>,
-        initialCallbacks: ParchmentItemCallbacks = callbacks,
+        initialCallbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None,
     ) {
         val current = attachedView
         check(current == null || current === view) {
@@ -92,7 +92,6 @@ internal class HostControllerBridge(
         try {
             attachedView = view
             attachmentGeneration++
-            callbacksAppliedView = null
             appliedCallbackMultiSelect = view.isMultiSelectEnabled
             isAttached = true
             syncViewport(view.viewportState)
@@ -123,6 +122,7 @@ internal class HostControllerBridge(
     fun detach(view: AbstractAdapterView<*, *>) {
         if (attachedView !== view) return
         clearPendingPreDrawSync()
+        callbacks = ParchmentItemCallbacks.None
         focus.detach(view)
         view.removeOnViewportChangedListener(observer)
         view.removeOnLayoutChangeListener(observer)
@@ -145,7 +145,6 @@ internal class HostControllerBridge(
         }
         attachedView = null
         attachmentGeneration++
-        callbacksAppliedView = null
         appliedCallbackMultiSelect = false
         isAttached = false
         syncViewport(ViewportState.EMPTY)
@@ -186,27 +185,37 @@ internal class HostControllerBridge(
             }
         }
 
-    fun updateCallbacks(next: ParchmentItemCallbacks) {
-        val view = attachedView
-        if (view == null) {
-            callbacks = next
-            focus.updateCallback(next.onItemFocused)
-            return
-        }
-        if (callbacksAppliedView === view && callbacks == next) return
-        val multiSelectChanged =
-            callbacksAppliedView !== view || next.multiSelectEnabled != appliedCallbackMultiSelect
-        if (multiSelectChanged && view.isMultiSelectEnabled != next.multiSelectEnabled) {
-            view.isMultiSelectEnabled = next.multiSelectEnabled
-        }
-        appliedCallbackMultiSelect = next.multiSelectEnabled
-        callbacks = next
-        callbacksAppliedView = view
-        focus.updateCallback(next.onItemFocused)
-        syncClickListeners(view, observer, next)
-        if (multiSelectChanged) {
+    fun prepareForBind(
+        view: AbstractAdapterView<*, *>,
+        adapter: Adapter,
+        next: ParchmentItemCallbacks,
+    ) {
+        // Disabling selection and binding a different adapter can both report changes inline.
+        // Enabling selection must wait for the incoming stable-ID adapter.
+        if (attachedView === view) installListeners(view, next)
+        if (!next.multiSelectEnabled && view.isMultiSelectEnabled && !adapter.hasStableIds()) {
+            view.isMultiSelectEnabled = false
             syncCheckedState(view)
         }
+    }
+
+    fun updateCallbacks(next: ParchmentItemCallbacks) {
+        val view = attachedView ?: return
+        installListeners(view, next)
+        if (appliedCallbackMultiSelect == next.multiSelectEnabled) return
+        appliedCallbackMultiSelect = next.multiSelectEnabled
+        view.isMultiSelectEnabled = next.multiSelectEnabled
+        syncCheckedState(view)
+    }
+
+    private fun installListeners(
+        view: AbstractAdapterView<*, *>,
+        next: ParchmentItemCallbacks,
+    ) {
+        if (callbacks == next) return
+        callbacks = next
+        focus.updateCallback(next.onItemFocused)
+        syncClickListeners(view, observer, next)
     }
 
     fun syncCheckedState(

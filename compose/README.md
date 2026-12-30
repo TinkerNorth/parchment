@@ -25,6 +25,11 @@ horizontal one. Keep the adapter stable across recompositions. Use a unique
 collection ID for each history in the store and stable row IDs to restore the
 selection and reading position across adapter replacement.
 
+Hosts follow the adapter instance supplied by each recomposition, even if
+two instances compare equal. If you store such adapters in Compose state,
+use `mutableStateOf(adapter, referentialEqualityPolicy())` so replacing an
+equal instance triggers recomposition.
+
 ```kotlin
 import android.widget.Adapter
 import androidx.compose.runtime.Composable
@@ -172,7 +177,11 @@ internal fun ControlledList(id: Long, rows: Adapter, open: (Long) -> Unit, modif
   `followTailThresholdPx` to a nonnegative distance or `null` to disable it.
 - [`ParchmentItemCallbacks`](src/main/java/mobi/parchment/compose/ParchmentItemCallbacks.kt)
   accepts click, long-click, focus and selection callbacks. Use stable IDs
-  with `multiSelectEnabled` and observe `onCheckedItemsChanged`.
+  with `multiSelectEnabled` and observe `onCheckedItemsChanged`. If a
+  recomposition clears the selection by disabling it or replacing the adapter,
+  that recomposition's callback receives the change. The controller releases
+  item callbacks when Compose pools or disposes the host. Supply callbacks
+  again on the next mount.
 - [`ParchmentHostPrefetchConfig`](src/main/java/mobi/parchment/compose/ParchmentHostPrefetchConfig.kt)
   takes `itemPrefetchCount` in `0..2` and a `workingRangeSpec`. Assign
   `null` or `ParchmentHostPrefetchConfig.Disabled` to cancel preparations.
