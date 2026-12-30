@@ -169,7 +169,18 @@ class BenchmarkSceneTest {
         Robolectric.buildActivity(BenchmarkComposeActivity::class.java, Intent()).create().use { controller ->
             assertTrue(controller.get().isFinishing)
         }
-        assertTrue(messages().none { it.startsWith("BENCH32_RESULT") })
+        assertEquals(listOf("Rejected benchmark trial ID"), messages())
+    }
+
+    @Test
+    fun malformedRequestsLogOnlyTheTrialIdAndStage() {
+        ShadowLog.clear()
+        val intent = request(Workload.CORE, "bad").putExtra("scenario", "untrusted input")
+        Robolectric.buildActivity(BenchmarkComposeActivity::class.java, intent).create().use { controller ->
+            assertTrue(controller.get().isFinishing)
+        }
+        assertEquals(listOf("FAILED trial-bad setup"), messages())
+        assertTrue(ShadowLog.getLogsForTag("ParchmentBench").single().throwable == null)
     }
 
     private fun runTrial(

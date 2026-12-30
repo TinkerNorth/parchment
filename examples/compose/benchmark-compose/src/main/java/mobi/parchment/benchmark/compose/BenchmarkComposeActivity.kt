@@ -4,7 +4,6 @@
 package mobi.parchment.benchmark.compose
 
 import android.os.Bundle
-import android.util.Log
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,6 +12,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.withTimeoutOrNull
 import mobi.parchment.benchmark.Telemetry
+import mobi.parchment.benchmark.TrialLog
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -26,8 +26,8 @@ class BenchmarkComposeActivity : ComponentActivity() {
         val trial =
             try {
                 TrialRequest.from(intent)
-            } catch (invalid: IllegalArgumentException) {
-                Log.e("ParchmentBench", "Rejected trial", invalid)
+            } catch (_: IllegalArgumentException) {
+                TrialLog.failed(intent.getStringExtra("token"), TrialLog.Stage.SETUP)
                 null
             }
         if (savedInstanceState != null || trial == null) {

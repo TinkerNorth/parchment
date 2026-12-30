@@ -25,8 +25,11 @@ adb shell am start -W -n mobi.parchment.benchmark.compose/.BenchmarkComposeActiv
 adb logcat -v raw -s ParchmentBench:I
 ```
 
-Use a unique token of 1 to 80 ASCII letters, digits, underscores, periods or
-hyphens. The two integer extras must be nonnegative and default to zero.
+The `token` extra is a public trial ID that appears in logcat and result JSON.
+Use a new label of 1 to 80 ASCII letters, digits, underscores, periods or
+hyphens. Never send credentials or personal data. The host runner generates
+a random ID for each launch. Both integer extras must be nonnegative
+and default to zero.
 The boolean defaults to false. Use the shell extra types shown above. A
 warmup trial still executes the complete workload and labels its output for
 exclusion. Wait for the matching result before starting another trial.

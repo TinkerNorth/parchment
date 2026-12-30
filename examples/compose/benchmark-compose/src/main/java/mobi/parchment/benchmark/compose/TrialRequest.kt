@@ -4,6 +4,7 @@
 package mobi.parchment.benchmark.compose
 
 import android.content.Intent
+import mobi.parchment.benchmark.TrialLog
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 
 private const val COVER_CARDS = 120
@@ -38,14 +39,14 @@ internal enum class Workload(
 internal class TrialRequest(
     val workload: Workload,
     val arm: String,
-    val token: String,
+    val trialId: String,
     val block: Int,
     val orderIndex: Int,
     val warmup: Boolean,
 ) {
     init {
         require(arm in workload.arms) { "Unsupported benchmark arm" }
-        require(TOKEN.matches(token)) { "Invalid benchmark token" }
+        TrialLog.requireTrialId(trialId)
         require(block >= 0 && orderIndex >= 0) { "Negative trial index" }
     }
 
@@ -53,8 +54,6 @@ internal class TrialRequest(
     val layout = arm.removeSuffix("-tracked")
 
     companion object {
-        private val TOKEN = Regex("[A-Za-z0-9._-]{1,80}")
-
         fun from(intent: Intent): TrialRequest {
             val scenario = intent.getStringExtra("scenario")
             val workload = requireNotNull(Workload.entries.find { it.id == scenario }) { "Unsupported workload" }
