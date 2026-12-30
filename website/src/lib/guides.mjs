@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import {
     artifactGroup,
     bridgeArtifact,
@@ -8,7 +8,13 @@ import {
     sampleCheckout,
     stable,
 } from "./paths.mjs";
-import { nextTutorials, renderTutorial, stableTutorials } from "./tutorials.mjs";
+import {
+    checkPartial,
+    nextTutorials,
+    renderStableTutorial,
+    renderTutorial,
+    stableTutorials,
+} from "./tutorials.mjs";
 
 export const headingKey = (value) =>
     value
@@ -329,14 +335,19 @@ export function checkWorkingTree(repoRoot) {
 
     const contentRoot = join(repoRoot, "website/src/content");
     const tutorials = [];
+    checkPartial(readFileSync(join(contentRoot, "paging.md"), "utf8"), "stable", "paging.md");
     for (const track of ["stable", "next"]) {
         const dir = join(contentRoot, track);
-        const files = readdirSync(dir)
+        const files = readdirSync(dir, { recursive: true })
             .filter((name) => name.endsWith(".md"))
             .sort();
         for (const name of files) {
             const raw = readFileSync(join(dir, name), "utf8");
-            const rendered = renderTutorial(raw);
+            if (name === "compose-choices.md" || name.startsWith("parts" + sep)) {
+                checkPartial(raw, track, name);
+                continue;
+            }
+            const rendered = track === "stable" ? renderStableTutorial(raw) : renderTutorial(raw);
             if (/{{[^{}]+}}/.test(rendered)) {
                 throw Error(`Unrendered placeholder in website/src/content/${track}/${name}`);
             }

@@ -2,7 +2,7 @@
 
 Create an interactive 2D swipe-to-dismiss card deck with live **LIKE** / **NOPE** / **SUPER** drag progress overlays, clickable in-card pin buttons, peeking background-card tap-to-focus, multi-step undo, and saved state across configuration changes in both **Android Views** and **Jetpack Compose Native**. Try the swipe physics, pin button, and undo flow in the [Spatial 3D & Card Deck lab](/next/demos/#lab-spatial-3d).
 
-If you have not staged the preview artifacts yet, follow [Try the source build](/next/guides/start/#test-a-feature-from-your-own-app) first.
+For the Views examples, [stage the core library](/next/guides/start/#test-a-feature-from-your-own-app). For Native Compose, [stage the Kotlin libraries and BOM](/next/guides/start/#try-the-preview-in-another-app).
 
 ![Android 15 screenshot of the Android Views Swipeable Card Deck showing stacked coastal folio cards and action controls.](/screens/card-deck.png)
 
@@ -122,12 +122,13 @@ In the current source checkout, `LazyParchmentCardDeck` in `:parchment-compose-n
 
 The D-pad uses the allowed horizontal directions if any are enabled. A vertical-only deck uses the allowed vertical directions. This leaves the other axis free for focus movement. TalkBack offers Undo even after the final dismissal.
 
-The example uses `setOf` for the preview pinned to this guide. When building the current source checkout, replace `setOf` with `ParchmentCardSwipeDirections` and keep the same direction arguments.
+Pass the allowed directions to `ParchmentCardSwipeDirections`. This deck reserves downward gestures for the surrounding screen. Import `androidx.compose.foundation.shape.RoundedCornerShape` for the opaque cards with 16 dp corners used here.
 
 ```kotlin
 val deckState = rememberParchmentCardDeckState()
+val shape = remember { RoundedCornerShape(16.dp) }
 val directions = remember {
-    setOf(
+    ParchmentCardSwipeDirections(
         ParchmentCardSwipeDirection.LEFT,
         ParchmentCardSwipeDirection.RIGHT,
         ParchmentCardSwipeDirection.UP,
@@ -137,6 +138,7 @@ val directions = remember {
 LazyParchmentCardDeck(
     state = deckState,
     visibleDepth = 3,
+    cardShape = shape,
     allowedDirections = directions,
     onCardDismissed = { index, key, direction ->
         onDismissed(index, key, direction)

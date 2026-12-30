@@ -2,13 +2,13 @@
 
 Design 10-foot **Android TV** and **Google TV** browse shelves, GPU-composited 3D spatial galleries, D-pad card decks, Material 3 carousels, and gamepad controls in both **Android Views** and **Jetpack Compose Native** — with zero `androidx.leanback` runtime dependency. Compare nested shelf restoration interactively in the [Nested shelves lab](/next/demos/#lab-nested-shelves), test all six 3D presets in the [Spatial 3D & Card Deck lab](/next/demos/#lab-spatial-3d), or inspect the [Coastal shelves sample](/next/samples/coastal-shelves/) and [Spatial 3D gallery sample](/next/samples/spatial-3d-gallery/).
 
-If you have not staged the preview artifacts yet, follow [Try the source build](/next/guides/start/#test-a-feature-from-your-own-app) first.
+For the Views examples, [stage the core library](/next/guides/start/#test-a-feature-from-your-own-app). For Native Compose, [stage the Kotlin libraries and BOM](/next/guides/start/#try-the-preview-in-another-app).
 
 ![1920x1080 Google TV screenshot of the Parchment Views sample showing the 10-foot Browse Home with hero preview, glowing gold focus halo, horizontal rails, controller hint bar, and Sound toggle.](/screens/tv-browse-views.png)
 
 ## 1. Leanback and Google TV manifest
 
-Whether you ship one universal mobile-plus-TV APK or a dedicated TV app, declare `android.software.leanback`, `android.hardware.touchscreen`, and `android.hardware.gamepad` with `android:required="false"`, supply a `320×180 px` xhdpi (`160dp × 90dp` vector) `android:banner` on `<application>`, and register `android.intent.category.LEANBACK_LAUNCHER` on your launcher activity:
+Whether you ship one universal mobile-plus-TV APK or a dedicated TV app, declare `android.software.leanback`, `android.hardware.touchscreen`, and `android.hardware.gamepad` with `android:required="false"`, supply a `320×180 px` xhdpi `android:banner` on `<application>`, and register `android.intent.category.LEANBACK_LAUNCHER` on your launcher activity:
 
 ```xml
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -29,6 +29,8 @@ Whether you ship one universal mobile-plus-TV APK or a dedicated TV app, declare
     </application>
 </manifest>
 ```
+
+For API 21–23 launchers, provide a raster banner at `res/drawable-xhdpi/tv_banner.png`. If you also use a vector banner, put it in `drawable-anydpi-v24` so older launchers load the PNG.
 
 Keep interactive rails and chrome inside the standard **5% TV overscan safe zone** (`48dp` horizontal and `27dp` vertical padding) and keep `android:clipChildren="false"` and `android:clipToPadding="false"` so focused card halos (`1.08×` scale and elevation glow) never clip against shelf edges. Avoid `blocksDescendants` on TV hosts — Parchment’s embedded `ParchmentTvBlocksDescendants` Lint check flags `android:descendantFocusability="blocksDescendants"` and `setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS)` automatically whenever `android.software.leanback` is present in the merged manifest.
 
@@ -57,7 +59,7 @@ Declare a horizontal [ListView](/next/api/ListView/) with `48dp`/`27dp` overscan
     p:parchment_snapPosition="start" />
 ```
 
-When XML omits `android:descendantFocusability`, [AbstractAdapterView](/next/api/AbstractAdapterView/) defaults to `ViewGroup.FOCUS_AFTER_DESCENDANTS` so D-pad entry reaches inner focusable cards immediately. Align focused cards along a Leanback-style keyline with `setFocusAlignment(SnapAlignment.keyline(0.16, 0))`, persist per-rail scroll offset and focused cards with [ShelfStateStore](/next/api/ShelfStateStore/) (`bind(railId, rail, railAdapter, true)` retains compatible detached scrap across rails sharing a [SharedRowPool](/next/api/SharedRowPool/)), and wire 10-foot 3D motion, deck controls, carousel focus-pause, and focus-driven playback in Java:
+Set `android:focusable="true"` on the root of each card layout so a D-pad can reach it. When XML omits `android:descendantFocusability`, [AbstractAdapterView](/next/api/AbstractAdapterView/) defaults to `ViewGroup.FOCUS_AFTER_DESCENDANTS` so D-pad entry reaches inner focusable cards immediately. Align focused cards along a Leanback-style keyline with `setFocusAlignment(SnapAlignment.keyline(0.16, 0))`, persist per-rail scroll offset and focused cards with [ShelfStateStore](/next/api/ShelfStateStore/) (`bind(railId, rail, railAdapter, true)` retains compatible detached scrap across rails sharing a [SharedRowPool](/next/api/SharedRowPool/)), and wire 10-foot 3D motion, deck controls, carousel focus-pause, and focus-driven playback in Java:
 
 ```java
 rail.setFocusAlignment(SnapAlignment.keyline(0.16, 0));
@@ -79,7 +81,7 @@ When you embed horizontal Parchment rails inside a vertical Parchment `ListView`
 
 ### Jetpack Compose Native (Kotlin)
 
-In `:parchment-compose-native`, `LazyParchmentShelf` applies `Modifier.parchmentTvFocusGroup()` (`focusRestorer` + `focusGroup`) by default so vertical D-pad movement restores each rail’s last focused card, and all seven lazy hosts pin focused items via `LazyLayoutPinnableItem` with main-axis-only clipping so cross-axis focus halos never clip. Provide `ParchmentPivotBringIntoViewSpec` via `LocalBringIntoViewSpec` for Leanback pivot scrolling, attach `Modifier.parchmentFocusToAlign(...)` and `Modifier.parchmentPlaybackFocusTarget(...)` on cards, and enable `ParchmentHapticDetentConfig(soundFallbackEnabled = true)` for audible navigation detents on vibrator-less TVs:
+Each `LazyParchmentShelf` already groups its cards and restores the last focused card when the viewer returns to that rail. Give each item a stable key and make the root of `PrintCard` clickable or focusable. Apply the supplied modifier before that focus target so playback follows the selected card. `LocalBringIntoViewSpec` controls the pivot here. A second alignment modifier would compete with the shelf as focus moves. On TVs without vibration, the detent configuration requests a sound instead.
 
 ```kotlin
 val shelfState = rememberParchmentState()
@@ -99,14 +101,12 @@ CompositionLocalProvider(LocalBringIntoViewSpec provides pivotSpec) {
         modifier = Modifier
             .fillMaxWidth()
             .height(240.dp)
-            .parchmentTvFocusGroup()
             .parchmentHapticDetents(shelfState, tvDetents),
     ) {
         itemsIndexed(prints, key = { _, print -> print.id }) { index, print ->
             PrintCard(
                 print = print,
                 modifier = Modifier
-                    .parchmentFocusToAlign(shelfState, index, SnapAlignment.keyline(0.16, 0))
                     .parchmentPlaybackFocusTarget(playbackFocus, index, print.id),
             )
         }
@@ -130,7 +130,9 @@ On [MaskedCarouselView](/next/api/MaskedCarouselView/), D-pad focus opens croppe
 
 In `:parchment-compose-native`, pass `clipShape` to `Modifier.parchmentSpatialMotion(...)` and `cardShape` to `LazyParchmentCardDeck(...)` to unlock the `saveLayer`-free clipped `BlendMode.SrcOver` GPU shading fast path (`SpatialMotionFrameCache` evaluates each card once per frame, boosts focused Z-order by `+50f`, and disables focus on back-face culled cards). For carousels, keep `ParchmentCarouselOptions(focusToFocus = true)` enabled and attach `Modifier.parchmentAutoPlayFocusPause(autoPlay)`.
 
-The pinned preview uses `MaskedCarouselView.Preset.HERO`. In a checkout with the native preset API, pass `ParchmentCarouselPreset.HERO` instead.
+Choose `ParchmentCarouselPreset.HERO` for a large focal card with previews of the cards that follow.
+
+Give the column a preferred height of 720 dp and share the available space equally. On a 540 dp tall TV screen, each row gets 180 dp so the carousel stays visible below the deck.
 
 ```kotlin
 val cardShape = RoundedCornerShape(14.dp)
@@ -145,13 +147,13 @@ val autoPlay =
         loopMode = ParchmentAutoPlayLoopMode.WRAP,
     )
 
-Column(modifier = Modifier.fillMaxSize()) {
+Column(modifier = Modifier.fillMaxWidth().height(720.dp)) {
     LazyParchmentShelf(
         state = spatialState,
         spacing = 16.dp,
         contentPadding = PaddingValues(horizontal = 48.dp),
         flingBehavior = rememberParchmentSnapFlingBehavior(spatialState),
-        modifier = Modifier.fillMaxWidth().height(260.dp),
+        modifier = Modifier.fillMaxWidth().weight(1f),
     ) {
         itemsIndexed(prints, key = { _, print -> print.id }) { index, print ->
             PrintCard(
@@ -168,7 +170,7 @@ Column(modifier = Modifier.fillMaxSize()) {
     LazyParchmentCardDeck(
         state = deckState,
         cardShape = cardShape,
-        modifier = Modifier.fillMaxWidth().height(240.dp),
+        modifier = Modifier.fillMaxWidth().weight(1f),
     ) {
         items(count = prints.size, key = { prints[it].id }) { index ->
             DeckCard(card = prints[index], onPinClick = { onTogglePin(prints[index].id) })
@@ -176,14 +178,14 @@ Column(modifier = Modifier.fillMaxSize()) {
     }
     LazyParchmentCarousel(
         state = carouselState,
-        preset = MaskedCarouselView.Preset.HERO,
+        preset = ParchmentCarouselPreset.HERO,
         preferredCardWidth = 420.dp,
         spacing = 12.dp,
         cornerRadius = 14.dp,
         options = ParchmentCarouselOptions(circular = true, focusToFocus = true),
         modifier = Modifier
             .fillMaxWidth()
-            .height(260.dp)
+            .weight(1f)
             .parchmentAutoPlayFocusPause(autoPlay),
     ) {
         items(prints, key = { it.id }) { print ->
@@ -197,9 +199,11 @@ Column(modifier = Modifier.fillMaxSize()) {
 
 ## 4. Gamepads, controllers, playback focus, and navigation sound
 
-- **Confirm, long-press, and page keys:** Both Android Views and Compose Native handle `KEYCODE_DPAD_CENTER`, `KEYCODE_ENTER`, `KEYCODE_NUMPAD_ENTER`, and `KEYCODE_BUTTON_A` for press state, long-press (`onLongClick` + reorder via `AbstractAdapterView.moveItem(from, to)`), and click (`SoundEffectConstants.CLICK`) when no clickable child consumes the event. `KEYCODE_BUTTON_L1`, `KEYCODE_BUTTON_R1`, `KEYCODE_CHANNEL_UP`, and `KEYCODE_CHANNEL_DOWN` jump pages alongside `PAGE_UP`, `PAGE_DOWN`, `MOVE_HOME`, and `MOVE_END`.
-- **Joysticks and gamepads (`SOURCE_JOYSTICK` / `SOURCE_GAMEPAD`):** `GenericScrollInput` normalizes `AXIS_HAT_X`/`AXIS_HAT_Y` with `25 ms` bidirectional D-pad deduplication, drives left-stick `AXIS_X`/`AXIS_Y` through `MotionRange.getFlat()` Schmitt-trigger hysteresis (`0.55` engage / `0.32` release floor, `1.25f` dominant-axis ratio) with `360 ms`/`120 ms` repeat cadence cancelled on neutral return or window focus loss, and maps analog triggers (`AXIS_LTRIGGER`/`AXIS_RTRIGGER`/`AXIS_BRAKE`/`AXIS_GAS`) to page jumps. `KEYCODE_BUTTON_B` cancels active multi-select in [CheckedItems](/next/api/CheckedItems/) or undoes card-deck dismissals without swallowing `BUTTON_B` when inactive.
-- **TV focus-driven playback:** [PlaybackFocusConfig](/next/api/PlaybackFocusConfig/) defaults `DEFAULT_PREFER_FOCUSED_ITEM` to `true` (`Builder.preferFocusedItem(true)`) so focused trailers and clips win [ActivePlaybackFocusController](/next/api/ActivePlaybackFocusController/) selection in non-touch mode while still respecting `dwellMillis`. Kotlin callers can collect updates through `activePlaybackFocus()` in [Parchment Coroutines](/next/guides/coroutines/), and View-hosted Compose screens can call `setFocusAlignment`, `focusPosition`, `focusedPosition`, and `observePlaybackFocus` on `ParchmentHostController` alongside `ParchmentItemCallbacks(onItemFocused = ...)` in `:parchment-compose`.
+- **Android Views.** When a child leaves a confirm key unhandled, the collection can dispatch the focused row’s click or long-click. This works with D-pad center, Enter, numpad Enter and gamepad A.
+- **Native Compose.** Give each card a `clickable` or `combinedClickable` modifier for activation. To support gamepad reordering, attach `Modifier.parchmentItemGestures` with `dragEnabled = true` in the configuration and an `onMove` callback that updates the list. Press Y to pick up the focused card, move it with the D-pad, then press A, D-pad center or Enter to drop it.
+- **Page and boundary keys.** Both renderers accept `KEYCODE_BUTTON_L1`, `KEYCODE_BUTTON_R1`, `KEYCODE_CHANNEL_UP` and `KEYCODE_CHANNEL_DOWN` alongside Page Up and Page Down. Home and End jump to the first and last items.
+- **Joysticks and gamepads (`SOURCE_JOYSTICK` / `SOURCE_GAMEPAD`):** `GenericScrollInput` normalizes `AXIS_HAT_X`/`AXIS_HAT_Y` with `25 ms` bidirectional D-pad deduplication, drives left-stick `AXIS_X`/`AXIS_Y` through `MotionRange.getFlat()` Schmitt-trigger hysteresis (`0.55` engage / `0.32` release floor, `1.25f` dominant-axis ratio) with `360 ms`/`120 ms` repeat cadence cancelled on neutral return or window focus loss, and maps analog triggers (`AXIS_LTRIGGER`/`AXIS_RTRIGGER`/`AXIS_BRAKE`/`AXIS_GAS`) to page jumps. `KEYCODE_BUTTON_B` cancels active multi-select on the [collection](/next/api/AbstractAdapterView/) or undoes card-deck dismissals without swallowing `BUTTON_B` when inactive.
+- **TV focus-driven playback:** [PlaybackFocusConfig](/next/api/PlaybackFocusConfig/) defaults `DEFAULT_PREFER_FOCUSED_ITEM` to `true` (`Builder.preferFocusedItem(true)`) so focused trailers and clips win [ActivePlaybackFocusController](/next/api/ActivePlaybackFocusController/) selection in non-touch mode while still respecting `dwellMillis`. Kotlin callers can collect updates through `activePlaybackFocus()` in [Parchment Coroutines](/next/guides/coroutines/), and View-hosted Compose screens can use `ParchmentHostController` in `:parchment-compose`. Set `controller.focusAlignment`, read `controller.focusedPosition`, and call `controller.focusPosition(...)` or `controller.observePlaybackFocus(...)`. Use `ParchmentItemCallbacks(onItemFocused = ...)` for item focus events.
 - **Navigation sound effects and HDMI refresh rates:** Directional D-pad, page/boundary, and joystick moves emit platform `SoundEffectConstants` automatically (using API 31+ `getConstantForFocusDirection(direction, repeating)` and staying silent on boundary no-ops), while `ParchmentHapticDetentConfig(soundFallbackEnabled = true)` plays audible detents on vibrator-less TVs. `FrameRateController` watches `Display.Mode.getModeId()` across HDMI `24/50/60 Hz` Match Content Frame Rate switches without voting `FRAME_RATE_CATEGORY_HIGH` on fixed-rate TVs, and `:adpf`’s [AdpfWorkloadHintSink](/next/api/AdpfWorkloadHintSink/) isolates CPU and GPU Power HAL circuit breakers so TV HALs rejecting GPU hints downgrade cleanly to CPU-only hints.
 
 ## Explore further

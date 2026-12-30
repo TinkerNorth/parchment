@@ -37,7 +37,7 @@ Pair `LazyParchmentGrid` with `ParchmentGridCells.Fixed(...)` (or `ParchmentGrid
 ```kotlin
 val state = rememberParchmentState()
 val zoomState = rememberParchmentPinchZoomState(
-    columnTiers = intArrayOf(1, 2, 3, 4),
+    columnTiers = ParchmentPinchColumnTiers(1, 2, 3, 4),
     initialColumns = 3,
 )
 
@@ -61,16 +61,19 @@ LazyParchmentGrid(
 }
 ```
 
-The example uses `intArrayOf` for the preview version pinned to this guide. In the current source checkout, pass `ParchmentPinchColumnTiers(1, 2, 3, 4)` to `columnTiers`. The state remembers the preferred column count when a narrower viewport limits the visible columns.
+The state remembers the preferred column count when a narrower viewport limits the visible columns.
 
 Try the column-tier morphing model interactively in the [Pinch-to-Zoom lab](/next/demos/#lab-pinch-zoom) or read the [Pinch-to-zoom grid columns guide](/next/guides/pinch-to-zoom-grid-columns/).
 
 ## 3. Add 3D spatial motion to a horizontal shelf
 
-Attach `Modifier.parchmentSpatialMotion(state, itemIndex, policy)` inside `LazyParchmentShelf` to render GPU-composited 3D perspectives (`ParchmentMotionPresets.coverFlow3D()`, `cylindricalWheel()`, `cardCube()`, `bookFlip()`, `accordionFold()`, or `helixDepthWheel()`) with `BlendMode.SrcAtop` depth shading and automatic reduced-motion safety:
+Apply `Modifier.parchmentSpatialMotion` to each card inside `LazyParchmentShelf`. Import `androidx.compose.foundation.shape.RoundedCornerShape` and `mobi.parchment.compose.lazy.parchmentSpatialMotion`. This example uses `coverFlow3D()` and cards with 16 dp corners. The preset respects reduced motion.
+
+For an opaque card, match `clipShape` to its outline so the shelf can shade it with `BlendMode.SrcOver` without an extra offscreen layer. For artwork with transparent cutouts, omit the shape to keep the `BlendMode.SrcAtop` path that preserves those cutouts.
 
 ```kotlin
 val shelfState = rememberParchmentState()
+val cardShape = remember { RoundedCornerShape(16.dp) }
 val coverFlow = remember { ParchmentMotionPresets.coverFlow3D() }
 
 LazyParchmentShelf(
@@ -87,6 +90,7 @@ LazyParchmentShelf(
                 state = shelfState,
                 itemIndex = index,
                 policy = coverFlow,
+                clipShape = cardShape,
             ),
         )
     }

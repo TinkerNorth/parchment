@@ -2,13 +2,13 @@
 
 Build Material 3 masked carousels across all five presets — **Hero**, **Multi-Browse**, **Centered Hero**, **Uncontained**, and **Full Screen** — with horizontal or vertical orientation, circular wraparound, inner mask parallax, tap-to-focus, four allocation-free page indicator styles, and lifecycle-safe auto-play in both **Android Views** and **Jetpack Compose Native**. Try every preset and indicator live in the [Material 3 Carousel lab](/next/demos/#lab-m3-carousel).
 
-If you have not staged the preview artifacts yet, follow [Try the source build](/next/guides/start/#test-a-feature-from-your-own-app) first.
+For the Views examples, [stage the core library](/next/guides/start/#test-a-feature-from-your-own-app). For Native Compose, [stage the Kotlin libraries and BOM](/next/guides/start/#try-the-preview-in-another-app).
 
 ![Android 15 screenshot of the Jetpack Compose Showcase Material 3 Carousel stage with centered hero card and expanding pill page indicator.](/screens/compose-showcase-carousel.png)
 
 ## Compare all five Material 3 presets
 
-The pinned preview uses `MaskedCarouselView.Preset` for both [MaskedCarouselView](/next/api/MaskedCarouselView/) and `LazyParchmentCarousel`. In a checkout with the native preset API, pass `ParchmentCarouselPreset.CENTERED_HERO` to the Compose example below. The five values have the same names.
+Use `MaskedCarouselView.Preset` with [MaskedCarouselView](/next/api/MaskedCarouselView/) and `ParchmentCarouselPreset` with `LazyParchmentCarousel`. The five preset names match across Views and Compose.
 
 | Preset          | XML value (`parchment_carouselPreset`) | Layout arrangement                                                                              |
 | --------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -22,7 +22,9 @@ The pinned preview uses `MaskedCarouselView.Preset` for both [MaskedCarouselView
 
 ### 1. Declare `MaskedCarouselView` and `CarouselIndicatorView`
 
-Save this layout as `res/layout/coastal_carousel.xml`. On Android 13 (API 33) and later with hardware acceleration, setting `parchment_cardCornerRadius` activates Parchment’s analytic AGSL rounded-rectangle shader mask automatically, falling back cleanly to outline and path clipping on earlier releases:
+Save this layout as `res/layout/coastal_carousel.xml`. A positive corner radius (`parchment_cardCornerRadius`) rounds each card. The AGSL mask requires Android 13 (API 33) or later, hardware acceleration, no software layer on the carousel or any ancestor, and successful shader compilation.
+
+By default, the carousel prefers outlines on TVs, on low-RAM devices and during moderate or severe thermal throttling. Call `setHardwareShaderMaskingEnabled(true)` to override that preference. Check `isHardwareShaderMaskingActive()` to see whether the shader can run. If masking is disabled or unsupported, rounded corners use outline clipping on hardware and path clipping on software canvases.
 
 ```xml
 <LinearLayout
@@ -106,7 +108,7 @@ val autoPlay = rememberParchmentAutoPlayController(
 Column(modifier = Modifier.fillMaxWidth()) {
     LazyParchmentCarousel(
         state = state,
-        preset = MaskedCarouselView.Preset.CENTERED_HERO,
+        preset = ParchmentCarouselPreset.CENTERED_HERO,
         preferredCardWidth = 180.dp,
         spacing = 8.dp,
         cornerRadius = 16.dp,
