@@ -55,6 +55,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- A one-way swipe on a native Compose card deck can slow down past the dismissal threshold without snapping back. Deliberate reverse flicks still cancel or change direction. Holding a card still before release discards stale velocity.
 - View carousels now wait for the host to accept an advance before changing the active slide. Auto-play can continue when the adapter grows after the last stop.
 - Nested scroll gestures now use the child transforms at touch-down, even when a child moves or changes scale before the drag begins.
 

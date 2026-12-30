@@ -277,6 +277,11 @@ card first run when it appears.
   To restrict directions, replace the previous set with an immutable value such as
   `ParchmentCardSwipeDirections(ParchmentCardSwipeDirection.LEFT, ParchmentCardSwipeDirection.RIGHT)`.
   The D-pad can move focus out of the deck in directions the deck does not handle.
+- A release projects the drag forward using recent motion on each axis.
+  Slowing down in one direction does not count as a reversal. Swiping
+  back before lifting can cancel a dismissal or throw the card the other
+  way. After a pause, distance determines the outcome until movement
+  resumes beyond touch slop.
 - Read `swipeProgressX`, `swipeProgressY` and `activeSwipeDirection` in a
   graphics layer to follow a drag. Supply `cardShape` for clipped
   `BlendMode.SrcOver` dimming. Unclipped cards use `BlendMode.SrcAtop` with
