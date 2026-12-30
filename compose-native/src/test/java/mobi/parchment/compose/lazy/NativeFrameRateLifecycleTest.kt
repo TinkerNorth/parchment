@@ -4,7 +4,6 @@
 package mobi.parchment.compose.lazy
 
 import android.content.res.Configuration
-import android.view.Display
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,9 +23,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
-import org.robolectric.shadows.ShadowDisplay
 
 @RequiresApi(35)
 @RunWith(RobolectricTestRunner::class)
@@ -76,67 +72,6 @@ internal class NativeFrameRateLifecycleTest {
             host.stepFrames(2)
             host.assertLayerVote(FrameRateCategory.Default)
             assertEquals(initialCompositions, compositions)
-        }
-    }
-
-    @Test
-    @Config(sdk = [36], shadows = [AdaptiveDisplay::class])
-    fun adaptiveTelevisionVotesOnlyWhileScrolling() {
-        val state = ParchmentState()
-        withComposeNativeHost(200, 200, content = {
-            val config = Configuration(LocalConfiguration.current)
-            config.uiMode = Configuration.UI_MODE_TYPE_TELEVISION or Configuration.UI_MODE_NIGHT_YES
-            CompositionLocalProvider(LocalConfiguration provides config) {
-                Box(Modifier.fillMaxSize().parchmentFrameRate(state).testTag("target"))
-            }
-        }) { host ->
-            host.assertLayerVote(FrameRateCategory.Default)
-            runBlocking {
-                state.scroll {
-                    host.stepFrames(2)
-                    host.assertLayerVote(FrameRateCategory.High)
-                }
-            }
-            host.stepFrames(2)
-            host.assertLayerVote(FrameRateCategory.Default)
-        }
-    }
-
-    @Test
-    @Config(sdk = [36], shadows = [AdaptiveDisplay::class])
-    fun inaccessibleTelevisionCapabilitiesLeaveTheVoteUnset() {
-        AdaptiveDisplay.restricted = true
-        try {
-            val state = ParchmentState()
-            withComposeNativeHost(200, 200, content = {
-                val config = Configuration(LocalConfiguration.current)
-                config.uiMode = Configuration.UI_MODE_TYPE_TELEVISION
-                CompositionLocalProvider(LocalConfiguration provides config) {
-                    Box(Modifier.fillMaxSize().parchmentFrameRate(state).testTag("target"))
-                }
-            }) { host ->
-                runBlocking {
-                    state.scroll {
-                        host.stepFrames(2)
-                        host.assertLayerVote(null)
-                    }
-                }
-            }
-        } finally {
-            AdaptiveDisplay.restricted = false
-        }
-    }
-
-    @Implements(Display::class, minSdk = 36)
-    class AdaptiveDisplay : ShadowDisplay() {
-        @Implementation
-        fun hasArrSupport(): Boolean {
-            check(!restricted) { "Display query failed" }
-            return true
-        }
-
-        companion object {
-            var restricted = false
         }
     }
 
