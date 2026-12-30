@@ -534,7 +534,9 @@ Security checks run on pull requests.
   query packs. Reproduce the traced compilations with
   `bash scripts/codeql-build.sh` for `java-kotlin` and
   `bash scripts/codeql-cpp-build.sh` for ADPF's native `c-cpp` code.
-  The standalone build includes Showcase, Paging, the mosaic trial,
+  The Android build traces the Views benchmark alongside the library
+  and sample so analysis includes its real callback implementations.
+  The standalone Compose build includes Showcase, Paging, the mosaic trial,
   JVM tests and Android tests. Its `checkAnalysisSources` task requires
   fresh compiler runs and checks
   every Kotlin source against the compiler inputs of its own module.

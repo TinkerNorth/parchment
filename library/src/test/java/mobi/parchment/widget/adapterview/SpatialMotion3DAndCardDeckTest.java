@@ -1455,6 +1455,8 @@ public final class SpatialMotion3DAndCardDeckTest {
         assertFalse(controller.canUndo());
         assertNull(controller.undoLastDismiss());
         assertEquals(2, undone.size());
+        assertEquals(dismissed.get(2), undone.get(0));
+        assertEquals(dismissed.get(1), undone.get(1));
 
         controller.detach();
     }
