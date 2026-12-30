@@ -26,33 +26,42 @@ final class ViewHitTest {
             final float y,
             @NonNull final Matrix inverseScratch,
             @NonNull final float[] pointScratch) {
+        pointScratch[0] = x;
+        pointScratch[1] = y;
+        return mapPointsToChild(host, child, inverseScratch, pointScratch, 1)
+                && pointScratch[0] >= 0f
+                && pointScratch[0] < child.getWidth()
+                && pointScratch[1] >= 0f
+                && pointScratch[1] < child.getHeight();
+    }
+
+    static boolean mapPointsToChild(
+            @NonNull final View host,
+            @NonNull final View child,
+            @NonNull final Matrix inverseScratch,
+            @NonNull final float[] points,
+            final int pointCount) {
         final int width = child.getWidth();
         final int height = child.getHeight();
         if (width <= 0 || height <= 0) {
             return false;
         }
-        final float localX = x + host.getScrollX() - child.getLeft();
-        final float localY = y + host.getScrollY() - child.getTop();
         final Matrix matrix = child.getMatrix();
-        final float mappedX;
-        final float mappedY;
-        if (matrix == null) {
-            mappedX = localX - child.getTranslationX();
-            mappedY = localY - child.getTranslationY();
-        } else if (matrix.isIdentity()) {
-            mappedX = localX;
-            mappedY = localY;
-        } else {
+        final float offsetX = (float) host.getScrollX() - child.getLeft();
+        final float offsetY = (float) host.getScrollY() - child.getTop();
+        final float dx = matrix == null ? offsetX - child.getTranslationX() : offsetX;
+        final float dy = matrix == null ? offsetY - child.getTranslationY() : offsetY;
+        for (int i = 0; i < 2 * pointCount; i += 2) {
+            points[i] += dx;
+            points[i + 1] += dy;
+        }
+        if (matrix != null && !matrix.isIdentity()) {
             if (!matrix.invert(inverseScratch)) {
                 return false;
             }
-            pointScratch[0] = localX;
-            pointScratch[1] = localY;
-            inverseScratch.mapPoints(pointScratch);
-            mappedX = pointScratch[0];
-            mappedY = pointScratch[1];
+            inverseScratch.mapPoints(points, 0, points, 0, pointCount);
         }
-        return mappedX >= 0f && mappedX < width && mappedY >= 0f && mappedY < height;
+        return true;
     }
 
     @Nullable

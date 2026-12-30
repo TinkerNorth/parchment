@@ -406,6 +406,38 @@ public final class M3CarouselAutoPlayIndicatorTest {
         controller.close();
     }
 
+    @Test
+    public void rejectedTimedSeekRetriesWithoutSpinningOrLosingAPendingCompletion() {
+        final FakeClock clock = new FakeClock(1_000L);
+        final RecordingCarousel carousel = new RecordingCarousel(mActivity);
+        mountCarousel(carousel, new MaskAwareCards(3), 300, 100);
+        try (CarouselAutoPlayController controller = new CarouselAutoPlayController(clock)) {
+            controller.setPauseOnFocus(false);
+            controller.attach(carousel);
+            assertTrue(controller.advanceNow());
+            final ScrollCompletion pending = carousel.mCompletion;
+            assertNotNull(pending);
+            assertEquals(1, controller.getCurrentPosition());
+
+            carousel.mReject = true;
+            clock.advanceBy(controller.getIntervalMillis());
+            carousel.runDelay();
+            assertEquals(2, carousel.mRequested);
+            assertEquals(1, controller.getCurrentPosition());
+            assertNotNull(carousel.mDelay);
+            assertTrue(carousel.mDelayMillis > 0L);
+            pending.onFinished(ScrollCompletion.Outcome.INTERRUPTED);
+            assertEquals(0, controller.getCurrentPosition());
+
+            carousel.mReject = false;
+            clock.advanceBy(controller.getIntervalMillis());
+            controller.onScheduledRun();
+            assertEquals(1, carousel.mRequested);
+            assertEquals(1, controller.getCurrentPosition());
+        }
+        assertFalse(carousel.hasPendingWork());
+    }
+
     private static final class CloseOnProgress
             implements CarouselAutoPlayController.OnAutoPlayProgressListener {
         private final CarouselAutoPlayController mController;
@@ -423,11 +455,16 @@ public final class M3CarouselAutoPlayIndicatorTest {
     private static final class RecordingCarousel extends MaskedCarouselView<MaskAwareCards> {
         private Runnable mTick;
         private Runnable mDelay;
+        private long mDelayMillis;
+        private boolean mReject;
+        private int mRequested;
         private ScrollCompletion mCompletion;
 
         @Override
         public boolean smoothScrollToPosition(
                 final int position, final ScrollCompletion completion) {
+            mRequested = position;
+            if (mReject) return false;
             mCompletion = completion;
             return true;
         }
@@ -444,6 +481,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
         @Override
         public boolean postDelayed(final Runnable action, final long delayMillis) {
             mDelay = action;
+            mDelayMillis = delayMillis;
             return true;
         }
 
@@ -456,6 +494,13 @@ public final class M3CarouselAutoPlayIndicatorTest {
 
         boolean hasPendingWork() {
             return mTick != null || mDelay != null;
+        }
+
+        void runDelay() {
+            final Runnable delay = mDelay;
+            assertNotNull(delay);
+            mDelay = null;
+            delay.run();
         }
 
         void runTick() {

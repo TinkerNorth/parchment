@@ -55,6 +55,9 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- View carousels now wait for the host to accept an advance before changing the active slide. Auto-play can continue when the adapter grows after the last stop.
+- Nested scroll gestures now use the child transforms at touch-down, even when a child moves or changes scale before the drag begins.
+
 - `AsyncListAdapter` keeps the latest list and reports each outcome when an executor submits another list before returning. Clearing an empty adapter also reuses its queued worker.
 - A long jump in a Views list now checks conflicting row sizes on both sides of the gap. Short and tall viewports land on the same row when the index disagrees with measured sizes.
 

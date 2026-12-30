@@ -61,16 +61,43 @@ public final class AutoPlayStateMachineTest {
         mState.setLoopMode(AutoPlayStateMachine.LOOP_PING_PONG);
         final int[] expected = {1, 2, 1, 0, 1, 2};
         for (int index = 0; index < expected.length; index++) {
-            assertEquals(expected[index], mState.beginAdvance(3, index));
+            assertEquals(expected[index], advance(3, index));
         }
         mState.setLoopMode(AutoPlayStateMachine.LOOP_STOP);
-        assertEquals(-1, mState.beginAdvance(3, 10L));
+        assertEquals(-1, advance(3, 10L));
         assertTrue(mState.mStoppedAtEnd);
         mState.syncExternalPosition(2, 4);
         assertFalse(mState.mStoppedAtEnd);
-        assertEquals(3, mState.beginAdvance(4, 20L));
+        assertEquals(3, advance(4, 20L));
         mState.setLoopMode(AutoPlayStateMachine.LOOP_WRAP);
-        assertEquals(0, mState.beginAdvance(4, 30L));
+        assertEquals(0, advance(4, 30L));
+    }
+
+    @Test
+    public void rejectedReversalDoesNotChangeDirectionWhenAnotherSlideArrives() {
+        mState.resetOnAttach(false, 2, 100L);
+        mState.setLoopMode(AutoPlayStateMachine.LOOP_PING_PONG);
+        assertEquals(1, mState.nextPosition(3));
+        assertEquals(2, mState.mCurrentPosition);
+        assertEquals(3, advance(4, 200L));
+        assertEquals(2, advance(4, 300L));
+        assertEquals(1, advance(4, 400L));
+    }
+
+    @Test
+    public void aSingleStopDoesNotFinishTheCurrentDwell() {
+        mState.resetOnAttach(false, 0, 100L);
+        mState.setLoopMode(AutoPlayStateMachine.LOOP_STOP);
+        assertEquals(AutoPlayStateMachine.NO_ADVANCE, advance(1, 200L));
+        assertFalse(mState.mStoppedAtEnd);
+        assertEquals(0, mState.mCurrentPosition);
+        assertEquals(1, advance(2, 300L));
+    }
+
+    private int advance(final int stopCount, final long now) {
+        final int next = mState.nextPosition(stopCount);
+        mState.commitAdvance(next, now);
+        return next;
     }
 
     private int schedule(final boolean visible, final long now) {

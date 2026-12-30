@@ -218,7 +218,8 @@ public final class InputModalityAndControllerFuzzTest {
             final float progress = play.readProgress(allowed, now);
             assertTrue(progress >= 0f && progress <= 1f);
             if (allowed && play.mNextDelayMs == 0L) {
-                final int next = play.beginAdvance(stops, now);
+                final int next = play.nextPosition(stops);
+                play.commitAdvance(next, now);
                 if (play.mStoppedAtEnd) {
                     assertEquals(AutoPlayStateMachine.LOOP_STOP, play.mLoopMode);
                     assertEquals(-1, next);
