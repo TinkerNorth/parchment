@@ -59,7 +59,9 @@ public final class ReleaseSuiteAxesAndParityTest {
     @Test
     public void rtlLayoutDirectionMirrorsHorizontalGeometryAndNavigationOnSupportedTracks() {
         final ReleaseSuiteConfig.Workload[] workloads = {
-            ReleaseSuiteConfig.Workload.DRAG_REVERSAL, ReleaseSuiteConfig.Workload.PAGED_RELEASE
+            ReleaseSuiteConfig.Workload.DRAG_REVERSAL,
+            ReleaseSuiteConfig.Workload.PAGED_RELEASE,
+            ReleaseSuiteConfig.Workload.EDGE_STRETCH
         };
         for (final ReleaseSuiteConfig.Workload workload : workloads) {
             final List<BenchmarkRecord> pair =

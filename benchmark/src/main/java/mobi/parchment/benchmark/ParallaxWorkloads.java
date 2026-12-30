@@ -287,7 +287,7 @@ final class ParallaxWorkloads {
         }
 
         @Override
-        public boolean step(final long frameTimeNanos) {
+        public boolean step() {
             if (mStage == STAGE_WARMUP) {
                 return stepWarmup();
             }

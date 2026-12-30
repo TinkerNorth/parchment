@@ -5,10 +5,17 @@ package mobi.parchment.benchmark;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import android.content.Context;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
+import android.widget.EdgeEffect;
+import android.widget.FrameLayout;
 import java.util.List;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
@@ -87,6 +94,35 @@ public final class ReleaseSuiteWorkloadsTest {
                 assertThat(supported).isFalse();
             }
         }
+    }
+
+    @Test
+    public void edgeStretchTracksFirstNonzeroPullAfterWarmupEvenWhenEffectsAreReused() {
+        final Context context = RuntimeEnvironment.getApplication();
+        final EdgeStretchTracker tracker = new EdgeStretchTracker();
+        final EdgeEffect start = tracker.createEffect(context, true);
+        final EdgeEffect end = tracker.createEffect(context, false);
+        start.onPull(0.1f);
+        assertThat(tracker.pullCount()).isEqualTo(1);
+        assertThat(tracker.firstPullAtStart()).isTrue();
+
+        tracker.resetCounts();
+        start.onPull(0f);
+        end.onPull(0.2f);
+        start.onPull(0.1f);
+        assertThat(tracker.pullCount()).isEqualTo(2);
+        assertThat(tracker.firstPullAtStart()).isFalse();
+    }
+
+    @Test
+    @Config(sdk = 35)
+    public void edgeStretchCountsEachDelegatedPullOnce() {
+        final EdgeStretchTracker tracker = new EdgeStretchTracker();
+        final EdgeEffect edge = tracker.createEffect(RuntimeEnvironment.getApplication(), true);
+        edge.onPullDistance(0.1f, 0.5f);
+        assertThat(tracker.pullCount()).isEqualTo(1);
+        edge.onPull(0.1f, 0.5f);
+        assertThat(tracker.pullCount()).isEqualTo(2);
     }
 
     @Test
@@ -202,6 +238,31 @@ public final class ReleaseSuiteWorkloadsTest {
                 assertThat(record.mScrollDistancePx).isGreaterThan(2000);
             }
         }
+    }
+
+    @Test
+    public void shelfReleaseChecksTheBoundKeyEvenIfTheViewTagIsStale() {
+        final Context context = RuntimeEnvironment.getApplication();
+        final FrameLayout container = new FrameLayout(context);
+        final TrackedViews.TrackedListView outer =
+                SuiteFixtures.inflateTrackedList(context, container, R.layout.suite_vertical_list);
+        final TrackedViews.TrackedListView shelf =
+                SuiteFixtures.inflateTrackedList(context, outer, R.layout.suite_horizontal_list);
+        final ShelfBridge bridge = ReleaseSuiteCompat.createShelfBridge();
+        bridge.bind(0L, shelf, new Cards.PlatformAdapter(new Cards(false)));
+        outer.setAdapter(
+                new ArrayAdapter<String>(context, 0, new String[] {"shelf"}) {
+                    @Override
+                    public View getView(
+                            final int position, final View recycled, final ViewGroup parent) {
+                        return shelf;
+                    }
+                });
+        container.addView(outer);
+        SuiteFixtures.measureAndLayout(container, 320, Cards.BREADTH);
+        shelf.setTag(1);
+        assertThat(bridge.release(1L, shelf)).isFalse();
+        assertThat(bridge.release(0L, shelf)).isTrue();
     }
 
     @Test

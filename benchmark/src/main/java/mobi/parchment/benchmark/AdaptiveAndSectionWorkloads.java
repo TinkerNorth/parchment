@@ -260,7 +260,7 @@ final class AdaptiveAndSectionWorkloads {
         }
 
         @Override
-        public boolean step(final long frameTimeNanos) {
+        public boolean step() {
             if (mStage == STAGE_WARMUP) {
                 if (mWarmupStep == 0) {
                     mRig.resizeTo(mWidePx, mHeightPx, WIDE_LANES);
@@ -441,7 +441,7 @@ final class AdaptiveAndSectionWorkloads {
         }
 
         @Override
-        public boolean step(final long frameTimeNanos) {
+        public boolean step() {
             if (mStage == STAGE_WARMUP) {
                 return stepWarmup();
             }
@@ -623,7 +623,6 @@ final class AdaptiveAndSectionWorkloads {
         private final int mItemHeightPx;
         private SuiteFixtures.FixedCardAdapter mAdapter;
         private TrackedViews.TrackedGridView mGrid;
-        private int mCurrentLanes = NARROW_LANES;
         private int mHostRecreations;
 
         ParchmentLaneRig(
@@ -655,7 +654,6 @@ final class AdaptiveAndSectionWorkloads {
                             mCounters,
                             true);
             mGrid = createGrid(R.layout.suite_vertical_grid_2);
-            mCurrentLanes = NARROW_LANES;
             mContainer.addView(mGrid, new FrameLayout.LayoutParams(widthPx, heightPx));
             SuiteFixtures.measureAndLayout(mContainer, widthPx, heightPx);
         }
@@ -680,19 +678,18 @@ final class AdaptiveAndSectionWorkloads {
         @Override
         public void resizeTo(final int widthPx, final int heightPx, final int targetLanes) {
             if (ReleaseSuiteCompat.supportsAdaptiveLanes()) {
-                resizeInPlace(widthPx, heightPx, targetLanes);
+                resizeInPlace(widthPx, heightPx);
             } else {
                 recreateFixedGrid(widthPx, heightPx, targetLanes);
             }
         }
 
-        private void resizeInPlace(final int widthPx, final int heightPx, final int targetLanes) {
+        private void resizeInPlace(final int widthPx, final int heightPx) {
             final ViewGroup.LayoutParams params = mGrid.getLayoutParams();
             params.width = widthPx;
             params.height = heightPx;
             mGrid.setLayoutParams(params);
             SuiteFixtures.measureAndLayout(mContainer, widthPx, heightPx);
-            mCurrentLanes = targetLanes;
         }
 
         private void recreateFixedGrid(
@@ -705,7 +702,6 @@ final class AdaptiveAndSectionWorkloads {
                             : R.layout.suite_vertical_grid_2;
             mGrid = createGrid(layoutRes);
             mHostRecreations++;
-            mCurrentLanes = targetLanes;
             mContainer.addView(mGrid, new FrameLayout.LayoutParams(widthPx, heightPx));
             SuiteFixtures.measureAndLayout(mContainer, widthPx, heightPx);
             mGrid.setSelection(anchor);
@@ -719,7 +715,7 @@ final class AdaptiveAndSectionWorkloads {
 
         @Override
         public int resolvedLanes() {
-            return ReleaseSuiteCompat.resolvedLaneCount(mGrid, mCurrentLanes);
+            return mGrid.mGridLayout.getNumberOfViewsPerCell();
         }
 
         @Override

@@ -586,7 +586,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                             ? null
                             : BenchmarkTelemetry.currentAllocatedBytes(mSuiteEnvironment);
             final long stepStartNs = System.nanoTime();
-            final boolean more = mSuiteSession.step(frameTime);
+            final boolean more = mSuiteSession.step();
             final long stepEndNs = System.nanoTime();
             final boolean nowMeasuring = mSuiteSession.isMeasuring();
             if (!wasMeasuring && nowMeasuring) {

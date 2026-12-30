@@ -397,7 +397,7 @@ final class MotionWorkloads {
         }
 
         @Override
-        public boolean step(final long frameTimeNanos) {
+        public boolean step() {
             if (mStage == STAGE_WARMUP) {
                 mWarmup.step();
                 if (mWarmup.isFinished()) {
@@ -616,7 +616,7 @@ final class MotionWorkloads {
         }
 
         @Override
-        public boolean step(final long frameTimeNanos) {
+        public boolean step() {
             if (!mWarmup.isFinished()) {
                 mWarmup.step();
                 if (mWarmup.isFinished()) {
@@ -771,7 +771,7 @@ final class MotionWorkloads {
         }
 
         @Override
-        public boolean step(final long frameTimeNanos) {
+        public boolean step() {
             if (mStage == STAGE_WARMUP) {
                 mWarmup.step();
                 if (mWarmup.isFinished()) {
@@ -843,7 +843,7 @@ final class MotionWorkloads {
                     SuiteFixtures.horizontalLogicalOffset(mHost, SuiteFixtures.CARD_WIDTH_PX, mRtl);
             final boolean stretchEngaged =
                     !mTracker.isSupported()
-                            || (mTracker.pullCount() > 0
+                            || (mTracker.firstPullAtStart()
                                     && mTracker.releaseCount() > 0
                                     && mTracker.maxPullDistance() > 0f);
             final boolean geometryValid =
@@ -960,7 +960,7 @@ final class MotionWorkloads {
         }
 
         @Override
-        public boolean step(final long frameTimeNanos) {
+        public boolean step() {
             if (mStage == STAGE_WARMUP) {
                 mWarmup.step();
                 if (mWarmup.isFinished()) {

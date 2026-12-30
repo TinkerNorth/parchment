@@ -8,5 +8,6 @@ import android.widget.BaseAdapter;
 interface ShelfBridge {
     void bind(long shelfKey, TrackedViews.TrackedListView shelf, BaseAdapter adapter);
 
-    void onShelfDetaching(long shelfKey, TrackedViews.TrackedListView shelf);
+    /** Reports whether this drag ended on the shelf that owns the requested key. */
+    boolean release(long shelfKey, TrackedViews.TrackedListView shelf);
 }

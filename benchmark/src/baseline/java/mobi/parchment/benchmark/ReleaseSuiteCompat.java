@@ -34,10 +34,6 @@ final class ReleaseSuiteCompat {
     static void configureAdaptiveGrid(
             final TrackedViews.TrackedGridView grid, final int minLanePx) {}
 
-    static int resolvedLaneCount(final TrackedViews.TrackedGridView grid, final int fallbackLanes) {
-        return fallbackLanes;
-    }
-
     static boolean supportsPinnedSectionHeaders() {
         return false;
     }
@@ -107,12 +103,11 @@ final class ReleaseSuiteCompat {
         }
 
         @Override
-        public void onShelfDetaching(
-                final long shelfKey, final TrackedViews.TrackedListView shelf) {
+        public boolean release(final long shelfKey, final TrackedViews.TrackedListView shelf) {
             final Long ownerKey = mOwners.get(shelf);
-            if (ownerKey != null && ownerKey.longValue() == shelfKey) {
-                mStates.put(shelfKey, shelf.saveViewState());
-            }
+            if (ownerKey == null || ownerKey.longValue() != shelfKey) return false;
+            mStates.put(shelfKey, shelf.saveViewState());
+            return true;
         }
     }
 

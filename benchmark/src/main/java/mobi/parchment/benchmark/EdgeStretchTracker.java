@@ -4,12 +4,14 @@
 package mobi.parchment.benchmark;
 
 import android.content.Context;
+import android.view.View;
 import android.widget.EdgeEffect;
 import androidx.recyclerview.widget.RecyclerView;
 
 final class EdgeStretchTracker {
     private boolean mSupported = true;
     private int mPullCount;
+    private boolean mFirstPullAtStart;
     private int mReleaseCount;
     private int mAbsorbCount;
     private float mMaxPullDistance;
@@ -26,6 +28,10 @@ final class EdgeStretchTracker {
         return mPullCount;
     }
 
+    boolean firstPullAtStart() {
+        return mFirstPullAtStart;
+    }
+
     int releaseCount() {
         return mReleaseCount;
     }
@@ -40,14 +46,16 @@ final class EdgeStretchTracker {
 
     void resetCounts() {
         mPullCount = 0;
+        mFirstPullAtStart = false;
         mReleaseCount = 0;
         mAbsorbCount = 0;
         mMaxPullDistance = 0f;
     }
 
-    void onPullRecorded(final float deltaDistance) {
+    private void onPullRecorded(final boolean atStart, final float deltaDistance) {
         final float positiveDelta = Math.abs(deltaDistance);
         if (positiveDelta > 0f) {
+            if (mPullCount == 0) mFirstPullAtStart = atStart;
             mPullCount++;
             if (positiveDelta > mMaxPullDistance) {
                 mMaxPullDistance = positiveDelta;
@@ -63,34 +71,39 @@ final class EdgeStretchTracker {
         mAbsorbCount++;
     }
 
-    EdgeEffect createEffect(final Context context) {
-        return new TrackingEdgeEffect(context, this);
+    EdgeEffect createEffect(final Context context, final boolean atStart) {
+        return new TrackingEdgeEffect(context, this, atStart);
     }
 
     static final class TrackingEdgeEffect extends EdgeEffect {
         private final EdgeStretchTracker mTracker;
+        private final boolean mAtStart;
+        private boolean mDispatchingDistance;
 
-        TrackingEdgeEffect(final Context context, final EdgeStretchTracker tracker) {
+        TrackingEdgeEffect(
+                final Context context, final EdgeStretchTracker tracker, final boolean atStart) {
             super(context);
             mTracker = tracker;
-        }
-
-        @Override
-        public void onPull(final float deltaDistance) {
-            mTracker.onPullRecorded(deltaDistance);
-            super.onPull(deltaDistance);
+            mAtStart = atStart;
         }
 
         @Override
         public void onPull(final float deltaDistance, final float displacement) {
-            mTracker.onPullRecorded(deltaDistance);
+            // The one-argument overload delegates here. onPullDistance can also delegate
+            // here when animations are enabled, after we have counted the request.
+            if (!mDispatchingDistance) mTracker.onPullRecorded(mAtStart, deltaDistance);
             super.onPull(deltaDistance, displacement);
         }
 
         @Override
         public float onPullDistance(final float deltaDistance, final float displacement) {
-            mTracker.onPullRecorded(deltaDistance);
-            return super.onPullDistance(deltaDistance, displacement);
+            mTracker.onPullRecorded(mAtStart, deltaDistance);
+            mDispatchingDistance = true;
+            try {
+                return super.onPullDistance(deltaDistance, displacement);
+            } finally {
+                mDispatchingDistance = false;
+            }
         }
 
         @Override
@@ -115,7 +128,11 @@ final class EdgeStretchTracker {
 
         @Override
         protected EdgeEffect createEdgeEffect(final RecyclerView view, final int direction) {
-            return mTracker.createEffect(view.getContext());
+            final int start =
+                    view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
+                            ? DIRECTION_RIGHT
+                            : DIRECTION_LEFT;
+            return mTracker.createEffect(view.getContext(), direction == start);
         }
     }
 }

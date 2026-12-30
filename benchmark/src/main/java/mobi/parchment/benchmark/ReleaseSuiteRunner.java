@@ -80,7 +80,7 @@ final class ReleaseSuiteRunner {
             final Long preStepAllocated =
                     measuringStarted ? null : BenchmarkTelemetry.currentAllocatedBytes(environment);
             final long stepStartNs = System.nanoTime();
-            final boolean more = session.step(stepStartNs);
+            final boolean more = session.step();
             if (more) {
                 driver.advanceFrameMillis(SuiteFixtures.FRAME_MS);
             }

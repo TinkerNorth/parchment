@@ -209,6 +209,7 @@ final class Cards {
             return mCards.type(position);
         }
 
+        @Override
         public View getView(
                 final int position,
                 final View recycled,
