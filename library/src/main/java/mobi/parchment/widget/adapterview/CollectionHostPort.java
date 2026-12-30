@@ -155,6 +155,11 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
     }
 
     @Override
+    public void anchorFocusAfterChildDetach(final View child) {
+        mHost.focusCoordinator().anchorFocusAfterChildDetach(child);
+    }
+
+    @Override
     public void finishDetachedViews() {
         mHost.finishDetachedViews();
     }

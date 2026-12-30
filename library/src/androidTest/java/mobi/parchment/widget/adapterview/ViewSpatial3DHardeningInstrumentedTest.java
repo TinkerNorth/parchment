@@ -17,6 +17,7 @@ import android.graphics.Matrix;
 import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -184,6 +185,54 @@ public final class ViewSpatial3DHardeningInstrumentedTest {
         assertEquals(1, adapterRef.get().clickCount(1));
         assertTrue(culledExcludedFromA11yAndFocus.get());
         assertEquals(Color.TRANSPARENT, cornerPixel.get());
+    }
+
+    @Test
+    public void restoringDeckFocusRoutesConfirmToTheNextVisibleButton() {
+        final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        final CardDeckTouchController deck = new CardDeckTouchController();
+        final AtomicReference<ButtonDeckAdapter> adapterRef = new AtomicReference<>();
+        mActivityRule
+                .getScenario()
+                .onActivity(activity -> {
+                    final ButtonDeckAdapter adapter =
+                            new ButtonDeckAdapter(activity, 4, CARD_WIDTH_PX);
+                    deck.attach(attachHorizontalList(activity, adapter));
+                    adapterRef.set(adapter);
+                });
+        try {
+            instrumentation.waitForIdleSync();
+            mActivityRule
+                    .getScenario()
+                    .onActivity(activity -> {
+                        final ListView<BaseAdapter> list =
+                                activity.content().findViewById(R.id.parchment_view);
+                        final View button = ((ViewGroup) list.getChildAt(0)).getChildAt(0);
+                        assertTrue(button.requestFocusFromTouch());
+                        assertFalse(list.isInTouchMode());
+                        final SpatialMotionPolicy policy =
+                                (pose, out) -> out.setVisible(pose.getPosition() != 0);
+                        list.setItemMotionPolicy(policy);
+                        assertTrue(button.isShown());
+                        assertTrue(button.isFocused());
+                        final KeyEvent down =
+                                new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER);
+                        assertTrue(activity.dispatchKeyEvent(down));
+                        assertTrue(
+                                activity.dispatchKeyEvent(
+                                        KeyEvent.changeAction(down, KeyEvent.ACTION_UP)));
+                        assertFalse(button.isPressed());
+                        assertEquals(0, adapterRef.get().clickCount(0));
+                        assertTrue(list.restoreDefaultFocus());
+                        assertEquals(1, list.getPositionForView(activity.getCurrentFocus()));
+                    });
+            instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+            instrumentation.waitForIdleSync();
+            assertEquals(0, adapterRef.get().clickCount(0));
+            assertEquals(1, adapterRef.get().clickCount(1));
+        } finally {
+            mActivityRule.getScenario().onActivity(activity -> deck.detach());
+        }
     }
 
     @Test

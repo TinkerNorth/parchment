@@ -2930,14 +2930,21 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final boolean keepTemporarily,
             final int removalReason) {
         clearPressedView(view);
+        final boolean focused = view.hasFocus();
         if (keepTemporarily
                 && mAdapterViewManager.isInLayoutPass()
-                && !view.hasFocus()
+                && !focused
                 && !hasAccessibilityFocus(view)) {
             detachOrRemoveViewForLayout(host, view, removalReason);
             return;
         }
         host.removeViewInAdapterView(view);
+        if (focused
+                && removalReason == RemovalReason.SCROLL_OFF
+                && mHostPort != null
+                && host == mViewGroup) {
+            mHostPort.anchorFocusAfterChildDetach(view);
+        }
     }
 
     final void detachOrRemoveViewForLayout(
