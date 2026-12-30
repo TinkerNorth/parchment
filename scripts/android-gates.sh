@@ -11,6 +11,7 @@ case "${1:-}" in
     python3 scripts/check_version_consistency.py
     python3 -B scripts/check_kotlin_kdoc.py --strict --require-tags
     python3 -B scripts/check_compatibility_matrix.py
+    python3 -B scripts/check_third_party.py
     python3 -B -m unittest discover -s scripts -p '*_test.py'
     python3 -B -m unittest discover -s benchmark/scripts -p '*_test.py'
     python3 -B benchmark/allocation/gate_test.py

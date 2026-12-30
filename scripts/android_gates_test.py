@@ -34,6 +34,10 @@ class AndroidGatesTest(unittest.TestCase):
                 "with open('python_calls', 'a') as log: print('check_compatibility_matrix', file=log)\n",
                 encoding="utf-8",
             )
+            (scripts / "check_third_party.py").write_text(
+                "with open('python_calls', 'a') as log: print('check_third_party', file=log)\n",
+                encoding="utf-8",
+            )
             (scripts / "check_aar_extras.py").write_text(
                 "import sys\nwith open('python_calls', 'a') as log: print('check_aar_extras ' + ' '.join(sys.argv[1:]), file=log)\n",
                 encoding="utf-8",
@@ -261,6 +265,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_version_consistency",
                 "check_kotlin_kdoc --strict --require-tags",
                 "check_compatibility_matrix",
+                "check_third_party",
                 "benchmark_scripts_tests",
                 "allocation_tests",
                 "jvm_reports",
@@ -313,6 +318,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_version_consistency",
                 "check_kotlin_kdoc --strict --require-tags",
                 "check_compatibility_matrix",
+                "check_third_party",
                 "benchmark_scripts_tests",
                 "allocation_tests",
                 "jvm_reports",
@@ -327,19 +333,21 @@ class AndroidGatesTest(unittest.TestCase):
                 status, calls, python_calls, delays = self.run_gate("build", trial_failure=failure)
                 self.assertEqual(expected, status)
                 self.assertIn(":mosaic-trial:assembleRelease", calls[-1])
-                self.assertEqual(
-                    [
-                        "check_version_consistency",
-                        "check_kotlin_kdoc --strict --require-tags",
-                        "check_compatibility_matrix",
-                        "benchmark_scripts_tests",
-                        "allocation_tests",
-                        "jvm_reports",
-                        "test_apk_checker",
-                    ],
-                    python_calls[:7],
-                )
-                self.assertEqual(7 if failure == "tests" else 8, len(python_calls))
+                expected_calls = [
+                    "check_version_consistency",
+                    "check_kotlin_kdoc --strict --require-tags",
+                    "check_compatibility_matrix",
+                    "check_third_party",
+                    "benchmark_scripts_tests",
+                    "allocation_tests",
+                    "jvm_reports",
+                    "test_apk_checker",
+                ]
+                if failure == "apk":
+                    expected_calls.append(
+                        "check_apk checks/mosaic-trial/build/outputs/apk/release/mosaic-trial-release.apk"
+                    )
+                self.assertEqual(expected_calls, python_calls)
                 self.assertEqual([], delays)
 
     def test_showcase_apk_failure_stops_before_archive_and_reader_checks(self):
@@ -366,6 +374,7 @@ class AndroidGatesTest(unittest.TestCase):
                         "check_version_consistency",
                         "check_kotlin_kdoc --strict --require-tags",
                         "check_compatibility_matrix",
+                        "check_third_party",
                         "benchmark_scripts_tests",
                         "allocation_tests",
                     ],

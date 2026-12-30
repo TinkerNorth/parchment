@@ -14,42 +14,41 @@ keep your `RecyclerView` and install the optional pattern layout manager.
 [API reference](https://parchment.tinkernorth.com/api/) ·
 [Support Parchment](https://parchment.tinkernorth.com/donate/)
 
-| What you want | Where to start |
-| --- | --- |
-| A row of cards that snaps, pages or loops | [Horizontal list](#a-horizontal-list) · [Snap to a card](https://parchment.tinkernorth.com/samples/center-snap/) |
-| Different tile sizes in a repeating group | [Repeating mosaic](#a-repeating-mosaic) · [Kotlin, Java and XML](https://parchment.tinkernorth.com/guides/grid/) |
-| Two layers that travel at different speeds | [Paired parallax](#paired-parallax) · [Headland passage](https://parchment.tinkernorth.com/samples/headland-passage/) |
-| Adaptive columns, masonry, justified rows or 5-preset masked carousels | [Adaptive grids](https://parchment.tinkernorth.com/guides/adaptive/) · [Masonry](https://parchment.tinkernorth.com/guides/masonry-photo-grids/) · [Justified](https://parchment.tinkernorth.com/guides/justified-photo-rows/) · [Carousel](https://parchment.tinkernorth.com/guides/masked-photo-carousels/) |
-| 3D spatial transforms, swipeable card decks, and modern gestures | [Spatial 3D motion](docs/USAGE.md#spatial-3d-motion-and-card-transforms) · [Card decks](docs/USAGE.md#interactive-card-decks) · [Crop parallax](docs/USAGE.md#crop-parallax-and-depth-backdrops) · [Layout engine](docs/ARCHITECTURE.md#the-draw-pass) |
-| Google TV / Android TV & 10-Foot UI | [Android TV tutorial](https://parchment.tinkernorth.com/next/guides/android-tv/) · [Android TV & 10-foot UI](docs/USAGE.md#android-tv-google-tv-and-10-foot-ui) · [Native Compose TV](compose-native/README.md#android-tv-google-tv-and-10-foot-ui) · [Compose View hosts](compose/README.md#android-tv-focus-and-playback) |
-| Native Compose lazy layouts, View hosts, coroutines, BOM, and Lint | [Native Compose](compose-native/README.md) · [Compose View hosts](compose/README.md) · [Coroutines](coroutines/README.md) · [BOM](bom/README.md) · [Lint](lint/README.md) |
-| Collect viewport changes, working ranges, or load more rows | [Coroutine recipes](coroutines/README.md) · [Paging test](checks/paging/README.md) |
+## Choose an artifact
 
-**Source-staged Jetpack modules.** Build [`parchment-compose-native`](compose-native/README.md),
-[`parchment-compose`](compose/README.md), [`parchment-coroutines`](coroutines/README.md),
-and [`parchment-bom`](bom/README.md) from this checkout. The Paging
-example runs as an opt-in test. See the [Jetpack roadmap](docs/JETPACK_ROADMAP.md)
-for module boundaries and release readiness criteria.
+The **published 3.1.0 release** on Maven Central includes the core library,
+RecyclerView bridge, ADPF companion and layout compiler. The [installation
+examples](#installation) below use that release.
 
-**Quality, profiles, and twin showcases.** Library AARs bundle ART baseline
-profiles and ship [8 embedded Android Lint checks](lint/README.md) (`lintPublish`) catching
-unremembered adapters/state, constant shelf IDs, mutated pattern definitions,
-unclosed ADPF sinks, duplicate host controllers, missing stable keys, and
-`blocksDescendants` on Leanback Android TV hosts.
-Explore everything offline in twin Nord Coastal editorial showcase apps:
-`:sample` (pure Java Views/XML) and the Jetpack Compose
-[Showcase app](examples/compose/README.md#run-the-showcase)
-(`examples/compose/showcase`).
+The **source preview 3.2.0-local** adds three Kotlin companions and a BOM.
+Use [Next](https://parchment.tinkernorth.com/next/) for preview features such
+as spatial motion, card decks and TV focus alignment. Its examples link to
+a pinned revision. See [local Jetpack setup](docs/guides/jetpack.md) to build
+from this checkout.
 
-The documentation opens on the published 3.1.0 release — including
-[adaptive grids](https://parchment.tinkernorth.com/guides/adaptive/),
-[masonry photo grids](docs/USAGE.md#masonry-photo-grids),
-[justified photo rows](docs/USAGE.md#justified-photo-rows), and
-[masked photo carousels](docs/USAGE.md#masked-photo-carousels). Choose
-[Next](https://parchment.tinkernorth.com/next/) for the source preview and
-instructions for trying local builds. A checkout of `main` can contain newer
-work than the pinned preview; use the revision shown on a sample page to
-reproduce that example.
+| If you need to… | Choose | Available in |
+| --- | --- | --- |
+| Lay out Android adapter rows, grids, mosaics and carousels | [`parchment`](#installation) | Stable |
+| Keep a RecyclerView adapter and repeat a tile pattern | [`parchment-recyclerview`](recyclerview/README.md) | Stable |
+| Send Android 16 workload hints | [`parchment-adpf`](adpf/README.md) | Stable |
+| Generate typed row factories from XML at build time | [`parchment-layout-compiler`](layout-compiler/README.md) | Stable |
+| Use an existing View adapter in Compose | [`parchment-compose`](compose/README.md) | Preview |
+| Render lazy collections directly in Compose | [`parchment-compose-native`](compose-native/README.md) | Preview |
+| Collect View events with Flow or await adapter work | [`parchment-coroutines`](coroutines/README.md) | Preview |
+| Align the versions of the seven modules above | [`parchment-bom`](bom/README.md) | Preview |
+
+The BOM adds constraints only. Select each library your app uses and declare
+the layout compiler plugin version separately. The preview bundles
+[Android Lint checks](lint/README.md) in the six Android libraries. See the
+[compatibility matrix](docs/COMPATIBILITY_MATRIX.md) for SDK floors, profiles
+and runtime dependencies.
+
+## Find an example
+
+- [Snap a horizontal list](#a-horizontal-list), [repeat a mosaic](#a-repeating-mosaic) or [scroll two layers together](#paired-parallax).
+- [Build an adaptive grid](https://parchment.tinkernorth.com/guides/adaptive/), [arrange masonry photos](docs/USAGE.md#masonry-photo-grids), [justify rows](docs/USAGE.md#justified-photo-rows) or [mask carousel previews](docs/USAGE.md#masked-photo-carousels).
+- [Load pages in a View or Compose screen](docs/guides/paging3.md), [choose a Jetpack integration](docs/guides/jetpack.md) or [try the sample apps](#sample-apps).
+- Preview [3D transforms](docs/USAGE.md#spatial-3d-motion-and-card-transforms), [card decks](docs/USAGE.md#interactive-card-decks), [crop parallax](docs/USAGE.md#crop-parallax-and-depth-backdrops) and [Android TV navigation](https://parchment.tinkernorth.com/next/guides/android-tv/).
 
 The [scrolling benchmark](benchmark/README.md) runs Parchment and RecyclerView
 through the same list and patterned-carousel workloads. Its
@@ -88,15 +87,6 @@ Or in a version catalog:
 parchment = { group = "mobi.parchment", name = "parchment", version = "3.1.0" }
 parchment-recyclerview = { group = "mobi.parchment", name = "parchment-recyclerview", version = "3.1.0" }
 ```
-
-Two additional optional companion artifacts are published on Maven Central at
-the same release version: `mobi.parchment:parchment-adpf` for Android 16+
-CPU/GPU ADPF workload hints ([ADPF guide](adpf/README.md)) and the
-`mobi.parchment.layout-compiler` Gradle plugin
-(`mobi.parchment:parchment-layout-compiler`) for build-time XML-to-`TypedViewFactory`
-code generation ([Layout compiler guide](layout-compiler/README.md)). See the
-[Artifact compatibility matrix](docs/COMPATIBILITY_MATRIX.md) for SDK, Java,
-Kotlin, and native ABI requirements across every module.
 
 Both the core library and the optional RecyclerView bridge support devices
 running Android 5.0 (API 21) or later. Both AARs require the consuming app to
@@ -173,6 +163,8 @@ Open **Tidal atlas** in the sample app and use **Choose a walk** to explore the 
 ![Four gallery walks showing coastal prints behind field notes, a patterned contact sheet, and a tall underwater scene](docs/images/tidal-atlas.webp)
 
 ## Spatial motion, carousels, and modern interactions
+
+These examples use the source preview.
 
 - **3D spatial transforms, swipeable card decks, and crop parallax:** Install a zero-allocation `SpatialMotionPolicy` with any of the 7 built-in 3D presets in `CardTransformPresets` (`coverFlow3D`, `cylindricalWheel`, `cardCube`, `bookFlip`, `accordionFold`, `helixDepthWheel`, `cardDeckStack`) for unified Z-order painting/hit-testing, back-face culling, and rounded-outline `PorterDuff.Mode.SRC_ATOP` depth dimming and specular sheen; pair with `CardDeckTouchController` for 2D drag-to-peel swipes, bounded `O(1)` undo, and tap-background-card-to-focus, or combine `ImageCropParallax` and `DepthBackdropRenderer` for bounded inner-frame parallax and repeating backdrops. [Spatial 3D motion guide](docs/USAGE.md#spatial-3d-motion-and-card-transforms) · [Card decks guide](docs/USAGE.md#interactive-card-decks) · [Crop parallax and depth backdrops](docs/USAGE.md#crop-parallax-and-depth-backdrops) · [Draw pass architecture](docs/ARCHITECTURE.md#the-draw-pass)
 - **Material 3 5-preset masked carousels:** `MaskedCarouselView` supports `HERO`, `MULTI_BROWSE`, `CENTERED_HERO`, `UNCONTAINED`, and `FULL_SCREEN` in horizontal or vertical orientation with optional circular wraparound, `CarouselMaskAware` progress callbacks, allocation-free `CarouselIndicatorView` (`WORM`, `EXPANDING_PILL`, `SCROLLING_DOTS`, `SEGMENTED_BAR`), and lifecycle- and TalkBack-aware `CarouselAutoPlayController`. [Masked photo carousels guide](docs/USAGE.md#masked-photo-carousels) · [Carousel architecture](docs/ARCHITECTURE.md#cells)

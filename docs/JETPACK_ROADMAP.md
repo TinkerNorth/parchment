@@ -11,10 +11,10 @@ the evidence required to recommend each path. It makes no release or speed promi
 | --- | --- | --- |
 | Java or Kotlin with Views | [Lists, sections, grids and motion](USAGE.md) and the optional [RecyclerView bridge](../recyclerview/README.md) | Published in 3.1.0. Core supports API 21 and has no runtime dependencies. Bundled ART `baseline-prof.txt` and [embedded Android Lint rules](../lint/README.md) (`lint/`) included in source builds. |
 | Android adapters in Compose | [Run the Showcase app](../examples/compose/README.md#run-the-showcase) or explore [eight AndroidView hosts](../compose/README.md) | Source-staged pre-release (`parchment-compose`, API 24+, zero Compose Foundation dependency). Includes `ParchmentHostController`, `Dp` helpers, `@Preview` safety, nested scroll, pooled Compose rows, and prefetch config. |
-| Viewport events or scroll completion | [Flow and suspend functions](../coroutines/README.md) | Source-staged pre-release (`parchment-coroutines`, API 21+, Kotlin 2.2 metadata floor). The screen owns collection and cancellation. |
+| Viewport events or scroll completion | [Flow and suspend functions](../coroutines/README.md) | Source preview (`parchment-coroutines`, API 21+). The library uses Kotlin 2.3 language and API settings. [Consumer checks](../coroutines/README.md#compile-a-plain-android-consumer) cover AGP's built-in compiler and the explicit Kotlin plugin. |
 | Native composable collections | [Native Compose module](../compose-native/README.md) and runnable [Showcase app](../examples/compose/README.md#run-the-showcase) (`G1–G6` plus `Custom Studio`) | Source-staged pre-release (`parchment-compose-native`, API 24+). Standalone `LazyLayout` engine for pattern, list, shelf, grid, masonry, justified, carousel, pager, parallax, sticky headers, section scrubber, and motion recipes with live 3-engine switcher. |
-| Paged content | [Retry and fill placeholders](../checks/paging/README.md) | Optional Robolectric fixture (30 JVM tests covering bounded lifecycle, error recovery, presenter parity, and SQLite `RemoteMediator`). |
-| BOM, lint & release rehearsal | [Compatibility matrix](COMPATIBILITY_MATRIX.md), [`bom/`](../bom/README.md), [`lint/`](../lint/README.md), and [rehearsal script](../scripts/rehearse_release_gates.py) | Source-staged pre-release (`parchment-bom` and embedded `lint.jar`). All automated release-readiness gates run offline without touching signing keys or Maven Central. |
+| Paged content | [Paging 3 with Views, hosted adapters and native Compose](guides/paging3.md) | The app supplies Paging. The optional [Robolectric checks](../checks/paging/README.md) cover placeholders, retries, prepends, page drops, scroll anchors and an offline SQLite `RemoteMediator`. |
+| BOM, lint & release rehearsal | [Compatibility matrix](COMPATIBILITY_MATRIX.md), [BOM](../bom/README.md), [Lint](../lint/README.md) and [rehearsal instructions](../CONTRIBUTING.md#verify-the-pr-rehearsal) | The preview BOM aligns seven modules. Each of the six Android libraries embeds `lint.jar`. The offline verifier checks staged files against the PR's release bundle. |
 
 The [Next guide](https://parchment.tinkernorth.com/next/guides/compose/) uses
 a pinned revision. Follow the links above for this checkout. Source libraries
@@ -28,9 +28,11 @@ The standalone `:starter` app was retired in favor of the runnable
 and an isolated non-launcher consumer APK probe (`checks/compose/apk`) inside
 `scripts/verify_compose_consumer.py`. Android CI checks `:parchment-compose`
 inputs via `:parchment-compose:checkComposeInputs`, inspects the Showcase debug
-APK (`scripts/check_showcase_apk.py`), verifies zero Compose Foundation,
-RecyclerView, or Paging DEX leakage in `checks/compose/apk`, and runs a cold
-launcher start on API 35 shard 5 (`scripts/check_showcase_launch.py`).
+and release APKs (`scripts/check_showcase_apk.py`) and checks that Compose
+Foundation, RecyclerView and Paging stay out of `checks/compose/apk`.
+On API 35, shard 5 runs the [recreation and memory tests](../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseProcessDeathAndConfigSoakTest.kt).
+After instrumentation exits, [the launcher check](../scripts/check_showcase_launch.py)
+tests a cold start and restoration after process death.
 
 The [Showcase device tests](../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseScreensTest.kt)
 and [editorial parity tests](../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseEditorialParityTest.kt)
@@ -51,12 +53,12 @@ matches the Kotlin JVM reports to the test declarations.
 [Try an Android carousel inside Compose](https://parchment.tinkernorth.com/next/guides/compose/#use-an-android-carousel-in-compose)
 with an existing adapter. The [host tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/CarouselHostTest.kt)
 change presets on the same View and check the crop, mask settings and
-observer cleanup. Controller-managed hosts expose opt-in prefetch and
-concentric working-range bounds through `controller.prefetchConfig`
-(`ParchmentPrefetchConfig`, supporting `itemPrefetchCount` in `0..2` and a
-`WorkingRangeSpec`, disabled by default with `null` or
-`ParchmentPrefetchConfig.Disabled`, and cancelling active speculative work
-immediately when cleared). When enabling prefetch on a carousel host, compare
+observer cleanup. Prefetch is off by default. Assign a
+[`ParchmentHostPrefetchConfig`](../compose/src/main/java/mobi/parchment/compose/ParchmentHostPrefetchConfig.kt)
+to `controller.prefetchConfig` to set `itemPrefetchCount` in `0..2` and
+the bounds of a `WorkingRangeSpec`. Reset it to `null` or
+`ParchmentHostPrefetchConfig.Disabled` to cancel pending preparations.
+When enabling prefetch on a carousel host, compare
 cancellation, card reuse, and preview draw cost against direct View use.
 
 The [native carousel example](../examples/compose/README.md#a-native-carousel-frame)
@@ -78,9 +80,9 @@ checks the first pixel of spare width in both reading directions. In
 the TV window the 1,680 px album now has 96 px on each side in both
 Views and Compose.
 
-**Android TV & Google TV 10-foot hardening across all modules.** On `main`,
-Android TV and Google TV D-pad, gamepad, TV TalkBack, and 4K/Mali-G31 GPU
-hardening is landed across `:library` (default `FOCUS_AFTER_DESCENDANTS`,
+**Android TV and Google TV.** The source preview adds D-pad, gamepad and
+TV TalkBack support and reduces GPU work on 4K TVs and Mali-G31 devices.
+Changes span `:library` (default `FOCUS_AFTER_DESCENDANTS`,
 confirm/long-press/channel/shoulder keys, `GenericScrollInput` joystick/hat/trigger
 hysteresis, `SoundEffectConstants`, smooth adjacent D-pad focus scroll,
 carousel D-pad focal opening, `CarouselAutoPlayController.setPauseOnFocus`,
@@ -90,17 +92,17 @@ hardening), `:recyclerview` (`PatternLayoutManager` smooth pivot focus,
 pinned-header clearance, and configuration-change focus restore), `:adpf`
 (split CPU/GPU Power HAL circuit breaker), `:layout-compiler` (TV XML attribute
 codegen), `:lint` (`ParchmentTvBlocksDescendants` Leanback-gated detector),
-`:coroutines` (`activePlaybackFocus` and bounded `workingRangeEvents`),
+`:parchment-coroutines` (`activePlaybackFocus` and bounded `workingRangeEvents`),
 `:parchment-compose` (`FOCUS_AFTER_DESCENDANTS` across all eight hosts,
-`setFocusAlignment` / `focusPosition` / `focusedPosition` / `observePlaybackFocus`,
-`ParchmentItemCallbacks.onItemFocused`, `ParchmentShelfController.setUseLogicalDirection`,
-and deterministic `ParchmentComposeRow` View IDs), `:parchment-compose-native`
+`focusAlignment`, `focusPosition()`, `focusedPosition`, `observePlaybackFocus()`,
+`ParchmentItemCallbacks.onItemFocused` and `ParchmentShelfController.useLogicalDirection`),
+`:parchment-compose-native`
 (`LazyLayoutPinnableItem` pinning across all seven hosts, `ParchmentPivotBringIntoViewSpec`,
 `Modifier.parchmentTvFocusGroup`, `ParchmentCarouselOptions.focusToFocus`,
 TV-playable `LazyParchmentCardDeck`, `Modifier.parchmentPlaybackFocusTarget`,
 `SpatialMotionFrameCache` + `clipShape` `saveLayer`-free fast path, and
 `ParchmentHapticDetentConfig.soundFallbackEnabled`), and `:sample`
-(Play-Store-ready Leanback manifest, `TvBrowseHome`, remote/gamepad controls
+(Leanback launcher, `TvBrowseHome`, remote/gamepad controls
 across all 18 activities, and 48 kHz PCM WAV earcons). Automated Robolectric
 and emulator TV test suites (`TvFocusInputAndScrollHardeningTest`,
 `Tv3DDeckCarouselPlaybackAndPerfTest`, `PatternLayoutManagerTvFocusTest`,
@@ -110,6 +112,11 @@ and emulator TV test suites (`TvFocusInputAndScrollHardeningTest`,
 while physical TV remote, gamepad, and TV TalkBack checks remain tracked
 separately under [A5-HUMAN](testing/A5_HUMAN_ACCESSIBILITY_PROTOCOL.md). See
 [Android TV, Google TV and 10-foot UI](USAGE.md#android-tv-google-tv-and-10-foot-ui).
+
+For [pooled Compose rows](../compose/src/main/java/mobi/parchment/compose/ParchmentComposeRow.kt),
+pass a stable item key to `bindContent`. The row reuses one `ComposeView`
+without assigning it an Android View ID. A change of key isolates remembered
+state when the same row displays a different item.
 
 [Try the keyboard exercise](https://parchment.tinkernorth.com/next/guides/compose/#try-the-carousel-with-a-keyboard)
 and compare the last print with the Android capture. Spoken navigation
@@ -468,15 +475,18 @@ private. They can contain device identifiers and events from other apps.
 
 ## Delivery status and pending non-automated verification
 
-All fourteen software stages on the Kotlin and Jetpack roadmap are implemented and
-verified on `main` across all discovered Android instrumented tests on 6 API 35 CI
-shards (verified exhaustively by `scripts/android_reports.py`),
-four-way API 21/23/35/37 consumer upgrade emulators, isolated offline Maven/Gradle
-consumer verifiers, [embedded Android Lint rules](../lint/README.md) (`lint/`),
-bundled ART baseline profiles (`library`, `recyclerview`, `compose`,
-`compose-native`), 8-module footprint budgets (`checks/budgets/footprint.json`),
-strict Kotlin KDoc verification (`scripts/check_kotlin_kdoc.py`), and offline
-release-gate rehearsal (`scripts/rehearse_release_gates.py`).
+The [Android CI report check](../scripts/android_reports.py) matches the six
+API 35 shards against tests in core, ADPF, the Compose gallery and Showcase.
+The [upgrade matrix](../checks/upgrade/README.md) runs frozen and recompiled
+clients on API 21, 23, 35 and 37. On API 35 and 37 it also runs a frozen
+3.1.0 client with the staged BOM and Kotlin libraries.
+
+The [archive checks](COMPATIBILITY_MATRIX.md#archive-checks-in-the-source-preview)
+require ART baseline profiles in `library`, `recyclerview`, `compose`,
+`compose-native` and `coroutines`. Those five AARs and `adpf` also include
+the [embedded Android Lint rules](../lint/README.md). The [offline rehearsal](../scripts/rehearse_release_gates.py)
+checks the staged artifacts, including their [footprint budgets](../checks/budgets/footprint.json),
+and runs [strict KDoc verification](../scripts/check_kotlin_kdoc.py).
 
 Three non-automated verification and release tracks remain explicitly separate from
 CI and are never inferred from emulator or synthetic checks:
