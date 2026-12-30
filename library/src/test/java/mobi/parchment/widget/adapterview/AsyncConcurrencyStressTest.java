@@ -350,23 +350,44 @@ public final class AsyncConcurrencyStressTest {
 
         final AtomicInteger created = new AtomicInteger(0);
         final AtomicInteger released = new AtomicInteger(0);
+        final CountDownLatch firstCreated = new CountDownLatch(1);
+        final CountDownLatch allowReturn = new CountDownLatch(1);
         int taken = 0;
 
         final TypedViewFactory factory =
                 (context, parent, viewType) -> {
-                    created.incrementAndGet();
-                    return new LifecycleTrackedRow(context, released);
+                    assertFalse("Row created on main", Looper.myLooper() == Looper.getMainLooper());
+                    final LifecycleTrackedRow row = new LifecycleTrackedRow(context, released);
+                    if (created.incrementAndGet() == 1) {
+                        firstCreated.countDown();
+                        try {
+                            assertTrue(
+                                    "First row was not released by the test",
+                                    allowReturn.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+                        } catch (final InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            throw new AssertionError(interrupted);
+                        }
+                    }
+                    return row;
                 };
 
         try {
             for (int round = 0; round < 50; round++) {
                 warmer.warm(pool, factory, round % 3, 6);
+                if (round == 0) {
+                    // Cancel with a real row in flight even if no worker ran before warm returned.
+                    assertTrue(
+                            "Worker did not create the first row",
+                            firstCreated.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+                }
                 warmer.warm(pool, factory, (round + 1) % 3, 4);
                 shadowOf(Looper.getMainLooper()).idle();
 
                 for (int takes = 0; takes < 3; takes++) {
                     final View takenRow = pool.take(mContext);
                     if (takenRow != null) {
+                        ((LifecycleTrackedRow) takenRow).finish();
                         taken++;
                     }
                 }
@@ -375,6 +396,7 @@ public final class AsyncConcurrencyStressTest {
                 }
                 if (round % 9 == 0) {
                     warmer.cancel();
+                    if (round == 0) allowReturn.countDown();
                 }
                 shadowOf(Looper.getMainLooper()).idle();
             }
@@ -407,6 +429,7 @@ public final class AsyncConcurrencyStressTest {
             shadowOf(Looper.getMainLooper()).idle();
             assertEquals(createdAfterClose, created.get());
         } finally {
+            allowReturn.countDown();
             warmer.close();
             pool.close();
             shutdownPool(workers);
@@ -811,7 +834,7 @@ public final class AsyncConcurrencyStressTest {
 
     private static final class LifecycleTrackedRow extends View implements RowLifecycle {
         private final AtomicInteger mReleased;
-        private final AtomicBoolean mWasReleased = new AtomicBoolean(false);
+        private final AtomicBoolean mFinished = new AtomicBoolean(false);
 
         LifecycleTrackedRow(final Context context, final AtomicInteger released) {
             super(context);
@@ -820,9 +843,13 @@ public final class AsyncConcurrencyStressTest {
 
         @Override
         public void onRowReleased() {
-            if (mWasReleased.compareAndSet(false, true)) {
-                mReleased.incrementAndGet();
-            }
+            finish();
+            mReleased.incrementAndGet();
+        }
+
+        void finish() {
+            assertTrue("Row retired off main", Looper.myLooper() == Looper.getMainLooper());
+            assertTrue("Row taken or released twice", mFinished.compareAndSet(false, true));
         }
     }
 }
