@@ -50,6 +50,7 @@ import mobi.parchment.compose.lazy.internal.interactions.GestureInteractions
 import mobi.parchment.compose.lazy.internal.interactions.LassoSession
 import mobi.parchment.compose.lazy.internal.interactions.locate
 import kotlin.math.hypot
+import mobi.parchment.compose.lazy.library.R as NativeR
 
 private const val HASH_MULTIPLIER = 31
 private const val DEFAULT_LASSO_AUTO_SCROLL_ZONE_DP = 56
@@ -250,7 +251,7 @@ internal class ParchmentDragRangeSelectNode(
             stateDescription =
                 ParchmentA11y.quantityString(
                     resources = resources,
-                    resId = R.plurals.parchment_compose_selected_count,
+                    resId = NativeR.plurals.parchment_compose_selected_count,
                     quantity = selectedCount,
                     fallback = "$selectedCount selected",
                 )

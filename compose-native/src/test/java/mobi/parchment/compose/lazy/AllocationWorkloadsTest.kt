@@ -18,6 +18,7 @@ public class AllocationWorkloadsTest {
             }
         AllocationWorkloads().run(runner)
         assertEquals(14, counts.size)
+        assertEquals(13_188L, counts.getValue("compose_native.list_extent_10k_frame_lookup"))
         assertEquals(499L, counts.getValue("compose_native.viewability_12items_same_window"))
         assertEquals(496L, counts.getValue("compose_native.viewability_12items_sliding_window"))
         assertEquals(3L, counts.getValue("compose_native.prefetcher_sliding_window"))

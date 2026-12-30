@@ -41,6 +41,7 @@ import mobi.parchment.compose.lazy.internal.core.PendingScrollTarget
 import mobi.parchment.engine.ScrollPhysicsEngine
 import kotlin.math.abs
 import kotlin.math.hypot
+import mobi.parchment.compose.lazy.library.R as NativeR
 
 private const val ACTION_ZOOM_IN = "Zoom in"
 private const val ACTION_ZOOM_OUT = "Zoom out"
@@ -111,7 +112,7 @@ internal fun buildPinchZoomAccessibilityActions(
 ): List<CustomAccessibilityAction> {
     val actions = ArrayList<CustomAccessibilityAction>(2)
     if (zoomState.canZoomIn) {
-        val label = ParchmentA11y.string(resources, R.string.parchment_compose_zoom_in, ACTION_ZOOM_IN)
+        val label = ParchmentA11y.string(resources, NativeR.string.parchment_compose_zoom_in, ACTION_ZOOM_IN)
         actions.add(
             CustomAccessibilityAction(label) {
                 applyAccessibilityZoom(state, zoomState, layoutDirection, zoomIn = true, onTierChanged = onTierChanged)
@@ -119,7 +120,7 @@ internal fun buildPinchZoomAccessibilityActions(
         )
     }
     if (zoomState.canZoomOut) {
-        val label = ParchmentA11y.string(resources, R.string.parchment_compose_zoom_out, ACTION_ZOOM_OUT)
+        val label = ParchmentA11y.string(resources, NativeR.string.parchment_compose_zoom_out, ACTION_ZOOM_OUT)
         actions.add(
             CustomAccessibilityAction(label) {
                 applyAccessibilityZoom(state, zoomState, layoutDirection, zoomIn = false, onTierChanged = onTierChanged)

@@ -19,6 +19,11 @@ with JDK 21, run the following from the repository root.
 
 ## Architecture and runtime boundary
 
+The Kotlin API stays in `mobi.parchment.compose.lazy`. If you used
+`mobi.parchment.compose.lazy.R` to access accessibility labels in an earlier
+source preview, update that import to `mobi.parchment.compose.lazy.library.R`.
+The resource names are unchanged.
+
 The [module](build.gradle.kts) exposes core, Compose runtime, UI and
 Foundation. It uses runtime-saveable and animation internally and adds no
 RecyclerView, Paging or Compose View host dependency. The shared

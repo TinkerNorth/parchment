@@ -61,6 +61,7 @@ import mobi.parchment.compose.lazy.internal.motion.DeckGestureRuntime
 import mobi.parchment.compose.lazy.internal.motion.DeckGestureSupport
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import mobi.parchment.compose.lazy.library.R as NativeR
 
 private const val DEFAULT_CARD_DECK_VISIBLE_DEPTH = 3
 private const val DEFAULT_CARD_DECK_SCALE_STEP = 0.05f
@@ -96,13 +97,29 @@ private fun resolveDeckDismissLabel(
 ): String =
     when {
         direction == ParchmentCardSwipeDirection.LEFT ->
-            ParchmentA11y.string(resources, R.string.parchment_compose_card_deck_dismiss_left, ACTION_DISMISS_LEFT)
+            ParchmentA11y.string(
+                resources,
+                NativeR.string.parchment_compose_card_deck_dismiss_left,
+                ACTION_DISMISS_LEFT,
+            )
         direction == ParchmentCardSwipeDirection.RIGHT ->
-            ParchmentA11y.string(resources, R.string.parchment_compose_card_deck_dismiss_right, ACTION_DISMISS_RIGHT)
+            ParchmentA11y.string(
+                resources,
+                NativeR.string.parchment_compose_card_deck_dismiss_right,
+                ACTION_DISMISS_RIGHT,
+            )
         direction == ParchmentCardSwipeDirection.UP ->
-            ParchmentA11y.string(resources, R.string.parchment_compose_card_deck_dismiss_up, ACTION_DISMISS_UP)
+            ParchmentA11y.string(
+                resources,
+                NativeR.string.parchment_compose_card_deck_dismiss_up,
+                ACTION_DISMISS_UP,
+            )
         else ->
-            ParchmentA11y.string(resources, R.string.parchment_compose_card_deck_dismiss_down, ACTION_DISMISS_DOWN)
+            ParchmentA11y.string(
+                resources,
+                NativeR.string.parchment_compose_card_deck_dismiss_down,
+                ACTION_DISMISS_DOWN,
+            )
     }
 
 /**
@@ -454,7 +471,11 @@ internal fun buildDeckAccessibilityActions(
 ): List<CustomAccessibilityAction> {
     if (slot.depth > 0) {
         val label =
-            ParchmentA11y.string(resources, R.string.parchment_compose_card_deck_bring_to_front, ACTION_BRING_TO_FRONT)
+            ParchmentA11y.string(
+                resources,
+                NativeR.string.parchment_compose_card_deck_bring_to_front,
+                ACTION_BRING_TO_FRONT,
+            )
         return listOf(
             CustomAccessibilityAction(label) {
                 state.bringToFront(slot.cardIndex)
@@ -486,7 +507,7 @@ private fun deckUndoAction(
     state: ParchmentCardDeckState,
     resources: Resources?,
 ): CustomAccessibilityAction {
-    val label = ParchmentA11y.string(resources, R.string.parchment_compose_card_deck_undo, ACTION_UNDO)
+    val label = ParchmentA11y.string(resources, NativeR.string.parchment_compose_card_deck_undo, ACTION_UNDO)
     return CustomAccessibilityAction(label) { state.undo() }
 }
 

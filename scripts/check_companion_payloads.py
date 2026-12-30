@@ -68,7 +68,7 @@ AAR_METADATA = "META-INF/com/android/build/gradle/aar-metadata.properties"
 OPTIONAL_AAR_ENTRIES = frozenset({"proguard.txt", "baseline-prof.txt", "startup-prof.txt", "lint.jar"})
 SETTINGS = {
     "compose": ("mobi.parchment.compose.library", "24", 1),
-    "compose-native": ("mobi.parchment.compose.lazy", "24", 1),
+    "compose-native": ("mobi.parchment.compose.lazy.library", "24", 1),
     "coroutines": ("mobi.parchment.coroutines", "21", 0),
 }
 ALLOWED_PACKAGE_PREFIXES = {

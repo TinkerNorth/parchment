@@ -52,7 +52,7 @@ minAndroidGradlePluginVersion=1.0.0
 coreLibraryDesugaringEnabled=false
 """
 MANIFEST = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="mobi.parchment.compose.lazy">
+    package="mobi.parchment.compose.lazy.library">
     <uses-sdk android:minSdkVersion="24" />
 </manifest>"""
 
@@ -247,6 +247,8 @@ class ComposeNativePayloadAndGraphTest(unittest.TestCase):
             self.check_payload(entries | {"AndroidManifest.xml": MANIFEST.replace("24", "21")})
         with self.assertRaisesRegex(ValueError, "manifest"):
             self.check_payload(entries | {"AndroidManifest.xml": MANIFEST.replace("lazy", "other")})
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            self.check_payload(entries | {"AndroidManifest.xml": MANIFEST.replace(".library", "")})
         jar = synthetic_classes()
         for bad_owner in (
             "mobi/parchment/compose/lazy/UnexpectedProbe",

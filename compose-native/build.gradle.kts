@@ -8,7 +8,8 @@ parchmentKotlin {
 }
 
 android {
-    namespace = "mobi.parchment.compose.lazy"
+    // As in :parchment-compose, keep generated resources out of the Kotlin API package.
+    namespace = "mobi.parchment.compose.lazy.library"
 }
 
 // Match :library in the local composite for @RestrictTo(LIBRARY_GROUP) on the shared engine.

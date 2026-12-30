@@ -159,6 +159,7 @@ class CodeQLBuildTest(unittest.TestCase):
                     ":recyclerview:assembleDebug",
                     ":adpf:assembleDebug",
                     ":sample:assembleDebug",
+                    ":benchmark:compileDebugJavaWithJavac",
                 ]
                 kotlin_call = [
                     "--console=plain",

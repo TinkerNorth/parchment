@@ -66,9 +66,6 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = _compose.VERSION
 CORE = "parchment"
 COMPANION = "parchment-compose-native"
-PACKAGE = "mobi.parchment.compose.lazy"
-MIN_SDK = "24"
-MIN_COMPILE_MINOR_SDK = 1
 SCOPES = ("releaseCompileClasspath", "releaseRuntimeClasspath")
 
 REQUIRED_READER_CALLS = frozenset(

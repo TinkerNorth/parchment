@@ -47,6 +47,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.UUID
+import mobi.parchment.compose.lazy.library.R as NativeR
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -304,17 +305,18 @@ public class NativeTopologyYPagingAndApiCleanupsTest {
 
     @Test
     public fun listProviderForwardsTheAnchorNeighborhoodAcrossALargePrepend() {
-        var reads = 0
+        val probes = ArrayList<Int>()
         val provider =
             ListItemProvider.collect(StickyPinTracker()) {
                 items(count = 4_116, key = { index ->
-                    reads++
+                    probes.add(index)
                     index.toLong() - 20L
                 }) { _ -> }
             }
         val anchor = ParchmentAnchor(2_000L, 2_000, 0)
         assertEquals(2_020, anchor.positionIn(provider))
-        assertTrue("Expected a local anchor lookup, read $reads keys", reads < 256)
+        assertTrue("Expected a probe at the shifted anchor", 2_020 in probes)
+        assertTrue("Expected a local anchor lookup, read ${probes.size} keys", probes.size < 256)
     }
 
     @Test
@@ -324,18 +326,19 @@ public class NativeTopologyYPagingAndApiCleanupsTest {
                 items(count = 4_096, key = { it.toLong() }) { _ -> }
             }
         val before = PrependAnchorCore.capture(previous)
-        var reads = 0
+        val probes = ArrayList<Int>()
         val current =
             PatternItemProvider.collect {
                 items(count = 4_116, key = { index ->
-                    reads++
+                    probes.add(index)
                     index.toLong() - 20L
                 }) { _ -> }
             }
         val anchor = ParchmentAnchor(2_000L, 2_000, 0)
         val packed = PrependAnchorCore.detectPrependPacked(current, before, anchor)
         assertEquals(20, PrependAnchorCore.unpackDelta(packed))
-        assertTrue("Expected bounded key probes, read $reads keys", reads < 256)
+        assertTrue("Expected a probe at the shifted anchor", 2_020 in probes)
+        assertTrue("Expected bounded key probes, read ${probes.size} keys", probes.size < 256)
     }
 
     @Test
@@ -551,7 +554,7 @@ public class NativeTopologyYPagingAndApiCleanupsTest {
             "Page 2 of 5",
             ParchmentA11y.formattedString(
                 resources,
-                R.string.parchment_compose_page_indicator_description,
+                NativeR.string.parchment_compose_page_indicator_description,
                 2,
                 5,
                 "fallback",
@@ -559,13 +562,13 @@ public class NativeTopologyYPagingAndApiCleanupsTest {
         )
         assertEquals(
             "Expanded",
-            ParchmentA11y.string(resources, R.string.parchment_compose_accordion_expanded, "fallback"),
+            ParchmentA11y.string(resources, NativeR.string.parchment_compose_accordion_expanded, "fallback"),
         )
         assertEquals(
             "3 selected",
-            ParchmentA11y.quantityString(resources, R.plurals.parchment_compose_selected_count, 3, "fallback"),
+            ParchmentA11y.quantityString(resources, NativeR.plurals.parchment_compose_selected_count, 3, "fallback"),
         )
-        assertEquals("fallback", ParchmentA11y.string(null, R.string.parchment_compose_zoom_in, "fallback"))
+        assertEquals("fallback", ParchmentA11y.string(null, NativeR.string.parchment_compose_zoom_in, "fallback"))
     }
 
     private fun listSnapshot(ids: List<Long>): ParchmentSnapshot =

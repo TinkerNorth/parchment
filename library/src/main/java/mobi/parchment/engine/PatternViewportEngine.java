@@ -409,7 +409,7 @@ public final class PatternViewportEngine {
         mBreadthPx = breadthPx;
         mSpacingPx = spacingPx;
         mRatio = ratio;
-        mPixels = chapters.measure(breadthPx, spacingPx, ratio);
+        mPixels = chapters.measureViewport(breadthPx, spacingPx, ratio);
         mTotalLength = Math.max(0L, mPixels.start(chapters.groupCount()) - spacingPx);
         final long rawLines = chapters.line(chapters.groupCount());
         mLineCount = rawLines >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) rawLines;
