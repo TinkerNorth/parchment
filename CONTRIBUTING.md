@@ -616,8 +616,12 @@ fast path supplies no rehearsal evidence.
 
 For a full offline report, unpack the matching PR's `release-bundle` into
 a fresh `build/release-bundle/` so `SHA256SUMS` is directly inside it.
-Use the same commit, toolchain (including NDK revision) and candidate
-version as the local build above.
+Match the commit and candidate version. Use the same JDK distribution and
+patch version, NDK revision and build environment as the staging job.
+JDK updates can change the scripts bundled with Javadoc, and NDK updates
+can change all four native binaries. These changes also affect Gradle
+metadata and component inventory hashes. Investigate any difference before
+proceeding.
 
 ```sh
 python3 -B scripts/check_release_inventory.py build/release-bundle --version 3.2.0 \

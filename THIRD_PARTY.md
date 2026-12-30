@@ -76,7 +76,7 @@ converts the same fonts to WOFF2 and copies both font notices.
   Android 1.11.0. The Views benchmark uses RecyclerView 1.4.0.
   The Mosaic trial uses Activity and Foundation. The
   [Paging fixture](checks/paging/build.gradle.kts) uses Paging Common 3.3.6.
-- The JVM test locks include Guava 33.7.2-jre or 33.8.0-jre, sqlite4java
+- The JVM test locks include Guava 33.8.0-jre, sqlite4java
   [1.0.392](https://repo.maven.apache.org/maven2/com/almworks/sqlite4java/sqlite4java/1.0.392/sqlite4java-1.0.392.pom)
   and Conscrypt 2.8.0 (Apache-2.0). See the inventory for the separate
   notices for ICU4J, Bouncy Castle and the Java EE annotations API.

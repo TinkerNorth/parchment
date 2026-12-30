@@ -197,11 +197,9 @@ Versionless Compose aliases take their versions from the locked graph.
 | `com.google.auto.value:auto-value-annotations:1.11.1` | Apache-2.0 | checks/paging, examples/compose/benchmark-compose, examples/compose/showcase |
 | `com.google.code.findbugs:jsr305:3.0.2` | Apache-2.0 | examples/compose, examples/compose/showcase |
 | `com.google.errorprone:error_prone_annotations:2.30.0` | Apache-2.0 | examples/compose |
-| `com.google.errorprone:error_prone_annotations:2.50.0` | Apache-2.0 | examples/compose/benchmark-compose, examples/compose/showcase |
-| `com.google.errorprone:error_prone_annotations:2.52.0` | Apache-2.0 | checks/paging, lint |
+| `com.google.errorprone:error_prone_annotations:2.52.0` | Apache-2.0 | checks/paging, examples/compose/benchmark-compose, examples/compose/showcase, lint |
 | `com.google.guava:failureaccess:1.0.3` | Apache-2.0 | checks/paging, examples/compose/benchmark-compose, examples/compose/showcase, lint |
-| `com.google.guava:guava:33.7.2-jre` | Apache-2.0 | examples/compose/benchmark-compose, examples/compose/showcase |
-| `com.google.guava:guava:33.8.0-jre` | Apache-2.0 | checks/paging, lint |
+| `com.google.guava:guava:33.8.0-jre` | Apache-2.0 | checks/paging, examples/compose/benchmark-compose, examples/compose/showcase, lint |
 | `com.google.guava:listenablefuture:1.0` | Apache-2.0 | benchmark, checks/mosaic-trial, compose, compose-native, examples/compose/benchmark-compose, examples/compose, examples/compose/showcase, recyclerview, sample |
 | `com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava` | Apache-2.0 | checks/paging, examples/compose/benchmark-compose, examples/compose/showcase, lint |
 | `com.google.j2objc:j2objc-annotations:3.1` | Apache-2.0 | checks/paging, examples/compose/benchmark-compose, examples/compose/showcase, lint |
