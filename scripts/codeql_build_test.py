@@ -511,10 +511,12 @@ class CodeQLBuildTest(unittest.TestCase):
                 (work / module / "gradle.lockfile").write_text("empty=\n", encoding="utf-8")
             stale_dir = work / "build/release-inputs"
             stale_dir.mkdir(parents=True)
-            (stale_dir / "parchment-2.0.0.aar").write_text("stale", encoding="utf-8")
-            (stale_dir / "mobi.parchment.layout-compiler.gradle.plugin-2.0.0.pom").write_text(
-                "stale", encoding="utf-8"
-            )
+            for stale in (
+                "parchment-2.0.0.aar", "mobi.parchment.layout-compiler.gradle.plugin-2.0.0.pom",
+                "parchment-compose-native-2.0.0-sources.jar", "parchment-bom-2.0.0.module",
+                "parchment-coroutines-2.0.0-javadoc.jar",
+            ):
+                (stale_dir / stale).write_text("stale", encoding="utf-8")
             gradle = work / "gradlew"
             gradle.write_text(
                 "#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\n"
@@ -622,27 +624,23 @@ class CodeQLBuildTest(unittest.TestCase):
                 ]
             )
             self.assertEqual(expected, staged)
-            bom_inv = json.loads((stale_dir / "parchment-bom-components.cdx.json").read_text())
-            self.assertIsNone(bom_inv["lock"])
-            self.assertEqual(bom_inv["artifact"], bom_inv["pom"])
-            adpf_inv = json.loads(
-                (work / "build/release-inputs/parchment-adpf-components.cdx.json").read_text(
-                    encoding="utf-8"
-                )
-            )
-            self.assertEqual("adpf/gradle.lockfile", adpf_inv["lock"])
-            plugin_inv = json.loads(
-                (work / "build/release-inputs/parchment-layout-compiler-components.cdx.json").read_text(
-                    encoding="utf-8"
-                )
-            )
-            self.assertEqual("layout-compiler/gradle.lockfile", plugin_inv["lock"])
-            self.assertTrue(plugin_inv["artifact"].endswith("parchment-layout-compiler-3.0.0.jar"))
-            self.assertTrue(
-                plugin_inv["marker"].endswith(
-                    "mobi.parchment.layout-compiler.gradle.plugin-3.0.0.pom"
-                )
-            )
+            for module, artifact, suffix in (
+                ("library", "parchment", ".aar"),
+                ("recyclerview", "parchment-recyclerview", ".aar"),
+                ("adpf", "parchment-adpf", ".aar"),
+                ("layout-compiler", "parchment-layout-compiler", ".jar"),
+                ("compose", "parchment-compose", ".aar"),
+                ("compose-native", "parchment-compose-native", ".aar"),
+                ("coroutines", "parchment-coroutines", ".aar"),
+                ("bom", "parchment-bom", ".pom"),
+            ):
+                with self.subTest(module=module):
+                    path = stale_dir / f"{artifact}-components.cdx.json"
+                    inventory = json.loads(path.read_text(encoding="utf-8"))
+                    self.assertTrue(inventory["pom"].endswith(f"/{artifact}/3.0.0/{artifact}-3.0.0.pom"))
+                    self.assertEqual(inventory["artifact"], inventory["pom"].removesuffix(".pom") + suffix)
+                    self.assertEqual(inventory["lock"], None if module == "bom" else f"{module}/gradle.lockfile")
+                    self.assertEqual(inventory["marker"], archive_calls[3][3] if module == "layout-compiler" else None)
 
     def test_success_needs_no_retry(self):
         proc, count, delays = self.run_build(

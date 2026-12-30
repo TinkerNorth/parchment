@@ -146,6 +146,29 @@ class VerifyR8ConsumersTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "shrunk DEX size"):
             verify_r8_outputs(mapping_dir, apk, max_dex_bytes=512)
 
+    def test_multidex_counts_every_shard_and_applies_budgets_to_the_combined_output(self) -> None:
+        mapping_dir, apk = self._write_valid_outputs()
+        primary = _make_dex_with_markers(REQUIRED_DEX_MARKERS[:1], method_ids_size=7000, class_defs_size=800)
+        secondary = _make_dex_with_markers(REQUIRED_DEX_MARKERS[1:], method_ids_size=4000, class_defs_size=500)
+        with zipfile.ZipFile(apk, "w") as archive:
+            archive.writestr("classes2.dex", secondary)
+            archive.writestr("classes.dex", primary)
+            archive.writestr("assets/classes.dex", b"not executable")
+        size = len(primary) + len(secondary)
+        report = verify_r8_outputs(mapping_dir, apk, max_dex_methods=11000, max_dex_bytes=size)
+        self.assertEqual(report, R8DexReport(("classes.dex", "classes2.dex"), size, 11000, 1300))
+        with self.assertRaisesRegex(ValueError, "shrunk DEX method count"):
+            verify_r8_outputs(mapping_dir, apk, max_dex_methods=10999)
+        with self.assertRaisesRegex(ValueError, "shrunk DEX size"):
+            verify_r8_outputs(mapping_dir, apk, max_dex_bytes=size - 1)
+
+    def test_secondary_dex_requires_a_valid_header_even_when_all_markers_are_in_the_primary(self) -> None:
+        mapping_dir, apk = self._write_valid_outputs()
+        with zipfile.ZipFile(apk, "a") as archive:
+            archive.writestr("classes2.dex", _make_dex_with_markers()[:-1])
+        with self.assertRaisesRegex(ValueError, r"classes2\.dex.*exceeds actual size"):
+            verify_r8_outputs(mapping_dir, apk)
+
     def test_rejects_corrupt_dex_header(self) -> None:
         mapping_dir, apk = self._write_valid_outputs()
         with zipfile.ZipFile(apk, "w") as archive:

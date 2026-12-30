@@ -389,6 +389,23 @@ class ReleaseInventoryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "compiled classes"):
             check_bundle(bundle_no_classes)
 
+    def test_empty_sources_and_corrupt_documentation_fail_even_with_updated_checksums(self):
+        for artifact, extension in (("parchment", "java"), ("parchment-coroutines", "kt")):
+            with self.subTest(artifact=artifact):
+                bundle = self._build_bundle()
+                path = bundle / f"{artifact}-2.4.0-sources.jar"
+                with ZipFile(path, "w") as jar:
+                    jar.writestr(f"mobi/parchment/Demo.{extension}", b"")
+                self._update_sha256sums(bundle, path)
+                with self.assertRaisesRegex(ValueError, "contains no .* sources"):
+                    check_bundle(bundle)
+        bundle = self._build_bundle()
+        docs = bundle / "parchment-compose-native-2.4.0-javadoc.jar"
+        docs.write_bytes(docs.read_bytes()[:-22])  # Truncate the ZIP end-of-central-directory record.
+        self._update_sha256sums(bundle, docs)
+        with self.assertRaisesRegex(ValueError, "javadoc.jar is not a valid zip"):
+            check_bundle(bundle)
+
     def test_rejects_wrong_plugin_or_marker_purl_and_inventory_hash_mismatch(self):
         bundle_bad_purl = self._build_bundle()
         seed_path = bundle_bad_purl / "parchment-layout-compiler-components.cdx.json"

@@ -111,6 +111,18 @@ def _valid_module(
 
 
 class VerifyBomConsumerTest(unittest.TestCase):
+    def _stage_inputs(self, repo: Path, version: str) -> None:
+        for artifact in (*EXPECTED_CONSTRAINTS, BOM_ARTIFACT):
+            folder = repo / "mobi/parchment" / artifact / version
+            folder.mkdir(parents=True)
+            for suffix in (".module", ".pom", ".aar", ".jar", ".module.sha256", ".pom.sha256"):
+                path = folder / f"{artifact}-{version}{suffix}"
+                path.write_bytes(path.name.encode())
+        # Real Maven POMs carry Gradle's redirection marker. The POM reader must ignore it.
+        bom_dir = repo / "mobi/parchment" / BOM_ARTIFACT / version
+        (bom_dir / f"{BOM_ARTIFACT}-{version}.pom").write_text(_valid_pom(version), encoding="utf-8")
+        (bom_dir / f"{BOM_ARTIFACT}-{version}.module").write_text(_valid_module(version), encoding="utf-8")
+
     def test_mixed_readers_resolve_all_six_aars_and_compiler_separately(self) -> None:
         version = "0.0.0-bom-test"
         aars = tuple(a for a in EXPECTED_CONSTRAINTS if a != "parchment-layout-compiler")
@@ -129,22 +141,30 @@ class VerifyBomConsumerTest(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as tmp, patch("verify_bom_consumer._run_gradle") as gradle:
             repo = Path(tmp)
-            for artifact in (*EXPECTED_CONSTRAINTS, BOM_ARTIFACT):
-                folder = repo / "mobi/parchment" / artifact / version
-                folder.mkdir(parents=True)
-                for suffix in (".module", ".pom", ".aar", ".jar"):
-                    (folder / f"{artifact}-{version}{suffix}").write_bytes(b"fixture")
+            self._stage_inputs(repo, version)
 
             def check_project(project: Path, offline: bool, *args: str) -> str:
                 self.assertTrue(offline)
                 self.assertIn("compileReleaseKotlin", args)
                 self.assertIn(f"-PbomVersion={version}", args)
+                self.assertEqual(project.name, "metadata" if mode == "module" else "pom")
                 self.assertEqual(len(list((project / "src").rglob("Reader.kt"))), 3)
                 staged = project / "consumer-maven"
-                self.assertEqual(len(list(staged.rglob("*.aar"))), 6)
-                self.assertEqual(len(list(staged.rglob("*.jar"))), 1)
-                self.assertEqual(len(list(staged.rglob("*.module"))), 8 if project.name == "metadata" else 0)
-                self.assertEqual(len(list(staged.rglob("*.pom"))), 8 if project.name == "pom" else 0)
+                expected = {}
+                for artifact in (*EXPECTED_CONSTRAINTS, BOM_ARTIFACT):
+                    suffixes = [mode]
+                    if artifact != BOM_ARTIFACT:
+                        suffixes.append("aar" if artifact in aars else "jar")
+                    for suffix in suffixes:
+                        path = Path("mobi/parchment") / artifact / version / f"{artifact}-{version}.{suffix}"
+                        expected[path] = (repo / path).read_bytes()
+                self.assertEqual(
+                    {p.relative_to(staged): p.read_bytes() for p in staged.rglob("*") if p.is_file()},
+                    expected,
+                )
+                if mode == "pom":
+                    settings = (project / "settings.gradle.kts").read_text(encoding="utf-8")
+                    self.assertIn("ignoreGradleMetadataRedirection()", settings)
                 return "\n".join(lines)
 
             gradle.side_effect = check_project
@@ -158,6 +178,25 @@ class VerifyBomConsumerTest(unittest.TestCase):
                     gradle.side_effect = None
                     gradle.return_value = "\n".join(other for other in lines if other != line)
                     run_consumer_resolution(repo, version, True, "module")
+
+    def test_missing_metadata_cannot_be_replaced_by_the_other_format_or_a_checksum(self) -> None:
+        version = "3.1.0"
+        with tempfile.TemporaryDirectory() as tmp, patch("verify_bom_consumer._run_gradle") as gradle:
+            repo = Path(tmp)
+            self._stage_inputs(repo, version)
+            for artifact in (BOM_ARTIFACT, *EXPECTED_CONSTRAINTS):
+                for mode in ("module", "pom"):
+                    path = repo / "mobi/parchment" / artifact / version / f"{artifact}-{version}.{mode}"
+                    with self.subTest(missing=path.name):
+                        original = path.read_bytes()
+                        path.unlink()
+                        try:
+                            with self.assertRaises(FileNotFoundError) as missing:
+                                run_consumer_resolution(repo, version, True, mode)
+                            self.assertEqual(Path(missing.exception.filename), path)
+                        finally:
+                            path.write_bytes(original)
+            gradle.assert_not_called()
 
     def test_pre_staged_consumer_checks_central_metadata_and_both_variants(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

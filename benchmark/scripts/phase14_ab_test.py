@@ -442,6 +442,44 @@ class Phase14AbTest(unittest.TestCase):
         self.assertFalse(rep["valid"])
         self.assertTrue(any("steadyDragFrames" in e for e in rep["errors"]))
 
+    def test_adpf_hint_counts_and_last_result_must_agree_with_the_arm(self):
+        rows = [make_trial("adpf-workload-hints", arm, 0, i)
+                for i, arm in enumerate(phase14_ab.ABBA_ORDER)]
+        for index, change in (
+            (0, dict(adpfDispatchedHints=False)), (0, dict(adpfAcceptedHints=1)),
+            (0, dict(adpfLastResultCode=0)), (0, dict(adpfEnabled=True)),
+            (1, dict(adpfAcceptedHints=999)), (1, dict(adpfRateLimitedHints=1)),
+            (1, dict(adpfAcceptedHints=0)), (1, dict(adpfRateLimitedHints=-1)),
+            (1, dict(adpfRateLimitedHints=0.0)), (1, dict(adpfLastResultCode=-3)),
+            (1, dict(adpfLastResultCode=-8)), (1, dict(adpfLastResultCode=False)),
+            (1, dict(adpfLastResultCode=1)), (1, dict(adpfLastResultCode=-9)),
+            (1, dict(adpfLastResultCode=[])), (1, dict(adpfEnabled=False)), (1, dict(scrollDistancePx=0)),
+        ):
+            with self.subTest(index=index, change=change):
+                bad = rows.copy()
+                bad[index] = dict(rows[index], **change)
+                validation = phase14_ab.analyze_records(bad)["validation"]
+                self.assertFalse(validation["valid"])
+                self.assertIn(f"record[{index}]", validation["errors"][0])
+
+    def test_adpf_allows_rate_limiting_permission_denial_and_unsupported_devices(self):
+        scenario = "adpf-workload-hints"
+        rows = [make_trial(scenario, arm, 0, i) for i, arm in enumerate(phase14_ab.ABBA_ORDER)]
+        rows[1].update(adpfAcceptedHints=7, adpfRateLimitedHints=1, adpfLastResultCode=-3)
+        rows[2].update(adpfAcceptedHints=7, adpfLastResultCode=-8)
+        report = phase14_ab.analyze_records(rows)
+        self.assertTrue(report["validation"]["valid"])
+        proof = report["scenarios"][scenario]["structuralProof"]
+        self.assertEqual(proof["acceptedHintsTotal"], 14)
+        self.assertEqual(proof["rateLimitedHintsTotal"], 1)
+        self.assertEqual(proof["lastResultCodeCounts"], {"RESULT_RATE_LIMITED": 1, "RESULT_PERMISSION_DENIED": 1})
+        for row in rows:
+            row.update(sdkInt=35, adpfAvailable=False, adpfSessionActive=False, adpfAcceptedHints=0,
+                       adpfDispatchedHints=0, adpfRateLimitedHints=0, adpfLastResultCode=-1)
+        self.assertTrue(phase14_ab.validate_records(rows)["valid"])
+        rows[1].update(adpfSessionActive=True, adpfDispatchedHints=8)
+        self.assertFalse(phase14_ab.validate_records(rows)["valid"])
+
     def test_phase14_requires_one_apk_and_consistent_burst_slice(self):
         rows = [make_trial("adpf-workload-hints", arm, 0, i)
                 for i, arm in enumerate(phase14_ab.ABBA_ORDER)]

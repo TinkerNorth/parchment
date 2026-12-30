@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -178,3 +179,18 @@ class PhysicalPairTest(unittest.TestCase):
             row["deviceModel"] = "sdk_gphone64_arm64"
         with self.assertRaisesRegex(ValueError, "deviceModel"):
             self.check()
+
+    def test_each_pass_requires_strictly_less_than_half_a_hertz_of_error(self):
+        for rate in (60, 120):
+            candidate, baseline = [pairs.suite.load_jsonl([file]) for file in captures(rate)]
+            options = dict(baseline_track=ARCHIVE_TRACK, release_axes=rate == 120)
+            for track, rows in (("candidate", candidate), (ARCHIVE_TRACK, baseline)):
+                for boundary in (rate - 0.5, rate + 0.5):
+                    with self.subTest(track=track, boundary=boundary):
+                        original = rows[-1]["refreshRateHz"]
+                        rows[-1]["refreshRateHz"] = math.nextafter(boundary, rate)
+                        pairs.check(candidate, baseline, rate, **options)
+                        rows[-1]["refreshRateHz"] = boundary
+                        with self.assertRaisesRegex(ValueError, f"{track} row {len(rows)}: refreshRateHz"):
+                            pairs.check(candidate, baseline, rate, **options)
+                        rows[-1]["refreshRateHz"] = original
