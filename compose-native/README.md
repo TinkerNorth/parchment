@@ -528,12 +528,12 @@ internal fun VideoShelf(ids: List<Long>, open: (Long) -> Unit) {
   `Modifier.parchmentFocusToAlign(state, index, alignment)` before the focus
   target. Combining both strategies can request two scrolls to different
   offsets. `SnapAlignment.keyline(0.16, 0)` aligns the **center** of the item.
-  The [Showcase shelves](../examples/compose/showcase/src/main/java/mobi/parchment/showcase/SocialDiscoveryScreen.kt)
+  The [Showcase shelves](../examples/compose/showcase/src/main/java/mobi/parchment/showcase/ui/stages/social/SocialRenderers.kt)
   use a pivot.
 - The default `preferFocusedItem = true` gives visible, eligible focused
   items priority after the configured dwell. Observe `focus.activePlaybackKey`
   for playback and `focus.upcomingPlaybackKey` for preloading. The app owns
-  the player. The [media browser](../examples/compose/showcase/src/main/java/mobi/parchment/showcase/MediaBrowserScreen.kt)
+  the player. The [media browser](../examples/compose/showcase/src/main/java/mobi/parchment/showcase/ui/stages/media/MediaRenderers.kt)
   demonstrates reporting focus by stable ID.
 - Supply `contentPadding` for insets. The pivot accounts for sticky headers
   and both edges even with `clipToPadding = false`. Keep room across the
