@@ -66,7 +66,7 @@ internal class SceneSizes(
 internal class SceneStrip private constructor(
     private val viewport: Int,
     val sizes: SceneSizes,
-) : ParallaxProjection.Plane {
+) : ParallaxProjection.ViewPlane {
     constructor(viewport: Int, gap: Int, scenes: List<SceneCell>) : this(viewport, SceneSizes(gap, scenes))
 
     init {

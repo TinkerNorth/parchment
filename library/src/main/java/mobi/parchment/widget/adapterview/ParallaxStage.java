@@ -441,7 +441,7 @@ abstract class ParallaxStage extends FrameLayout {
                 .sceneGeometry();
     }
 
-    interface Source extends ParallaxProjection.Plane {
+    interface Source extends ParallaxProjection.ViewPlane {
         int anchor();
 
         long anchorStart();
@@ -591,7 +591,7 @@ abstract class ParallaxStage extends FrameLayout {
         }
         final int anchor = front.anchor();
         final long start = front.anchorStart();
-        final ParallaxProjection.Plane back = background.sceneLayout().sceneGeometry();
+        final ParallaxProjection.ViewPlane back = background.sceneLayout().sceneGeometry();
         final long frontGeneration = front.generation();
         final long backGeneration = back.generation();
         final boolean reducedMotion =
@@ -686,7 +686,7 @@ abstract class ParallaxStage extends FrameLayout {
             final long frontGeneration,
             final int anchor,
             final long start,
-            final ParallaxProjection.Plane back,
+            final ParallaxProjection.ViewPlane back,
             final long backGeneration) {
         return configuration == mConfigurationGeneration
                 && mForeground != null

@@ -12,7 +12,7 @@ import mobi.parchment.engine.ParallaxProjectionEngine;
 final class ParallaxProjection {
     static final long UNKNOWN = ParallaxProjectionEngine.UNKNOWN;
 
-    interface Plane extends ParallaxProjectionEngine.Plane {
+    interface ViewPlane extends ParallaxProjectionEngine.Plane {
         default SnapAlignment snapAlignment() {
             return null;
         }
@@ -80,11 +80,11 @@ final class ParallaxProjection {
     }
 
     boolean resolve(
-            final Plane foreground,
+            final ViewPlane foreground,
             final int foregroundCell,
             final long foregroundStart,
             final SnapPosition effectiveAlignment,
-            final Plane background,
+            final ViewPlane background,
             final ParallaxOptions options,
             final boolean reducedMotion) {
         return resolve(
@@ -99,12 +99,12 @@ final class ParallaxProjection {
     }
 
     boolean resolve(
-            final Plane foreground,
+            final ViewPlane foreground,
             final int foregroundCell,
             final long foregroundStart,
             final double foregroundSubpixel,
             final SnapPosition effectiveAlignment,
-            final Plane background,
+            final ViewPlane background,
             final ParallaxOptions options,
             final boolean reducedMotion) {
         ParallaxOptions.Projection.configure(options, mConfig);

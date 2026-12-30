@@ -100,7 +100,7 @@ public final class PackageBoundaryAndCorePurityRulesTest {
     public void nativeParallaxPlanesImplementTheSharedProjectionContract() {
         assertTrue(
                 mobi.parchment.engine.ParallaxProjectionEngine.Plane.class.isAssignableFrom(
-                        ParallaxProjection.Plane.class));
+                        ParallaxProjection.ViewPlane.class));
     }
 
     @Test

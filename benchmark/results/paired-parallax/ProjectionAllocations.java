@@ -72,7 +72,7 @@ public final class ProjectionAllocations {
         mChecksum = sum;
     }
 
-    private static final class FixedPlane implements ParallaxProjection.Plane {
+    private static final class FixedPlane implements ParallaxProjection.ViewPlane {
         private final int mWidth;
 
         FixedPlane(final int width) {

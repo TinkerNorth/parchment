@@ -41,7 +41,7 @@ final class PassiveParallaxPrefetcher {
 
     void reportBackgroundMotion(
             final AbstractAdapterView<?, ?> background,
-            final ParallaxProjection.Plane back,
+            final ParallaxProjection.ViewPlane back,
             final int scene,
             final boolean wrap,
             final double pose,
@@ -70,7 +70,7 @@ final class PassiveParallaxPrefetcher {
             final AbstractAdapterView<?, ?> nativeForeground,
             final int anchor,
             final AbstractAdapterView<?, ?> background,
-            final ParallaxProjection.Plane back,
+            final ParallaxProjection.ViewPlane back,
             final ParallaxProjection projection,
             final boolean reducedMotion,
             final ThermalGovernor.Tier thermalTier) {
@@ -412,7 +412,7 @@ final class PassiveParallaxPrefetcher {
             final AbstractAdapterView<?, ?> nativeForeground,
             final LayoutManager<?> fgLayout,
             final LayoutManager<?> bgLayout,
-            final ParallaxProjection.Plane back,
+            final ParallaxProjection.ViewPlane back,
             final ParallaxProjection projection,
             final boolean settling,
             final int dir,
@@ -525,7 +525,7 @@ final class PassiveParallaxPrefetcher {
     }
 
     private static double backgroundTravelPx(
-            final ParallaxProjection.Plane back,
+            final ParallaxProjection.ViewPlane back,
             final int previousScene,
             final double previousPose,
             final int currentScene,
