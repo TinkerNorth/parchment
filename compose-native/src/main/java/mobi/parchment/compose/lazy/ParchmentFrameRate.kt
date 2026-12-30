@@ -5,13 +5,14 @@ package mobi.parchment.compose.lazy
 
 import android.content.res.Configuration
 import android.os.Build
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.composed
 import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ObserverModifierNode
-import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalConfiguration
@@ -41,7 +42,8 @@ public fun resolveParchmentFrameRateCategory(
  * Opt-in Adaptive Refresh Rate (ARR) frame-rate voting modifier backed by Compose UI's
  * [preferredFrameRate] API. Votes [FrameRateCategory.High] only while [state] is actively
  * scrolling and returns to [FrameRateCategory.Default] at rest without triggering caller
- * recomposition on scroll start or stop. Fixed-rate televisions keep the default vote.
+ * recomposition on scroll start or stop. On fixed-rate televisions this modifier adds
+ * neither a frame-rate vote nor a graphics layer.
  *
  * @param state scroll state shared with the collection
  * @param enabled whether to request a higher frame rate while scrolling
@@ -52,109 +54,124 @@ public fun Modifier.parchmentFrameRate(
     enabled: Boolean = true,
 ): Modifier {
     if (!enabled) return this
-    return this.then(ParchmentFrameRateElement(state))
+    return composed {
+        if (allowsFrameRateVote()) withFrameRateVote(state) else this
+    }
 }
 
-private class ParchmentFrameRateElement(
-    private val state: ParchmentState,
+@Composable
+private fun allowsFrameRateVote(): Boolean {
+    val config = LocalConfiguration.current
+    val television = (config.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
+    return when {
+        !television -> true
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA -> false
+        else -> {
+            val display = LocalView.current.display
+            remember(config, display) {
+                try {
+                    display?.hasArrSupport() == true
+                } catch (_: RuntimeException) {
+                    false
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Compose owns the layer and the vote. Keep every shared element in its original position so
+ * the vote targets the same layer as [preferredFrameRate]. Only the elements that differ between
+ * categories need to observe scrolling. Do not depend on Compose's private node names or order.
+ */
+private object FrameRateChain {
+    val resting = elements(FrameRateCategory.Default)
+    val scrolling = elements(FrameRateCategory.High)
+
+    private fun elements(category: FrameRateCategory): List<Modifier.Element> =
+        Modifier.preferredFrameRate(category).foldIn(mutableListOf<Modifier.Element>()) { elements, element ->
+            elements.apply { add(element) }
+        }
+}
+
+private fun Modifier.withFrameRateVote(state: ParchmentState): Modifier {
+    val resting = FrameRateChain.resting
+    val scrolling = FrameRateChain.scrolling
+    // If another Compose version changes the chain shape, prefer its complete implementation.
+    val chain = if (resting.size == scrolling.size) pairedFrameRateVotes(state) else null
+    return chain ?: preferredFrameRate(resolveParchmentFrameRateCategory(state))
+}
+
+private fun Modifier.pairedFrameRateVotes(state: ParchmentState): Modifier? {
+    var result = this
+    for (index in FrameRateChain.resting.indices) {
+        val idle = FrameRateChain.resting[index]
+        val active = FrameRateChain.scrolling[index]
+        val element =
+            when {
+                idle == active -> idle
+                idle is ModifierNodeElement<*> && active is ModifierNodeElement<*> ->
+                    ParchmentFrameRateElement(state, idle, active)
+                else -> return null
+            }
+        result = result.then(element)
+    }
+    return result
+}
+
+private data class ParchmentFrameRateElement(
+    val state: ParchmentState,
+    val resting: ModifierNodeElement<*>,
+    val scrolling: ModifierNodeElement<*>,
 ) : ModifierNodeElement<ParchmentFrameRateNode>() {
-    override fun create(): ParchmentFrameRateNode = ParchmentFrameRateNode(state)
+    override fun create(): ParchmentFrameRateNode = ParchmentFrameRateNode(this)
 
     override fun update(node: ParchmentFrameRateNode) {
-        node.updateTarget(state)
+        node.updateTarget(this)
     }
 
     override fun InspectorInfo.inspectableProperties() {
         name = "parchmentFrameRate"
         properties["state"] = state
     }
-
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        return other is ParchmentFrameRateElement && state == other.state
-    }
-
-    override fun hashCode(): Int = state.hashCode()
 }
 
-internal class ParchmentFrameRateNode(
-    private var state: ParchmentState,
+private class ParchmentFrameRateNode(
+    private var target: ParchmentFrameRateElement,
 ) : DelegatingNode(),
-    ObserverModifierNode,
-    CompositionLocalConsumerModifierNode {
-    private var configuration: Configuration? = null
-    private var allowHighRate = true
-    private var inactiveDelegate: Modifier.Node? = null
-    var activeCategory: FrameRateCategory = FrameRateCategory.Default
-        private set
-    var activeDelegate: Modifier.Node? = null
-        private set
+    ObserverModifierNode {
+    private var current: Modifier.Node? = null
+    private var alternate: Modifier.Node? = null
+    private var scrolling = false
 
     override fun onAttach() {
-        syncObservedFrameRate()
+        syncVote()
     }
 
     override fun onDetach() {
-        activeDelegate?.let { undelegate(it) }
-        activeDelegate = null
-        inactiveDelegate = null
-        activeCategory = FrameRateCategory.Default
-        configuration = null
+        current?.let { undelegate(it) }
+        current = null
+        alternate = null
     }
 
     override fun onObservedReadsChanged() {
-        if (!isAttached) return
-        syncObservedFrameRate()
+        if (isAttached) syncVote()
     }
 
-    fun updateTarget(nextState: ParchmentState) {
-        if (state === nextState) return
-        state = nextState
-        if (isAttached) {
-            syncObservedFrameRate()
-        }
+    fun updateTarget(next: ParchmentFrameRateElement) {
+        target = next
+        if (isAttached) syncVote()
     }
 
-    private fun syncObservedFrameRate() {
-        var resolved = FrameRateCategory.Default
-        observeReads {
-            val config = currentValueOf(LocalConfiguration)
-            if (configuration !== config) {
-                configuration = config
-                val mode = config.uiMode and Configuration.UI_MODE_TYPE_MASK
-                val television = mode == Configuration.UI_MODE_TYPE_TELEVISION
-                allowHighRate = !television || supportsAdaptiveRefresh()
-            }
-            resolved = resolveParchmentFrameRateCategory(state, enabled = allowHighRate)
-        }
-        applyCategory(resolved)
-    }
-
-    private fun supportsAdaptiveRefresh(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return false
-        val display = currentValueOf(LocalView).display
-        return try {
-            display?.hasArrSupport() == true
-        } catch (_: RuntimeException) {
-            false
-        }
-    }
-
-    private fun applyCategory(nextCategory: FrameRateCategory) {
-        if (activeDelegate != null && activeCategory == nextCategory) return
-        val existing = activeDelegate
-        if (existing != null) undelegate(existing)
-        val next = inactiveDelegate ?: createFrameRateDelegate(nextCategory)
-        inactiveDelegate = existing
-        activeDelegate = next?.let { delegate(it) }
-        activeCategory = nextCategory
-    }
-
-    private fun createFrameRateDelegate(category: FrameRateCategory): Modifier.Node? {
-        val element =
-            Modifier.preferredFrameRate(category).foldIn<ModifierNodeElement<*>?>(null) { acc, item ->
-                acc ?: (item as? ModifierNodeElement<*>)
-            }
-        return element?.create()
+    private fun syncVote() {
+        var active = false
+        observeReads { active = target.state.isScrollInProgress }
+        val previous = current
+        if (previous != null && scrolling == active) return
+        if (previous != null) undelegate(previous)
+        val element = if (active) target.scrolling else target.resting
+        current = delegate(alternate ?: element.create())
+        alternate = previous
+        scrolling = active
     }
 }
