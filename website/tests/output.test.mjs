@@ -220,12 +220,40 @@ test("search covers each non-home content page in its own version", () => {
     }
 });
 
-test("all demos, API declarations, XML attributes, shared attributes and inherited APIs resolve cleanly", () => {
-    const entries = JSON.parse(read("search.json"));
-    const api = JSON.parse(readFileSync(new URL("../src/data/api.json", import.meta.url), "utf8"));
+test("Numbered API links retain the original declaration order for each track", () => {
     const aliases = JSON.parse(
         readFileSync(new URL("../src/data/member-aliases.json", import.meta.url), "utf8"),
     );
+    // The same numbered link had different targets before signature links were introduced.
+    assert.equal(aliases.stable.AbstractAdapterView[0], "member-getCount");
+    assert.equal(aliases.next.AbstractAdapterView[0], "field-UNKNOWN_SCROLL_OFFSET");
+    assert.equal(aliases.next.AbstractAdapterView[2], "member-getCount");
+    for (const [version, prefix, count] of [
+        ["stable", "", 125],
+        ["next", "next/", 313],
+    ]) {
+        let numbered = 0;
+        for (const [name, targets] of Object.entries(aliases[version])) {
+            const path = prefix + "api/" + name + "/";
+            const declarations = pages
+                .get(path)
+                .html.matchAll(
+                    /<div\b[^>]*\bid="(member-\d+)"[^>]*>\s*<a\b[^>]*\bhref="#([^"]+)"/g,
+                );
+            const legacy = new Map([...declarations].map(([, number, anchor]) => [number, anchor]));
+            assert.equal(legacy.size, targets.length, path);
+            numbered += legacy.size;
+            for (const [i, id] of targets.entries()) {
+                assert.equal(legacy.get("member-" + i), id, path + "#" + id);
+            }
+        }
+        assert.equal(numbered, count, version);
+    }
+});
+
+test("all demos, API declarations, XML attributes, shared attributes and inherited APIs resolve cleanly", () => {
+    const entries = JSON.parse(read("search.json"));
+    const api = JSON.parse(readFileSync(new URL("../src/data/api.json", import.meta.url), "utf8"));
     for (const [version, prefix] of [
         ["stable", ""],
         ["next", "next/"],
@@ -236,18 +264,6 @@ test("all demos, API declarations, XML attributes, shared attributes and inherit
             links.filter((entry) => entry.kind === "Demo").map((entry) => entry.path),
             demosForTrack(Boolean(prefix)).map((demo) => prefix + "#demo-" + demo.id),
         );
-        for (const [name, targets] of Object.entries(aliases[version])) {
-            const path = prefix + "api/" + name + "/";
-            const declarations = pages
-                .get(path)
-                .html.matchAll(
-                    /<div\b[^>]*\bid="(member-\d+)"[^>]*>\s*<a\b[^>]*\bhref="#([^"]+)"/g,
-                );
-            const legacy = new Map([...declarations].map(([, number, anchor]) => [number, anchor]));
-            for (const [i, id] of targets.entries()) {
-                assert.equal(legacy.get("member-" + i), id, path + "#" + id);
-            }
-        }
         for (const { name, members, attributes, sharedAttributes, memberTypes, supertypes } of api[
             version
         ]) {
@@ -321,6 +337,7 @@ test("all demos, API declarations, XML attributes, shared attributes and inherit
             assert.equal(declarations.length, members.length, path);
             for (const [i, entry] of declarations.entries()) {
                 assert.ok(members[i].endsWith(entry.title), entry.path);
+                assert.equal(entry.path, path + "#" + memberAnchor(members[i]));
                 assert.equal(entry.group, name);
                 assert.ok(page.links.has(entry.path.slice(path.length)), entry.path);
             }
