@@ -46,20 +46,24 @@ class MemoryCaptureTest(unittest.TestCase):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 parse_meminfo(raw)
 
-    def run_sample(self, logs, launch='Status: ok\nLaunchState: COLD'):
+    def run_sample(self, logs, launch='Status: ok\nLaunchState: COLD', meminfo=MEMINFO):
         device = Mock()
-        device.run.side_effect = ['', launch, MEMINFO, *logs]
-        with patch('memory_benchmark.time.sleep'):
+        device.run.side_effect = ['', launch, meminfo, *logs]
+        with patch('memory_benchmark.time.sleep') as sleep:
             row = sample(device, 'list', 'parchment', 'token')
+        self.assertEqual((.85,), sleep.call_args_list[0].args)
         self.assertEqual(('shell', 'am', 'force-stop', PACKAGE), device.run.call_args_list[0].args)
         self.assertEqual(('shell', 'dumpsys', 'meminfo', '--local', '-s', PACKAGE),
                          device.run.call_args_list[2].args)
-        self.assertEqual(MEMINFO, row['meminfo'])
+        if meminfo == MEMINFO:
+            self.assertEqual(MEMINFO, row['meminfo'])
         return row
 
     def test_fresh_foreground_capture_retains_raw_data_and_validates_motion(self):
-        row = self.run_sample(['', self.result()])
+        launch = 'Status: ok\nLaunchState: COLD\nTotalTime: 282\nWaitTime: 284\nComplete'
+        row = self.run_sample(['', self.result()], launch)
         self.assertNotIn('error', row)
+        self.assertEqual(launch, row['launch'])
         self.assertEqual('token', row['trial_id'])
         self.assertEqual(384, row['trial']['travel_px'])
         self.assertEqual(33197, row['total_pss_kib'])
@@ -67,11 +71,38 @@ class MemoryCaptureTest(unittest.TestCase):
     def test_preserves_and_flags_snapshot_taken_after_activity_reports_completion(self):
         self.assertIn('finished', self.run_sample([self.result()])['error'])
 
+    def test_only_exact_trial_markers_count_and_failure_drops_the_log_tail(self):
+        noise = 'FAILED token2\nnoise RESULT token {}\nRESULT stale {}'
+        self.assertNotIn('error', self.run_sample([noise, self.result()]))
+        for suffix, expected in ((' frame', 'FAILED token frame'), (' frame secret', 'FAILED token')):
+            log = 'FAILED token' + suffix + '\nAndroidRuntime: secret stack trace'
+            row = self.run_sample([log])
+            self.assertEqual(expected, row['error'])
+            self.assertNotIn('secret', json.dumps(row))
+
     def test_wrong_geometry_is_ineligible_even_if_completed(self):
         self.assertIn('travel_px', self.run_sample(['', self.result(travel_px=32)])['error'])
 
     def test_rejects_warm_process_report(self):
         self.assertIn('cold', self.run_sample(['', self.result()], 'Status: ok\nLaunchState: WARM')['error'])
+
+    def test_failed_or_ambiguous_launch_output_is_not_persisted(self):
+        for launch in ('Error: unrelated-secret', 'Status: okay\nLaunchState: COLD',
+                       'Status: ok\nLaunchState: COLD unrelated-secret',
+                       'Status: ok\nLaunchState: COLD\nLaunchState: WARM'):
+            with self.subTest(launch=launch):
+                row = self.run_sample(['', self.result()], launch)
+                self.assertIn('cold', row['error'])
+                self.assertNotIn('launch', row)
+                self.assertNotIn('unrelated-secret', json.dumps(row))
+
+    def test_invalid_memory_output_is_not_persisted(self):
+        for report in ('Error: unrelated-secret', MEMINFO.replace(PACKAGE, 'unrelated-secret')):
+            with self.subTest(report=report):
+                row = self.run_sample([], meminfo=report)
+                self.assertIn('error', row)
+                self.assertNotIn('meminfo', row)
+                self.assertNotIn('unrelated-secret', json.dumps(row))
 
     @staticmethod
     def result(**overrides):

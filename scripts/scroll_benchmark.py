@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run matched Parchment and RecyclerView scrolling workloads on one Android device."""
 import argparse
-from collections import deque
 from contextlib import contextmanager
 import hashlib
 import json
@@ -107,8 +106,8 @@ def live_log(command):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "trial.log"
         with path.open("wb") as writer, path.open("rb") as reader:
-            process = subprocess.Popen(command + ["logcat", "-v", "raw", "-b", "main", "-b", "crash",
-                                       "-s", "ParchmentBench:I", "AndroidRuntime:E"],
+            process = subprocess.Popen(command + ["logcat", "-v", "raw", "-b", "main",
+                                       "-s", "ParchmentBench:I"],
                                        stdout=writer, stderr=subprocess.STDOUT)
             try:
                 yield process, reader
@@ -122,16 +121,43 @@ def live_log(command):
                         process.wait(timeout=2)
 
 
+class TrialError(RuntimeError):
+    """Host-generated diagnostics safe to include in a capture."""
+
+
+def check_trial_failure(line, token):
+    marker = "FAILED " + token
+    if line == marker or line.startswith(marker + " "):
+        for stage in ("setup", "frame", "report", "inject"):
+            if line == marker + " " + stage:
+                raise TrialError(f"{marker} {stage}")
+        # Legacy APKs may append the exception message to this line.
+        raise TrialError(marker)
+
+
+def trial_error(failure):
+    if isinstance(failure, TrialError):
+        return str(failure)
+    if isinstance(failure, subprocess.TimeoutExpired):
+        return "adb timed out"
+    if isinstance(failure, subprocess.CalledProcessError):
+        if (failure.stderr or "").strip() in ("device offline", "adb: device offline"):
+            return "adb: device offline"
+        return f"adb exited ({failure.returncode})"
+    return "Trial failed"
+
+
 def await_log(process, reader, token, deadline, *, ready=False):
-    diagnostic = deque(maxlen=8)
+    stage = "starting logcat" if ready else "waiting for result"
+    offline = False
     phases = {}
     fragment = b""
     while time.monotonic() < deadline:
         chunk = reader.readline()
         if not chunk:
             if process.poll() is not None:
-                raise RuntimeError(f"logcat exited ({process.returncode}) for {token}: "
-                                   + "\n".join(diagnostic) + fragment.decode(errors="replace"))
+                reason = ": device offline" if offline else ""
+                raise TrialError(f"logcat exited ({process.returncode}) for {token} while {stage}{reason}")
             time.sleep(min(.025, max(0, deadline - time.monotonic())))
             continue
         fragment += chunk
@@ -139,28 +165,29 @@ def await_log(process, reader, token, deadline, *, ready=False):
             continue
         line = fragment.decode("utf-8", errors="replace").rstrip("\r\n")
         fragment = b""
-        diagnostic.append(line[-500:])
+        offline = line in ("device offline", "adb: device offline")
         if ready and line == "READY-" + token:
             return
-        if line == "FAILED " + token or line.startswith("FAILED " + token + " "):
-            raise RuntimeError(line)
+        check_trial_failure(line, token)
         phase = "PHASE " + token + " "
         if not ready and line.startswith(phase):
-            key, payload = line[len(phase):].split(" ", 1)
-            phases.setdefault(key, []).append(json.loads(payload))
+            try:
+                key, payload = line[len(phase):].split(" ", 1)
+                phases.setdefault(key, []).append(json.loads(payload))
+            except ValueError:
+                raise TrialError("Invalid phase for " + token) from None
         marker = "RESULT " + token + " "
         if not ready and line.startswith(marker):
             try:
                 row = json.loads(line[len(marker):])
-            except ValueError as error:
-                raise RuntimeError("Invalid result for " + token + ": " + line[-500:]) from error
+            except ValueError:
+                raise TrialError("Invalid result for " + token) from None
             if not isinstance(row, dict):
-                raise RuntimeError("Invalid result object for " + token)
+                raise TrialError("Invalid result object for " + token)
             if phases:
                 row["phase"] = phases
             return row
-    stage = "starting logcat" if ready else "waiting for result"
-    raise RuntimeError(f"Trial {token} timed out {stage}: " + "\n".join(diagnostic))
+    raise TrialError(f"Trial {token} timed out {stage}")
 
 
 class Device:
@@ -230,7 +257,7 @@ def main():
     device.run("install", "-r", str(args.apk))
     compilation = device.run("shell", "cmd", "package", "compile", "-f", "-m", "speed", PACKAGE)
     if "Success" not in compilation:
-        raise RuntimeError("Could not precompile benchmark APK: " + compilation)
+        raise RuntimeError("Could not precompile benchmark APK")
     metadata = {"label": args.label, "serial": args.serial, "host_logical_cpus": os.cpu_count(),
                 "apk_sha256": hashlib.sha256(args.apk.read_bytes()).hexdigest(),
                 "fingerprint": device.run("shell", "getprop", "ro.build.fingerprint"),
@@ -259,11 +286,8 @@ def main():
                                 sample["host_load_1min_at_start"] = load
                                 samples.append(sample)
                             except (RuntimeError, subprocess.SubprocessError) as failure:
-                                detail = str(failure)
-                                if isinstance(failure, subprocess.CalledProcessError) and failure.stderr:
-                                    detail += "\n" + failure.stderr.strip()
                                 samples.append(dict(scene=scene, engine=engine, workload=workload,
-                                                    trial_error=detail))
+                                                    trial_error=trial_error(failure)))
                         reasons = compare(*samples)
                         for order_index, trial in enumerate(samples):
                             trial.update(metadata, iteration=iteration, attempt=attempt, order=order_index,

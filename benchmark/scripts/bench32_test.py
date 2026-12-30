@@ -339,6 +339,10 @@ class RunnerTest(unittest.TestCase):
         prefix = "BENCH32_RESULT abc "
         self.assertEqual({"ok": 1}, read("BENCH32_RESULT abc2 {}\n", active,
                                          prefix, '{"ok":', "1}\n"))
+        with self.assertRaisesRegex(RuntimeError, "^FAILED abc$"):
+            read("FAILED abc private error\n")
+        with self.assertRaisesRegex(RuntimeError, "^FAILED abc report$"):
+            read("FAILED abc report\n")
         for parts in ((prefix + "{}\n",), (active, active), ("FAILED abc bad\n",),
                       (active, prefix + '{"x":1,"x":2}\n'), (active, prefix + '{"x":NaN}\n'),
                       (active, prefix + "[]\n"), (active, prefix + "{truncated")):
@@ -406,10 +410,11 @@ class RunnerTest(unittest.TestCase):
         self.assertFalse(self.path.exists())
 
     def test_failed_launch_and_timeout_use_exit_two(self):
-        for failure in ("Error: Activity not found", subprocess.TimeoutExpired(["adb"], 1)):
+        for failure in ("Error: private launch detail", subprocess.TimeoutExpired(["adb", "private"], 1)):
             self.fake = FakeDevice()
             self.fake.launch = failure
             self.assertEqual(2, self.invoke("--input-mode", "touch", "--smoke"))
+            self.assertNotIn("private", self.err.getvalue())
             self.assertFalse(self.path.exists())
             self.assertEqual(("shell", "am", "force-stop", bench32.suite.PACKAGE), self.fake.commands[-1])
 

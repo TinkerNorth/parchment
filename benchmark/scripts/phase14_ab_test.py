@@ -503,7 +503,8 @@ class Phase14AbTest(unittest.TestCase):
         self.assertTrue(hung_proc.communicated)
 
         # 2. Missing INSTRUMENTATION_CODE: -1 fails loudly when no primary error occurred.
-        bad_code_proc = FakeProc(returncode=0, stdout="INSTRUMENTATION_CODE: 0\n")
+        bad_code_proc = FakeProc(returncode=0, stdout="private-output\nINSTRUMENTATION_CODE: 0\n",
+                                 stderr="private-error")
         with mock.patch.object(phase14_ab, "_live_logcat", side_effect=fake_logcat), \
                 mock.patch.object(phase14_ab.subprocess, "Popen", return_value=bad_code_proc), \
                 mock.patch.object(
@@ -511,8 +512,9 @@ class Phase14AbTest(unittest.TestCase):
                     "_await_phase14_log",
                     side_effect=[(None, None), ({"scenarioValid": True}, (False, None))],
                 ):
-            with self.assertRaisesRegex(RuntimeError, "Phase14AbInjector failed"):
+            with self.assertRaisesRegex(RuntimeError, "Phase14AbInjector failed") as error:
                 phase14_ab._run_phase14_trial(fake_device, step, timeout=10)
+            self.assertNotIn("private", str(error.exception))
 
         # 3. Clean exit (rc=0 + INSTRUMENTATION_CODE: -1) succeeds.
         ok_proc = FakeProc(returncode=0, stdout="INSTRUMENTATION_CODE: -1\n")
@@ -539,6 +541,19 @@ class Phase14AbTest(unittest.TestCase):
                 instrument_proc=crashed_proc,
                 instrument_exit_grace_sec=0.05,
             )
+
+    def test_trial_readers_do_not_export_stale_logs_or_legacy_error_details(self):
+        process = mock.Mock(returncode=7)
+        process.poll.return_value = 7
+        for read in (phase14_ab._await_phase14_log, phase14_ab.suite._await_suite_log):
+            for line, expected in ((b"FAILED abc private\n", "FAILED abc"),
+                                   (b"FAILED abc setup\n", "FAILED abc setup"),
+                                   (b"FAILED abcd private\n", "logcat exited (7)")):
+                stream = io.BytesIO(b"AndroidRuntime: private\nRESULT stale private\n" + line)
+                with self.subTest(read=read, line=line), self.assertRaises(RuntimeError) as error:
+                    read(process, stream, "abc", time.monotonic() + 1)
+                self.assertTrue(str(error.exception).startswith(expected))
+                self.assertNotIn("private", str(error.exception))
 
     def test_analyze_and_cli_roundtrip_render_markdown_and_json(self):
         records = build_complete_dataset(blocks=2)

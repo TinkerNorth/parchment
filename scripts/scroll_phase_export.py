@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import re
 
-from scroll_phases import attribute, decoder, dense_endpoint, hold_frames
+from scroll_phases import attribute, decoder, dense_endpoint, hold_frames, phase_failure
 
 FIELDS = frozenset("""
 apk_sha256 attached binds build cache_size clock_sample_span_ns comparable configured_cache creates
@@ -20,13 +20,6 @@ styled text_cpu_ns text_wall_ns travel_px turn_px updates visible_accessible_car
 visible_latency_ns workload presentations_during_hold after_final_change_during_hold
 collection_status input_measurement requested_changing_moves delivered_changing_moves final_event_present_ns final_dispatch_present_ns
 """.split())
-FAILURES = ("missing FrameMetrics for draw", "missing actual presentation for token",
-            "missing display frame for hold classification", "frame reports", "independent move count",
-            "post-slop movement", "unattributed geometry", "dense final offset", "missing presented final offset",
-            "final offset predates the last changing MOVE", "final offset presented after pointer up",
-            "missing changing MotionEvent", "jump ordinals or labels",
-            "layout cache accounting", "layout cache capacity", "updates or displacement",
-            "payload bind", "independent gesture")
 ARM = re.compile(r"(base|candidate|cache[0-9]+)/(recycler|parchment)")
 
 
@@ -36,9 +29,7 @@ def failure_category(message):
     arm, _, detail = message.partition(": ")
     if not ARM.fullmatch(arm):
         return "trial error"
-    reason = next((failure for failure in FAILURES if detail == failure or
-                   detail.startswith((failure + " ", failure + ": "))), "trial error")
-    return f"{arm}: {reason}"
+    return f"{arm}: {phase_failure(detail)}"
 
 
 def public_trial(row, actual, attempt):

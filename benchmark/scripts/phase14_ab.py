@@ -4,8 +4,7 @@
 """Dedicated Phase 14 opt-in A/B benchmark runner, validator, and analyzer."""
 
 import argparse
-from collections import Counter, defaultdict, deque
-from contextlib import contextmanager
+from collections import Counter, defaultdict
 import hashlib
 import json
 from pathlib import Path
@@ -13,7 +12,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import uuid
 
@@ -990,38 +988,8 @@ def render_markdown(summary):
     return "\n".join(lines).rstrip() + "\n"
 
 
-@contextmanager
 def _live_logcat(command):
-    with tempfile.TemporaryDirectory() as directory:
-        path = Path(directory) / "phase14.log"
-        with path.open("wb") as writer, path.open("rb") as reader:
-            process = subprocess.Popen(
-                command
-                + [
-                    "logcat",
-                    "-v",
-                    "raw",
-                    "-b",
-                    "main",
-                    "-b",
-                    "crash",
-                    "-s",
-                    "ParchmentBench:I",
-                    "AndroidRuntime:E",
-                ],
-                stdout=writer,
-                stderr=subprocess.STDOUT,
-            )
-            try:
-                yield process, reader
-            finally:
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=2)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait(timeout=2)
+    return suite._live_suite_log(command)
 
 
 def _await_phase14_log(
@@ -1035,7 +1003,7 @@ def _await_phase14_log(
     instrument_proc=None,
     instrument_exit_grace_sec=1.5,
 ):
-    diagnostic = deque(maxlen=20)
+    stage = "starting logcat" if ready else "waiting for PHASE14_RESULT"
     fragment = b""
     active_result = None
     active_seen = False
@@ -1044,9 +1012,7 @@ def _await_phase14_log(
         chunk = reader.readline()
         if not chunk:
             if process.poll() is not None:
-                raise RuntimeError(
-                    f"logcat exited ({process.returncode}) for {token}: " + "\n".join(diagnostic)
-                )
+                raise RuntimeError(f"logcat exited ({process.returncode}) for {token} while {stage}")
             if instrument_proc is not None:
                 rc = instrument_proc.poll()
                 if rc is not None:
@@ -1055,8 +1021,7 @@ def _await_phase14_log(
                         instrument_exited_at = now
                     elif now - instrument_exited_at >= instrument_exit_grace_sec:
                         raise RuntimeError(
-                            f"Phase14AbInjector exited prematurely (rc={rc}) for {token}: "
-                            + "\n".join(diagnostic)
+                            f"Phase14AbInjector exited prematurely (rc={rc}) for {token} while {stage}"
                         )
             time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
             continue
@@ -1065,11 +1030,9 @@ def _await_phase14_log(
             continue
         line = fragment.decode("utf-8", errors="replace").rstrip("\r\n")
         fragment = b""
-        diagnostic.append(line[-500:])
         if ready and line == "READY-" + token:
             return None, None
-        if line == "FAILED " + token or line.startswith("FAILED " + token + " "):
-            raise RuntimeError(line)
+        suite.check_trial_failure(line, token)
         if not ready and on_active is not None and line == "PHASE14_ACTIVE " + token:
             active_seen = True
             active_result = on_active()
@@ -1078,8 +1041,7 @@ def _await_phase14_log(
         if not ready and line.startswith(marker):
             payload = json.loads(line[len(marker) :])
             return payload, (active_seen, active_result)
-    stage = "starting logcat" if ready else "waiting for PHASE14_RESULT"
-    raise RuntimeError(f"Phase 14 trial {token} timed out {stage}: " + "\n".join(diagnostic))
+    raise RuntimeError(f"Phase 14 trial {token} timed out {stage}")
 
 
 def parse_thermal_status(output):
@@ -1251,7 +1213,7 @@ def _run_phase14_trial(device, step, *, timeout=60):
             raise
         finally:
             if instrument_proc is not None:
-                stdout, stderr = _reap_instrument_proc(
+                stdout, _ = _reap_instrument_proc(
                     instrument_proc,
                     timeout=max(2.0, min(10.0, deadline - time.monotonic())),
                     force_kill=(primary_error is not None),
@@ -1263,7 +1225,7 @@ def _run_phase14_trial(device, step, *, timeout=60):
                     ):
                         raise RuntimeError(
                             f"Phase14AbInjector failed (rc={instrument_proc.returncode}) for "
-                            f"{scenario}/{step['arm']}: {stdout.strip()} {stderr.strip()}"
+                            f"{scenario}/{step['arm']}"
                         )
 
     if scenario == "hwc-parallax-plane":

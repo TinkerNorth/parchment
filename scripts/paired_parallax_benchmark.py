@@ -11,8 +11,8 @@ import re
 import tempfile
 
 from scroll_benchmark import Device, MINIMUM_FRAMES, PACKAGE, check_motion
-from scroll_phase_export import FAILURES, public_trial
-from scroll_phases import capture, decoder, validate
+from scroll_phase_export import public_trial
+from scroll_phases import capture, decoder, phase_failure, validate
 
 ARMS = ("foreground", "static", "strip", "isolated")
 WORKLOADS = ("steady", "reverse", "jump")
@@ -49,15 +49,13 @@ def input_trials(device, output, metadata, repetitions, gap):
                         errors = validate(row)
                     except ValueError as error:
                         row = json.loads((directory / "trial.json").read_text())
-                        errors = [str(error)]
+                        errors = [phase_failure(str(error))]
                     check_art(row)
                     row.update(metadata, iteration=iteration, order=order, comparable=not errors,
                                comparison_failures=[])
                     actual = parse(directory / "raw.pftrace")
                     public = public_trial(row, actual, 0)
-                    categories = [next((reason for reason in FAILURES if error.startswith(reason)), error)
-                                  for error in errors]
-                    public.update(paired_arm=arm, comparison_failures=categories, producer_gap_ms=gap,
+                    public.update(paired_arm=arm, comparison_failures=errors, producer_gap_ms=gap,
                                   logical_display_size=metadata["logical_display_size"])
                     for key in ("foreground_cache", "background_cache", "background_attached"):
                         if key in row:

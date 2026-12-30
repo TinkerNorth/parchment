@@ -1,12 +1,13 @@
+import io
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from scroll_benchmark import Device
+from scroll_benchmark import Device, await_log
 
 
 class StreamingDevice(Device):
@@ -20,6 +21,7 @@ class StreamingDevice(Device):
             "import pathlib,sys,time\n"
             "root=pathlib.Path(sys.argv[1]); args=sys.argv[2:]\n"
             "assert args[:2]==['logcat','-v'] and 'raw' in args and '-s' in args\n"
+            "assert 'AndroidRuntime:E' not in args and 'crash' not in args\n"
             "assert '-d' not in args and '-t' not in args\n"
             "with open(root/'emissions') as stream:\n"
             " while True:\n"
@@ -99,6 +101,18 @@ class LiveTrialLogTest(unittest.TestCase):
     def test_disconnect_includes_adb_diagnostic(self):
         with self.assertRaisesRegex(RuntimeError, "device offline"):
             self.run_trial("disconnect")
+
+    def test_failure_malformed_result_and_disconnect_never_include_raw_logs(self):
+        for payload, expected in ((b'FAILED abc private\n', 'FAILED abc'),
+                                  (b'FAILED abc inject\n', 'FAILED abc inject'),
+                                  (b'RESULT abc {private\n', 'Invalid result for abc'),
+                                  (b'private fragment', 'logcat exited (7) for abc while waiting for result')):
+            reader = io.BytesIO(b'RESULT stale private\nAndroidRuntime: private\n' + payload)
+            process = Mock(returncode=7)
+            process.poll.return_value = 7
+            with self.subTest(payload=payload), self.assertRaises(RuntimeError) as error:
+                await_log(process, reader, 'abc', time.monotonic() + 1)
+            self.assertEqual(expected, str(error.exception))
 
     def test_no_result_times_out_and_a_failed_launch_exits_promptly(self):
         with self.assertRaisesRegex(RuntimeError, "timed out"):
