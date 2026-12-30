@@ -1,4 +1,15 @@
-# API 35 emulator scrolling results
+# Benchmark results
+
+| Evidence | Scope |
+| --- | --- |
+| [Pre-overhaul snapshot](baselines/pre_overhaul_baseline.json) | Commit `a97c02cb`, host JVM, allocations, compiler reports, test counts and artifact sizes. Android frame timing and PSS are absent. [Capture and compare a candidate](../README.md#offline-host-capture). |
+| [Overhaul host comparison](baselines/README.md) | Work counts, allocations, Compose compiler checks and retained DEX, including the Views sample size warning. |
+| [Paired emulator trials](paired-carousel/README.md) | Views carousel on Android 35 and TV 36, including reverse-order runs and same-APK controls. |
+| [Release suite](release-suite/README.md) | Archived `baseline-3.0.0`, candidate and RecyclerView runs on Robolectric and a physical Pixel 8 at 60 and 120 Hz. [Run against `baseline-3.1.0`](../README.md#comparing-the-published-310-aar) in a fresh directory. |
+| [Phase 14 A/B](phase-14-ab/README.md) | Seven opt-in capabilities on a physical Pixel 8 at 120 Hz, with separate control and treatment observations. |
+| [3.2 preview instructions](../scripts/bench32.md) | Six phone and TV workloads. A hardware comparison needs matched Android files from two builds. |
+
+## API 35 emulator scrolling results
 
 The next comparison covers patterned tile virtualization, adapter updates, a tuned RecyclerView page holder and cold foreground memory. [Newer measurements](visible-tiles/README.md)
 
