@@ -1,0 +1,224 @@
+---
+import { artwork } from "../../lib/artwork.mjs";
+import { PRINTS } from "../../lib/lab.mjs";
+import { to, trackLabel } from "../../lib/paths.mjs";
+import Icon from "../Icon.astro";
+import TwinCodeTabs from "../TwinCodeTabs.astro";
+
+const previewTrack = trackLabel(true);
+const prefix = "next/";
+const presets = [
+    { id: "coverflow", label: "CoverFlow 3D" },
+    { id: "cylinder", label: "Cylindrical Wheel" },
+    { id: "cube", label: "3D Cube" },
+    { id: "book", label: "Book Flip" },
+    { id: "accordion", label: "Accordion Fold" },
+    { id: "helix", label: "Helix Depth" },
+    { id: "deck", label: "Swipe Card Deck" },
+];
+const options = [
+    { id: "rounded", label: "Rounded 16px" },
+    { id: "transparent", label: "Transparent arch" },
+    { id: "scrim", label: "Depth shading" },
+    { id: "unclipped", label: "Show unclipped bug" },
+];
+---
+
+<section class="lab-card next-lab-card" id="lab-spatial-3d" aria-labelledby="heading-spatial-3d">
+    <div class="lab-card-head">
+        <h2 id="heading-spatial-3d">Spatial 3D Stage &amp; Swipe Card Deck</h2>
+        <div class="lab-badges">
+            <span class="lab-badge preview">{previewTrack}</span>
+            <span class="lab-badge model">Interactive web model</span>
+        </div>
+    </div>
+    <p class="lab-summary">
+        Explore Parchment’s six GPU-composited 3D spatial presets (<code>CoverFlow 3D</code>,{" "}
+        <code>Cylindrical Wheel</code>, <code>3D Cube</code>, <code>Book Flip</code>,{" "}
+        <code>Accordion Fold</code>, and <code>Helix Depth</code>) plus the interactive{" "}
+        <code>Swipe Card Deck</code>. Compare rounded cards and transparent arches with{" "}
+        <code>Show unclipped bug</code>. Parchment can draw shading directly with{" "}
+        <code>SRC_OVER</code> on a clipped, solid card. In Compose, pass its outline as{" "}
+        <code>clipShape</code> or use <code>cardShape</code> for a deck. Leave the shape unset for
+        artwork with transparent cutouts so <code>SRC_ATOP</code> masks the shading in a separate
+        layer. Try <code>★ Pin</code> without swiping the card.
+    </p>
+
+    <div class="lab-controls next-controls" data-lab-interactive hidden>
+        <div class="next-btn-group" role="group" aria-label="Spatial 3D and card deck presets">
+            {presets.map(({ id, label }) => (
+                <button
+                    type="button"
+                    class="lab-btn"
+                    data-spatial-preset={id}
+                    aria-pressed={id === "coverflow" ? "true" : "false"}
+                >
+                    {label}
+                </button>
+            ))}
+        </div>
+
+        <div class="next-btn-group" role="group" aria-label="Surface shape and depth shading">
+            {options.map(({ id, label }) => (
+                <button
+                    type="button"
+                    class="lab-btn"
+                    data-spatial-toggle={id}
+                    aria-pressed={id === "rounded" || id === "scrim" ? "true" : "false"}
+                >
+                    {label}
+                </button>
+            ))}
+        </div>
+
+        <div class="lab-slider-row" data-spatial-scrub-wrap>
+            <div class="lab-slider-head">
+                <label for="spatial-scrub">3D spatial scroll scrub</label>
+                <output id="spatial-scrub-out" for="spatial-scrub">
+                    Card 1 / {PRINTS.length} (0.00)
+                </output>
+            </div>
+            <input
+                id="spatial-scrub"
+                type="range"
+                min="0"
+                max={(PRINTS.length - 1) * 100}
+                step="1"
+                value="0"
+            />
+        </div>
+
+        <div
+            class="next-deck-actions"
+            data-deck-controls
+            role="group"
+            aria-label="Swipe card deck actions"
+            hidden
+        >
+            <button type="button" class="lab-btn gesture-dismiss" data-deck-action="nope">
+                Nope (Swipe left)
+            </button>
+            <button type="button" class="lab-btn" data-deck-action="like">
+                Like (Swipe right)
+            </button>
+            <button type="button" class="lab-btn" data-deck-action="undo" disabled>
+                <Icon name="undo" /> Undo
+            </button>
+            <button type="button" class="lab-btn" data-deck-action="reset">
+                Reset deck
+            </button>
+        </div>
+    </div>
+
+    <div class="spatial-stage-shell">
+        <div
+            class="lab-overlay top-left"
+            id="spatial-overlay"
+            data-spatial-overlay
+            aria-hidden="true"
+        >
+            CoverFlow 3D · cameraDistance 12× · SRC_OVER clipped
+        </div>
+        <div
+            class="spatial-stage"
+            data-spatial-stage
+            data-preset="coverflow"
+            data-rounded="true"
+            data-transparent="false"
+            data-scrim="true"
+            data-unclipped="false"
+            tabindex="0"
+            role="region"
+            aria-label="Interactive 3D spatial preview stage"
+        >
+            {PRINTS.map((print, i) => (
+                <article
+                    class="spatial-card"
+                    data-spatial-card
+                    data-card-index={String(i)}
+                    data-card-id={print.id}
+                    data-active={i === 0 ? "true" : "false"}
+                >
+                    <div class="spatial-card-unclipped-ghost" aria-hidden="true"></div>
+                    <div class="spatial-card-surface">
+                        <img
+                            {...artwork(print.print, "portrait")}
+                            alt={print.title}
+                            loading="lazy"
+                        />
+                        <div class="spatial-card-scrim" aria-hidden="true"></div>
+                        <div class="spatial-card-spec" aria-hidden="true"></div>
+                        <div class="spatial-card-body">
+                            <div class="spatial-card-copy">
+                                <strong>{print.title}</strong>
+                                <span>{print.subtitle}</span>
+                            </div>
+                            <button
+                                type="button"
+                                class="spatial-pin-btn"
+                                data-spatial-pin={print.id}
+                                aria-pressed="false"
+                                aria-label={`Pin ${print.title}`}
+                                inert={i !== 0}
+                            >
+                                ★ Pin
+                            </button>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        data-spatial-peek
+                        aria-label={`Bring ${print.title} to front`}
+                        hidden
+                    ></button>
+                </article>
+            ))}
+        </div>
+    </div>
+
+    <div class="lab-metrics">
+        <span data-spatial-metric="preset">Preset: CoverFlow 3D</span>
+        <span data-spatial-metric="pose">Focus: {PRINTS[0].title} · rotY 0° · scale 1.00</span>
+        <span data-spatial-metric="shading">Shading: SRC_OVER clipped · Rounded 16px</span>
+        <span data-spatial-metric="pins">Pinned: 0</span>
+    </div>
+    <p class="lab-status" data-spatial-status role="status" aria-live="polite">
+        Drag the 3D stage, scrub the slider, or switch presets to inspect spatial transforms and
+        card deck swipes.
+    </p>
+    <noscript>
+        <p class="next-noscript-note">
+            Enable JavaScript to scrub across all six 3D presets, inspect SRC_ATOP clipping on
+            arched cards, and swipe or undo cards in the deck.
+        </p>
+    </noscript>
+
+    <div class="lab-footer">
+        <div class="lab-links">
+            <a href={to(prefix + "guides/spatial-3d-motion-and-card-transforms/")}>
+                Spatial 3D guide <Icon name="arrow" />
+            </a>
+            <a href={to(prefix + "guides/interactive-card-decks/")}>
+                Card deck guide <Icon name="arrow" />
+            </a>
+            <a href={to(prefix + "samples/spatial-3d-gallery/")}>
+                Spatial 3D sample <Icon name="phone" />
+            </a>
+            <a href={to(prefix + "api/SpatialMotionPolicy/")}>
+                <Icon name="code" /> SpatialMotionPolicy
+            </a>
+            <a href={to(prefix + "api/CardTransformPresets/")}>
+                <Icon name="code" /> CardTransformPresets
+            </a>
+            <a href={to(prefix + "api/CardDeckTouchController/")}>
+                <Icon name="code" /> CardDeckTouchController
+            </a>
+        </div>
+        <TwinCodeTabs
+            id="spatial-3d"
+            summary="Compare Views & Compose 3D spatial and card deck code"
+            viewsFile="SpatialGallerySetup.java"
+            composeFile="SpatialGalleryScreen.kt"
+        />
+    </div>
+</section>

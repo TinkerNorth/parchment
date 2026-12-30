@@ -2,11 +2,12 @@
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import MarkdownIt from "markdown-it";
+import { LAB_SECTIONS } from "../src/lib/lab.mjs";
 import { workingTreeDocs } from "../src/lib/guides.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -17,47 +18,165 @@ const { escapeHtml } = new MarkdownIt().utils;
 
 const readRepo = (relPath) => readFileSync(join(root, relPath), "utf8");
 
-function extractSnippets(source) {
-    const snippets = {};
-    for (const match of source.matchAll(/^const (\w+Code) = `([\s\S]*?)`;$/gm)) {
-        snippets[match[1]] = match[2];
+const components = join(root, "website/src/components");
+const labs = join(components, "labs");
+
+test("Next labs share one script and keep source examples outside the templates", () => {
+    assert.equal(astroSource.match(/<script\b/g)?.length, 1);
+    assert.match(astroSource, /import "\.\.\/scripts\/demos-next\.js";/);
+    assert.doesNotMatch(astroSource, /(?:Views|Compose)Code\s*=\s*`/);
+    const ids = [];
+    for (const name of readdirSync(labs).filter((name) => name.endsWith(".astro"))) {
+        const partial = readFileSync(join(labs, name), "utf8");
+        assert.doesNotMatch(partial, /<script\b|(?:Views|Compose)Code\s*=\s*`/, name);
+        const sections = [...partial.matchAll(/<(?:section|article)\b[^>]*\bid="(lab-[^"]+)"/g)];
+        assert.ok(sections.length <= 1, `${name} contains multiple labs`);
+        for (const [, id] of sections) ids.push(id);
     }
-    return snippets;
+    assert.deepEqual(
+        ids.sort(),
+        ["lab-modern-interactions", ...Object.values(examples).map(([id]) => "lab-" + id)].sort(),
+    );
+});
+
+test("Interactive cards use native buttons and the TV rails have an accessible status", () => {
+    for (const [name, hooks] of [
+        ["Spatial3dLab", ["spatial-peek", "spatial-pin"]],
+        ["M3CarouselLab", ["carousel-focus"]],
+        ["PinchZoomLab", ["pinch-tile"]],
+        ["TvFocusLab", ["tv-card", "tv-direction"]],
+    ]) {
+        const source = readFileSync(join(labs, name + ".astro"), "utf8");
+        for (const hook of hooks) {
+            assert.match(source, new RegExp(`<button[^>]*data-${hook}\\b`), name);
+        }
+        if (name === "TvFocusLab") {
+            assert.match(source, /data-tv-status\s+role="status"/);
+            assert.match(source, /data-tv-rail\s+tabindex="-1"\s+role="group"\s+aria-label=/);
+        }
+    }
+});
+
+const sourceRoot = join(root, "website/src/data/lab-snippets");
+const source = (path) => readFileSync(join(sourceRoot, path), "utf8").trimEnd();
+const examples = {
+    spatial: ["spatial-3d", "SpatialGallerySetup.java", "SpatialGalleryScreen.kt"],
+    carousel: ["m3-carousel", "CoastalCarouselSetup.java", "CoastalCarouselScreen.kt"],
+    pinch: ["pinch-zoom", "GridPinchSetup.java", "GridPinchScreen.kt"],
+    lasso: ["drag-lasso", "LassoSelectionSetup.java", "LassoSelectionScreen.kt"],
+    hinge: ["foldable-hinge", "FoldableGridSetup.java", "FoldableGridScreen.kt"],
+    prepend: ["prepend-anchor", "PrependAnchorSetup.java", "PrependAnchorScreen.kt"],
+    chrome: ["collapsing-chrome", "CollapsingChromeSetup.java", "CollapsingChromeScreen.kt"],
+    million: ["million-rows", "SurveyAdapter.java", "SurveyScreen.kt"],
+    depth: ["depth-parallax", "DepthParallaxSetup.java", "DepthParallaxScreen.kt"],
+    tv: ["tv-focus", "TvFocusSetup.java", "TvFocusShelf.kt"],
+};
+const snippets = {};
+for (const [name, [, views, compose]] of Object.entries(examples)) {
+    snippets[name + "ViewsCode"] = source("java/" + views);
+    snippets[name + "ComposeCode"] = source("kotlin/" + compose);
 }
+const carouselXml = source("res/layout/coastal_carousel.xml");
 
-const snippets = extractSnippets(astroSource);
+describe("Next lab examples and their Android sources", () => {
+    test("Every interactive preview has one pair of examples and each source file is used", () => {
+        const entries = Object.values(examples);
+        const ids = LAB_SECTIONS.filter(
+            ({ previewOnly, id }) => previewOnly && id.startsWith("lab-"),
+        ).map(({ id }) => id);
+        assert.deepEqual(entries.map(([id]) => "lab-" + id).sort(), ids.sort());
+        for (const [dir, files] of [
+            ["java", entries.map(([, views]) => views)],
+            ["kotlin", entries.map(([, , compose]) => compose)],
+            ["res/layout", ["coastal_carousel.xml"]],
+        ]) {
+            assert.deepEqual(readdirSync(join(sourceRoot, dir)).sort(), files.sort());
+        }
+        const header = readRepo("config/spotless/license-header.java").trimEnd();
+        for (const [key, code] of Object.entries(snippets)) {
+            assert.ok(code.startsWith(header), key);
+            assert.match(code, /^package com\.example\.labs;?$/m, key);
+            assert.match(code, /^import mobi\.parchment\./m, key);
+        }
+    });
 
-const EXPECTED_SNIPPET_KEYS = [
-    "spatialViewsCode",
-    "spatialComposeCode",
-    "carouselViewsCode",
-    "carouselComposeCode",
-    "pinchViewsCode",
-    "pinchComposeCode",
-    "lassoViewsCode",
-    "lassoComposeCode",
-    "hingeViewsCode",
-    "hingeComposeCode",
-    "prependViewsCode",
-    "prependComposeCode",
-    "chromeViewsCode",
-    "chromeComposeCode",
-    "millionViewsCode",
-    "millionComposeCode",
-    "depthViewsCode",
-    "depthComposeCode",
-];
-
-describe("NextMotionLabs.astro TwinCodeTabs snippets vs real :library & :compose-native sources", () => {
-    test("all 18 code snippets exist in NextMotionLabs.astro and render into /next/demos/", () => {
-        assert.deepEqual(Object.keys(snippets).sort(), [...EXPECTED_SNIPPET_KEYS].sort());
-        const builtHtml = readFileSync(distNextDemosPath, "utf8");
-        for (const key of EXPECTED_SNIPPET_KEYS) {
-            assert.ok(
-                builtHtml.includes(escapeHtml(snippets[key])),
-                `Built /next/demos/index.html must contain rendered snippet ${key}`,
+    test("Built code panels contain the exact consumer sources, with XML and Java copied separately", () => {
+        const html = readFileSync(distNextDemosPath, "utf8");
+        const panelPattern =
+            /<div [^>]*id="twin-panel-([^"]+)"[^>]*>([\s\S]*?)(?=<div [^>]*id="twin-panel-|<\/details>)/g;
+        const panels = new Map();
+        for (const [, key, contents] of html.matchAll(panelPattern)) {
+            assert.ok(!panels.has(key), key);
+            const code = [...contents.matchAll(/<pre[^>]*><code>([\s\S]*?)<\/code><\/pre>/g)].map(
+                (match) => match[1],
+            );
+            assert.equal(contents.match(/<button[^>]*class="copy"/g)?.length, code.length, key);
+            panels.set(key, code);
+        }
+        assert.equal(panels.size, Object.keys(examples).length * 2);
+        for (const [name, [id]] of Object.entries(examples)) {
+            const views = [snippets[name + "ViewsCode"]];
+            if (name === "carousel") views.unshift(carouselXml);
+            assert.deepEqual(panels.get(id + "-views"), views.map(escapeHtml), id);
+            assert.deepEqual(
+                panels.get(id + "-compose"),
+                [escapeHtml(snippets[name + "ComposeCode"])],
+                id,
             );
         }
+    });
+
+    test("Spatial examples demonstrate the clipped SrcOver path for the shelf and deck", () => {
+        const policy = readRepo(
+            "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentSpatialMotionPolicy.kt",
+        );
+        const deck = readRepo(
+            "compose-native/src/main/java/mobi/parchment/compose/lazy/LazyParchmentCardDeck.kt",
+        );
+        assert.match(policy, /clipShape:\s*Shape\?\s*=\s*null/);
+        assert.match(deck, /cardShape:\s*Shape\?\s*=\s*null/);
+        assert.match(deck, /BlendMode\.SrcOver/);
+        assert.match(deck, /BlendMode\.SrcAtop/);
+        assert.match(snippets.spatialComposeCode, /clipShape\s*=\s*shape/);
+        assert.match(snippets.spatialComposeCode, /cardShape\s*=\s*shape/);
+        assert.match(snippets.spatialViewsCode, /CardTransformPresets\.cardDeckStack\(\)/);
+        const template = readFileSync(join(labs, "Spatial3dLab.astro"), "utf8");
+        assert.match(template, /SRC_OVER clipped/);
+        assert.doesNotMatch(template, /SRC_ATOP clipped/);
+    });
+
+    test("The spatial shelf and deck share a bounded column even in a scrolling parent", () => {
+        const code = snippets.spatialComposeCode;
+        assert.match(code, /Column\(modifier = Modifier\.height\(480\.dp\)\)/);
+        for (const layout of ["LazyParchmentShelf", "LazyParchmentCardDeck"]) {
+            const params = code.split(layout + "(")[1]?.split("{")[0] || "";
+            assert.match(params, /modifier = Modifier\.weight\(1f\)/, layout);
+        }
+    });
+
+    test("Lasso uses host-owned selection and pinch uses typed column tiers", () => {
+        assert.match(
+            snippets.lassoViewsCode,
+            /DragRangeSelectController\.attach\(\s*grid,\s*\(anchor, current, count\) ->/,
+        );
+        assert.doesNotMatch(snippets.lassoViewsCode, /getCheckedItems/);
+        assert.match(snippets.pinchComposeCode, /ParchmentPinchColumnTiers\(1, 2, 3, 4\)/);
+    });
+
+    test("TV shelves opt into a single pivot and use focusable content", () => {
+        assert.match(snippets.tvViewsCode, /SnapAlignment\.keyline\(0\.16, 0\)/);
+        assert.match(snippets.tvViewsCode, /shelves\.bind\(railId, rail, adapter\)/);
+        assert.match(
+            snippets.tvComposeCode,
+            /ParchmentPivotBringIntoViewSpec\(pivotFraction = 0\.16f\)/,
+        );
+        assert.match(snippets.tvComposeCode, /LocalBringIntoViewSpec provides pivot/);
+        assert.match(
+            snippets.tvComposeCode,
+            /LazyParchmentShelf\([^{]*modifier = Modifier\.height\(240\.dp\)/,
+        );
+        assert.match(snippets.tvComposeCode, /Modifier\.clickable/);
+        assert.doesNotMatch(snippets.tvComposeCode, /parchmentFocusToAlign|parchmentTvFocusGroup/);
     });
 
     test("spatialComposeCode matches LazyParchmentShelf and LazyParchmentCardDeck signatures", () => {
@@ -87,8 +206,8 @@ describe("NextMotionLabs.astro TwinCodeTabs snippets vs real :library & :compose
         );
         const code = snippets.carouselViewsCode;
 
-        const tagMatch = code.match(/<(mobi\.parchment\.[A-Za-z0-9_.]+)([\s\S]*?)\/>/);
-        assert.ok(tagMatch, "carouselViewsCode must declare a Parchment XML view");
+        const tagMatch = carouselXml.match(/<(mobi\.parchment\.[A-Za-z0-9_.]+)([\s\S]*?)\/>/);
+        assert.ok(tagMatch, "coastal_carousel.xml must declare a Parchment XML view");
         const [, fqcn, xmlBody] = tagMatch;
         const javaRelPath = `library/src/main/java/${fqcn.replaceAll(".", "/")}.java`;
         assert.ok(
@@ -206,7 +325,9 @@ describe("NextMotionLabs.astro TwinCodeTabs snippets vs real :library & :compose
         assert.match(snippets.lassoComposeCode, /orderedKeys\s*=\s*\{\s*orderedKeys\s*\}/);
     });
 
-    test("hingeComposeCode matches ParchmentHingeBounds constructor and ParchmentGridCells.Fixed", () => {
+    test("Hinge examples forward host-local bounds and clear the Views split on unfolding", () => {
+        assert.doesNotMatch(snippets.hingeViewsCode, /parallax/i);
+        assert.match(snippets.hingeViewsCode, /grid\.setFoldHingeBounds\(FoldHingeBounds\.NONE\)/);
         const hingeKt = readRepo(
             "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentHingeBounds.kt",
         );

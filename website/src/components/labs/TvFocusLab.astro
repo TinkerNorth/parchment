@@ -1,0 +1,110 @@
+---
+import { artwork } from "../../lib/artwork.mjs";
+import { PRINTS } from "../../lib/lab.mjs";
+import { to, trackLabel } from "../../lib/paths.mjs";
+import Icon from "../Icon.astro";
+import TwinCodeTabs from "../TwinCodeTabs.astro";
+
+const rails = [
+    { name: "Headlands", cards: PRINTS },
+    { name: "Harbor", cards: [...PRINTS.slice(2), ...PRINTS.slice(0, 2)] },
+];
+const directions = [
+    ["left", "←", "Left"],
+    ["right", "→", "Right"],
+    ["up", "↑", "Up"],
+    ["down", "↓", "Down"],
+];
+---
+
+<section class="lab-card next-lab-card" id="lab-tv-focus" aria-labelledby="heading-tv-focus">
+    <div class="lab-card-head">
+        <h2 id="heading-tv-focus">D-pad focus across TV shelves</h2>
+        <div class="lab-badges">
+            <span class="lab-badge preview">{trackLabel(true)}</span>
+            <span class="lab-badge model">Interactive web model</span>
+        </div>
+    </div>
+    <p class="lab-summary">
+        Move right along Headlands, switch to Harbor, then move back up. Each shelf remembers its
+        last focused card. The web model and Compose aim for the card’s leading edge at 16% of the
+        shelf width. The Views example aligns the card’s center at the same fraction.
+    </p>
+
+    <div class="lab-controls next-controls" data-lab-interactive hidden>
+        <span id="tv-key-hints">
+            Use arrow keys to move, Home or End to jump, and Enter or Space to select.
+        </span>
+        <div class="next-btn-group" role="group" aria-label="TV remote">
+            {directions.map(([direction, arrow, label]) => (
+                <button type="button" class="lab-btn" data-tv-direction={direction}>
+                    <span aria-hidden="true">{arrow}</span> {label}
+                </button>
+            ))}
+        </div>
+    </div>
+    <div class="tv-shelves">
+        {rails.map(({ name, cards }, row) => (
+            <>
+                <h3>{name}</h3>
+                <div
+                    class="tv-rail"
+                    data-tv-rail
+                    tabindex="-1"
+                    role="group"
+                    aria-label={name}
+                    aria-describedby="tv-key-hints"
+                >
+                    {cards.map((print, index) => (
+                        <button
+                            type="button"
+                            data-tv-card={print.id}
+                            aria-label={print.title}
+                            aria-current={row === 0 && index === 0 ? "true" : undefined}
+                            tabindex={row === 0 && index === 0 ? "0" : "-1"}
+                        >
+                            <img {...artwork(print.print, "landscape")} alt="" loading="lazy" />
+                            <span>{print.title}</span>
+                        </button>
+                    ))}
+                </div>
+            </>
+        ))}
+    </div>
+    <div class="lab-metrics">
+        <span data-tv-metric="rail">Rail: {rails[0].name}</span>
+        <span data-tv-metric="card">
+            Card: 1 / {PRINTS.length} · {PRINTS[0].title}
+        </span>
+    </div>
+    <p class="lab-status" data-tv-status role="status">
+        Focus starts on {PRINTS[0].title} in {rails[0].name}.
+    </p>
+    <noscript>
+        <p class="next-noscript-note">
+            Enable JavaScript to try D-pad navigation and shelf restoration.
+        </p>
+    </noscript>
+    <div class="lab-footer">
+        <div class="lab-links">
+            <a href={to("next/guides/android-tv/")}>
+                Android TV guide <Icon name="arrow" />
+            </a>
+            <a href={to("next/samples/coastal-shelves/")}>
+                Coastal shelves sample <Icon name="phone" />
+            </a>
+            <a href={to("next/api/ShelfStateStore/")}>
+                <Icon name="code" /> ShelfStateStore
+            </a>
+            <a href={to("next/api/SnapAlignment/")}>
+                <Icon name="code" /> SnapAlignment
+            </a>
+        </div>
+        <TwinCodeTabs
+            id="tv-focus"
+            summary="Compare Views & Compose TV focus code"
+            viewsFile="TvFocusSetup.java"
+            composeFile="TvFocusShelf.kt"
+        />
+    </div>
+</section>

@@ -1,0 +1,102 @@
+---
+import { artwork } from "../../lib/artwork.mjs";
+import { PRINTS } from "../../lib/lab.mjs";
+import { to } from "../../lib/paths.mjs";
+import Icon from "../Icon.astro";
+import TwinCodeTabs from "../TwinCodeTabs.astro";
+
+const prefix = "next/";
+---
+
+<article class="modern-subcard" id="lab-foldable-hinge" aria-labelledby="heading-foldable-hinge">
+    <div class="modern-subcard-head">
+        <h3 id="heading-foldable-hinge">3. Foldable Hinge Split</h3>
+        <span class="lab-badge model">Book &amp; tabletop</span>
+    </div>
+    <p class="lab-summary">
+        See how a separating book hinge splits grid columns with <code>FoldHingeBounds</code>
+        or <code>LocalParchmentHingeBounds</code>. The tabletop preview shows how an app can place
+        content in the panes above and below a horizontal fold.
+    </p>
+    <div class="lab-controls next-controls" data-lab-interactive hidden>
+        <div class="next-btn-group" role="group" aria-label="Device posture">
+            <button type="button" class="lab-btn" data-hinge-posture="flat" aria-pressed="false">
+                Flat
+            </button>
+            <button type="button" class="lab-btn" data-hinge-posture="book" aria-pressed="true">
+                Book posture
+            </button>
+            <button
+                type="button"
+                class="lab-btn"
+                data-hinge-posture="tabletop"
+                aria-pressed="false"
+            >
+                Tabletop posture
+            </button>
+        </div>
+        <div class="next-btn-group" role="group" aria-label="Hinge pane placement">
+            <button type="button" class="lab-btn" data-hinge-span="left" aria-pressed="false">
+                Left / top pane
+            </button>
+            <button type="button" class="lab-btn" data-hinge-span="right" aria-pressed="false">
+                Right / bottom pane
+            </button>
+            <button type="button" class="lab-btn" data-hinge-span="across" aria-pressed="true">
+                Split across hinge
+            </button>
+        </div>
+    </div>
+    <div
+        class="hinge-stage"
+        data-hinge-stage
+        data-posture="book"
+        data-span="across"
+        role="region"
+        aria-label="Foldable hinge split preview"
+    >
+        <div class="hinge-pane pane-primary" data-hinge-pane="primary">
+            {PRINTS.slice(0, 3).map((print) => (
+                <div class="hinge-card">
+                    <img {...artwork(print.print, "adaptive")} alt={print.title} loading="lazy" />
+                    <span>{print.title}</span>
+                </div>
+            ))}
+        </div>
+        <div class="hinge-crease" data-hinge-crease aria-hidden="true">
+            <span>Hinge</span>
+        </div>
+        <div class="hinge-pane pane-secondary" data-hinge-pane="secondary">
+            {PRINTS.slice(3, 6).map((print) => (
+                <div class="hinge-card">
+                    <img {...artwork(print.print, "adaptive")} alt={print.title} loading="lazy" />
+                    <span>{print.title}</span>
+                </div>
+            ))}
+        </div>
+    </div>
+    <div class="lab-metrics">
+        <span data-hinge-metric="posture">Posture: Book (vertical hinge)</span>
+        <span data-hinge-metric="split">Layout: Split across hinge (2 + 2 cols)</span>
+        <span data-hinge-metric="occluded">Occluded cards: 0</span>
+    </div>
+    <p class="lab-status" data-hinge-status role="status" aria-live="polite">
+        Toggle foldable postures and pane spans to verify zero hinge occlusion.
+    </p>
+    <div class="lab-footer">
+        <div class="lab-links">
+            <a href={to(prefix + "guides/foldable-hinges-and-multi-pane-grids/")}>
+                Foldable hinge guide <Icon name="arrow" />
+            </a>
+            <a href={to(prefix + "api/FoldHingeBounds/")}>
+                <Icon name="code" /> FoldHingeBounds
+            </a>
+        </div>
+        <TwinCodeTabs
+            id="foldable-hinge"
+            summary="Compare Views & Compose foldable hinge code"
+            viewsFile="FoldableGridSetup.java"
+            composeFile="FoldableGridScreen.kt"
+        />
+    </div>
+</article>

@@ -1,0 +1,56 @@
+---
+import { LAB_SECTIONS } from "../../lib/lab.mjs";
+import { trackLabel } from "../../lib/paths.mjs";
+import PinchZoomLab from "./PinchZoomLab.astro";
+import DragLassoLab from "./DragLassoLab.astro";
+import FoldableHingeLab from "./FoldableHingeLab.astro";
+import PrependAnchorLab from "./PrependAnchorLab.astro";
+import CollapsingChromeLab from "./CollapsingChromeLab.astro";
+import MillionRowsLab from "./MillionRowsLab.astro";
+import DepthParallaxLab from "./DepthParallaxLab.astro";
+
+const previewTrack = trackLabel(true);
+const modernIds = [
+    "lab-pinch-zoom",
+    "lab-drag-lasso",
+    "lab-foldable-hinge",
+    "lab-prepend-anchor",
+    "lab-collapsing-chrome",
+    "lab-million-rows",
+    "lab-depth-parallax",
+];
+const labs = LAB_SECTIONS.filter(({ id }) => modernIds.includes(id));
+---
+
+<section
+    class="lab-card next-lab-card next-modern-section"
+    id="lab-modern-interactions"
+    aria-labelledby="heading-modern-interactions"
+>
+    <div class="lab-card-head">
+        <h2 id="heading-modern-interactions">Modern Interactions &amp; Layouts Lab</h2>
+        <div class="lab-badges">
+            <span class="lab-badge preview">{previewTrack}</span>
+            <span class="lab-badge model">{labs.length} focused interactive models</span>
+        </div>
+    </div>
+    <p class="lab-summary">
+        Seven focused labs covering focal-anchored pinch-to-zoom grids, 2D drag lasso range
+        selection, foldable book and tabletop hinges, zero-jump prepend anchoring, scroll-linked
+        collapsing chrome, 1,000,000-row <code>O(log K)</code> jumps, and 3-layer paired parallax
+        depth.
+    </p>
+    <div class="modern-subnav" role="group" aria-label="Modern interaction lab sections">
+        {labs.map(({ id, shortLabel }) => (
+            <a href={"#" + id}>{shortLabel}</a>
+        ))}
+    </div>
+
+    <PinchZoomLab />
+    <DragLassoLab />
+    <FoldableHingeLab />
+    <PrependAnchorLab />
+    <CollapsingChromeLab />
+    <MillionRowsLab />
+    <DepthParallaxLab />
+</section>

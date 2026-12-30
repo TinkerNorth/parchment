@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import {
     GALLERY_PRINTS,
@@ -182,8 +182,9 @@ test("LAB_SECTIONS catalog avoids search-isolated terms iOS/iPhone/gif in metada
     const stableSections = LAB_SECTIONS.filter((s) => !s.previewOnly);
     const previewSections = LAB_SECTIONS.filter((s) => s.previewOnly === true);
     assert.equal(stableSections.length, 9, "Expected 9 stable motion lab sections");
-    assert.equal(previewSections.length, 10, "Expected 10 Next preview-only motion lab sections");
-    assert.equal(LAB_SECTIONS.length, 19, "Expected 19 total motion lab sections");
+    assert.equal(previewSections.length, 11, "Expected 11 Next preview-only motion lab sections");
+    assert.equal(LAB_SECTIONS.length, 20, "Expected 20 total motion lab sections");
+    assert.ok(previewSections.some((section) => section.id === "lab-tv-focus"));
     const ids = new Set(LAB_SECTIONS.map((s) => s.id));
     assert.equal(ids.size, LAB_SECTIONS.length);
     for (const section of LAB_SECTIONS) {
@@ -200,10 +201,16 @@ test("LAB_SECTIONS catalog avoids search-isolated terms iOS/iPhone/gif in metada
     }
 });
 
-test("demos.js and demos-next.js set loading=lazy before Object.assign(..., artwork(...)) at every dynamic img site", () => {
+test("Every lab controller sets loading=lazy before Object.assign(..., artwork(...)) at every dynamic img site", () => {
     const targets = [
         { file: "../src/scripts/demos.js", expectedSites: 4 },
-        { file: "../src/scripts/demos-next.js", expectedSites: 1 },
+        { file: "../src/scripts/demos-next.js", expectedSites: 0 },
+        ...readdirSync(new URL("../src/scripts/labs/", import.meta.url))
+            .filter((name) => name.endsWith(".js"))
+            .map((name) => ({
+                file: "../src/scripts/labs/" + name,
+                expectedSites: name === "m3-carousel-lab.js" ? 1 : 0,
+            })),
     ];
     for (const { file, expectedSites } of targets) {
         const source = readFileSync(new URL(file, import.meta.url), "utf8");
@@ -242,6 +249,9 @@ test("MotionLab.astro and NextMotionLabs.astro source every preview track label 
     for (const file of [
         "../src/components/MotionLab.astro",
         "../src/components/NextMotionLabs.astro",
+        ...readdirSync(new URL("../src/components/labs/", import.meta.url))
+            .filter((name) => name.endsWith(".astro"))
+            .map((name) => "../src/components/labs/" + name),
     ]) {
         const source = readFileSync(new URL(file, import.meta.url), "utf8");
         const template = source.split("---").slice(2).join("---");

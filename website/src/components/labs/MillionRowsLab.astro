@@ -1,0 +1,111 @@
+---
+import { PRINTS } from "../../lib/lab.mjs";
+import { to } from "../../lib/paths.mjs";
+import Icon from "../Icon.astro";
+import TwinCodeTabs from "../TwinCodeTabs.astro";
+
+const prefix = "next/";
+const initialMillionRows = Array.from({ length: 7 }, (_, idx) => {
+    const p = PRINTS[idx % PRINTS.length];
+    return {
+        index: idx,
+        offsetPx: idx * 64,
+        station: p.title,
+    };
+});
+---
+
+<article class="modern-subcard" id="lab-million-rows" aria-labelledby="heading-million-rows">
+    <div class="modern-subcard-head">
+        <h3 id="heading-million-rows">
+            6. 1,000,000-Row Instant <code>O(log K)</code> Jump
+        </h3>
+        <span class="lab-badge model">64-bit SumTree</span>
+    </div>
+    <p class="lab-summary">
+        Jump directly across 1,000,000 virtual rows (0-based indices <code>#0</code>–
+        <code>#999,999</code>) without measuring intermediate items. Patch row <code>#499,999</code>{" "}
+        by <code>+40 px</code> to add a single sparse delta entry and verify that every downstream
+        64-bit pixel offset updates in <code>O(log K)</code>.
+    </p>
+    <div class="lab-controls next-controls" data-lab-interactive hidden>
+        <div class="next-btn-group" role="group" aria-label="Million-row jump presets">
+            <button type="button" class="lab-btn" data-million-jump="0" aria-pressed="true">
+                Row #0
+            </button>
+            <button type="button" class="lab-btn" data-million-jump="249999" aria-pressed="false">
+                #249,999
+            </button>
+            <button type="button" class="lab-btn" data-million-jump="749999" aria-pressed="false">
+                #749,999
+            </button>
+            <button type="button" class="lab-btn" data-million-jump="999999" aria-pressed="false">
+                #999,999
+            </button>
+        </div>
+        <div class="million-input-group">
+            <label for="million-jump-input">Row index</label>
+            <input
+                id="million-jump-input"
+                class="next-num-input"
+                type="number"
+                min="0"
+                max="999999"
+                value="0"
+            />
+            <button type="button" class="lab-btn" data-million-go>
+                Jump
+            </button>
+            <button type="button" class="lab-btn" data-million-patch>
+                Patch #499,999 (+40 px)
+            </button>
+        </div>
+    </div>
+    <div
+        class="million-viewport"
+        data-million-viewport
+        tabindex="0"
+        role="region"
+        aria-label="Virtual 1,000,000-row survey window"
+    >
+        {initialMillionRows.map((row) => (
+            <div class="million-row" data-row-index={String(row.index)}>
+                <strong>Row #{row.index.toLocaleString("en-US")}</strong>
+                <span>{row.station} station</span>
+                <small>y = {row.offsetPx.toLocaleString("en-US")} px · h = 64 px</small>
+            </div>
+        ))}
+    </div>
+    <div class="lab-metrics">
+        <span data-million-metric="row">Row: #0 / 1,000,000</span>
+        <span data-million-metric="offset">64-bit offset: 0 px</span>
+        <span data-million-metric="deltas">Sparse deltas K: 0</span>
+        <span data-million-metric="time">Lookup pending</span>
+    </div>
+    <p class="lab-status" data-million-status role="status" aria-live="polite">
+        Pick a milestone or enter any index up to 999,999 to inspect 64-bit prefix offsets and
+        sparse delta patching.
+    </p>
+    <div class="lab-footer">
+        <div class="lab-links">
+            <a href={to(prefix + "guides/lists-with-known-variable-row-sizes/")}>
+                Known variable row sizes guide <Icon name="arrow" />
+            </a>
+            <a href={to(prefix + "samples/editorial-issue-1m-survey/")}>
+                1M survey sample <Icon name="phone" />
+            </a>
+            <a href={to(prefix + "api/ItemExtentProvider/")}>
+                <Icon name="code" /> ItemExtentProvider
+            </a>
+            <a href={to(prefix + "api/FixedItemExtentProvider/")}>
+                <Icon name="code" /> FixedItemExtentProvider
+            </a>
+        </div>
+        <TwinCodeTabs
+            id="million-rows"
+            summary="Compare Views & Compose 1,000,000-row extent provider code"
+            viewsFile="SurveyAdapter.java"
+            composeFile="SurveyScreen.kt"
+        />
+    </div>
+</article>

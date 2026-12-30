@@ -1,0 +1,83 @@
+---
+import { artwork } from "../../lib/artwork.mjs";
+import { PRINTS } from "../../lib/lab.mjs";
+import { to } from "../../lib/paths.mjs";
+import Icon from "../Icon.astro";
+import TwinCodeTabs from "../TwinCodeTabs.astro";
+
+const prefix = "next/";
+const lassoTiles = Array.from({ length: 16 }, (_, idx) => {
+    const p = PRINTS[idx % PRINTS.length];
+    return {
+        index: idx,
+        code: `#${String(idx + 1).padStart(2, "0")}`,
+        title: p.title,
+        print: p.print,
+    };
+});
+---
+
+<article class="modern-subcard" id="lab-drag-lasso" aria-labelledby="heading-drag-lasso">
+    <div class="modern-subcard-head">
+        <h3 id="heading-drag-lasso">2. 2D Drag Lasso Range Selection</h3>
+        <span class="lab-badge model">Multi-select</span>
+    </div>
+    <p class="lab-summary">
+        Press and drag across the 16 coastal tiles (or click and use Shift+Click / Space) to sweep a
+        contiguous 2D selection range backed by stable IDs.
+    </p>
+    <div class="lab-controls next-controls" data-lab-interactive hidden>
+        <button type="button" class="lab-btn" data-lasso-sample>
+            Select range #03–#10
+        </button>
+        <button type="button" class="lab-btn" data-lasso-clear>
+            Clear selection
+        </button>
+    </div>
+    <div
+        class="lasso-grid"
+        data-lasso-grid
+        role="group"
+        aria-label="Sixteen coastal tiles for 2D drag lasso range selection"
+    >
+        {lassoTiles.map((tile) => (
+            <button
+                type="button"
+                class="lasso-tile"
+                data-lasso-tile={String(tile.index)}
+                aria-pressed="false"
+            >
+                <img {...artwork(tile.print, "adaptive")} alt="" loading="lazy" />
+                <span class="lasso-tile-meta">
+                    <strong>{tile.code}</strong> <small>{tile.title}</small>
+                </span>
+            </button>
+        ))}
+    </div>
+    <div class="lab-metrics">
+        <span data-lasso-metric="count">Selected: 0 / 16</span>
+        <span data-lasso-metric="range">Range: none</span>
+    </div>
+    <p class="lab-status" data-lasso-status role="status" aria-live="polite">
+        Drag across coastal tiles or activate tiles by keyboard to build a 2D range selection.
+    </p>
+    <div class="lab-footer">
+        <div class="lab-links">
+            <a href={to(prefix + "guides/check-multiple-rows/")}>
+                Multi-select &amp; lasso guide <Icon name="arrow" />
+            </a>
+            <a href={to(prefix + "samples/print-selection/")}>
+                Print selection sample <Icon name="phone" />
+            </a>
+            <a href={to(prefix + "api/DragRangeSelectController/")}>
+                <Icon name="code" /> DragRangeSelectController
+            </a>
+        </div>
+        <TwinCodeTabs
+            id="drag-lasso"
+            summary="Compare Views & Compose 2D drag lasso code"
+            viewsFile="LassoSelectionSetup.java"
+            composeFile="LassoSelectionScreen.kt"
+        />
+    </div>
+</article>
