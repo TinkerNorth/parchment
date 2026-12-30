@@ -1,0 +1,112 @@
+---
+import { artwork } from "../../lib/artwork.mjs";
+import Icon from "../Icon.astro";
+import { to, trackLabel } from "../../lib/paths.mjs";
+const { page } = Astro.props;
+const { next, prefix } = page;
+const guide = (path) => to(prefix + "guides/" + path + "/");
+const choices = [
+    ["mosaic", "Mosaic"],
+    ["grid", "Grid"],
+    ["strip", "Strip"],
+];
+---
+
+<div class="wrap">
+    <section class="hero">
+        <div class="intro">
+            <div class="eyebrow">
+                <span class="dot"></span>
+                {next ? trackLabel(true) : "Android Views · API 21+"}
+            </div>
+            {next ? (
+                <>
+                    <h1>
+                        3D &amp; scrolling layouts
+                        <br />
+                        for <em>Android.</em>
+                    </h1>
+                    <p>
+                        Build GPU-composited 3D galleries, swipeable card decks, Material 3
+                        carousels, and 10-foot Android TV &amp; Google TV browse shelves across
+                        phones, foldables, and TVs in Jetpack Compose Native or Android Views.
+                    </p>
+                    <div class="actions">
+                        <a class="button primary" href={to("next/demos/#lab-spatial-3d")}>
+                            Try 3D motion lab <Icon name="arrow" />
+                        </a>
+                        <a class="button" href={guide("compose-native-start")}>
+                            Compose Native
+                        </a>
+                        <a class="button" href={guide("start")}>
+                            Source build
+                        </a>
+                    </div>
+                </>
+            ) : (
+                <>
+                    <h1>
+                        Scrolling layouts
+                        <br />
+                        for <em>Android.</em>
+                    </h1>
+                    <p>
+                        Build parallax galleries, snapping lists and adaptive grids with the Android
+                        adapters you already use.
+                    </p>
+                    <div class="actions">
+                        <a class="button primary" href={guide("start")}>
+                            Set up your app <Icon name="arrow" />
+                        </a>
+                        <a class="button" href={guide("bridge")}>
+                            Use RecyclerView
+                        </a>
+                    </div>
+                </>
+            )}
+            <a class="inline watch-link" href="#motion">
+                <Icon name="play" />{" "}
+                {next ? "Watch the 3D & scrolling demos" : "Watch the scrolling demos"}
+            </a>
+        </div>
+        <div class="art">
+            <div
+                class="scene mosaic"
+                role="img"
+                aria-label="Coastal illustrations arranged as a mosaic"
+                id="scene"
+            >
+                {["light", "arch", "wharf"].map((name, index) => (
+                    <img
+                        class={"p-" + name}
+                        {...artwork(name, "mosaic", index)}
+                        fetchpriority={index === 0 ? "high" : "low"}
+                        alt=""
+                    />
+                ))}
+            </div>
+            <div class="controller" hidden>
+                <div id="layouts" role="group" aria-label="Illustration layout">
+                    {choices.map(([key, text]) => (
+                        <button
+                            type="button"
+                            data-mode={key}
+                            aria-pressed={key === "mosaic" ? "true" : "false"}
+                        >
+                            <Icon name={key} />
+                            {text}
+                        </button>
+                    ))}
+                </div>
+                <div class="prevnext">
+                    <button type="button" data-shift="-1" aria-label="Previous prints">
+                        <Icon name="left" />
+                    </button>
+                    <button type="button" data-shift="1" aria-label="Next prints">
+                        <Icon name="arrow" />
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>

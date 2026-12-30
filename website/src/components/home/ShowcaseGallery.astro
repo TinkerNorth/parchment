@@ -1,0 +1,140 @@
+---
+import assetsManifest from "../../../.astro/assets.json";
+import Icon from "../Icon.astro";
+import { to } from "../../lib/paths.mjs";
+const { prefix } = Astro.props;
+const guide = (path) => to(prefix + "guides/" + path + "/");
+const twinViewsScreen = assetsManifest.screens["spatial-3d"];
+const twinComposeScreen = assetsManifest.screens["compose-showcase-3d"];
+const twinTvViewsScreen = assetsManifest.screens["tv-browse-views"];
+const twinTvComposeScreen = assetsManifest.screens["tv-browse-compose"];
+---
+
+<section class="wrap try-twins" aria-labelledby="twins-title">
+    <div class="try-twins-head">
+        <div>
+            <h2 id="twins-title">See it on Android</h2>
+            <p>
+                Explore two Nord Coastal companion apps across Android phones and 1080p Google TV:
+                the classic Android Views gallery (<code>:sample</code>) and its Jetpack Compose
+                editorial twin (<code>examples/compose:showcase</code>).
+            </p>
+        </div>
+        <div class="try-twins-actions">
+            <a class="button primary" href={to("next/samples/")}>
+                <Icon name="grid" /> Browse samples
+            </a>
+            <a class="button" href={to("next/guides/compose/#run-the-compose-showcase")}>
+                Compose Showcase
+            </a>
+        </div>
+    </div>
+    <div class="twin-cards">
+        <article class="twin-card">
+            <a
+                class="twin-shot"
+                href={to("screens/spatial-3d.png")}
+                aria-label="View full-size Android 15 screenshot of the Views Spatial 3D gallery"
+            >
+                <img
+                    src={to("assets/" + twinViewsScreen.file)}
+                    width={twinViewsScreen.width}
+                    height={twinViewsScreen.height}
+                    loading="lazy"
+                    decoding="async"
+                    alt="Android 15 screenshot of the Parchment Views sample showing CoverFlow 3D coastal folio plates"
+                />
+            </a>
+            <div class="twin-body">
+                <span class="twin-tag">Android Views · :sample</span>
+                <h3>Spatial 3D, Card Deck &amp; 45+ layouts</h3>
+                <p>
+                    Launch <code>SpatialGalleryActivity</code>, <code>EditorialIssueActivity</code>,
+                    and <code>CoastalCinemaActivity</code> with{" "}
+                    <code>./gradlew :sample:installDebug</code>.
+                </p>
+                <a class="inline" href={to("next/samples/spatial-3d-gallery/")}>
+                    Open Spatial 3D sample <Icon name="arrow" />
+                </a>
+            </div>
+        </article>
+        <article class="twin-card">
+            <a
+                class="twin-shot"
+                href={to("screens/compose-showcase-3d.png")}
+                aria-label="View full-size Android 15 screenshot of the Jetpack Compose Showcase 3D stage"
+            >
+                <img
+                    src={to("assets/" + twinComposeScreen.file)}
+                    width={twinComposeScreen.width}
+                    height={twinComposeScreen.height}
+                    loading="lazy"
+                    decoding="async"
+                    alt="Android 15 screenshot of the Jetpack Compose Showcase running CoverFlow 3D on Parchment Compose Native"
+                />
+            </a>
+            <div class="twin-body">
+                <span class="twin-tag">Jetpack Compose · examples/compose:showcase</span>
+                <h3>Seven offline stages &amp; 3-engine switcher</h3>
+                <p>
+                    Compare <code>:parchment-compose-native</code>, <code>:parchment-compose</code>,
+                    and Compose Foundation live with{" "}
+                    <code>./gradlew -p examples/compose :showcase:installDebug</code>.
+                </p>
+                <a class="inline" href={guide("compose-native-start")}>
+                    Compose Native quickstart <Icon name="arrow" />
+                </a>
+            </div>
+        </article>
+        <article class="twin-card twin-card-tv">
+            <div class="twin-tv-shots">
+                <a
+                    class="twin-shot twin-shot-tv"
+                    href={to("screens/tv-browse-views.png")}
+                    aria-label="View full-size 1080p Google TV screenshot of the Views 10-foot Browse Home"
+                >
+                    <img
+                        src={to("assets/" + twinTvViewsScreen.file)}
+                        width={twinTvViewsScreen.width}
+                        height={twinTvViewsScreen.height}
+                        loading="lazy"
+                        decoding="async"
+                        alt="1080p Google TV screenshot of the Parchment Views Browse Home with hero preview, glowing focus halo, and controller hint bar"
+                    />
+                </a>
+                <a
+                    class="twin-shot twin-shot-tv"
+                    href={to("screens/tv-browse-compose.png")}
+                    aria-label="View full-size 1080p Google TV screenshot of the Jetpack Compose Showcase on TV"
+                >
+                    <img
+                        src={to("assets/" + twinTvComposeScreen.file)}
+                        width={twinTvComposeScreen.width}
+                        height={twinTvComposeScreen.height}
+                        loading="lazy"
+                        decoding="async"
+                        alt="1080p Google TV screenshot of the Jetpack Compose Showcase with compact left navigation rail and CoverFlow 3D"
+                    />
+                </a>
+            </div>
+            <div class="twin-body">
+                <span class="twin-tag">Google TV &amp; Android TV · 1080p 10-Foot UI</span>
+                <h3>Leanback browse shelves, 3D D-pad &amp; gamepads</h3>
+                <p>
+                    Launch both companion apps on Android TV or Google TV with zero{" "}
+                    <code>androidx.leanback</code> runtime dependency—complete with pivot focus
+                    shelves, D-pad CoverFlow 3D &amp; Card Deck controls, joystick support, and
+                    audible focus cues.
+                </p>
+                <div class="twin-tv-links">
+                    <a class="inline" href={guide("android-tv")}>
+                        Android TV &amp; Google TV guide <Icon name="arrow" />
+                    </a>
+                    <a class="inline" href={to("next/samples/coastal-shelves/")}>
+                        Coastal shelves sample <Icon name="arrow" />
+                    </a>
+                </div>
+            </div>
+        </article>
+    </div>
+</section>
