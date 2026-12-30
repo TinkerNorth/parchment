@@ -62,8 +62,7 @@ class BenchmarkComposeActivity : ComponentActivity() {
                     while (!hasWindowFocus() || driver.host.width == 0) nextFrame()
                     repeat(driver.scene.trial.workload.warmupFrames) { nextFrame() }
                     driver.prepare()
-                    driver.scene.counts.start()
-                    telemetry.start(nextFrame())
+                    telemetry.start(nextFrame(), driver)
                     driver.exercise()
                     nextFrame()
                 }
@@ -113,13 +112,23 @@ internal abstract class TrialDriver(
         expect(state.layoutInfo.totalItemsCount == workload.count, "Wrong item count")
     }
 
+    private var measuredItemCount = 0
+    private var measuredEntries = 0
+    private var measuredRecompositions = 0
+
     abstract suspend fun exercise()
 
+    open fun captureMeasurements() {
+        measuredItemCount = state.layoutInfo.totalItemsCount
+        measuredEntries = scene.counts.entries
+        measuredRecompositions = scene.counts.recompositions
+    }
+
     open fun report(json: JSONObject) {
-        json.put("itemCount", state.layoutInfo.totalItemsCount)
+        json.put("itemCount", measuredItemCount)
         json.put("warmupFrames", workload.warmupFrames)
-        json.put("entryCount", scene.counts.entries)
-        json.put("recompositionCount", scene.counts.recompositions)
+        json.put("entryCount", measuredEntries)
+        json.put("recompositionCount", measuredRecompositions)
     }
 
     fun intervals(

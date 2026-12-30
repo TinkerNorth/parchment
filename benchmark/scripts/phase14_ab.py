@@ -17,6 +17,10 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import suite  # noqa: E402
+from benchmark_schema import (  # noqa: E402
+    check_apk, check_stage_bounds, check_totals, check_trial_id, expect_fields, frame_metrics,
+    number, parse, read_android, require,
+)
 
 PACKAGE = suite.PACKAGE
 ACTIVITY_COMPONENT = PACKAGE + "/.Phase14AbActivity"
@@ -410,6 +414,19 @@ def parse_surfaceflinger_hwc_layer(dump_text, *, layer_prefix=PARALLAX_LAYER_PRE
     }
 
 
+def check_burst_slice(record):
+    # Five disjoint ADPF bursts contribute at most their first six valid frames each.
+    expect_fields(record, burstCycleCount=5)
+    count = number(record, "burstFirst6FrameCount", integer=True, minimum=1)
+    require(count <= min(record["frameCount"], 6 * record["burstCycleCount"]), "Invalid burstFirst6FrameCount")
+    overruns = number(record, "burstFirst6Overruns", integer=True)
+    require(overruns <= min(count, record["overrunCount"]) and
+            count - overruns <= record["frameCount"] - record["overrunCount"], "Invalid burstFirst6Overruns")
+    ranks = (("P50Ms", 50), ("P95Ms", 95), ("MaxMs", 100))
+    samples = check_totals(record, "burstFirst6Frames", count, ranks)
+    check_stage_bounds(record, [(count, samples)])
+
+
 def validate_records(records, *, expected_refresh_rate_hz=None):
     """Validate Phase 14 A/B JSONL records, ABBA balance, and per-scenario structural invariants."""
     if expected_refresh_rate_hz is not None and expected_refresh_rate_hz not in suite.VALID_REFRESH_RATES:
@@ -418,6 +435,8 @@ def validate_records(records, *, expected_refresh_rate_hz=None):
     errors = []
     warnings = []
     scenario_counts = Counter()
+    trial_ids = set()
+    apk = None
     # scenario -> block -> list of (orderIndex, arm)
     block_orders = defaultdict(lambda: defaultdict(list))
     observed_refresh_bands = set()
@@ -427,7 +446,7 @@ def validate_records(records, *, expected_refresh_rate_hz=None):
 
     for index, record in enumerate(records):
         prefix = f"record[{index}]"
-        if record.get("schemaVersion") != 1:
+        if not _is_int(record.get("schemaVersion")) or record["schemaVersion"] != 1:
             errors.append(f"{prefix}: expected schemaVersion=1, got {record.get('schemaVersion')!r}")
 
         scenario = record.get("scenario")
@@ -505,13 +524,14 @@ def validate_records(records, *, expected_refresh_rate_hz=None):
             elif status not in SAFE_THERMAL_STATUSES:
                 warnings.append(f"{prefix}: elevated {thermal_key}={status} in {scenario}/{arm}")
 
-        frame_count = record.get("frameCount")
-        if not _is_int(frame_count) or frame_count <= 0:
-            errors.append(f"{prefix}: frameCount must be positive int, got {frame_count!r}")
-        for fm_field in ("totalMsP50", "totalMsP95", "overrunCount", "droppedFrames"):
-            val = record.get(fm_field)
-            if not _is_number(val) or float(val) < 0.0:
-                errors.append(f"{prefix}: invalid FrameMetrics '{fm_field}': {val!r}")
+        try:
+            check_trial_id(record, trial_ids)
+            apk = check_apk(record, apk)
+            frame_metrics(record, 1)
+            if scenario == "adpf-workload-hints":
+                check_burst_slice(record)
+        except ValueError as error:
+            errors.append(f"{prefix}: {error}")
 
         # Scenario-specific structural invariants
         is_treatment = arm == "treatment"
@@ -607,9 +627,6 @@ def validate_records(records, *, expected_refresh_rate_hz=None):
                         errors.append(
                             f"{prefix}: control requires adpfDispatchedHints == 0, got {dispatched!r}"
                         )
-            burst_frames = record.get("burstFirst6FrameCount")
-            if not _is_int(burst_frames) or burst_frames <= 0:
-                errors.append(f"{prefix}: burstFirst6FrameCount must be > 0, got {burst_frames!r}")
         elif scenario == "compiled-layout-factory":
             if record.get("structuralParity") is not True:
                 errors.append(f"{prefix}: compiled-layout-factory structuralParity must be True")
@@ -1039,7 +1056,12 @@ def _await_phase14_log(
             continue
         marker = "PHASE14_RESULT " + token + " "
         if not ready and line.startswith(marker):
-            payload = json.loads(line[len(marker) :])
+            try:
+                payload = parse(line[len(marker) :])
+                require(isinstance(payload, dict), "Expected a result object")
+                expect_fields(payload, trialId=token)
+            except ValueError:
+                raise RuntimeError(f"Invalid PHASE14_RESULT for {token}") from None
             return payload, (active_seen, active_result)
     raise RuntimeError(f"Phase 14 trial {token} timed out {stage}")
 
@@ -1337,14 +1359,14 @@ def _cmd_run(args):
 
 
 def _cmd_validate(args):
-    records = suite.load_jsonl(args.inputs)
+    records = [row for path in args.inputs for row in read_android(path)]
     report = validate_records(records, expected_refresh_rate_hz=args.refresh_rate)
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0 if report["valid"] else 1
 
 
 def _cmd_analyze(args):
-    records = suite.load_jsonl(args.inputs)
+    records = [row for path in args.inputs for row in read_android(path)]
     summary = analyze_records(records, expected_refresh_rate_hz=args.refresh_rate)
     markdown = render_markdown(summary)
     if args.markdown_out:
@@ -1443,7 +1465,11 @@ def build_parser():
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except (OSError, ValueError, OverflowError) as error:
+        print(f"Cannot process Phase 14 capture: {error}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

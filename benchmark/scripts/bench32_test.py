@@ -28,17 +28,24 @@ def sample(step, token):
         sdkInt=36, targetSdk=37, lowRamTv=False, inputMode="dpad" if tv else "touch", refreshRateHz=59.94,
         fingerprint="test/sdk/fingerprint", apkSha256="a" * 64,
         densityDpi=420, viewportWidthPx=1080, viewportHeightPx=2400, animationScale=1,
-        frameCount=200, invalidFrameReports=0, droppedFrames=0, overrunCount=1,
+        frameCount=200, invalidFrameReports=0, droppedFrames=0, firstDrawFrames=0,
+        overrunCount=1, missedDeadlineFraction=1 / 200, totalMsMax=12,
         thermalStatusBefore="NONE", thermalStatusAfter="LIGHT", allocatedBytes=8000,
         allocatedBytesPerFrame=40, pssKb=100000, coldPssKb=90000, pssDeltaKb=10000,
         itemCount=120, warmupFrames=20, dragFrames=120, topZMatchesCenter=True, flingSettled=True,
-        scrollDistancePx=6200, recompositionCount=0,
+        scrollDistancePx=6200,
     )
+    if engine == "compose-native":
+        row.update(entryCount=0, recompositionCount=0)
     if scenario == bench32.TV:
         accepted = 50 if engine == "views" else 100
+        if engine == "views":
+            del row["itemCount"]
+        else:
+            row["itemCount"] = 6 if arm == "shelves" else 600
         row.update(repeatCount=100, focusMoves=accepted, focusLossCount=0, pageAdvanced=True,
                    lastRepeatedIndex=accepted * (3 if arm == "grid" else 1), pivotErrorPx=0,
-                   itemCount=6 if arm == "shelves" else 600, beyondBoundsRemeasureCount=4,
+                   beyondBoundsRemeasureCount=4,
                    keyEventToFocusSettleMsP50=17, keyEventToFocusSettleMsP95=32,
                    restoreCount=5 if arm == "shelves" else 0, arrVoteHz=None)
     elif scenario == bench32.CAROUSEL:
@@ -50,8 +57,10 @@ def sample(step, token):
         row.update(itemCount=60, cycleCount=10, dismissCount=10, undoCount=10, dragFrames=380,
                    topIndex=0, residualOffsetPx=0, allocatedBytesPerCycle=800)
     elif scenario == bench32.CORE:
-        row.update(itemCount=10000, scrollFrames=180, scrollDistancePx=8460, trackersAttached=arm.endswith("-tracked"),
-                   viewabilityEvents=20 if arm.endswith("-tracked") else 0,
+        tracked = arm.endswith("-tracked")
+        row.update(itemCount=10000, scrollFrames=180, scrollDistancePx=8460, trackersAttached=tracked,
+                   trackerWindowMeasured=True, viewabilityEvents=20 if tracked else 0,
+                   playbackIndex=50 if tracked else None,
                    jumpCount=3, flingCount=3, maxJumpFrames=1)
     elif scenario == bench32.GALLERY:
         row.update(itemCount=11000, scrollFrames=180, scrollDistancePx=8460, reflowCount=2,
@@ -70,6 +79,7 @@ class FakeDevice:
         self.emitted = []
         self.overrides = {}
         self.invalid = {}
+        self.omit = set()
         self.launch = None
         self.digest = "a" * 64
         self.tracker_cost = 0
@@ -124,6 +134,8 @@ class FakeDevice:
                 row["allocatedBytes"] += self.tracker_cost * row["frameCount"]
                 row["allocatedBytesPerFrame"] += self.tracker_cost
             row.update(self.invalid)
+            for key in self.omit:
+                del row[key]
             self.emitted.append(row)
             self.write("BENCH32_ACTIVE " + token)
             self.write("BENCH32_RESULT " + token + " " + json.dumps(row))
@@ -142,14 +154,13 @@ class RunnerTest(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / "out.jsonl"
-        self.args = ["run", "--serial", self.fake.serial, "--output", str(self.path)]
 
     def invoke(self, *args):
         self.err = io.StringIO()
         with mock.patch.object(bench32.suite, "AdbDevice", return_value=self.fake) as create, \
                 mock.patch.object(bench32.suite, "_live_suite_log", self.fake.logs), \
                 redirect_stdout(io.StringIO()), redirect_stderr(self.err):
-            status = bench32.main(self.args + list(args))
+            status = bench32.main(["run", "--serial", self.fake.serial, "--output", str(self.path), *args])
         if create.called:
             create.assert_called_once_with(self.fake.serial)
         return status
@@ -267,6 +278,27 @@ class RunnerTest(unittest.TestCase):
                                         "--smoke"), self.err.getvalue())
         self.assertEqual(6, len(compare_baseline.read_android(self.path)))
         self.assertNotIn("trackerOverheadBytesPerFrame", self.err.getvalue())
+        self.assertNotIn("lifetime", self.err.getvalue())
+
+    def test_old_core_apks_disclose_lifetime_activity_during_capture(self):
+        self.fake.omit.add("trackerWindowMeasured")
+        self.assertEqual(0, self.invoke("--input-mode", "touch", "--scenario", bench32.CORE,
+                                        "--smoke"), self.err.getvalue())
+        self.assertIn("lifetime", self.err.getvalue())
+
+    def test_smoke_rejects_inconsistent_tracker_windows(self):
+        original = sample
+
+        def mixed_sample(step, token):
+            row = original(step, token)
+            if row["trackersAttached"]:
+                del row["trackerWindowMeasured"]
+            return row
+
+        with mock.patch(__name__ + ".sample", mixed_sample):
+            self.assertEqual(2, self.invoke("--input-mode", "touch", "--scenario", bench32.CORE, "--smoke"))
+        self.assertIn("trackerWindowMeasured", self.err.getvalue())
+        self.assertFalse(self.path.exists())
 
     def test_emulated_full_runs_report_tracker_cost_without_a_hardware_verdict(self):
         self.fake.tracker_cost = 129
@@ -276,10 +308,12 @@ class RunnerTest(unittest.TestCase):
         self.assertIn("trackerOverheadBytesPerFrame=129", self.err.getvalue())
 
     def test_core_rejects_trackers_that_did_not_observe_any_items_and_recompositions(self):
-        for invalid in ({"viewabilityEvents": 0}, {"recompositionCount": 1}, {"itemCount": 10}):
+        for invalid in ({"viewabilityEvents": 0}, {"recompositionCount": 1}, {"itemCount": 10},
+                        {"trackerWindowMeasured": False}, {"playbackIndex": None}):
             self.fake = FakeDevice()
             self.fake.invalid = invalid
             with self.subTest(invalid=invalid):
+                self.path = self.path.with_name(next(iter(invalid)) + ".jsonl")
                 self.assertEqual(2, self.invoke("--input-mode", "touch", "--scenario", bench32.CORE,
                                                 "--smoke"), self.err.getvalue())
                 self.assertFalse(self.path.exists())
@@ -303,10 +337,12 @@ class RunnerTest(unittest.TestCase):
                     {"scenarioValid": False}, {"frameCount": 0}, {"invalidFrameReports": 1},
                     {"droppedFrames": 1}, {"gpuMsP95": None}, {"layoutMeasureMsP99": 0},
                     {"thermalStatusAfter": "SEVERE"}, {"inputMode": "dpad"}, {"refreshRateHz": 90},
-                    {"allocatedBytes": None}, {"pssKb": 0}, {"topZMatchesCenter": False}):
+                    {"allocatedBytes": None}, {"pssKb": 0}, {"topZMatchesCenter": False},
+                    {"missedDeadlineFraction": 0}, {"totalMsMax": 8}, {"firstDrawFrames": False}):
             with self.subTest(bad=bad):
                 self.fake = FakeDevice()
                 self.fake.invalid = bad
+                self.path = self.path.with_name(next(iter(bad)) + ".jsonl")
                 self.assertEqual(2, self.invoke("--input-mode", "touch", "--smoke",
                                                 "--scenario", bench32.COVER), self.err.getvalue())
                 self.assertFalse(self.path.exists())

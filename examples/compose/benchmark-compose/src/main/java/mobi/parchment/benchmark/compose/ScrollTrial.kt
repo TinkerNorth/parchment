@@ -61,13 +61,17 @@ internal class CoreTrial(
     host: View,
 ) : ScrollTrial(scene, host) {
     private val targets = intArrayOf(MIDDLE, NEAR_END, NEAR_START)
-    private val attached get() = scene.playback != null && scene.viewability != null
+    private val attachmentMatchesTrial: Boolean
+        get() = scene.trial.tracked == (scene.playback != null) && scene.trial.tracked == (scene.viewability != null)
     private var flings = 0
     private var jumps = 0
     private var maxJumpFrames = 0
+    private var measuredEvents = 0
+    private var measuredPlaybackIndex: Int? = null
+    private var measuredAttachment = false
 
     override suspend fun exercise() {
-        expect(scene.trial.tracked == attached, "Tracker attachment mismatch")
+        expect(attachmentMatchesTrial, "Tracker attachment mismatch")
         drag()
         repeat(FLING_COUNT) {
             fling(CORE_FLING_PX_PER_SECOND)
@@ -86,14 +90,24 @@ internal class CoreTrial(
         }
     }
 
+    override fun captureMeasurements() {
+        super.captureMeasurements()
+        measuredEvents = scene.viewabilityEvents
+        measuredPlaybackIndex = scene.playback?.activePlaybackIndex
+        measuredAttachment = scene.playback != null && scene.viewability != null
+        expect(attachmentMatchesTrial, "Tracker attachment changed")
+        expect(scene.trial.tracked == (measuredEvents > 0), "Unexpected measured tracker activity")
+    }
+
     override fun report(json: JSONObject) {
         super.report(json)
         json.put("flingCount", flings)
         json.put("jumpCount", jumps)
         json.put("maxJumpFrames", maxJumpFrames)
-        json.put("trackersAttached", attached)
-        json.put("viewabilityEvents", scene.viewabilityEvents)
-        json.put("playbackIndex", scene.playback?.activePlaybackIndex ?: JSONObject.NULL)
+        json.put("trackersAttached", measuredAttachment)
+        json.put("trackerWindowMeasured", true)
+        json.put("viewabilityEvents", measuredEvents)
+        json.put("playbackIndex", measuredPlaybackIndex ?: JSONObject.NULL)
     }
 }
 

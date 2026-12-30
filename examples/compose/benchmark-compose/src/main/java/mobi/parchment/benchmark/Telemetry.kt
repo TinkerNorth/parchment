@@ -75,7 +75,12 @@ internal class Telemetry(
         collector.detach(activity.window)
     }
 
-    fun start(timestamp: Long) {
+    fun start(
+        timestamp: Long,
+        driver: TrialDriver,
+    ) {
+        driver.scene.counts.start()
+        driver.scene.viewabilityEvents = 0
         Log.i(TAG, "BENCH32_ACTIVE ${trial.trialId}")
         start = timestamp
         allocatedBefore = BenchmarkTelemetry.currentAllocatedBytes(environment)
@@ -88,6 +93,8 @@ internal class Telemetry(
         val after = BenchmarkTelemetry.currentAllocatedBytes(environment)
         val before = allocatedBefore
         val allocated = if (before != null && after != null && after >= before) after - before else null
+        // FrameMetrics can arrive late. Keep subsequent layouts and dwell events out of the result.
+        driver.captureMeasurements()
         delay(REPORT_DELAY_MS)
         detach()
         val result = telemetry(trial, collector, start..end, allocated, driver.failure)

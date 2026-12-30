@@ -76,6 +76,11 @@ key must advance one card or one three-column grid row. The trial records
 field `motionRefreshIncludingZSortUs` times the public motion refresh after
 frame collection and includes Z sorting.
 
+Compose TV reports 600 items for the list, grid and carousel. Shelves
+report six outer rows. Views TV omits `itemCount`. All Compose workloads
+report nonnegative integer entry and recomposition counts. Cover flow,
+deck and core require zero recompositions.
+
 ## Comparable runs
 
 Omit `--smoke` for five blocks by default. Each four-trial block runs A, B,
@@ -99,6 +104,27 @@ violated workload invariant stops the run with exit 2. The runner requires
 positive PSS, frame count and median frame duration. A measured allocation
 delta of zero is valid.
 
+Keep the original precision of the JSONL measurements. The runner and
+comparator check `missedDeadlineFraction` against `overrunCount / frameCount`
+and allocation ratios against the byte count. The collector excludes
+`firstDrawFrames` from the sample. Total frame durations must be positive
+and ordered from P50 through `totalMsMax`. Equal nearest ranks must have
+equal durations. For example, P99 equals the maximum below 100 frames.
+GPU, draw and layout phases can have fewer samples than the whole
+window. Below 20 frames their reported P95 and P99 must coincide.
+Each reported stage includes a frame count and the same four durations.
+An empty stage has four null durations. Disjoint stages together can cover
+at most the measured frames. Their durations must fit the whole-window
+percentiles. For example, in a 200-frame window at most 10 frames across
+all stages can exceed the overall P95.
+
+New Compose core records include `trackerWindowMeasured: true` on both
+arms. The driver resets counters after warmup and records them before
+waiting for late frame reports. Tracked trials require a positive
+`viewabilityEvents` count in that interval and a final `playbackIndex`
+of −1 (idle) or 0 through 9,999. Bare trials require zero events and a
+null index. The final index alone cannot establish a playback transition.
+
 A full run saves validated JSONL even when it exceeds an absolute budget.
 Exit 1 means a budget failed. Exit 0 means all applicable checks passed.
 Smoke runs check individual trials only. Two budgets can be checked without
@@ -121,6 +147,25 @@ Repeat with the candidate installed for the `after` files. Record the actual
 revisions and APK hashes for both runs. If the earlier revision lacks
 these workloads, leave the comparison pending. Published 3.1.0 AAR runs,
 smoke samples and host results cannot fill those slots.
+
+Capture the two sides independently. The comparator rejects a repeated
+`trialId` anywhere within or across the files with exit 2, even across
+different arms or blocks. Duplicate JSON fields and nonfinite numbers
+also invalidate the input. Separate runs of the same APK are valid controls.
+The same rule applies to [Phase 14](../README.md#reproducing-the-phase-14-opt-in-ab-suite).
+Use `phase14_ab.py validate` to check a single historical capture.
+That command requires one APK hash throughout the capture and checks
+the ADPF burst measurements against the full trial. Each of five bursts
+contributes up to six valid frames.
+
+For core comparisons, the JSON report records `tracker_window_measured`
+for each side. Older APKs omit `trackerWindowMeasured` and count events
+over the scene's lifetime. Their captures remain usable. The runner and
+Markdown report flag that activity during measurement is unverified.
+Every core trial from the same APK must agree on whether the marker
+is present, including across both sides of a comparison.
+Use the current driver on both sides to measure tracker activity over
+matching intervals.
 
 Use the same hardware, OS build, input mode, refresh rate, animation scale,
 viewport, density, engines, scenarios and block count. Keep emulator and
