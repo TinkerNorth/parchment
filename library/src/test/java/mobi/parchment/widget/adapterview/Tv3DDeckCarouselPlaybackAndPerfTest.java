@@ -53,6 +53,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowDisplayManager;
@@ -62,12 +63,14 @@ import org.robolectric.util.ReflectionHelpers;
 @Config(qualifiers = "mdpi")
 public final class Tv3DDeckCarouselPlaybackAndPerfTest {
 
+    private ActivityController<Activity> mController;
     private Activity mActivity;
     private LinearLayout mRoot;
 
     @Before
     public void setUp() {
-        mActivity = Robolectric.buildActivity(Activity.class).setup().get();
+        mController = Robolectric.buildActivity(Activity.class);
+        mActivity = mController.setup().get();
         mActivity.getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
         mRoot = new LinearLayout(mActivity);
         mRoot.setOrientation(LinearLayout.VERTICAL);
@@ -80,10 +83,18 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
 
     @After
     public void tearDown() {
-        Settings.Global.putFloat(
-                mActivity.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
-        setTouchExploration(false);
-        setSpokenAccessibilityEnabled(false);
+        try {
+            if (mActivity != null) {
+                Settings.Global.putFloat(
+                        mActivity.getContentResolver(),
+                        Settings.Global.ANIMATOR_DURATION_SCALE,
+                        1f);
+                setTouchExploration(false);
+                setSpokenAccessibilityEnabled(false);
+            }
+        } finally {
+            ParchmentViewTestFixtures.closeActivity(mController);
+        }
     }
 
     // -------------------------------------------------------------------------

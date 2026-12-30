@@ -3,6 +3,8 @@
 
 package mobi.parchment.widget.adapterview;
 
+import static org.junit.Assert.assertFalse;
+
 import android.content.Context;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -10,6 +12,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
+import androidx.annotation.Nullable;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.util.ReflectionHelpers;
 
 /**
@@ -20,6 +24,15 @@ import org.robolectric.util.ReflectionHelpers;
 public final class ParchmentViewTestFixtures {
 
     private ParchmentViewTestFixtures() {}
+
+    /** Closes the test activity, if opened, and checks that its window detached. */
+    public static void closeActivity(@Nullable final ActivityController<?> controller) {
+        if (controller == null) return;
+        final View decor = controller.get().getWindow().peekDecorView();
+        controller.close();
+        assertFalse(
+                "Activity window is still attached", decor != null && decor.isAttachedToWindow());
+    }
 
     /**
      * Attaches {@code child} to {@code host} at exact pixel dimensions and runs an immediate

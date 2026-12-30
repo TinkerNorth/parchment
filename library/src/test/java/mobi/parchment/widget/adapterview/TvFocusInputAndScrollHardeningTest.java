@@ -31,11 +31,13 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup;
 import mobi.parchment.widget.adapterview.listview.ListView;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -50,20 +52,22 @@ public final class TvFocusInputAndScrollHardeningTest {
     private static final int CENTER_BTN = 0x51011;
     private static final int RIGHT_BTN = 0x51012;
 
+    private ActivityController<Activity> mController;
     private Activity mActivity;
     private FrameLayout mRoot;
 
     @Before
     public void setUp() {
-        mActivity =
-                Robolectric.buildActivity(Activity.class)
-                        .setup()
-                        .visible()
-                        .windowFocusChanged(true)
-                        .get();
+        mController = Robolectric.buildActivity(Activity.class);
+        mActivity = mController.setup().visible().windowFocusChanged(true).get();
         mRoot = new FrameLayout(mActivity);
         mActivity.setContentView(mRoot);
         shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    @After
+    public void tearDown() {
+        ParchmentViewTestFixtures.closeActivity(mController);
     }
 
     // -------------------------------------------------------------------------
