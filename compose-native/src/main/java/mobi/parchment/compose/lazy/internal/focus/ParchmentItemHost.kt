@@ -122,9 +122,12 @@ internal class ItemNode(
         if (readingEditorBounds) focusProperties.focusRect = FocusProperties.UnsetFocusRect
     }
 
-    fun focusedBounds(): Rect? {
+    fun focusedBounds(
+        bounds: android.graphics.Rect,
+        transform: Matrix,
+    ): Rect? {
         val view = currentValueOf(LocalView)
-        val bounds = android.graphics.Rect()
+        bounds.setEmpty()
         readingEditorBounds = true
         try {
             view.getFocusedRect(bounds)
@@ -138,7 +141,6 @@ internal class ItemNode(
         if (extent > available) view.getFocusedRect(bounds)
         if (bounds.isEmpty) return null
         val coordinates = requireLayoutCoordinates()
-        val transform = Matrix()
         coordinates.transformFrom(coordinates.findRootCoordinates(), transform)
         return transform.map(bounds.toComposeRect())
     }
