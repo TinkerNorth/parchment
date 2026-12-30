@@ -92,6 +92,13 @@ class AndroidGatesTest(unittest.TestCase):
                 "    def test_ok(self): self.assertTrue(sys.flags.dont_write_bytecode)\n",
                 encoding="utf-8",
             )
+            allocation = root / "benchmark/allocation"
+            allocation.mkdir(parents=True)
+            (allocation / "gate_test.py").write_text(
+                "import sys\nassert sys.flags.dont_write_bytecode\n"
+                "with open('python_calls', 'a') as log: print('allocation_tests', file=log)\n",
+                encoding="utf-8",
+            )
             bench_scripts = root / "benchmark/scripts"
             bench_scripts.mkdir(parents=True)
             (bench_scripts / "bench_stub_test.py").write_text(
@@ -217,17 +224,20 @@ class AndroidGatesTest(unittest.TestCase):
             [
                 "--console=plain", "--warning-mode=fail", "--no-configuration-cache",
                 "-p", "examples/compose", "-PcheckConsumerFixtures=true", "-PcheckPaging=true",
-                "-PcheckMosaicTrial=true", "help", "ktlintCheck", "detekt",
+                "-PcheckMosaicTrial=true", "-PenableComposeBenchmark=true", "help", "ktlintCheck", "detekt",
             ],
             calls[4],
         )
         self.assertEqual(
             [
                 "--console=plain", "-p", "examples/compose", "-PcheckPaging=true", "-PcheckMosaicTrial=true",
-                "checkMosaicInputs", "lintDebug",
+                "-PenableComposeBenchmark=true", "checkMosaicInputs", "lintDebug",
                 "compileDebugAndroidTestKotlin", ":parchment-compose:testDebugUnitTest", "--rerun",
                 ":parchment-compose:assembleRelease",
                 ":parchment-compose-native:testDebugUnitTest", "--rerun",
+                ":parchment-compose-native:allocBenchmark",
+                ":benchmark-compose:testDebugUnitTest", "--rerun",
+                ":benchmark-compose:lintRelease", ":benchmark-compose:assembleRelease",
                 ":parchment-coroutines:testDebugUnitTest", "--rerun", ":parchment-coroutines:assembleRelease",
                 ":paging-check:testDebugUnitTest", "--rerun", ":mosaic-trial:checkMosaicTrialInputs",
                 ":mosaic-trial:testDebugUnitTest", "--rerun", ":mosaic-trial:lintRelease", ":mosaic-trial:assembleRelease",
@@ -252,6 +262,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_kotlin_kdoc --strict --require-tags",
                 "check_compatibility_matrix",
                 "benchmark_scripts_tests",
+                "allocation_tests",
                 "jvm_reports",
                 "test_apk_checker",
                 "check_apk checks/mosaic-trial/build/outputs/apk/release/mosaic-trial-release.apk",
@@ -303,6 +314,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_kotlin_kdoc --strict --require-tags",
                 "check_compatibility_matrix",
                 "benchmark_scripts_tests",
+                "allocation_tests",
                 "jvm_reports",
             ],
             python_calls,
@@ -321,12 +333,13 @@ class AndroidGatesTest(unittest.TestCase):
                         "check_kotlin_kdoc --strict --require-tags",
                         "check_compatibility_matrix",
                         "benchmark_scripts_tests",
+                        "allocation_tests",
                         "jvm_reports",
                         "test_apk_checker",
                     ],
-                    python_calls[:6],
+                    python_calls[:7],
                 )
-                self.assertEqual(6 if failure == "tests" else 7, len(python_calls))
+                self.assertEqual(7 if failure == "tests" else 8, len(python_calls))
                 self.assertEqual([], delays)
 
     def test_showcase_apk_failure_stops_before_archive_and_reader_checks(self):
@@ -354,6 +367,7 @@ class AndroidGatesTest(unittest.TestCase):
                         "check_kotlin_kdoc --strict --require-tags",
                         "check_compatibility_matrix",
                         "benchmark_scripts_tests",
+                        "allocation_tests",
                     ],
                     python_calls,
                 )

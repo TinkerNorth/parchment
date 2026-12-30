@@ -13,6 +13,7 @@ case "${1:-}" in
     python3 -B scripts/check_compatibility_matrix.py
     python3 -B -m unittest discover -s scripts -p '*_test.py'
     python3 -B -m unittest discover -s benchmark/scripts -p '*_test.py'
+    python3 -B benchmark/allocation/gate_test.py
     scripts/gradle-with-maven-retry.sh --console=plain --no-configuration-cache resolveRuntimeDependencies
     scripts/gradle-with-maven-retry.sh --console=plain spotlessCheck :layout-compiler:check :lint:check \
       :library:lintDebug :sample:lintDebug :sample:lintRelease \
@@ -26,11 +27,12 @@ case "${1:-}" in
     # bundled Kotlin plugin, which still calls Gradle's deprecated Configuration.setVisible.
     scripts/gradle-with-maven-retry.sh --console=plain --warning-mode=fail --no-configuration-cache \
       -p examples/compose -PcheckConsumerFixtures=true -PcheckPaging=true -PcheckMosaicTrial=true \
-      help ktlintCheck detekt
+      -PenableComposeBenchmark=true help ktlintCheck detekt
     scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
-      checkMosaicInputs lintDebug compileDebugAndroidTestKotlin \
+      -PenableComposeBenchmark=true checkMosaicInputs lintDebug compileDebugAndroidTestKotlin \
       :parchment-compose:testDebugUnitTest --rerun :parchment-compose:assembleRelease \
-      :parchment-compose-native:testDebugUnitTest --rerun \
+      :parchment-compose-native:testDebugUnitTest --rerun :parchment-compose-native:allocBenchmark \
+      :benchmark-compose:testDebugUnitTest --rerun :benchmark-compose:lintRelease :benchmark-compose:assembleRelease \
       :parchment-coroutines:testDebugUnitTest --rerun :parchment-coroutines:assembleRelease \
       :paging-check:testDebugUnitTest --rerun \
       :mosaic-trial:checkMosaicTrialInputs :mosaic-trial:testDebugUnitTest --rerun \
