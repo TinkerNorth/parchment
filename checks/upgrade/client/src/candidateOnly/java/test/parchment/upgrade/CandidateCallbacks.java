@@ -12,6 +12,7 @@ import java.util.Collections;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.AsyncListAdapter;
 import mobi.parchment.widget.adapterview.AsyncListAdapter.SubmitOutcome;
+import mobi.parchment.widget.adapterview.NestedFlingConnection;
 import mobi.parchment.widget.adapterview.OnItemGestureListener;
 import mobi.parchment.widget.adapterview.WorkloadHintSink;
 import mobi.parchment.widget.adapterview.listview.ListView;
@@ -22,6 +23,13 @@ final class CandidateCallbacks {
     private static final int SNAP_DURATION_MS = 250;
     private static final int VIEWPORT_WIDTH = 360;
     private static final int VIEWPORT_HEIGHT = 256;
+    private static final int PREFETCH_COUNT = 2;
+    private static final int RESET_ANCHOR_POSITION = 7;
+    private static final int RESET_ANCHOR_TOP = -13;
+    private static final float FLING_FROM_Y = 220f;
+    private static final float FLING_TO_Y = 40f;
+    private static final int FLING_STEPS = 5;
+    private static final long FLING_STEP_MILLIS = 8L;
 
     private CandidateCallbacks() {}
 
@@ -30,12 +38,14 @@ final class CandidateCallbacks {
         final FrameLayout host = new FrameLayout(activity);
         activity.setContentView(host);
         final ListView<Rows> list = JavaContractProbe.inflateVerticalList(activity, host);
-        list.setAdapter(new Rows(ROW_HEIGHT));
+        final Rows rows = new Rows(ROW_HEIGHT);
+        list.setAdapter(rows);
         host.addView(list);
         JavaContractProbe.measureAndLayout(list, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
         verifySnapSettings(list);
         verifySelection(list);
         verifyGpuHints(list);
+        verifyHookResetOnAttachedRows(list);
         verifyMove(activity, host);
     }
 
@@ -50,6 +60,32 @@ final class CandidateCallbacks {
         check(first.mOutcome == SubmitOutcome.SUPERSEDED, "Expected pending list superseded");
         check(second.mOutcome == SubmitOutcome.COMMITTED, "Expected empty list committed");
         check(adapter.getCount() == 0, "Superseded list became visible");
+    }
+
+    private static void verifyHookResetOnAttachedRows(final ListView<Rows> list) {
+        final FlingParent parent = new FlingParent();
+        list.setNestedScrollingEnabled(true);
+        list.setNestedFlingConnection(parent);
+        list.setItemPrefetchCount(PREFETCH_COUNT);
+        Touches.fling(list, true, FLING_FROM_Y, FLING_TO_Y, FLING_STEPS, FLING_STEP_MILLIS);
+        check(parent.mStarts == 1, "Expected the installed parent to receive the fling");
+        list.scrollToPositionWithOffset(RESET_ANCHOR_POSITION, RESET_ANCHOR_TOP);
+        verifyReadingPosition(list);
+        list.setItemPrefetchCount(0);
+        list.setNestedFlingConnection(null);
+        verifyReadingPosition(list);
+        Touches.fling(list, true, FLING_FROM_Y, FLING_TO_Y, FLING_STEPS, FLING_STEP_MILLIS);
+        check(parent.mStarts == 1, "Disconnected parent received another fling");
+    }
+
+    private static void verifyReadingPosition(final ListView<Rows> list) {
+        JavaContractProbe.measureAndLayout(list, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
+        final View row = list.getChildAt(0);
+        check(row != null, "Expected an attached row");
+        final int position = list.getFirstVisiblePosition();
+        check(position == RESET_ANCHOR_POSITION, "Lost the reading position");
+        final int top = row.getTop();
+        check(top == RESET_ANCHOR_TOP, "Lost the first row's offset");
     }
 
     private static void verifySnapSettings(final ListView<Rows> list) {
@@ -101,6 +137,29 @@ final class CandidateCallbacks {
         list.setOnItemGestureListener(new Reorder(adapter));
         check(list.moveItem(0, 1), "Expected programmatic move");
         check(original.equals(adapter.getItem(1)), "Moved item lost");
+    }
+
+    private static final class FlingParent implements NestedFlingConnection {
+        private int mStarts;
+
+        @Override
+        public boolean start(final int axis) {
+            mStarts++;
+            return axis == View.SCROLL_AXIS_VERTICAL;
+        }
+
+        @Override
+        public int preScroll(final int distance) {
+            return 0;
+        }
+
+        @Override
+        public int scroll(final int consumed, final int unconsumed) {
+            return 0;
+        }
+
+        @Override
+        public void stop() {}
     }
 
     private static final class Submission implements AsyncListAdapter.OnListSubmittedListener {

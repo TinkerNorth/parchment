@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.Rule;
@@ -61,6 +62,68 @@ public final class LayoutBatchCompilerTest {
         assertThat(overrides.paths())
                 .containsExactlyInAnyOrder(
                         landCard.toAbsolutePath().normalize(), swCard.toAbsolutePath().normalize());
+    }
+
+    @Test
+    public void overlayReplacesTheTransitiveIncludeGraphAndOnlyItsOwnerCanFallBack()
+            throws IOException {
+        final Path high = tempFolder.newFolder("overlay").toPath();
+        final Path low = tempFolder.newFolder("base").toPath();
+        final Path card = writeXml(low, "layout/card.xml", frameIncluding("header"));
+        final Path standalone = writeXml(low, "layout/standalone.xml", SIMPLE_VIEW);
+        final Path oldHeader = writeXml(low, "layout/header.xml", frameIncluding("old_badge"));
+        final Path oldBadge = writeXml(low, "layout/old_badge.xml", SIMPLE_VIEW);
+        final Path oldLand = writeXml(low, "layout-land/old_badge.xml", SIMPLE_VIEW);
+        final Path header = writeXml(high, "layout/header.xml", frameIncluding("wrapper"));
+        final Path wrapper =
+                writeXml(
+                        low,
+                        "layout/wrapper.xml",
+                        "<merge><include layout=\"@layout/badge\" /></merge>");
+        final Path badge =
+                writeXml(low, "layout/badge.xml", SIMPLE_VIEW.replace("<View", "<Space"));
+        final Map<String, String> layouts = new LinkedHashMap<>();
+        layouts.put("standalone", "AStandaloneFactory");
+        layouts.put("card", "ZCardFactory");
+
+        // The old branch has a qualified leaf. It must not poison the selected static graph.
+        final List<Path> bases =
+                List.of(header, oldHeader, oldBadge, wrapper, badge, standalone, card);
+        final LayoutResourceIndex index = LayoutResourceIndex.fromPaths(bases, List.of(oldLand));
+        final Map<String, String> generated =
+                LayoutBatchCompiler.compileBatch(
+                        index, layouts, "com.example.gen", "com.example", false);
+        assertThat(generated.keySet()).containsExactly("ZCardFactory", "AStandaloneFactory");
+        assertThat(generated.get("ZCardFactory"))
+                .contains("new Space(context)")
+                .doesNotContain("LayoutInflater");
+
+        final Path wide = writeXml(high, "layout-sw600dp/badge.xml", SIMPLE_VIEW);
+        final LayoutResourceIndex qualified =
+                LayoutResourceIndex.fromPaths(bases, List.of(oldLand, wide));
+        assertThatThrownBy(() ->
+                        LayoutBatchCompiler.compileBatch(
+                                qualified, layouts, "com.example.gen", "com.example", false))
+                .isInstanceOf(LayoutCompilationException.class)
+                .hasMessageContaining("wrapper.xml")
+                .hasMessageContaining("layout-sw600dp/badge.xml")
+                .hasMessageNotContaining("old_badge");
+        final Map<String, String> fallback =
+                LayoutBatchCompiler.compileBatch(
+                        qualified, layouts, "com.example.gen", "com.example", true);
+        assertThat(fallback.get("ZCardFactory"))
+                .contains("LayoutInflater.from(context).inflate(R.layout.card, parent, false)")
+                .doesNotContain("new Space(context)");
+        assertThat(fallback.get("AStandaloneFactory"))
+                .isEqualTo(generated.get("AStandaloneFactory"));
+    }
+
+    private static String frameIncluding(final String name) {
+        return "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\""
+                + " android:layout_width=\"match_parent\" android:layout_height=\"wrap_content\">"
+                + "<include layout=\"@layout/"
+                + name
+                + "\" /></FrameLayout>";
     }
 
     @Test
