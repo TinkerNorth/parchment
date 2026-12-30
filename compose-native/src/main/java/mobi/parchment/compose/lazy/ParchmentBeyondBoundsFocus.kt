@@ -87,8 +87,8 @@ public class ParchmentPivotBringIntoViewSpec(
     }
 
     override fun hashCode(): Int {
-        var result = pivotFraction.hashCode()
-        result = HASH_MULTIPLIER * result + itemFraction.hashCode()
+        var result = pivotFraction.numericHash()
+        result = HASH_MULTIPLIER * result + itemFraction.numericHash()
         result = HASH_MULTIPLIER * result + leadingInsetPx.hashCode()
         return result
     }

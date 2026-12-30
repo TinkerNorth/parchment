@@ -97,11 +97,11 @@ public class CarouselStyle(
     override fun hashCode(): Int {
         var result = preset.hashCode()
         result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + preferredCardWidthPx
-        result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + cornerRadiusPx.hashCode()
+        result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + cornerRadiusPx.numericHash()
         result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + hardwareShaderMasking.hashCode()
         result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + isVertical.hashCode()
         result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + isCircular.hashCode()
-        result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + itemMaskParallaxFactor.hashCode()
+        result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + itemMaskParallaxFactor.numericHash()
         result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + tapToFocus.hashCode()
         result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + focalSnap.hashCode()
         return result
@@ -113,3 +113,6 @@ public class CarouselStyle(
             "isVertical=$isVertical, isCircular=$isCircular, " +
             "itemMaskParallaxFactor=$itemMaskParallaxFactor, tapToFocus=$tapToFocus, focalSnap=$focalSnap)"
 }
+
+// Primitive Float equality treats both signs of zero as equal.
+private fun Float.numericHash(): Int = if (this == 0f) 0 else hashCode()

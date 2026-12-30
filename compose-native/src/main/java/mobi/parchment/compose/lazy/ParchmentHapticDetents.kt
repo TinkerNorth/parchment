@@ -104,7 +104,7 @@ public class ParchmentHapticDetentConfig(
     override fun hashCode(): Int {
         var result = enabled.hashCode()
         result = HASH_MULTIPLIER * result + minIntervalMillis.hashCode()
-        result = HASH_MULTIPLIER * result + maxVelocityPxPerSec.hashCode()
+        result = HASH_MULTIPLIER * result + maxVelocityPxPerSec.numericHash()
         result = HASH_MULTIPLIER * result + snapTickEnabled.hashCode()
         result = HASH_MULTIPLIER * result + scrubTickEnabled.hashCode()
         result = HASH_MULTIPLIER * result + gestureDetentsEnabled.hashCode()

@@ -181,10 +181,10 @@ internal class CoverFlow3DPolicy(
     }
 
     override fun hashCode(): Int {
-        var result = maxRotationDeg.hashCode()
-        result = PRESET_HASH_MULTIPLIER * result + minScale.hashCode()
-        result = PRESET_HASH_MULTIPLIER * result + overlapCompressionFraction.hashCode()
-        result = PRESET_HASH_MULTIPLIER * result + maxDimAlpha.hashCode()
+        var result = maxRotationDeg.numericHash()
+        result = PRESET_HASH_MULTIPLIER * result + minScale.numericHash()
+        result = PRESET_HASH_MULTIPLIER * result + overlapCompressionFraction.numericHash()
+        result = PRESET_HASH_MULTIPLIER * result + maxDimAlpha.numericHash()
         result = PRESET_HASH_MULTIPLIER * result + cameraDistance.hashCode()
         return result
     }
@@ -291,9 +291,9 @@ internal class CylindricalWheelPolicy(
     }
 
     override fun hashCode(): Int {
-        var result = radiusPx.hashCode()
+        var result = radiusPx.numericHash()
         result = PRESET_HASH_MULTIPLIER * result + maxArcDegrees.hashCode()
-        result = PRESET_HASH_MULTIPLIER * result + minScale.hashCode()
+        result = PRESET_HASH_MULTIPLIER * result + minScale.numericHash()
         result = PRESET_HASH_MULTIPLIER * result + backFaceFade.hashCode()
         result = PRESET_HASH_MULTIPLIER * result + cameraDistance.hashCode()
         return result
@@ -380,7 +380,7 @@ internal class CardCubePolicy(
         this === other ||
             (other is CardCubePolicy && cameraDistance == other.cameraDistance && maxDimAlpha == other.maxDimAlpha)
 
-    override fun hashCode(): Int = PRESET_HASH_MULTIPLIER * cameraDistance.hashCode() + maxDimAlpha.hashCode()
+    override fun hashCode(): Int = PRESET_HASH_MULTIPLIER * cameraDistance.hashCode() + maxDimAlpha.numericHash()
 }
 
 @Immutable
@@ -494,7 +494,7 @@ internal class BookFlipPolicy(
         this === other ||
             (other is BookFlipPolicy && cameraDistance == other.cameraDistance && maxDimAlpha == other.maxDimAlpha)
 
-    override fun hashCode(): Int = PRESET_HASH_MULTIPLIER * cameraDistance.hashCode() + maxDimAlpha.hashCode()
+    override fun hashCode(): Int = PRESET_HASH_MULTIPLIER * cameraDistance.hashCode() + maxDimAlpha.numericHash()
 }
 
 @Immutable
@@ -584,7 +584,7 @@ internal class AccordionFoldPolicy(
                     maxDimAlpha == other.maxDimAlpha
             )
 
-    override fun hashCode(): Int = PRESET_HASH_MULTIPLIER * cameraDistance.hashCode() + maxDimAlpha.hashCode()
+    override fun hashCode(): Int = PRESET_HASH_MULTIPLIER * cameraDistance.hashCode() + maxDimAlpha.numericHash()
 }
 
 @Immutable
@@ -656,9 +656,9 @@ internal class HelixDepthWheelPolicy(
     }
 
     override fun hashCode(): Int {
-        var result = twistDegrees.hashCode()
-        result = PRESET_HASH_MULTIPLIER * result + depthScale.hashCode()
-        result = PRESET_HASH_MULTIPLIER * result + radialOffsetPx.hashCode()
+        var result = twistDegrees.numericHash()
+        result = PRESET_HASH_MULTIPLIER * result + depthScale.numericHash()
+        result = PRESET_HASH_MULTIPLIER * result + radialOffsetPx.numericHash()
         result = PRESET_HASH_MULTIPLIER * result + cameraDistance.hashCode()
         return result
     }
@@ -761,9 +761,9 @@ internal class CardDeckStackPolicy(
 
     override fun hashCode(): Int {
         var result = visibleDepth
-        result = PRESET_HASH_MULTIPLIER * result + scaleStep.hashCode()
-        result = PRESET_HASH_MULTIPLIER * result + offsetStepPx.hashCode()
-        result = PRESET_HASH_MULTIPLIER * result + fanRotationDeg.hashCode()
+        result = PRESET_HASH_MULTIPLIER * result + scaleStep.numericHash()
+        result = PRESET_HASH_MULTIPLIER * result + offsetStepPx.numericHash()
+        result = PRESET_HASH_MULTIPLIER * result + fanRotationDeg.numericHash()
         return result
     }
 }

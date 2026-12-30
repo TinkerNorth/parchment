@@ -95,10 +95,10 @@ public class ParchmentPlaybackFocusConfig(
 
     override fun hashCode(): Int {
         var result = minVisibleFraction.hashCode()
-        result = HASH_MULTIPLIER * result + targetFocusFraction.hashCode()
+        result = HASH_MULTIPLIER * result + targetFocusFraction.numericHash()
         result = HASH_MULTIPLIER * result + maxScrollVelocityPxPerSec.hashCode()
         result = HASH_MULTIPLIER * result + dwellMillis.hashCode()
-        result = HASH_MULTIPLIER * result + hysteresisFraction.hashCode()
+        result = HASH_MULTIPLIER * result + hysteresisFraction.numericHash()
         return HASH_MULTIPLIER * result + preferFocusedItem.hashCode()
     }
 

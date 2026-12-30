@@ -58,7 +58,7 @@ public class ParchmentDepthLayer(
         return speed == other.speed && phaseWrapPx == other.phaseWrapPx
     }
 
-    override fun hashCode(): Int = HASH_MULTIPLIER * speed.hashCode() + phaseWrapPx.hashCode()
+    override fun hashCode(): Int = HASH_MULTIPLIER * speed.numericHash() + phaseWrapPx.numericHash()
 
     override fun toString(): String = "ParchmentDepthLayer(speed=$speed, phaseWrapPx=$phaseWrapPx)"
 }

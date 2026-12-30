@@ -68,10 +68,10 @@ public class ParchmentProjectedBounds(
     }
 
     override fun hashCode(): Int {
-        var result = left.hashCode()
-        result = BOUNDS_HASH_MULTIPLIER * result + top.hashCode()
-        result = BOUNDS_HASH_MULTIPLIER * result + right.hashCode()
-        result = BOUNDS_HASH_MULTIPLIER * result + bottom.hashCode()
+        var result = left.numericHash()
+        result = BOUNDS_HASH_MULTIPLIER * result + top.numericHash()
+        result = BOUNDS_HASH_MULTIPLIER * result + right.numericHash()
+        result = BOUNDS_HASH_MULTIPLIER * result + bottom.numericHash()
         return result
     }
 

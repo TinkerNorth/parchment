@@ -292,21 +292,21 @@ public class ParchmentTransformResult {
     }
 
     override fun hashCode(): Int {
-        var result = scaleX.hashCode()
-        result = HASH_MULTIPLIER * result + scaleY.hashCode()
-        result = HASH_MULTIPLIER * result + alpha.hashCode()
-        result = HASH_MULTIPLIER * result + zIndex.hashCode()
-        result = HASH_MULTIPLIER * result + translationX.hashCode()
-        result = HASH_MULTIPLIER * result + translationY.hashCode()
-        result = HASH_MULTIPLIER * result + rotationX.hashCode()
-        result = HASH_MULTIPLIER * result + rotationY.hashCode()
-        result = HASH_MULTIPLIER * result + rotationZ.hashCode()
+        var result = scaleX.numericHash()
+        result = HASH_MULTIPLIER * result + scaleY.numericHash()
+        result = HASH_MULTIPLIER * result + alpha.numericHash()
+        result = HASH_MULTIPLIER * result + zIndex.numericHash()
+        result = HASH_MULTIPLIER * result + translationX.numericHash()
+        result = HASH_MULTIPLIER * result + translationY.numericHash()
+        result = HASH_MULTIPLIER * result + rotationX.numericHash()
+        result = HASH_MULTIPLIER * result + rotationY.numericHash()
+        result = HASH_MULTIPLIER * result + rotationZ.numericHash()
         result = HASH_MULTIPLIER * result + cameraDistance.hashCode()
         result = HASH_MULTIPLIER * result + transformOrigin.hashCode()
-        result = HASH_MULTIPLIER * result + shadowElevation.hashCode()
+        result = HASH_MULTIPLIER * result + shadowElevation.numericHash()
         result = HASH_MULTIPLIER * result + clip.hashCode()
-        result = HASH_MULTIPLIER * result + dimAlpha.hashCode()
-        result = HASH_MULTIPLIER * result + specularIntensity.hashCode()
+        result = HASH_MULTIPLIER * result + dimAlpha.numericHash()
+        result = HASH_MULTIPLIER * result + specularIntensity.numericHash()
         result = HASH_MULTIPLIER * result + visible.hashCode()
         return result
     }

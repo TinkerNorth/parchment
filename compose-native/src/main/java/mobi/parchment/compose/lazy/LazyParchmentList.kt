@@ -80,10 +80,10 @@ public class StickyHeaderState(
     override fun hashCode(): Int {
         var result = key.hashCode()
         result = HASH_MULTIPLIER * result + index
-        result = HASH_MULTIPLIER * result + pinProgress.hashCode()
+        result = HASH_MULTIPLIER * result + pinProgress.numericHash()
         result = HASH_MULTIPLIER * result + parentHeaderIndex
         result = HASH_MULTIPLIER * result + childHeaderIndex
-        result = HASH_MULTIPLIER * result + pushProgress.hashCode()
+        result = HASH_MULTIPLIER * result + pushProgress.numericHash()
         return result
     }
 

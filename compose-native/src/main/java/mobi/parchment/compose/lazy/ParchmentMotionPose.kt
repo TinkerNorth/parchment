@@ -154,14 +154,14 @@ public class ParchmentMotionPose {
 
     override fun hashCode(): Int {
         var result = itemIndex
-        result = HASH_MULTIPLIER * result + centerDistancePx.hashCode()
-        result = HASH_MULTIPLIER * result + normalizedProgress.hashCode()
-        result = HASH_MULTIPLIER * result + visibleFraction.hashCode()
+        result = HASH_MULTIPLIER * result + centerDistancePx.numericHash()
+        result = HASH_MULTIPLIER * result + normalizedProgress.numericHash()
+        result = HASH_MULTIPLIER * result + visibleFraction.numericHash()
         result = HASH_MULTIPLIER * result + viewportExtentPx
         result = HASH_MULTIPLIER * result + reducedMotion.hashCode()
         result = HASH_MULTIPLIER * result + orientation.hashCode()
         result = HASH_MULTIPLIER * result + itemExtentPx
-        result = HASH_MULTIPLIER * result + scrollVelocityPxPerSecond.hashCode()
+        result = HASH_MULTIPLIER * result + scrollVelocityPxPerSecond.numericHash()
         result = HASH_MULTIPLIER * result + isRtl.hashCode()
         result = HASH_MULTIPLIER * result + reverseLayout.hashCode()
         return result
