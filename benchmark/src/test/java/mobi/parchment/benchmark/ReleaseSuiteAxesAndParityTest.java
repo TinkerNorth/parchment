@@ -36,21 +36,7 @@ public final class ReleaseSuiteAxesAndParityTest {
                 assertThat(record.mSettled).isTrue();
                 if (workload == ReleaseSuiteConfig.Workload.VARIABLE_HEIGHT_JUMP
                         && "parchment".equals(record.mEngine)) {
-                    if (ReleaseSuiteCompat.supportsBoundedExtentRecovery()) {
-                        assertThat((Integer) record.mCapabilities.get("badPrefixReads"))
-                                .isGreaterThan(0);
-                        assertThat((Integer) record.mCapabilities.get("staleForwardBinds"))
-                                .as(
-                                        "staleForwardBinds for variable-text/1.0x %s",
-                                        record.mArtifactTrack)
-                                .isLessThanOrEqualTo(20);
-                    } else {
-                        assertThat((Integer) record.mCapabilities.get("staleForwardBinds"))
-                                .as(
-                                        "staleForwardBinds for variable-text/1.0x %s",
-                                        record.mArtifactTrack)
-                                .isGreaterThan(100);
-                    }
+                    ReleaseSuiteHarness.assertExtentRecovery(record);
                 }
             }
         }
@@ -125,21 +111,7 @@ public final class ReleaseSuiteAxesAndParityTest {
                 assertThat(record.mAccessibilityParity).isTrue();
                 assertThat(record.mSettled).isTrue();
                 if ("parchment".equals(record.mEngine)) {
-                    if (ReleaseSuiteCompat.supportsBoundedExtentRecovery()) {
-                        assertThat((Integer) record.mCapabilities.get("badPrefixReads"))
-                                .isGreaterThan(0);
-                        assertThat((Integer) record.mCapabilities.get("staleForwardBinds"))
-                                .as(
-                                        "staleForwardBinds for variable-text/%.1fx %s",
-                                        scale, record.mArtifactTrack)
-                                .isLessThanOrEqualTo(20);
-                    } else {
-                        assertThat((Integer) record.mCapabilities.get("staleForwardBinds"))
-                                .as(
-                                        "staleForwardBinds for variable-text/%.1fx %s",
-                                        scale, record.mArtifactTrack)
-                                .isGreaterThan(100);
-                    }
+                    ReleaseSuiteHarness.assertExtentRecovery(record);
                 }
             }
         }

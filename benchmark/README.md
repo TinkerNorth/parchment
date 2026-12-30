@@ -209,6 +209,14 @@ The historical `baseline-3.0.0` and `baseline-2.4.0` tracks remain available.
 
 Content, locale, and accessibility variants exercise identical fixtures with `variable-text` descriptions (mixed Latin and Arabic), `LAYOUT_DIRECTION_RTL` mirroring, and `fontScale = 1.5f` / `2.0f` (with real `TypedValue.COMPLEX_UNIT_SP` scaling and host-level `CollectionInfo` / scroll-action checks).
 
+For `variable-height-jump`, compare the first jump with stale metadata,
+the return trip and the jump after repair separately. Parchment 2.4.0
+rebuilt many rows in both directions before repair. Version 3.0.0 bounded
+the return trip, so it reports `boundedExtentRecoverySupported=true`.
+Version 3.1.0 also bounded the first jump. The host tests require 1 to 20
+binds for each bounded jump and more than 100 for each historical linear
+replay. Every track must recover within 20 binds after repair.
+
 ### Environment separation and telemetry schema
 
 Each JSONL row identifies the environment (`host-jvm`, `emulator` or
