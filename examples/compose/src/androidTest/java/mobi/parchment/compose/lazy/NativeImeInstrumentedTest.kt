@@ -177,7 +177,9 @@ class NativeImeInstrumentedTest {
         val edges = insets.getInsets(WindowInsetsCompat.Type.systemBars() or ime)
         val info = state.layoutInfo
         val measured = info.viewportSize.height == host.height && info.afterContentPadding == edges.bottom
-        val clear = top >= edges.top && bottom <= host.height - edges.bottom + 1
+        val viewportBottom = host.height - edges.bottom
+        val bottomLimit = viewportBottom + 1
+        val clear = top >= edges.top && bottom <= bottomLimit
         val idle = ready && imeAnimations.idle && !state.isScrollInProgress
         return if (idle && measured && clear) {
             EditorViewport(host.height, info.afterContentPadding, top, bottom, state.scrollOffsetPixels)
@@ -195,7 +197,8 @@ class NativeImeInstrumentedTest {
             animation: WindowInsetsAnimationCompat,
             bounds: WindowInsetsAnimationCompat.BoundsCompat,
         ): WindowInsetsAnimationCompat.BoundsCompat {
-            if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) running.add(animation)
+            val imeMask = animation.typeMask and WindowInsetsCompat.Type.ime()
+            if (imeMask != 0) running.add(animation)
             return bounds
         }
 
