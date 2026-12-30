@@ -50,8 +50,9 @@ Keep these baselines fixed when changing a release version. Add a separate basel
 intentionally if the supported upgrade policy changes.
 
 Each control runs the [frame delivery and cache tests](../../benchmark/README.md#when-a-frame-report-is-complete)
-on API 36 against its verified core AAR. The Android host build runs the same ten
-cases with the current library. Historical results go to
+against its verified core AAR. Seven frame delivery tests run on API 35. Three
+cache tests run on API 36. The Android host build runs the same ten cases with
+the current library. Historical results go to
 `benchmark/build/upgrade/<track>` to preserve the full host reports. Each control
 requires a fresh report from both suites with every expected case passing.
 

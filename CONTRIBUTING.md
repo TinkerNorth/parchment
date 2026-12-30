@@ -535,9 +535,8 @@ Review the lockfile diff, the [consumer graphs](checks/consumers/) and
   The [upgrade checks](checks/upgrade/README.md) freeze Java and Kotlin clients
   against 2.4.0, 3.0.0 and 3.1.0, swap in candidate binaries and recompile.
   The 3.1.0 checks include ADPF and the host-side layout compiler. Robolectric
-  runs the client checks on API 24, 35 and 37. The benchmark checks run
-  on API 36 against each published core and verify frame delivery and cache
-  counts. API 21, 23, 35 and 37 emulators run 34 debug
+  runs the client checks on API 24, 35 and 37. With each published core,
+  the benchmark checks frame delivery on API 35 and cache counts on API 36. API 21, 23, 35 and 37 emulators run 34 debug
   and R8-minified APKs each. API 35 and 37 also run four
   [Kotlin coexistence APKs](checks/upgrade/coexist/README.md) with a frozen
   3.1.0 client, the staged BOM and the three Kotlin companions.
