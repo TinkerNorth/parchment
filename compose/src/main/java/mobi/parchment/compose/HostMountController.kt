@@ -3,13 +3,11 @@
 
 package mobi.parchment.compose
 
-import android.widget.Adapter
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 
 /**
- * Unified single-owner mount coordinator managing dirty-tracked binding, non-stable-ID
- * multi-select fallback, and single-path detach/release transitions for both direct/nested
+ * Coordinates binding and single-owner detach/release transitions for both direct/nested
  * [AbstractAdapterView] hosts and composite [mobi.parchment.widget.adapterview.ParallaxView]
  * stages.
  */
@@ -102,20 +100,5 @@ internal class HostMountController<H : Any, C, T : ParchmentHostController>(
         boundAdapterToken = null
         boundState = null
         boundConfig = null
-    }
-}
-
-internal fun disableStaleMultiSelectIfNeeded(
-    view: AbstractAdapterView<*, *>,
-    adapter: Adapter,
-    callbacks: ParchmentItemCallbacks,
-    controller: ParchmentHostController,
-) {
-    if (!callbacks.multiSelectEnabled &&
-        view.isMultiSelectEnabled &&
-        !adapter.hasStableIds()
-    ) {
-        view.isMultiSelectEnabled = false
-        controller.bridge.syncCheckedState(view)
     }
 }

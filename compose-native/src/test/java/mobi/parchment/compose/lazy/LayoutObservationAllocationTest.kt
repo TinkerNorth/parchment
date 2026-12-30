@@ -5,16 +5,18 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.startCoroutine
 
 /** Isolate observer delivery while two measured layouts alternate without crossing a threshold. */
 internal class LayoutObservationAllocationTest {
@@ -28,12 +30,16 @@ internal class LayoutObservationAllocationTest {
         val report = "JVM bytes per layout with fixed membership: bare=$bare, snapshotFlow=$before, fixed input=$after"
         println(report)
         assertTrue(report, after < before)
+        // Delivery itself must not periodically allocate a new buffer while scrolling.
+        assertTrue(report, after <= bare + 1.0)
     }
 
     private fun measure(observation: Observation): Double {
         val state = ParchmentState()
         state.applyMeasureResult(layouts.last(), 500, 0, null)
         Snapshot.sendApplyNotifications()
+        // Register even in the bare arm so the same global snapshot advances on each frame.
+        val publication = Snapshot.registerApplyObserver { _, _ -> }
         val queue = FrameQueue()
         val scope = CoroutineScope(queue)
         val playback = ParchmentPlaybackFocusState(ParchmentPlaybackFocusConfig(dwellMillis = 0L))
@@ -46,13 +52,13 @@ internal class LayoutObservationAllocationTest {
         val viewabilitySamples = Samples("viewability")
         try {
             if (observation != Observation.NONE) {
-                scope.launch {
+                scope.startCollector {
                     observation.collect(state) {
                         playback.evaluate(it, 0f, 1, 0L, eligible)
                         playbackSamples.record(it)
                     }
                 }
-                scope.launch {
+                scope.startCollector {
                     observation.collect(state) {
                         viewability.evaluateLayoutInfo(it, 0L, emit)
                         viewabilitySamples.record(it)
@@ -83,9 +89,21 @@ internal class LayoutObservationAllocationTest {
             }
             return bytes.toDouble() / frames
         } finally {
+            publication.dispose()
             scope.cancel()
             queue.drain()
         }
+    }
+
+    // With assertions enabled, launch adds a debug coroutine ID and renames the thread
+    // on every resume. Use the same dispatcher and Job in both arms without that probe.
+    private fun CoroutineScope.startCollector(block: suspend () -> Unit) {
+        val completion =
+            Continuation<Unit>(coroutineContext) { result ->
+                val failure = result.exceptionOrNull()
+                if (failure != null && failure !is CancellationException) throw failure
+            }
+        block.startCoroutine(completion)
     }
 
     private class Samples(

@@ -484,6 +484,16 @@ internal fun Chapters() {
   lambdas and function references still work. When migrating a stored
   predicate, declare it as
   `val playable = ParchmentPlaybackEligibility { index, key -> canPlay(index, key) }`.
+  Replacing the filter or changing Compose state read by the filter updates
+  active and upcoming playback while the feed is idle. Use observable state
+  for changing eligibility. Mutating a plain field cannot trigger an update
+  on its own. Keep the filter free of side effects and independent of the
+  playback decisions it helps produce. A filter that rejects the active item
+  can keep changing its own result. Eligibility changes preserve the current velocity sample and
+  dwell period for an item that remains eligible.
+  If the collection leaves composition while the observers stay mounted,
+  pending impressions stop and playback clears. Reattaching a collection
+  refreshes offscreen candidates even if the same rows are still visible.
 - **Foldable hinge bounds:** Provide host-local hinge geometry through
   `LocalParchmentHingeBounds` using dependency-free `ParchmentHingeBounds`
   (`ParchmentHingeBounds.None`, `computeBookPaneSplit`, `preferredSnapAlignment`,
@@ -512,6 +522,13 @@ internal fun Chapters() {
   (defaults: `minVisibleFraction = 0.5f`, `impressionDwellMillis = 500L`;
   `ParchmentViewabilityEventType.ENTERED`, `IMPRESSION_COMMITTED`, `EXITED`;
   `visibleKeys`, `committedImpressionCount`, automatic exit flush on disposal).
+  Callbacks may navigate away or stop the host lifecycle. Stopping cancels
+  pending impressions and clears the visible keys. Tracking starts a new
+  dwell period when the host restarts.
+  Both playback and viewability measure dwell using Android uptime. The
+  main looper signals a deadline and the composition dispatcher runs the
+  evaluation. In tests, advance the Android looper and drain the dispatcher.
+  Advancing a virtual coroutine or frame clock alone cannot fire the alarm.
 - **Lookahead prefetch and working ranges:** Configure `state.prefetchConfig`
   with `ParchmentPrefetchConfig(lookaheadCount = 2, workingRangeObserver = null)`
   (`Default`, `Disabled`) and observe entering/exiting indices via

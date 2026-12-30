@@ -59,6 +59,11 @@ The published bridge skips predictive pre-layout. For an endlessly wrapping
 strip, use a [native Parchment collection](../docs/USAGE.md#xml-attributes)
 with `parchment_isCircularScroll="true"`.
 
+In the 3.2.0 preview, you can remove the layout manager and clear the
+adapter in either order. Keeping the manager for another RecyclerView
+doesn't keep the previous adapter or its section adapters alive through
+the layout cache. A temporary window detach preserves the scroll anchor.
+
 ## Scroll, snap and observe
 
 `PatternSnapHelper` snaps to the nearest visible group start and flings one

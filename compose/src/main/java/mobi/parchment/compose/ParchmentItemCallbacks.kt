@@ -15,7 +15,7 @@ private const val CALLBACKS_HASH_MULTIPLIER = 31
  * @property onItemLongClick optional callback invoked with adapter position and item ID when an item is long-clicked
  * @property multiSelectEnabled whether stable-ID multi-selection mode is enabled on the host
  * @property onCheckedItemsChanged optional callback invoked with checked stable item IDs when
- * selection changes
+ * selection changes. If recomposition clears the selection, the incoming callback receives the change.
  * @property onItemFocused optional callback invoked with adapter position and item ID when an item
  * receives focus
  */

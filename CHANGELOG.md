@@ -55,6 +55,12 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Native Compose playback and viewability reuse one pending alarm per started tracker. A callback that replaces a deadline at the same instant now keeps that replacement. Tests with a virtual clock must also advance the Android main looper. Playback and viewability allocate less while scrolling through nearby item keys.
+
+- Native Compose playback now responds to eligibility changes while idle. Stopping or disposing a tracker from a viewability callback clears pending work and visible keys safely. Removing a collection also stops pending impressions when its observers remain in composition.
+
+- [Compose View hosts](compose/README.md#controllers-item-callbacks-and-prefetch) now follow replacement adapters that compare equal. When recomposition clears a selection, the incoming callback receives the change. Controllers release item callbacks when a host is pooled or disposed.
+- Removing a [RecyclerView pattern layout manager](recyclerview/README.md#install-a-repeating-group) before clearing its adapter no longer keeps the adapter alive through the manager. Retained section snapshots also release previous adapters.
 - Native Compose carousels keep the focal card across reorders and resizes. Circular layouts resolve the visible copy and reachable targets at either edge. Indicators report the correct page over a shortened final interval and skip drawing outside the canvas clip.
 - In `LazyParchmentCardDeck`, a tap beyond the visible cards now reaches the parent even when a control on the hidden reserve card extends into that area.
 - Long circular patterns no longer measure a second copy of the viewport when the next seam is billions of pixels away. Pattern and masonry layouts keep a distant focused tile offscreen after large jumps.

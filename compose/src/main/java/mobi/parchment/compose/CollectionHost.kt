@@ -38,7 +38,7 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C, T : Parchm
             return
         }
         val update =
-            remember(id, adapter, state, config) {
+            remember(id, AdapterKey(adapter), state, config) {
                 { view: V ->
                     configure?.invoke(view, config)
                     state.bind(id, view, adapter)
@@ -108,12 +108,12 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C, T : Parchm
         val state = controller.state
         val directRef = remember { MountedSlot<V>() }
         val update =
-            remember(id, adapter, state, config, controller, callbacks) {
+            remember(id, AdapterKey(adapter), state, config, controller, callbacks) {
                 { view: V ->
                     val token = directRef.forDirect(view)
                     if (mount.needsBind(token, controller, id, adapter, config)) {
                         mount.prepareBind(token, controller)
-                        controller.bindHost(view, id, adapter, config, callbacks)
+                        controller.bindHost(token, id, adapter, config, callbacks)
                         mount.markBound(id, adapter, state, config)
                     } else {
                         controller.bridge.updateCallbacks(callbacks)
@@ -154,14 +154,12 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C, T : Parchm
                 { context: Context -> ParchmentNestedScrollHost(context, create(context), resolveAxis) }
             }
         val update =
-            remember(id, adapter, state, config, controller, callbacks, nestedScroll) {
+            remember(id, AdapterKey(adapter), state, config, controller, callbacks, nestedScroll) {
                 { host: ParchmentNestedScrollHost<V> ->
-                    val view = host.childView
                     val token = nestedRef.forNested(host)
                     if (mount.needsBind(token, controller, id, adapter, config)) {
                         mount.prepareBind(token, controller)
-                        if (view.adapter !== adapter) host.cancelActiveNestedTouch()
-                        controller.bindHost(view, id, adapter, config, callbacks)
+                        controller.bindHost(token, id, adapter, config, callbacks)
                         mount.markBound(id, adapter, state, config)
                         host.syncConfiguration(nestedScroll)
                     } else {
@@ -187,14 +185,15 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C, T : Parchm
     }
 
     private fun T.bindHost(
-        view: V,
+        mounted: MountedCollection<V>,
         id: Long,
         adapter: Adapter,
         config: C,
         callbacks: ParchmentItemCallbacks,
     ) {
-        // Binding validates the incoming adapter against the view's current selection mode.
-        disableStaleMultiSelectIfNeeded(view, adapter, callbacks, this)
+        val view = mounted.view
+        bridge.prepareForBind(view, adapter, callbacks)
+        if (view.adapter !== adapter) mounted.nestedHost?.cancelActiveNestedTouch()
         if (configureControlled != null) {
             configureControlled.invoke(this, view, config)
         } else {
@@ -224,6 +223,15 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C, T : Parchm
             view.postOnAnimation(view::requestLayout)
         }
     }
+}
+
+// remember compares keys by value. Each adapter instance owns its own observer registrations.
+private class AdapterKey(
+    private val adapter: Adapter,
+) {
+    override fun equals(other: Any?): Boolean = other is AdapterKey && adapter === other.adapter
+
+    override fun hashCode(): Int = System.identityHashCode(adapter)
 }
 
 private class MountedCollection<V : AbstractAdapterView<Adapter, *>>(

@@ -6,6 +6,8 @@ package mobi.parchment.recyclerview.internal;
 import androidx.annotation.RestrictTo;
 import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.RecyclerView;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -375,7 +377,10 @@ public final class PatternSectionIndexCache {
         mAnchorSection = sections.sectionAt(anchor);
         mAnchorLocal = anchor - sections.start(mAnchorSection);
         final RecyclerView.Adapter<?> child = sections.child(mAnchorSection);
-        mAnchorId = child.hasStableIds() ? child.getItemId(mAnchorLocal) : RecyclerView.NO_ID;
+        mAnchorId =
+                child != null && child.hasStableIds()
+                        ? child.getItemId(mAnchorLocal)
+                        : RecyclerView.NO_ID;
     }
 
     /**
@@ -682,7 +687,8 @@ public final class PatternSectionIndexCache {
     }
 
     private static final class SectionSnapshot {
-        final List<? extends RecyclerView.Adapter<?>> mChildren;
+        // A retained layout snapshot can outlive its RecyclerView and all of its sections.
+        final List<WeakReference<RecyclerView.Adapter<?>>> mChildren;
         final int[] mStarts;
         final int[] mCounts;
         final CompiledSections mCompiled;
@@ -692,7 +698,10 @@ public final class PatternSectionIndexCache {
                 final int[] starts,
                 final int[] counts,
                 final CompiledSections compiled) {
-            mChildren = children;
+            mChildren = new ArrayList<>(children.size());
+            for (int i = 0; i < children.size(); i++) {
+                mChildren.add(new WeakReference<>(children.get(i)));
+            }
             mStarts = starts;
             mCounts = counts;
             mCompiled = compiled;
@@ -710,7 +719,7 @@ public final class PatternSectionIndexCache {
         }
 
         RecyclerView.Adapter<?> child(final int section) {
-            return mChildren.get(section);
+            return mChildren.get(section).get();
         }
 
         int start(final int section) {
@@ -726,8 +735,9 @@ public final class PatternSectionIndexCache {
                 final int local,
                 final long id,
                 final int mapped) {
+            if (child == null) return mapped;
             int section = 0;
-            while (section < mChildren.size() && mChildren.get(section) != child) section++;
+            while (section < mChildren.size() && child(section) != child) section++;
             if (section == mChildren.size() || count(section) == 0) return mapped;
             final int sectionCount = count(section);
             if (id != RecyclerView.NO_ID) {

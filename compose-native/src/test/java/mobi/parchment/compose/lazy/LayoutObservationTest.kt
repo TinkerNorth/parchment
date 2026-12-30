@@ -5,10 +5,13 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotApplyResult
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +19,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 internal class LayoutObservationTest {
     private val state = ParchmentState()
@@ -160,7 +164,7 @@ internal class LayoutObservationTest {
                 }
             val apply = FutureTask { Snapshot.withMutableSnapshot { state.applyMeasureResult(first, 500, 0, null) } }
             Thread(apply).start()
-            apply.get()
+            apply.get(5, TimeUnit.SECONDS)
             assertEquals(listOf(ParchmentLayoutInfo.Empty), received)
             yield()
             assertEquals(listOf(ParchmentLayoutInfo.Empty, first), received)
@@ -169,6 +173,36 @@ internal class LayoutObservationTest {
             publish(third)
             yield()
             assertEquals(listOf(ParchmentLayoutInfo.Empty, first), received)
+        }
+    }
+
+    @Test
+    fun backgroundInvalidationsResumeOnTheCollectorWithItsContextAndCancelWhenIdle() {
+        runBlocking {
+            val owner = Thread.currentThread()
+            val local = ThreadLocal<String>()
+            val waiting = CompletableDeferred<Unit>()
+            var calls = 0
+            val collector =
+                launch(local.asContextElement("collector"), start = CoroutineStart.UNDISPATCHED) {
+                    layouts.observe {
+                        assertSame(owner, Thread.currentThread())
+                        assertEquals("collector", local.get())
+                        calls++
+                        if (calls == 2) waiting.complete(Unit)
+                    }
+                }
+            val burst = FutureTask { repeat(1_024) { layouts.invalidate() } }
+            Thread(burst).start()
+            burst.get(5, TimeUnit.SECONDS)
+            assertEquals(1, calls)
+            withTimeout(5_000L) {
+                waiting.await()
+                collector.cancelAndJoin()
+            }
+            layouts.invalidate()
+            yield()
+            assertEquals(2, calls)
         }
     }
 

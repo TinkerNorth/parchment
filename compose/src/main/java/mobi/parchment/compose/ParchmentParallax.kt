@@ -329,7 +329,7 @@ private fun applyControlledParallaxBind(
     callbacks: ParchmentItemCallbacks,
 ) {
     val front = stage.front
-    disableStaleMultiSelectIfNeeded(front, layers.foreground, callbacks, controller)
+    controller.bridge.prepareForBind(front, layers.foreground, callbacks)
     applyParallaxLayers(stage, pairId, layers, controller.state)
     if (controller.attachedView !== front) {
         controller.attachStage(stage, callbacks)

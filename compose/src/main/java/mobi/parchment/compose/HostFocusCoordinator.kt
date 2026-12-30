@@ -45,6 +45,7 @@ internal class HostFocusCoordinator : ViewTreeObserver.OnGlobalFocusChangeListen
         clearPendingFocus()
         focusObserverTree = removeTreeFocusObserver(view, focusObserverTree, this)
         attachedView = null
+        onItemFocused = null
         focusedPosition = AdapterView.INVALID_POSITION
         lastFocusedItemId = AdapterView.INVALID_ROW_ID
     }

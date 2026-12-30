@@ -6,6 +6,7 @@ package mobi.parchment.compose.lazy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -13,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
@@ -21,6 +23,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.CancellationException
 import kotlin.math.abs
 
 private const val HASH_MULTIPLIER = 31
@@ -309,33 +312,106 @@ public fun rememberParchmentPlaybackFocusState(
 ): ParchmentPlaybackFocusState {
     val focusState = remember(state, config) { ParchmentPlaybackFocusState(config) }
     if (!LocalInspectionMode.current) {
-        val latestIsPlayable by rememberUpdatedState(isPlayable)
+        val latestIsPlayable = rememberUpdatedState(isPlayable)
         val direction = LocalLayoutDirection.current
-        val tracker = remember(focusState, direction) { VelocitySampleTracker() }
         val sample =
-            remember(tracker) {
-                DwellSample { info, now ->
-                    val velocity = tracker.sample(info.viewportStartOffset, now, state.isScrollInProgress)
-                    focusState.syncContext(direction, resolvePlaybackSnapshot(state))
-                    val next = focusState.evaluate(info, velocity, tracker.lastDirection, now, latestIsPlayable)
-                    if (focusState.isScrollingTooFast) {
-                        config.dwellMillis.coerceAtLeast(MIN_SETTLE_RECHECK_MILLIS)
-                    } else {
-                        next
-                    }
-                }
+            remember(focusState, direction) {
+                PlaybackSample(state, focusState, direction, latestIsPlayable, config.dwellMillis)
             }
         DwellEffect(
             state = state,
             sample = sample,
             extraInput = { (focusState.focusRevision shl 1) or if (state.isScrollInProgress) 1 else 0 },
-            onStop = {
-                tracker.reset()
-                focusState.clearFocus()
-            },
+            onStop = sample::stop,
         )
     }
     return focusState
+}
+
+private class PlaybackSample(
+    private val state: ParchmentState,
+    private val focus: ParchmentPlaybackFocusState,
+    private val direction: LayoutDirection,
+    private val latestIsPlayable: State<ParchmentPlaybackEligibility>,
+    dwellMillis: Long,
+) : DwellSample,
+    ParchmentPlaybackEligibility {
+    private val settleDelay = dwellMillis.coerceAtLeast(MIN_SETTLE_RECHECK_MILLIS)
+    private val tracker = VelocitySampleTracker()
+    private var observer: SnapshotStateObserver? = null
+    private var checkActive: (() -> Unit)? = null
+    private val invalidate = DwellLayouts::invalidate
+    private val scan = ::scanCandidates
+    private var layouts: DwellLayouts? = null
+    private var layout = ParchmentLayoutInfo.Empty
+    private var velocity = 0f
+    private var velocityAt = 0L
+    private var now = 0L
+    private var delay = NO_DEADLINE
+    private var eligibility: ParchmentPlaybackEligibility? = null
+
+    override fun attach(
+        layouts: DwellLayouts,
+        checkActive: () -> Unit,
+    ) {
+        this.layouts = layouts
+        this.checkActive = checkActive
+        // An interrupted observeReads can leave the read set open. Each lifetime owns its observer.
+        observer = SnapshotStateObserver { it() }.also { it.start() }
+    }
+
+    fun stop() {
+        layouts = null
+        checkActive = null
+        observer?.stop()
+        observer?.clear()
+        observer = null
+        eligibility = null
+        tracker.reset()
+        focus.clearFocus()
+        layout = ParchmentLayoutInfo.Empty
+    }
+
+    override fun evaluate(
+        layout: ParchmentLayoutInfo,
+        nowMillis: Long,
+    ): Long {
+        val owner = layouts ?: return NO_DEADLINE
+        this.layout = layout
+        now = nowMillis
+        // A dwell timer can run immediately before the next frame. The previous layout
+        // is still on screen, but its offset was measured earlier. Preserve that time.
+        if (owner.unchangedAtDeadline) {
+            velocity = 0f
+        } else if (!owner.invalidationOnly) {
+            velocity = tracker.sample(layout.viewportStartOffset, nowMillis, state.isScrollInProgress)
+            velocityAt = nowMillis
+        }
+        checkNotNull(observer).observeReads(owner, invalidate, scan)
+        return if (focus.isScrollingTooFast) remainingSettleDelay(nowMillis) else delay
+    }
+
+    private fun remainingSettleDelay(nowMillis: Long): Long {
+        val elapsed = nowMillis - velocityAt
+        return (settleDelay - elapsed).coerceAtLeast(0L)
+    }
+
+    private fun scanCandidates() {
+        focus.syncContext(direction, resolvePlaybackSnapshot(state))
+        eligibility = latestIsPlayable.value
+        delay = focus.evaluate(layout, velocity, tracker.lastDirection, now, this)
+    }
+
+    override fun invoke(
+        index: Int,
+        key: Long,
+    ): Boolean {
+        val predicate = checkNotNull(eligibility)
+        val playable = predicate(index, key)
+        checkActive?.invoke()
+        if (layouts == null) throw CancellationException("Playback stopped during eligibility evaluation")
+        return playable
+    }
 }
 
 internal class VelocitySampleTracker {

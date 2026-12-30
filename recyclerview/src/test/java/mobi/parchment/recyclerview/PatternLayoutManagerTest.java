@@ -59,6 +59,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowLooper;
+import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
 public final class PatternLayoutManagerTest {
@@ -1762,7 +1763,79 @@ public final class PatternLayoutManagerTest {
         layout(112, 212);
         mView.setLayoutManager(null);
         mView.setAdapter(null);
+        assertRowsReleased();
+    }
+
+    @Test
+    public void uninstallingTheManagerBeforeTheAdapterReleasesTheOldRows() {
+        setup(true);
+        assertThat(mLayout.committedScenes(mView)).isNotNull();
+        mView.setLayoutManager(null);
+        mView.setAdapter(null);
+        assertRowsReleased();
+    }
+
+    @Test
+    public void clearingTheAdapterFirstReleasesThePreviousSectionRows() {
+        mLayout = manager(true);
+        mLayout.setSectionLayoutLookup(new GridLookup(1));
+        mount(true);
+        mView.setAdapter(null);
+        mView.setLayoutManager(null);
+        assertRowsReleased();
+    }
+
+    private void assertRowsReleased() {
         assertThat(mRows.hasObservers()).isFalse();
+        // Inspect the references directly so the assertion does not depend on GC timing.
+        final Object adapter = ReflectionHelpers.getField(mLayout, "mAdapter");
+        assertThat(adapter).isNotSameAs(mRows);
+        final Object scenes = ReflectionHelpers.getField(mLayout, "mCommittedScenes");
+        assertThat(scenes).isNull();
+        final Object cache = ReflectionHelpers.getField(mLayout, "mSectionCache");
+        assertNoSectionReference(ReflectionHelpers.getField(cache, "mRequestedSnapshot"));
+        assertNoSectionReference(ReflectionHelpers.getField(cache, "mLayoutSnapshot"));
+    }
+
+    private void assertNoSectionReference(final Object snapshot) {
+        if (snapshot == null) return;
+        final Object sections = ReflectionHelpers.getField(snapshot, "mSections");
+        if (sections == null) return;
+        final List<?> children = ReflectionHelpers.getField(sections, "mChildren");
+        assertThat(children.contains(mRows)).isFalse();
+    }
+
+    @Test
+    public void temporaryDetachPreservesTheAnchorAndSupportsManagerReuse() {
+        mLayout = manager(true);
+        mLayout.setSectionLayoutLookup(new GridLookup(1));
+        mount(true);
+        mLayout.scrollToPositionWithOffset(21, 0);
+        layout(true);
+        assertThat(mLayout.findViewByPosition(21).getTop()).isEqualTo(3);
+        mActivity.setContentView(new FrameLayout(mActivity));
+        assertThat(mView.isAttachedToWindow()).isFalse();
+        assertThat(mLayout.committedScenes(mView)).isNull();
+        mActivity.setContentView(mView);
+        layout(true);
+        assertThat(mLayout.findViewByPosition(21).getTop()).isEqualTo(3);
+
+        mView.setLayoutManager(null);
+        mView.setAdapter(null);
+        final RecyclerView other = new RecyclerView(mActivity);
+        final Rows replacement = new Rows();
+        replacement.mCount = 3;
+        other.setAdapter(replacement);
+        other.setLayoutManager(mLayout);
+        mActivity.setContentView(other);
+        final int spec = View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY);
+        other.measure(spec, spec);
+        other.layout(0, 0, 200, 200);
+        assertThat(mLayout.getItemCount()).isEqualTo(3);
+        assertThat(replacement.mBinds).isPositive();
+        assertThat(mRows.hasObservers()).isFalse();
+        assertThat(mLayout.committedScenes(other)).isNotNull();
+        assertThat(mLayout.committedScenes(mView)).isNull();
     }
 
     private void assertCaption(final int global, final int local) {

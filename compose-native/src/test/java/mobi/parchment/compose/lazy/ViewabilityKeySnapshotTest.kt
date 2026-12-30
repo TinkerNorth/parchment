@@ -53,6 +53,22 @@ internal class ViewabilityKeySnapshotTest {
     }
 
     @Test
+    fun visibleKeysKeepIterationOrderAcrossBothPackedWordsAndTheArrayFallback() {
+        for (size in listOf(11, 12, 13, 23, 24, 25)) {
+            val keys = LongArray(size) { index -> Long.MAX_VALUE - (index * 7 % 32) }
+            val active = MutableLongObjectMap<Unit>()
+            keys.forEach { active[it] = Unit }
+            val expected = buildList { active.forEachKey { add(it) } }
+            val tracker = ParchmentViewabilityTracker()
+            tracker.evaluateLayoutInfo(frame(keys), 0L) {}
+            val visible = tracker.visibleKeys
+            assertEquals(expected, visible.toList())
+            assertEquals(keys.toSet().hashCode(), visible.hashCode())
+            assertFalse(Long.MIN_VALUE in visible)
+        }
+    }
+
+    @Test
     fun independentSmallWindowsCompareAsUnorderedSetsWithoutBoxing() {
         fun snapshot(keys: LongArray): Set<Long> {
             val tracker = ParchmentViewabilityTracker()
@@ -117,6 +133,103 @@ internal class ViewabilityKeySnapshotTest {
             }
         // Allow a fresh key array, one active entry and both immutable transition events.
         assertTrue("${allocated / iterations} bytes per replacement", allocated <= 512L * iterations)
+    }
+
+    @Test
+    fun denseKeysStayImmutableAcrossSignedBoundariesAndRepeatedEntryReuse() {
+        val tracker = ParchmentViewabilityTracker()
+        val saved = mutableListOf<Pair<Set<Long>, List<Long>>>()
+        val active = MutableLongObjectMap<Unit>()
+        for (edge in listOf(Long.MIN_VALUE, -1L, 0L, Long.MAX_VALUE)) {
+            for (distance in listOf(1L, 4L, 8L, 255L, 256L, 257L)) {
+                val keys = LongArray(32) { edge + distance * it }
+                keys.forEach { active[it] = Unit }
+                val expected = buildList { active.forEachKey { add(it) } }
+                tracker.evaluateLayoutInfo(frame(keys), 0L) {}
+                val snapshot = tracker.visibleKeys
+                assertEquals(expected, snapshot.toList())
+                assertEquals(expected.toSet().hashCode(), snapshot.hashCode())
+                val absent = edge + 32L * distance
+                assertFalse(absent in snapshot)
+                saved.add(snapshot to expected)
+                active.removeIf { _, _ -> true }
+                tracker.evaluateLayoutInfo(ParchmentLayoutInfo.Empty, 1L) {}
+            }
+        }
+        for ((snapshot, expected) in saved) {
+            assertEquals(expected, snapshot.toList())
+            assertEquals(expected.toSet(), snapshot)
+        }
+    }
+
+    @Test
+    fun replacingOneRowOfDenseKeysKeepsBothSnapshotAndTransitionEvents() {
+        val frames =
+            Array(2) { offset ->
+                val firstKey = 10_000L + (3L * offset)
+                frame(LongArray(24) { firstKey + it })
+            }
+        val tracker = ParchmentViewabilityTracker()
+        val iterations = 4_096
+        val allocated =
+            minimumAllocatedBytes(iterations) {
+                tracker.evaluateLayoutInfo(frames[it and 1], 0L) {}
+            }
+        assertTrue("${allocated / iterations} bytes per row", allocated <= 448L * iterations)
+    }
+
+    @Test
+    fun recycledEntriesRestartDwellAndKeepPublishedEventsIndependent() {
+        val tracker = ParchmentViewabilityTracker(ParchmentViewabilityConfig(impressionDwellMillis = 5L))
+        val events = mutableListOf<ParchmentViewabilityEvent>()
+        val first = frame(longArrayOf(10, 11, 12, 13))
+        val next = frame(longArrayOf(14, 15, 16, 17))
+        tracker.evaluateLayoutInfo(first, 0L, events::add)
+        tracker.evaluateDwell(5L, events::add)
+        tracker.evaluateLayoutInfo(ParchmentLayoutInfo.Empty, 6L, events::add)
+        val published = events.toList()
+        events.clear()
+        tracker.evaluateLayoutInfo(next, 100L, events::add)
+        tracker.evaluateDwell(104L, events::add)
+        assertEquals(4, events.size)
+        assertTrue(events.all { it.type == ParchmentViewabilityEventType.ENTERED && it.dwellMillis == 0L })
+        tracker.evaluateDwell(105L, events::add)
+        tracker.flushExits(107L, events::add)
+        assertEquals(12, events.size)
+        assertEquals(12, published.size)
+        for (index in 0..3) {
+            val previous = published.filter { it.index == index }
+            val current = events.filter { it.index == index }
+            assertEquals(listOf(0L, 5L, 6L), previous.map { it.dwellMillis })
+            assertEquals(listOf(0L, 5L, 7L), current.map { it.dwellMillis })
+            assertTrue(previous.all { it.key == 10L + index })
+            assertTrue(current.all { it.key == 14L + index })
+            assertEquals(ParchmentViewabilityEventType.IMPRESSION_COMMITTED, current[1].type)
+            assertEquals(ParchmentViewabilityEventType.EXITED, current[2].type)
+        }
+    }
+
+    @Test
+    fun compactWindowsKeepMapOrderAcrossGapsWordBoundariesAndSignedWrap() {
+        for (size in 4..25) {
+            for (span in listOf(31L, 32L, 255L)) {
+                val keys = LongArray(size) { Long.MAX_VALUE - 10 + if (it == 0) span else it - 1L }
+                val active = MutableLongObjectMap<Unit>()
+                keys.forEach { active[it] = Unit }
+                val expected = buildList { active.forEachKey { add(it) } }
+                val tracker = ParchmentViewabilityTracker()
+                tracker.evaluateLayoutInfo(frame(keys), 1L) {}
+                val snapshot = tracker.visibleKeys
+                tracker.flushExits(2L) {}
+                assertEquals(expected, snapshot.toList())
+                assertEquals(keys.toSet(), snapshot)
+                assertEquals(snapshot, keys.toSet())
+                for (offset in -1L..33L) {
+                    val key = Long.MAX_VALUE - 10 + offset
+                    assertEquals(key in keys, key in snapshot)
+                }
+            }
+        }
     }
 
     private fun frame(keys: LongArray): ParchmentLayoutInfo {
