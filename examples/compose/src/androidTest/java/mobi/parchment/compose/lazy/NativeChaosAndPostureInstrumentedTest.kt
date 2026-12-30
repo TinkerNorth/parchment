@@ -177,6 +177,43 @@ class NativeChaosAndPostureInstrumentedTest {
     }
 
     @Test
+    fun brakingPeelCommitsAtHighRefreshButARealReversalCancels() {
+        val state = ParchmentCardDeckState()
+        val dismissed = mutableListOf<ParchmentCardSwipeDirection>()
+        withChaosRecomposer(CHAOS_W, 440, content = {
+            LazyParchmentCardDeck(
+                modifier = Modifier.fillMaxSize(),
+                state = state,
+                onCardDismissed = { _, _, direction -> dismissed.add(direction) },
+            ) {
+                items(6) { Box(Modifier.fillMaxSize()) }
+            }
+        }) { host ->
+            awaitFrames(3)
+            dispatchDeckPeel(host, state, brakingPeel(18, 0.25f))
+            assertEquals(0, state.topIndex)
+            assertFalse(state.canUndo)
+
+            // Cross the threshold, then retreat from 60% to 45% over the last 15 moves.
+            val reversal = FloatArray(20) { if (it < 5) (it + 1) * 0.12f else 0.6f - (it - 4) * 0.01f }
+            dispatchDeckPeel(host, state, reversal)
+            assertEquals(0, state.topIndex)
+            assertFalse(state.canUndo)
+            assertTrue(dismissed.isEmpty())
+
+            dispatchDeckPeel(host, state, brakingPeel(20, 0.55f))
+            assertEquals(1, state.topIndex)
+            assertEquals(1, state.dismissedCount)
+            assertEquals(listOf(ParchmentCardSwipeDirection.RIGHT), dismissed)
+            runOnMain {
+                assertTrue(state.undo())
+                assertEquals(0, state.topIndex)
+                assertFalse(state.canUndo)
+            }
+        }
+    }
+
+    @Test
     fun carouselCenteredHeroTapToFocusAndPageIndicatorSync() {
         val carouselState = ParchmentState()
         withChaosRecomposer(420, 300, content = {
@@ -782,6 +819,41 @@ private fun dispatchDragMove(
         }
         Snapshot.sendApplyNotifications()
     }
+}
+
+private fun brakingPeel(
+    steps: Int,
+    distance: Float,
+): FloatArray =
+    FloatArray(steps) {
+        val remaining = 1f - (it + 1).toFloat() / steps
+        distance * (1f - remaining * remaining * remaining)
+    }
+
+private fun dispatchDeckPeel(
+    view: View,
+    state: ParchmentCardDeckState,
+    offsets: FloatArray,
+) {
+    runOnMain {
+        // Replay a 144 Hz touch stream independently of the display and main thread scheduling.
+        val down = SystemClock.uptimeMillis() - (offsets.size + 1) * 1_000L / 144
+        val start = Offset(view.width * 0.2f, view.height * 0.5f)
+        sendSingleTouch(view, down, down, MotionEvent.ACTION_DOWN, start)
+        var point = start
+        offsets.forEachIndexed { index, offset ->
+            point = Offset(start.x + view.width * offset, start.y)
+            val time = down + (index + 1) * 1_000L / 144
+            sendSingleTouch(view, down, time, MotionEvent.ACTION_MOVE, point)
+        }
+        assertTrue(state.isDragging)
+        assertEquals(offsets.last(), state.swipeProgressX, 0.001f)
+        sendSingleTouch(view, down, down + (offsets.size + 1) * 1_000L / 144, MotionEvent.ACTION_UP, point)
+        Snapshot.sendApplyNotifications()
+    }
+    awaitCondition("Deck settles after peel") { !state.isDragging }
+    assertEquals(0f, state.swipeProgressX, 0f)
+    assertEquals(0f, state.swipeProgressY, 0f)
 }
 
 private fun dispatchSwipe(

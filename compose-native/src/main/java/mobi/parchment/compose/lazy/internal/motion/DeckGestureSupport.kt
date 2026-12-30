@@ -16,6 +16,10 @@ import mobi.parchment.compose.lazy.ParchmentCardDeckState
 import mobi.parchment.compose.lazy.ParchmentCardSwipeDirection
 import mobi.parchment.compose.lazy.ParchmentCardSwipeDirections
 import mobi.parchment.compose.lazy.resolveDeckSwipeDirection
+import kotlin.math.abs
+
+// Match the stopped-pointer timeout used by Compose VelocityTracker for a stationary release.
+private const val STOPPED_POINTER_MS = 40L
 
 internal object DeckGestureSupport {
     fun isAllowedInitialDrag(
@@ -51,12 +55,32 @@ internal object DeckGestureSupport {
         if (first == null || initial != state.generation || slot.cardIndex != state.topIndex) return
         val generation = state.beginInteraction()
         val tracker = VelocityTracker()
-        tracker.addPosition(down.uptimeMillis, down.position)
+        val slop = viewConfiguration.touchSlop
+        var lastX = down.uptimeMillis
+        var lastY = lastX
+        var confirmedX = -STOPPED_POINTER_MS - 1L
+        var confirmedY = confirmedX
+        var motion = Offset.Zero
+        var position = down.position
+        tracker.addPosition(lastX, position)
         var move: PointerInputChange? = first
         while (generation == state.generation && move != null && move.pressed) {
             val delta = if (move === first) first.position - down.position else move.positionChange()
             move.consume()
-            tracker.addPosition(move.uptimeMillis, move.position)
+            // Use the same deltas as the drag even when the host moves between events.
+            position += delta
+            val time = move.uptimeMillis
+            tracker.addPosition(time, position)
+            motion = motion.recent(time, lastX, lastY).advance(delta, slop)
+            // A tiny movement after a pause must not revive a stale velocity estimate.
+            if (delta.x != 0f) {
+                lastX = time
+                confirmedX = confirmMotion(time, confirmedX, motion.x, slop)
+            }
+            if (delta.y != 0f) {
+                lastY = time
+                confirmedY = confirmMotion(time, confirmedY, motion.y, slop)
+            }
             val x = state.dragOffsetX + delta.x
             val y = state.dragOffsetY + delta.y
             val next = clampDragOffset(x, y, runtime.allowedDirections)
@@ -68,10 +92,35 @@ internal object DeckGestureSupport {
                 runtime.settle(slot, state, null)
             } else {
                 move.consume()
-                runtime.release(slot, state, threshold, tracker)
+                val recent = motion.recent(move.uptimeMillis, confirmedX, confirmedY)
+                runtime.release(slot, state, threshold, tracker, recent)
             }
         }
     }
+
+    // Once travel reaches touch slop, keep tracking reversals until the axis stops.
+    private fun confirmMotion(
+        now: Long,
+        confirmed: Long,
+        travel: Float,
+        slop: Float,
+    ): Long = if (now - confirmed <= STOPPED_POINTER_MS || abs(travel) >= slop) now else confirmed
+
+    // Ignore small corrections, but let a reversal take over after one touch slop.
+    private fun Offset.advance(
+        delta: Offset,
+        slop: Float,
+    ): Offset = Offset((x + delta.x).coerceIn(-slop, slop), (y + delta.y).coerceIn(-slop, slop))
+
+    private fun Offset.recent(
+        now: Long,
+        lastX: Long,
+        lastY: Long,
+    ): Offset =
+        Offset(
+            if (now - lastX > STOPPED_POINTER_MS) 0f else x,
+            if (now - lastY > STOPPED_POINTER_MS) 0f else y,
+        )
 
     private fun PointerEvent.trackedChange(down: PointerInputChange): PointerInputChange? =
         changes.singleOrNull()?.takeIf { it.id == down.id && !it.isConsumed }
