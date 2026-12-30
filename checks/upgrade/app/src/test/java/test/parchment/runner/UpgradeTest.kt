@@ -5,6 +5,7 @@ package test.parchment.runner
 
 import android.content.Context
 import android.content.res.Configuration
+import android.view.View
 import android.view.accessibility.AccessibilityManager
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.util.ReflectionHelpers
 import test.parchment.upgrade.UpgradeActivity
 import java.util.concurrent.TimeUnit
 
@@ -26,6 +28,14 @@ class UpgradeTest {
         shadow.setTouchExplorationEnabled(true)
     }
 
+    private fun exposeRecreatedWindow(activity: UpgradeActivity) {
+        // Robolectric leaves the recreated window hidden in AttachInfo even after visible().
+        val decor = activity.window.decorView
+        check(decor.isAttachedToWindow)
+        val attachInfo = ReflectionHelpers.getField<Any>(decor, "mAttachInfo")
+        ReflectionHelpers.setField(attachInfo, "mWindowVisibility", View.VISIBLE)
+    }
+
     @Test
     fun layoutAndRestorationSurviveRecreation() {
         val controller = Robolectric.buildActivity(UpgradeActivity::class.java)
@@ -34,7 +44,9 @@ class UpgradeTest {
             enableAccessibility(activity)
             val anchor = activity.prepare()
             val recreated = controller.recreate().get()
+            exposeRecreatedWindow(recreated)
             recreated.verifyRestoration(anchor)
+            verifyGpuDispatch()
             ShadowLooper.idleMainLooper(5_000L, TimeUnit.MILLISECONDS)
             recreated.finishAsyncVerification()
         } finally {

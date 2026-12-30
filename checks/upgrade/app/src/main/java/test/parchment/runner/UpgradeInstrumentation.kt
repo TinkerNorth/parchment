@@ -192,6 +192,7 @@ class UpgradeInstrumentation : Instrumentation() {
     ) : Probe() {
         override fun exercise() {
             mScreen.verifyRestoration(mAnchor)
+            verifyGpuDispatch()
         }
     }
 

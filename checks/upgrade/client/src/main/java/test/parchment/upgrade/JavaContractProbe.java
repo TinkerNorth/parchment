@@ -662,7 +662,7 @@ final class JavaContractProbe {
         }
     }
 
-    private static final class MutableIncrementalAdapter extends IncrementalAdapter {
+    static final class MutableIncrementalAdapter extends IncrementalAdapter {
         private static final int INITIAL_ITEMS = 60;
         private static final int MATCH_PARENT = ViewGroup.LayoutParams.MATCH_PARENT;
 
@@ -743,14 +743,14 @@ final class JavaContractProbe {
         }
     }
 
-    private static final class DirectExecutor implements Executor {
+    static final class DirectExecutor implements Executor {
         @Override
         public void execute(final Runnable command) {
             command.run();
         }
     }
 
-    private static final class TextAsyncAdapter extends AsyncListAdapter<String> {
+    static final class TextAsyncAdapter extends AsyncListAdapter<String> {
         private static final int MATCH_PARENT = ViewGroup.LayoutParams.MATCH_PARENT;
         private static final long ALPHA_ID = 1L;
         private static final long BETA_ID = 2L;

@@ -1,8 +1,8 @@
 # Android consumer upgrade checks
 
-Compile Java and Kotlin clients against the published 2.4.0, 3.0.0, and 3.1.0 AARs,
-then replace Parchment under them. Run from the repository root using Python 3.9+,
-JDK 21 and the Android SDK and build tools required by this checkout.
+Compile Java and Kotlin clients against the published 2.4.0, 3.0.0, and 3.1.0 artifacts,
+then replace Parchment under them. Run from the repository root with Python 3.11+,
+JDK 21, the Android SDK, and the pinned NDK and CMake versions used by ADPF.
 
 ```sh
 python3 -B -m unittest discover -s checks/upgrade -p '*_test.py'
@@ -11,7 +11,7 @@ python3 -Bu checks/upgrade/check.py --serial emulator-5554
 
 Use a disposable test emulator. Pass `--serial` once per target. The check installs
 each APK, runs the activity and removes its own fixture. It refuses to replace an
-existing fixture. Omitting `--serial` builds all 28 APKs and runs the host tests only.
+existing fixture. Omitting `--serial` builds all 34 APKs and runs the host tests only.
 `--offline` selects cached Gradle dependencies. Robolectric also needs its three
 Android runtime images available locally when disconnected. Online Gradle invocations
 retry boundedly (up to five attempts with bounded 30 s / 60 s backoff) when Maven Central
@@ -30,11 +30,12 @@ returns HTTP 429.
 | `source` | Staged candidate (`candidate` and `v31` source sets) | Staged candidate |
 
 Each phase covers core alone and the AndroidX bridge with its transitive core
-dependency. The runner has no client sources. It takes a frozen AAR containing the
-adapters, probes, activity and resources. It resolves Parchment independently. For every
+dependency. The 3.1.0 control, binary swap and source phases also build an independent
+ADPF client with its transitive core dependency. The runner has no client sources.
+It takes a frozen AAR containing the adapters, probes, activity and resources. It resolves Parchment independently. For every
 debug and release compile and runtime classpath, the check validates the artifact
 coordinates and the SHA-256 of the resolved files. The published digests in
-[check.py](check.py) pin both Maven Central artifacts for `2.4.0`
+[check.py](check.py) pin the Maven Central artifacts for `2.4.0`
 (`parchment` `3785e72f3e6dfc2f1d878b0f7fe7d4be94cdeda780bd5d0cbdd021b46f166df7`,
 `parchment-recyclerview` `31601a8be19eff47f57d7e02512f74ae985040f522fb9368c32c03fbc0d880e9`),
 `3.0.0`
@@ -42,11 +43,13 @@ coordinates and the SHA-256 of the resolved files. The published digests in
 `parchment-recyclerview` `66fc6d2e7f05ac957a788ccc7f5f9e6f24fb94ff7fbfd9b0a4541af07991a569`),
 and `3.1.0`
 (`parchment` `90c5c28d38b1a577b757c3ebd8fa29b2b682a8ab565cb72bdec1baa02d7d7dd9`,
-`parchment-recyclerview` `9354ef59e2a0734d07ffb70475b6e50d53cda7611e506b6047ed569b8812441c`).
+`parchment-recyclerview` `9354ef59e2a0734d07ffb70475b6e50d53cda7611e506b6047ed569b8812441c`,
+`parchment-adpf` `1f9eaa9aeb26de457d54385c3d0bd5d1c161b4674c5e57951af8348ec75e9a25`,
+`parchment-layout-compiler` `db3d69dc10845539ae70d92be639e46a24ab32758a0ae250850dfd0d262af5ae`).
 Keep these baselines fixed when changing a release version. Add a separate baseline
 intentionally if the supported upgrade policy changes.
 
-The candidate comes from both modules' local Maven tasks in an isolated temporary
+The candidate comes from all four modules' local Maven tasks in an isolated temporary
 repository. It uses a distinct local version and POM resolution. Parchment
 dependencies are restricted to that repository in candidate builds. No release
 credentials, tags or uploads to Maven Central are involved.
@@ -108,7 +111,7 @@ compile dependencies on the `core` flavor:
   - XML-inflated 3.0.0 views (`MasonryGridView`, `JustifiedGridView`,
     `MaskedCarouselView`, `SectionScrubber`, and `RecyclerParallaxView` on `bridge`) under
     Debug and R8-minified, resource-shrunk Release.
-- **3.1.0 Kotlin clients (`control-3.1.0`, `binary-3.1.0`, and `source` phases)**
+- **3.1.0 Java and Kotlin clients (`control-3.1.0`, `binary-3.1.0`, and `source` phases)**
   - The core client binds a horizontal shelf with the four-argument `ShelfStateStore.bind`,
     calls `swapAdapter` with a compatible adapter, checks the new row width, then clears
     the adapter and checks that no children remain.
@@ -117,6 +120,34 @@ compile dependencies on the `core` flavor:
     the other active. Only that observer receives the empty range when the shelf detaches.
   - The bridge client toggles `RecyclerParallaxView.isHardwareBackgroundPlaneEnabled`
     and checks that the plane stays inactive while the stage is detached.
+  - The ADPF client installs a real sink, exercises a CPU hint, clears the sink and
+    verifies that closing it twice and sending another hint leaves it inactive. Devices
+    without a compatible Power HAL exercise the no-op path. Both APK variants
+    must contain the exact four JNI libraries from the resolved ADPF AAR.
+  - The core client toggles touch prediction, fling layer caching and the parallax
+    hardware plane. It also reads the card corner radius from XML, toggles shader
+    masking, and exercises blur and downsampled blur fallback on a software canvas.
+  - The candidate runner calls the new GPU default methods on a client that only
+    implements the original `WorkloadHintSink` method. This checks the callback
+    arguments after desugaring and shrinking on devices.
+- **Recompiled candidate clients (`source`)**
+  - A pending asynchronous list is superseded by an empty submission. The client
+    checks both terminal callbacks, selection observer removal, snap settings,
+    GPU burst dispatch and programmatic reordering.
+  - The bridge checks predictive animations after layout and while a scroll is pending.
+
+### Layout compiler upgrade
+
+The [compiler client](client/src/compiler/java/test/parchment/compiler/CompileRow.java)
+resolves the compiler JAR through the plugin marker POM. Its Gradle task checks
+the selected coordinate and SHA-256 before compilation. The 3.1.0 client generates
+a row factory from XML. The Android core client includes the resulting factory
+in its frozen AAR and uses it to warm a shared row pool with `AsyncPoolWarmer`.
+The compiler JAR stays on the build host.
+
+The binary check also runs the same JVM client class against the candidate compiler
+JAR and checks that the generated source uses the label resource. The source phase
+recompiles the JVM client and regenerates and exercises the Android factory.
 
 ### Kotlin overrides in the 3.1.0 core client
 
@@ -148,7 +179,7 @@ for recreation tracking so API 21/23 `callActivityOnDestroy` monitor notificatio
 capture the dying activity, and `UiAutomation` for accessibility focus) so API 21 does not
 depend on the minimum SDK of a test framework. Before each probe, `device.py` clears
 device logcat and captures crash/tombstone logcat lines automatically if instrumentation
-fails. Each device runs 14 debug and 14 R8-minified, resource-shrunk APKs. All APKs
+fails. Each device runs 17 debug and 17 R8-minified, resource-shrunk APKs. All APKs
 are disposable test applications signed with a debug key.
 
 ### Kotlin nullability control

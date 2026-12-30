@@ -8,6 +8,7 @@ import android.view.View
 import android.widget.Adapter
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ShelfStateStore
+import mobi.parchment.widget.adapterview.WorkloadHintSink
 import mobi.parchment.widget.adapterview.listview.ListView
 
 private const val SHELF_KEY = 42L
@@ -16,8 +17,10 @@ private const val REPLACEMENT_WIDTH_PX = 100
 private const val ROW_HEIGHT_PX = 120
 
 internal fun Activity.verify310Surface() {
+    RenderingProbe.verify(this)
     setContentView(R.layout.horizontal_list)
     val shelf = findViewById<ListView<Rows>>(R.id.horizontal_list)
+    verifyShelfOptions(shelf)
     val original = Rows(ORIGINAL_WIDTH_PX, ROW_HEIGHT_PX, true)
     val store = ShelfStateStore()
     store.bind(SHELF_KEY, shelf, original, true)
@@ -60,4 +63,21 @@ private fun <A : Adapter> clearAdapter(
     check(current === expected)
     view.setAdapter(null)
     check(view.adapter == null)
+}
+
+private fun verifyShelfOptions(shelf: ListView<Rows>) {
+    shelf.isTouchPredictionEnabled = true
+    shelf.isFlingLayerCachingEnabled = true
+    check(shelf.isTouchPredictionEnabled && shelf.isFlingLayerCachingEnabled)
+    shelf.isTouchPredictionEnabled = false
+    shelf.isFlingLayerCachingEnabled = false
+    check(!shelf.isTouchPredictionEnabled && !shelf.isFlingLayerCachingEnabled)
+
+    val sink = LegacySink()
+    shelf.workloadHintSink = sink
+    val stored = checkNotNull(shelf.workloadHintSink)
+    check(stored === sink)
+    stored.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START)
+    sink.verifyCalls(1, 0)
+    shelf.workloadHintSink = null
 }

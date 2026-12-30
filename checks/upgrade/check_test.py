@@ -2,6 +2,7 @@
 
 import argparse
 import gc
+import hashlib
 import io
 import json
 import os
@@ -22,6 +23,17 @@ import check
 import device
 
 
+def expected_surfaces(phase):
+    if phase in ("control-3.1.0", "binary-3.1.0", "source"):
+        return ("core", "bridge", "adpf")
+    return ("core", "bridge")
+
+
+def staged_file(repo, artifact, version):
+    suffix = "jar" if artifact == "parchment-layout-compiler" else "aar"
+    return repo / "mobi/parchment" / artifact / version / f"{artifact}-{version}.{suffix}"
+
+
 class InputTest(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
@@ -32,7 +44,7 @@ class InputTest(unittest.TestCase):
             files[name] = folder / f"{name}.aar"
             files[name].write_text(name, encoding="utf-8")
         hashes = {key: check.digest(path) for key, path in files.items()}
-        self.library = ("trial", {key: hashes[key] for key in check.ARTIFACTS}, folder)
+        self.library = ("trial", {key: hashes[key] for key in ("parchment", "parchment-recyclerview")}, folder)
         self.clients = {key: hashes[key] for key in ("core", "bridge")}
         records = []
         client_only_records = []
@@ -55,6 +67,67 @@ class InputTest(unittest.TestCase):
 
     def test_complete_graph_without_frozen_clients(self):
         check.verify_inputs(self.client_only_records, self.library, clients=None)
+
+    def test_adpf_surface_requires_exact_adpf_and_transitive_core_on_all_classpaths(self):
+        version, hashes, folder = self.library
+        adpf = folder / "parchment-adpf.aar"
+        adpf.write_bytes(b"adpf")
+        frozen = folder / "adpf.aar"
+        frozen.write_bytes(b"adpf-client")
+        hashes["parchment-adpf"] = check.digest(adpf)
+        self.clients["adpf"] = check.digest(frozen)
+        rows = []
+        for variant in ("DebugCompile", "ReleaseCompile", "DebugRuntime", "ReleaseRuntime"):
+            key = f"adpf{variant}Classpath"
+            rows.extend((
+                f"{key}\tparchment\t{version}\t{folder / 'parchment.aar'}",
+                f"{key}\tparchment-adpf\t{version}\t{adpf}",
+                f"{key}\tfrozen\tadpf\t{frozen}",
+            ))
+        records = "\n".join([self.records, *rows])
+        check.verify_inputs(records, self.library, self.clients)
+        bare = "\n".join(line for line in records.splitlines() if "\tfrozen\t" not in line)
+        check.verify_inputs(bare, self.library)
+        with self.assertRaisesRegex(ValueError, "Missing inputs"):
+            check.verify_inputs(self.client_only_records, self.library)
+        for row in rows:
+            with self.subTest(row=row), self.assertRaisesRegex(ValueError, "Missing inputs"):
+                check.verify_inputs(records.replace("\n" + row, ""), self.library, self.clients)
+        adpf.write_bytes(b"substitute")
+        with self.assertRaisesRegex(ValueError, "Unexpected artifact"):
+            check.verify_inputs(records, self.library, self.clients)
+
+    def test_project_routes_frozen_sink_probe_only_to_candidate_apps_with_a_31_or_rebuilt_client(self):
+        for phase in check.PHASES:
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as scratch:
+                root = Path(scratch)
+                apps = expected_surfaces(phase)
+                clients = {}
+                for name in apps:
+                    archive = root / f"{name}.aar"
+                    archive.write_bytes(name.encode())
+                    clients[name] = archive
+                work = root / phase
+                repo = None if phase.startswith("control-") else root / "staged"
+
+                def record_inputs(directory, offline, *args):
+                    self.assertTrue(offline)
+                    tasks = [arg for arg in args if arg.startswith(":app:test")]
+                    self.assertCountEqual(tasks, [f":app:test{name.capitalize()}DebugUnitTest" for name in apps])
+                    output = directory / "app/build"
+                    output.mkdir()
+                    (output / "inputs.tsv").write_text("", encoding="utf-8")
+
+                with (
+                    patch("check.gradle", side_effect=record_inputs),
+                    patch("check.verify_inputs"),
+                    patch("sys.stdout", io.StringIO()),
+                ):
+                    check.project(work, "app", ("trial", {}, repo), True, clients)
+                properties = (work / "gradle.properties").read_text(encoding="utf-8").splitlines()
+                self.assertEqual("withAdpf=true" in properties, "adpf" in apps)
+                self.assertEqual("probeGpu=true" in properties, phase in ("binary-3.1.0", "source"))
+                self.assertFalse((work / "app/compiler.gradle.kts").exists())
 
     def test_duplicate_row_rejected(self):
         first_line = self.records.splitlines()[0]
@@ -103,16 +176,18 @@ class CompileAndRunTest(unittest.TestCase):
                 clients = check.compile_clients(
                     Path(scratch), ("2.4.0", dict(check.BASELINES[0][2]), None), True
                 )
-            self.assertEqual(set(clients), set(check.SURFACES))
+            self.assertEqual(set(clients), {"core", "bridge"})
             self.assertEqual(mock_project.call_args.kwargs["api_level"], "2.4.0")
 
     def test_310_and_rebuilt_clients_require_surface_specific_kotlin_probes(self):
         probes = {
-            "core": ("AdapterSwapKt", "AttachedInputs", "StandaloneInputs", "WorkingRangeOwnershipKt"),
+            "core": ("AdapterSwapKt", "AttachedInputs", "StandaloneInputs", "WorkingRangeOwnershipKt",
+                     "LegacySink", "CompiledRowFactory", "RenderingProbe"),
             "bridge": ("HardwarePlaneKt",),
+            "adpf": ("AdpfProbeKt",),
         }
         for api_level in ("3.1.0", "candidate"):
-            for missing in (*probes["core"], *probes["bridge"]):
+            for missing in (*probes["core"], *probes["bridge"], *probes["adpf"]):
                 with (
                     self.subTest(api=api_level, missing=missing),
                     tempfile.TemporaryDirectory() as scratch,
@@ -120,6 +195,8 @@ class CompileAndRunTest(unittest.TestCase):
                     build = Path(scratch) / "build"
                     for surface, classes in check.CLIENT_CLASSES.items():
                         included = tuple(name for name in probes[surface] if name != missing)
+                        if api_level == "candidate":
+                            included += check.PROBES_CANDIDATE[surface]
                         self._write_aar(
                             build / f"outputs/aar/client-{surface}-release.aar",
                             (*classes, *included),
@@ -129,6 +206,59 @@ class CompileAndRunTest(unittest.TestCase):
                         self.assertRaisesRegex(KeyError, missing),
                     ):
                         check.compile_clients(Path(scratch), ("trial", {}, None), True, api_level)
+
+    def test_rebuilt_clients_require_candidate_callback_and_predictive_layout_probes(self):
+        expected = {"core": "CandidateCallbacks", "bridge": "PredictiveProbe"}
+        for removed in expected.values():
+            with self.subTest(missing=removed), tempfile.TemporaryDirectory() as scratch:
+                build = Path(scratch)
+                for surface, classes in check.CLIENT_CLASSES.items():
+                    additional = ["CandidateCallbacks"]
+                    if surface == "bridge":
+                        additional.append("PredictiveProbe")
+                    self._write_aar(
+                        build / f"outputs/aar/client-{surface}-release.aar",
+                        (*classes, *check.PROBES_310[surface], *(n for n in additional if n != removed)),
+                    )
+                with patch("check.project", return_value=build), self.assertRaisesRegex(KeyError, removed):
+                    check.compile_clients(build, ("trial", {}, None), True, "candidate")
+
+    def test_compiler_swap_uses_only_frozen_classes_and_exact_staged_jar(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            work = Path(scratch)
+            jar = staged_file(work, "parchment-layout-compiler", "trial")
+            jar.parent.mkdir(parents=True)
+            jar.write_bytes(b"candidate")
+            candidate = ("trial", {"parchment-layout-compiler": check.digest(jar)}, work)
+            classes = work / "client/build/compiler/classes"
+            frozen = classes / "test/parchment/compiler/CompileRow.class"
+            frozen.parent.mkdir(parents=True)
+            frozen.write_bytes(b"control")
+            factory = work / "client/build/compiler/swapped/CompiledRowFactory.java"
+
+            def run_compiler(command, *, check):
+                self.assertTrue(check)
+                self.assertEqual(command[1:4], ["-cp", f"{classes}{os.pathsep}{jar}", "test.parchment.compiler.CompileRow"])
+                self.assertEqual(command[-1], factory)
+                factory.parent.mkdir(parents=True)
+                factory.write_text("generated", encoding="utf-8")
+
+            with patch("check.subprocess.run", side_effect=run_compiler), patch("sys.stdout", io.StringIO()):
+                check.verify_compiler_swap(work, candidate)
+
+            def mutate_client(*_args, **_kwargs):
+                frozen.write_bytes(b"changed")
+
+            with patch("check.subprocess.run", side_effect=mutate_client):
+                with self.assertRaisesRegex(ValueError, "changed compiler client"):
+                    check.verify_compiler_swap(work, candidate)
+            factory.unlink()
+            with patch("check.subprocess.run"), self.assertRaisesRegex(ValueError, "Missing generated factory"):
+                check.verify_compiler_swap(work, candidate)
+            jar.write_bytes(b"replacement")
+            with patch("check.subprocess.run") as run, self.assertRaisesRegex(ValueError, "JAR digest mismatch"):
+                check.verify_compiler_swap(work, candidate)
+            run.assert_not_called()
 
     def test_compile_clients_rejects_missing_class(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -154,7 +284,7 @@ class CompileAndRunTest(unittest.TestCase):
         suite_counts = suite_counts or dict(check.EXPECTED_HOST_SUITES)
         build = root / "build"
         clients = {}
-        for surface in check.SURFACES:
+        for surface in ("core", "bridge"):
             client_aar = root / f"{surface}.aar"
             client_aar.write_bytes(surface.encode("utf-8"))
             clients[surface] = client_aar
@@ -181,6 +311,41 @@ class CompileAndRunTest(unittest.TestCase):
                     mapping.parent.mkdir(parents=True, exist_ok=True)
                     mapping.write_text(mapping_text, encoding="utf-8")
         return build, clients
+
+    def test_adpf_apk_must_retain_all_four_jni_binaries_from_resolved_runtime_aar(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            aar = root / "adpf.aar"
+            apk = root / "adpf.apk"
+            abis = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            with ZipFile(aar, "w") as archive:
+                for abi in abis:
+                    archive.writestr(f"jni/{abi}/libparchment_adpf.so", abi.encode())
+            records = f"adpfReleaseRuntimeClasspath\tparchment-adpf\ttrial\t{aar}"
+            for scenario in ("complete", "missing", "changed", "empty"):
+                with self.subTest(scenario=scenario):
+                    with ZipFile(apk, "w") as archive:
+                        for abi in abis:
+                            if abi == "x86" and scenario == "missing":
+                                continue
+                            data = abi.encode()
+                            if abi == "x86_64" and scenario == "changed":
+                                data = b"wrong-library"
+                            if scenario == "empty":
+                                data = b""
+                            archive.writestr(f"lib/{abi}/libparchment_adpf.so", data)
+                    if scenario == "complete":
+                        check.verify_adpf_payload(apk, records, "adpfRelease")
+                    else:
+                        with self.assertRaisesRegex(ValueError, "ADPF native"):
+                            check.verify_adpf_payload(apk, records, "adpfRelease")
+
+    def test_adpf_phase_rejects_missing_frozen_adpf_client(self):
+        args = argparse.Namespace(offline=True, output=None, serial=[])
+        clients = {"core": Path("core.aar"), "bridge": Path("bridge.aar")}
+        with patch("check.project") as project, self.assertRaisesRegex(ValueError, "Unexpected clients"):
+            check.run_apps(Path("source"), ("trial", {}, None), clients, args)
+        project.assert_not_called()
 
     def test_run_apps_rejects_empty_mapping(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -276,12 +441,18 @@ class MainOrchestrationTest(unittest.TestCase):
         self.assertEqual([version for version, _, _ in check.BASELINES], ["2.4.0", "3.0.0", "3.1.0"])
         for version, api_level, digests in check.BASELINES:
             self.assertEqual(api_level, version)
-            self.assertEqual(set(digests), set(check.ARTIFACTS))
+            expected = {"parchment", "parchment-recyclerview"}
+            if version == "3.1.0":
+                expected.update(("parchment-adpf", "parchment-layout-compiler"))
+                self.assertEqual(digests["parchment-adpf"], "1f9eaa9aeb26de457d54385c3d0bd5d1c161b4674c5e57951af8348ec75e9a25")
+                self.assertEqual(digests["parchment-layout-compiler"], "db3d69dc10845539ae70d92be639e46a24ab32758a0ae250850dfd0d262af5ae")
+            self.assertEqual(set(digests), expected)
             for sha in digests.values():
                 self.assertEqual(len(sha), 64)
                 int(sha, 16)
 
-    def test_main_runs_seven_phases_in_order_and_writes_manifest(self):
+    @patch("check.verify_compiler_swap")
+    def test_main_runs_seven_phases_in_order_and_writes_manifest(self, swap):
         candidate = (
             "0.0.0-upgrade",
             {"parchment": "cand-core", "parchment-recyclerview": "cand-bridge"},
@@ -317,6 +488,9 @@ class MainOrchestrationTest(unittest.TestCase):
             ):
                 check.main(["--offline", "--output", str(output)])
 
+            swap.assert_called_once()
+            self.assertEqual(swap.call_args.args[0].name, "published-clients-3.1.0")
+            self.assertEqual(swap.call_args.args[1], candidate)
             nullability.assert_called_once()
             work, repo, version, offline = nullability.call_args.args
             self.assertEqual(work.name, "rebuilt-clients")
@@ -354,7 +528,8 @@ class MainOrchestrationTest(unittest.TestCase):
                 stdout.getvalue(),
             )
 
-    def test_main_rejects_client_digest_mismatch_for_each_baseline(self):
+    @patch("check.verify_compiler_swap")
+    def test_main_rejects_client_digest_mismatch_for_each_baseline(self, swap):
         candidate = (
             "0.0.0-upgrade",
             {"parchment": "cand-core", "parchment-recyclerview": "cand-bridge"},
@@ -822,7 +997,7 @@ class DeviceTest(unittest.TestCase):
         results = {}
         for phase in phases:
             results[phase] = {}
-            for surface in ("core", "bridge"):
+            for surface in expected_surfaces(phase):
                 for variant in ("Debug", "Release"):
                     key = surface + variant
                     apk = bundle / f"{phase}-{key}.apk"
@@ -839,12 +1014,12 @@ class DeviceTest(unittest.TestCase):
             self._write_bundle(bundle)
             device.check_bundle(bundle, "emulator-5554", 35)
             prepare_device.assert_called_once_with("emulator-5554", 35)
-            self.assertEqual(verify.call_count, 28)
+            self.assertEqual(verify.call_count, 34)
             verified = [(call.args[1].name, call.args[2], call.args[3]) for call in verify.call_args_list]
             expected = [
                 (f"{phase}-{surface}{variant}.apk", surface, 35)
                 for phase in device.PHASES
-                for surface in ("core", "bridge")
+                for surface in expected_surfaces(phase)
                 for variant in ("Debug", "Release")
             ]
             self.assertEqual(verified, expected)
@@ -859,7 +1034,7 @@ class DeviceTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unexpected digest"):
                 device.check_bundle(bundle, "emulator-5554", 35)
             prepare_device.assert_called_once_with("emulator-5554", 35)
-            self.assertEqual(verify.call_count, 23)
+            self.assertEqual(verify.call_count, 25)
 
     @patch("device.prepare_device")
     @patch("device.verify")
@@ -1164,7 +1339,7 @@ class ShardedUpgradeTest(unittest.TestCase):
         repo = staged_dir / "repo"
         hashes = {}
         for artifact in check.ARTIFACTS:
-            aar = repo / "mobi/parchment" / artifact / version / f"{artifact}-{version}.aar"
+            aar = staged_file(repo, artifact, version)
             aar.parent.mkdir(parents=True, exist_ok=True)
             aar.write_bytes(f"staged-{artifact}-{version}".encode("utf-8"))
             hashes[artifact] = check.digest(aar)
@@ -1187,9 +1362,12 @@ class ShardedUpgradeTest(unittest.TestCase):
                 versions_map = dict(candidate_hashes)
             phase_entry = {
                 "versions": versions_map,
-                "clients": {"core": f"client-{group}-core", "bridge": f"client-{group}-bridge"},
+                "clients": {
+                    name: hashlib.sha256(f"{group}-{name}".encode()).hexdigest()
+                    for name in expected_surfaces(phase)
+                },
             }
-            for surface in check.SURFACES:
+            for surface in expected_surfaces(phase):
                 for variant in check.TYPES:
                     key = surface + variant
                     apk = part_dir / f"{phase}-{key}.apk"
@@ -1231,7 +1409,7 @@ class ShardedUpgradeTest(unittest.TestCase):
                 repo = Path(repo_arg.split("=", 1)[1])
                 version = ver_arg.split("=", 1)[1]
                 for artifact in check.ARTIFACTS:
-                    aar = repo / "mobi/parchment" / artifact / version / f"{artifact}-{version}.aar"
+                    aar = staged_file(repo, artifact, version)
                     aar.parent.mkdir(parents=True, exist_ok=True)
                     aar.write_bytes(f"built-{artifact}".encode("utf-8"))
 
@@ -1243,6 +1421,13 @@ class ShardedUpgradeTest(unittest.TestCase):
             self.assertEqual(repo, (output / "repo").resolve())
             self.assertEqual(set(hashes), set(check.ARTIFACTS))
 
+            self.assertEqual(set(hashes), {"parchment", "parchment-recyclerview", "parchment-adpf", "parchment-layout-compiler"})
+            compiler = staged_file(repo, "parchment-layout-compiler", version)
+            original_jar = compiler.read_bytes()
+            compiler.write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "Staged JAR digest mismatch"):
+                check.load_staged(output)
+            compiler.write_bytes(original_jar)
             # Tampering with a staged AAR fails closed on re-hash.
             target_aar = repo / "mobi/parchment/parchment/0.0.0-upgrade/parchment-0.0.0-upgrade.aar"
             original_bytes = target_aar.read_bytes()
@@ -1272,24 +1457,25 @@ class ShardedUpgradeTest(unittest.TestCase):
                         check.load_staged(output)
             manifest_path.write_text(original_manifest, encoding="utf-8")
 
-    def test_sharded_groups_then_merge_parts_matches_device_bundle_schema(self):
+    @patch("check.verify_compiler_swap")
+    def test_sharded_groups_then_merge_parts_matches_device_bundle_schema(self, swap):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
             staged_dir, version, hashes, _ = self._create_staged_dir(root)
             parts_dir = root / "parts"
 
             def fake_compile(work, library, offline, api_level="2.4.0"):
-                return {
-                    "core": Path(f"/tmp/{work.name}-core.aar"),
-                    "bridge": Path(f"/tmp/{work.name}-bridge.aar"),
-                }
+                phase = "source" if api_level == "candidate" else f"control-{api_level}"
+                return {name: Path(f"/tmp/{work.name}-{name}.aar") for name in expected_surfaces(phase)}
 
             def fake_run_apps(work, library, clients, args):
                 phase_entry = {
                     "versions": dict(library[1]),
-                    "clients": {surface: str(path) for surface, path in clients.items()},
+                    "clients": {
+                        name: hashlib.sha256(str(path).encode()).hexdigest() for name, path in clients.items()
+                    },
                 }
-                for surface in check.SURFACES:
+                for surface in expected_surfaces(work.name):
                     for variant in check.TYPES:
                         key = surface + variant
                         apk_bytes = f"{work.name}-{key}".encode("utf-8")
@@ -1338,12 +1524,33 @@ class ShardedUpgradeTest(unittest.TestCase):
             with patch("device.prepare_device") as prep, patch("device.verify") as verify:
                 device.check_bundle(merged_dir, "emulator-5554", 35)
             prep.assert_called_once_with("emulator-5554", 35)
-            self.assertEqual(verify.call_count, 28)
+            self.assertEqual(verify.call_count, 34)
+
+    def test_merge_rejects_rebuilt_adpf_without_its_client_digest(self):
+        hashes = {name: "1" * 64 for name in check.ARTIFACTS}
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            parts = root / "parts"
+            for group in check.GROUPS:
+                self._populate_part_dir(parts, group, "0.0.0-upgrade", hashes)
+            path = parts / "source/part.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            clients = data["phases"]["source"]["clients"]
+            for malformed in (None, {}, {**clients, "adpf": "malformed"}, {"core": clients["core"], "bridge": clients["bridge"]}):
+                with self.subTest(value=malformed):
+                    data["phases"]["source"]["clients"] = malformed
+                    path.write_text(json.dumps(data), encoding="utf-8")
+                    out = root / "out"
+                    out.mkdir(exist_ok=True)
+                    with self.assertRaisesRegex(ValueError, "Unexpected clients"):
+                        check.merge_parts(parts, out)
 
     def test_merge_parts_rejects_missing_extra_mismatched_and_tampered_parts(self):
         cand_hashes = {
             "parchment": "a" * 64,
             "parchment-recyclerview": "b" * 64,
+            "parchment-adpf": "c" * 64,
+            "parchment-layout-compiler": "d" * 64,
         }
 
         def make_valid_parts(root):
@@ -1382,7 +1589,7 @@ class ShardedUpgradeTest(unittest.TestCase):
                 parts,
                 "source",
                 "0.0.0-upgrade",
-                {"parchment": "c" * 64, "parchment-recyclerview": "b" * 64},
+                {**cand_hashes, "parchment-layout-compiler": "a" * 64},
             )
             out = root / "out"
             out.mkdir()
@@ -1428,7 +1635,7 @@ class ShardedUpgradeTest(unittest.TestCase):
             parts = make_valid_parts(root)
             part_path = parts / "3.1.0/part.json"
             data = json.loads(part_path.read_text(encoding="utf-8"))
-            data["phases"]["binary-3.1.0"]["clients"]["core"] = "mutated"
+            data["phases"]["binary-3.1.0"]["clients"]["core"] = "f" * 64
             part_path.write_text(json.dumps(data), encoding="utf-8")
             out = root / "out"
             out.mkdir()
@@ -1471,6 +1678,8 @@ class ShardedUpgradeTest(unittest.TestCase):
         upgrade_yml = (check.ROOT / ".github/workflows/upgrade.yml").read_text(encoding="utf-8")
         for snippet in (
             "workflow_call:",
+            '"adpf/**"', '"layout-compiler/**"', '"compose/**"', '"compose-native/**"',
+            '"coroutines/**"', '"bom/**"', '"examples/compose/**"', '"build-logic/**"',
             "  stage:\n",
             "python3 -B -m unittest discover -s checks/upgrade -p '*_test.py'",
             "python3 -Bu checks/upgrade/check.py --stage-only --output build/upgrade-staged",
@@ -1499,7 +1708,7 @@ class ShardedUpgradeTest(unittest.TestCase):
             repo = staged / "repo"
             hashes = {}
             for artifact in check.ARTIFACTS:
-                aar = repo / "mobi/parchment" / artifact / "0.0.0-upgrade" / f"{artifact}-0.0.0-upgrade.aar"
+                aar = staged_file(repo, artifact, "0.0.0-upgrade")
                 aar.parent.mkdir(parents=True, exist_ok=True)
                 aar.write_bytes(f"bytes-{artifact}".encode("utf-8"))
                 hashes[artifact] = check.digest(aar)
