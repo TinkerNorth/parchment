@@ -5,6 +5,7 @@ package mobi.parchment.adpf;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -14,6 +15,7 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
@@ -103,19 +105,76 @@ public final class AdpfInstrumentedTest {
         nativeOps.closeSession(1L);
         nativeOps.closeSession(bogusPackedHandle);
 
-        if (available) {
-            final long probeHandle = nativeOps.createSessionForCurrentThread(0L);
-            if (probeHandle != 0L) {
-                nativeOps.closeSession(probeHandle);
-                nativeOps.closeSession(probeHandle);
-                assertEquals(
-                        AdpfWorkloadHintSink.RESULT_INVALID_HANDLE,
-                        nativeOps.notifyWorkloadIncrease(
-                                probeHandle, true, false, AdpfNativeBridge.REASON_TOUCH_DOWN));
-            }
-        }
-
+        final String replacement = available ? verifyReplacementSession(nativeOps) : "unsupported";
         instrumentation.runOnMainSync(new Api36CpuProbe(context, available));
+        reportProbe("replacement", replacement);
+    }
+
+    // Keep device-dependent coverage visible in raw instrumentation results (am instrument -w -r).
+    // An inactive sink is a valid fallback even when the runtime exposes the native API.
+    private static void reportProbe(final String name, final String outcome) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return;
+        final Bundle results = new Bundle();
+        results.putString("parchment.adpf." + name, outcome);
+        InstrumentationRegistry.getInstrumentation().addResults(results);
+    }
+
+    private static void reportSink(final String name, final AdpfWorkloadHintSink sink) {
+        reportProbe(
+                name,
+                "dispatched="
+                        + sink.getDispatchedHintCount()
+                        + " accepted="
+                        + sink.getAcceptedHintCount()
+                        + " gpu="
+                        + sink.getGpuDispatchedHintCount()
+                        + " last="
+                        + sink.getLastResultCode());
+    }
+
+    private static void assertHalResult(final int code) {
+        assertTrue(
+                "Unexpected ADPF hint status code: " + code,
+                code == AdpfWorkloadHintSink.RESULT_OK
+                        || code == AdpfWorkloadHintSink.RESULT_RATE_LIMITED
+                        || code == AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED
+                        || code == AdpfWorkloadHintSink.RESULT_PIPE
+                        || code == AdpfWorkloadHintSink.RESULT_PERMISSION_DENIED);
+    }
+
+    private static String verifyReplacementSession(final AdpfNativeBridge.Ops ops) {
+        final long retired = ops.createSessionForCurrentThread(0L);
+        if (retired == 0L) return "initial-unavailable";
+        ops.closeSession(retired);
+        ops.closeSession(retired);
+        assertEquals(
+                AdpfWorkloadHintSink.RESULT_INVALID_HANDLE,
+                ops.notifyWorkloadIncrease(
+                        retired, true, false, AdpfNativeBridge.REASON_TOUCH_DOWN));
+
+        final long replacement = ops.createSessionForCurrentThread(0L);
+        if (replacement == 0L) return "replacement-unavailable";
+        try {
+            assertNotEquals(retired, replacement);
+            assertEquals(
+                    AdpfWorkloadHintSink.RESULT_INVALID_HANDLE,
+                    ops.notifyWorkloadIncrease(
+                            retired, true, false, AdpfNativeBridge.REASON_TOUCH_DOWN));
+            ops.closeSession(retired);
+            // A late close for the old generation must leave the new session usable. The HAL
+            // can still rate-limit or deny this hint.
+            assertHalResult(
+                    ops.notifyWorkloadIncrease(
+                            replacement, true, false, AdpfNativeBridge.REASON_TOUCH_DOWN));
+        } finally {
+            ops.closeSession(replacement);
+        }
+        assertEquals(
+                AdpfWorkloadHintSink.RESULT_INVALID_HANDLE,
+                ops.notifyWorkloadIncrease(
+                        replacement, true, false, AdpfNativeBridge.REASON_TOUCH_DOWN));
+        // packHandle stores the slot in the low word. Only reuse exercises its generation check.
+        return (int) retired == (int) replacement ? "same-slot" : "different-slot";
     }
 
     @Test
@@ -211,6 +270,7 @@ public final class AdpfInstrumentedTest {
             instrumentation.runOnMainSync(new TapDispatchRunnable(listView));
             assertEquals(observedBeforeClose, observer.getEventCount());
             assertEquals(dispatchedBeforeClose, adpfSink.getDispatchedHintCount());
+            reportSink("listCpu", adpfSink);
         } finally {
             cleanupHostAndSink(instrumentation, activity, listRef.get(), adpfRef.get());
         }
@@ -243,6 +303,7 @@ public final class AdpfInstrumentedTest {
             assertAllEventsMatch(observer, true, true);
 
             verifyNativeDispatchContract(adpfSink, observer, activeInitially, true);
+            reportSink("listGpu", adpfSink);
         } finally {
             cleanupHostAndSink(instrumentation, activity, listRef.get(), adpfRef.get());
         }
@@ -318,13 +379,7 @@ public final class AdpfInstrumentedTest {
         }
 
         final int code = adpfSink.getLastResultCode();
-        assertTrue(
-                "Unexpected ADPF hint status code: " + code,
-                code == AdpfWorkloadHintSink.RESULT_OK
-                        || code == AdpfWorkloadHintSink.RESULT_RATE_LIMITED
-                        || code == AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED
-                        || code == AdpfWorkloadHintSink.RESULT_PIPE
-                        || code == AdpfWorkloadHintSink.RESULT_PERMISSION_DENIED);
+        assertHalResult(code);
         final int dispatched = adpfSink.getDispatchedHintCount();
         if (code == AdpfWorkloadHintSink.RESULT_OK && adpfSink.getRateLimitedHintCount() == 0) {
             assertEquals(observedCount, dispatched);
@@ -771,13 +826,7 @@ public final class AdpfInstrumentedTest {
 
             if (active) {
                 final int code = sink.getLastResultCode();
-                assertTrue(
-                        "Unexpected ADPF hint status code: " + code,
-                        code == AdpfWorkloadHintSink.RESULT_OK
-                                || code == AdpfWorkloadHintSink.RESULT_RATE_LIMITED
-                                || code == AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED
-                                || code == AdpfWorkloadHintSink.RESULT_PIPE
-                                || code == AdpfWorkloadHintSink.RESULT_PERMISSION_DENIED);
+                assertHalResult(code);
                 if (code == AdpfWorkloadHintSink.RESULT_OK && sink.getRateLimitedHintCount() == 0) {
                     assertEquals(3, sink.getDispatchedHintCount());
                 } else {
@@ -803,6 +852,7 @@ public final class AdpfInstrumentedTest {
             final int dispatchedAfterClose = sink.getDispatchedHintCount();
             sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
             assertEquals(dispatchedAfterClose, sink.getDispatchedHintCount());
+            reportSink("cpu", sink);
         }
     }
 
@@ -835,6 +885,7 @@ public final class AdpfInstrumentedTest {
             final int afterClose = sink.getGpuDispatchedHintCount();
             sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
             assertEquals(afterClose, sink.getGpuDispatchedHintCount());
+            reportSink("gpu", sink);
         }
     }
 }
