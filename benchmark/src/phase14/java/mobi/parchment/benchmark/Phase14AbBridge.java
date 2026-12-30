@@ -79,6 +79,7 @@ final class Phase14AbBridge {
         final String mScenario;
         final String mArm;
         final boolean mTreatment;
+        final boolean mViewsTrial;
         final String mToken;
         final int mBlock;
         final int mOrderIndex;
@@ -91,10 +92,12 @@ final class Phase14AbBridge {
                 final int block,
                 final int orderIndex,
                 final boolean warmup) {
-            if (scenario == null || !SUPPORTED_SCENARIOS.contains(scenario)) {
+            mViewsTrial = ViewsWorkload.supports(scenario);
+            if (mViewsTrial) {
+                ViewsWorkload.validate(scenario, arm, token, block);
+            } else if (scenario == null || !SUPPORTED_SCENARIOS.contains(scenario)) {
                 throw new IllegalArgumentException("Unsupported Phase 14 scenario: " + scenario);
-            }
-            if (!ARM_CONTROL.equals(arm) && !ARM_TREATMENT.equals(arm)) {
+            } else if (!ARM_CONTROL.equals(arm) && !ARM_TREATMENT.equals(arm)) {
                 throw new IllegalArgumentException(
                         "Unsupported Phase 14 arm (expected control|treatment): " + arm);
             }
@@ -121,6 +124,16 @@ final class Phase14AbBridge {
             final String scenario = intent.getStringExtra("scenario");
             final String arm = intent.getStringExtra("arm");
             final String token = intent.getStringExtra("token");
+            if (ViewsWorkload.supports(scenario)) {
+                final int block = intent.hasExtra("block") ? intent.getIntExtra("block", -1) : 0;
+                final int order =
+                        intent.hasExtra("order_index") ? intent.getIntExtra("order_index", -1) : 0;
+                final boolean warmup = intent.getBooleanExtra("warmup", false);
+                if (intent.hasExtra("warmup") && warmup != intent.getBooleanExtra("warmup", true)) {
+                    throw new IllegalArgumentException("Invalid warmup flag");
+                }
+                return new TrialSpec(scenario, arm, token, block, order, warmup);
+            }
             final int block = readIntExtra(intent, "block", 0);
             final int orderIndex = readIntExtra(intent, "order_index", 0);
             final boolean warmup = readBooleanExtra(intent, "warmup", false);
@@ -176,13 +189,21 @@ final class Phase14AbBridge {
     static Object onCreate(final Phase14AbActivity activity, final Bundle savedInstanceState) {
         final Intent intent = activity.getIntent();
         final String rawToken = intent == null ? "" : intent.getStringExtra("token");
-        final String safeToken = rawToken == null ? "" : rawToken;
+        final String safeToken =
+                rawToken == null || rawToken.indexOf('\n') >= 0 || rawToken.indexOf('\r') >= 0
+                        ? ""
+                        : rawToken;
         try {
             final TrialSpec spec = TrialSpec.fromIntent(intent);
             final Scenario scenario = createScenario(spec);
             final Session session = new Session(activity, spec, scenario);
-            session.start();
-            return session;
+            try {
+                session.start();
+                return session;
+            } catch (final RuntimeException failure) {
+                session.destroy();
+                throw failure;
+            }
         } catch (final RuntimeException failure) {
             Log.e(TAG, "FAILED " + safeToken + " " + failure, failure);
             if (!activity.isFinishing() && !activity.isDestroyed()) {
@@ -247,6 +268,9 @@ final class Phase14AbBridge {
     }
 
     static Scenario createScenario(final TrialSpec spec) {
+        if (spec.mViewsTrial) {
+            return ViewsWorkload.create(spec);
+        }
         switch (spec.mScenario) {
             case SCENARIO_TOUCH_PREDICTION:
                 return new Phase14TouchPredictionScenario(spec.mTreatment);
@@ -389,7 +413,7 @@ final class Phase14AbBridge {
         }
 
         void emitActiveMarker() {
-            Log.i(TAG, ACTIVE_PREFIX + mSpec.mToken);
+            Log.i(TAG, (mSpec.mViewsTrial ? "BENCH32_ACTIVE " : ACTIVE_PREFIX) + mSpec.mToken);
         }
 
         void completeMeasurement(final long endVsyncNanos, final ScenarioOutcome outcome) {
@@ -459,7 +483,8 @@ final class Phase14AbBridge {
                 mFrameCollector.detach(mActivity.getWindow());
                 final JSONObject json = buildResultJson(allocatedDelta, outcome);
                 outcome.cleanup();
-                Log.i(TAG, RESULT_PREFIX + mSpec.mToken + " " + json);
+                final String prefix = mSpec.mViewsTrial ? "BENCH32_RESULT " : RESULT_PREFIX;
+                Log.i(TAG, prefix + mSpec.mToken + " " + json);
                 mDoneLatch.countDown();
                 if (!mActivity.isFinishing() && !mActivity.isDestroyed()) {
                     mActivity.finish();
@@ -485,7 +510,7 @@ final class Phase14AbBridge {
             final Long pssKb = BenchmarkTelemetry.pssKb(mEnvironment);
 
             final JSONObject json = new JSONObject();
-            json.put("schemaVersion", SCHEMA_VERSION);
+            json.put("schemaVersion", mSpec.mViewsTrial ? 2 : SCHEMA_VERSION);
             json.put("scenario", mSpec.mScenario);
             json.put("arm", mSpec.mArm);
             json.put("trialId", mSpec.mToken);

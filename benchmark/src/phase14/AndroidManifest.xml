@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity-alias
+            android:name=".BenchmarkViewsActivity"
+            android:exported="true"
+            android:targetActivity=".Phase14AbActivity" />
+    </application>
+</manifest>

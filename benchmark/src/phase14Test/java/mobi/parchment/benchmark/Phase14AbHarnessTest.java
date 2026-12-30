@@ -13,9 +13,12 @@ import android.os.Bundle;
 import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+import mobi.parchment.adpf.AdpfWorkloadHintSink;
 import mobi.parchment.benchmark.generated.Phase14BenchCardFactory;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -309,12 +312,104 @@ public final class Phase14AbHarnessTest {
         assertThat(resultIdx).isGreaterThan(activeIdx);
     }
 
+    @Test
+    public void agslBothArmsReportRequestedMaskRadiusTravelAndSettledFling() throws Exception {
+        for (final String arm : new String[] {"control", "treatment"}) {
+            final JSONObject result =
+                    runActivityScenario(
+                            Phase14AbBridge.SCENARIO_AGSL_CAROUSEL_MASK,
+                            arm,
+                            "tok-agsl-" + arm,
+                            1,
+                            0);
+            assertThat(result.getBoolean("scenarioValid")).isTrue();
+            assertThat(result.getBoolean("agslMaskEnabled")).isEqualTo("treatment".equals(arm));
+            assertThat(result.getBoolean("agslMaskActive")).isEqualTo("treatment".equals(arm));
+            assertThat(result.getDouble("cardCornerRadiusPx")).isEqualTo(24.0);
+            assertThat(result.getBoolean("flingSettled")).isTrue();
+            assertThat(result.getLong("scrollDistancePx")).isPositive();
+        }
+    }
+
+    @Test
+    public void flingLayerCacheBothArmsScrollAndReleaseLayersAfterSettling() throws Exception {
+        for (final String arm : new String[] {"control", "treatment"}) {
+            final JSONObject result =
+                    runActivityScenario(
+                            Phase14AbBridge.SCENARIO_FLING_LAYER_CACHE,
+                            arm,
+                            "tok-layers-" + arm,
+                            1,
+                            0);
+            assertThat(result.getBoolean("scenarioValid"))
+                    .as(result.getString("validationDetail"))
+                    .isTrue();
+            assertThat(result.getBoolean("flingLayerCachingEnabled"))
+                    .isEqualTo("treatment".equals(arm));
+            assertThat(result.getInt("postSettleCachedLayers")).isZero();
+            // The host uses a software canvas, even when the cache is requested.
+            assertThat(result.getInt("peakCachedLayers")).isZero();
+            assertThat(result.getLong("scrollDistancePx")).isPositive();
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "w360dp-h780dp")
+    public void adpfStopsFrameLoopForInjectorAndRemovesTreatmentSinkEvenWhenAborted()
+            throws Exception {
+        for (final String arm : new String[] {"control", "treatment"}) {
+            final Intent intent =
+                    new Intent(RuntimeEnvironment.getApplication(), Phase14AbActivity.class)
+                            .putExtra("scenario", Phase14AbBridge.SCENARIO_ADPF_WORKLOAD_HINTS)
+                            .putExtra("arm", arm)
+                            .putExtra("token", "tok-adpf-" + arm);
+            final ActivityController<Phase14AbActivity> controller =
+                    Robolectric.buildActivity(Phase14AbActivity.class, intent).setup();
+            final Phase14AbBridge.Session session =
+                    (Phase14AbBridge.Session) controller.get().session();
+            final ViewGroup content = controller.get().findViewById(android.R.id.content);
+            final ViewGroup root = (ViewGroup) content.getChildAt(0);
+            final Phase14GraphicsScenarios.ControllableListView list =
+                    (Phase14GraphicsScenarios.ControllableListView) root.getChildAt(0);
+            try {
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+                session.rethrowIfFailed();
+                assertThat(session.awaitInputReady(0, TimeUnit.MILLISECONDS)).isTrue();
+                assertThat(session.isMeasuring()).isFalse();
+                assertThat(session.awaitDone(0, TimeUnit.MILLISECONDS)).isFalse();
+                assertThat(list.getAdapter().getCount()).isEqualTo(300);
+                if ("treatment".equals(arm)) {
+                    assertThat(list.getWorkloadHintSink()).isInstanceOf(AdpfWorkloadHintSink.class);
+                } else {
+                    assertThat(list.getWorkloadHintSink()).isNull();
+                }
+            } finally {
+                controller.destroy();
+            }
+            assertThat(list.getWorkloadHintSink()).isNull();
+            assertThat(session.awaitDone(0, TimeUnit.MILLISECONDS)).isTrue();
+        }
+    }
+
     private static JSONObject runActivityScenario(
             final String scenario,
             final String arm,
             final String token,
             final int block,
             final int orderIndex)
+            throws Exception {
+        return runTrial(
+                scenario, arm, token, block, orderIndex, Phase14AbBridge.RESULT_PREFIX, 480);
+    }
+
+    static JSONObject runTrial(
+            final String scenario,
+            final String arm,
+            final String token,
+            final int block,
+            final int orderIndex,
+            final String prefix,
+            final int frameLimit)
             throws Exception {
         ShadowLog.clear();
         final Intent intent =
@@ -328,10 +423,10 @@ public final class Phase14AbHarnessTest {
 
         final ActivityController<Phase14AbActivity> controller =
                 Robolectric.buildActivity(Phase14AbActivity.class, intent).setup();
-        final String marker = Phase14AbBridge.RESULT_PREFIX + token + " ";
+        final String marker = prefix + token + " ";
         String matchedPayload = null;
         try {
-            for (int step = 0; step < 320; step++) {
+            for (int step = 0; step < frameLimit; step++) {
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16));
                 for (final ShadowLog.LogItem item : ShadowLog.getLogsForTag(Phase14AbBridge.TAG)) {
                     if (item.msg != null && item.msg.startsWith(marker)) {
@@ -349,9 +444,7 @@ public final class Phase14AbHarnessTest {
         } finally {
             controller.destroy();
         }
-        assertThat(matchedPayload)
-                .as("Missing PHASE14_RESULT for %s/%s", scenario, arm)
-                .isNotNull();
+        assertThat(matchedPayload).as("Missing %s for %s/%s", prefix, scenario, arm).isNotNull();
         return new JSONObject(matchedPayload);
     }
 }

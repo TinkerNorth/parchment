@@ -12,16 +12,19 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.robolectric.Robolectric;
+import org.robolectric.android.controller.ActivityController;
 
 final class ReleaseSuiteHarness {
     private ReleaseSuiteHarness() {}
 
     static BenchmarkRecord runCase(final ReleaseSuiteConfig config) {
-        final Activity activity = Robolectric.buildActivity(Activity.class).setup().visible().get();
-        final FrameLayout container = new FrameLayout(activity);
-        activity.setContentView(container);
-        final SuiteFixtures.FrameDriver driver = new RobolectricFrameDriver();
-        return ReleaseSuiteRunner.run(activity, container, config, driver, null, 0L, 0L);
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class)) {
+            final Activity activity = controller.setup().visible().get();
+            final FrameLayout container = new FrameLayout(activity);
+            activity.setContentView(container);
+            final SuiteFixtures.FrameDriver driver = new RobolectricFrameDriver();
+            return ReleaseSuiteRunner.run(activity, container, config, driver, null, 0L, 0L);
+        }
     }
 
     static List<BenchmarkRecord> runCounterbalancedPair(

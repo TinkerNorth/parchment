@@ -10,7 +10,7 @@ val track =
         .gradleProperty("benchmarkTrack")
         .orElse(if (baseline) "baseline-2.4.0" else "candidate")
         .get()
-require(track in setOf("candidate", "baseline-2.4.0", "baseline-3.0.0")) {
+require(track in setOf("candidate", "baseline-2.4.0", "baseline-3.0.0", "baseline-3.1.0")) {
     "Unsupported benchmarkTrack: $track"
 }
 require(!(baseline && track != "baseline-2.4.0")) {
@@ -42,6 +42,9 @@ android {
         if (useLegacyBaselineSources) "src/baseline/java" else "src/candidate/java"
     )
     if (isCandidateTrack) {
+        for (variant in listOf("debug", "release")) {
+            sourceSets.getByName(variant).manifest.srcFile("src/phase14/AndroidManifest.xml")
+        }
         sourceSets.getByName("main").java.directories.add("src/phase14/java")
         sourceSets.getByName("main").res.directories.add("src/phase14/res")
         sourceSets.getByName("test").java.directories.add("src/phase14Test/java")
@@ -86,7 +89,13 @@ val suiteOutput = providers.gradleProperty("benchmarkSuiteOutput")
 val suiteIterations = providers.gradleProperty("benchmarkSuiteIterations")
 tasks.withType<Test>().configureEach {
     if (suiteOutput.isPresent) {
+        require(suiteOutput.get().isNotBlank()) { "Provide a nonblank -PbenchmarkSuiteOutput path" }
         systemProperty("parchment.benchmark.suite.output", suiteOutput.get())
+        // Each measurement must write a new JSONL file, even when the test inputs match.
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf("Exporting a fresh host benchmark") { true }
+    } else {
+        filter.excludeTestsMatching("mobi.parchment.benchmark.ReleaseSuiteExportTest")
     }
     if (suiteIterations.isPresent) {
         systemProperty("parchment.benchmark.suite.iterations", suiteIterations.get())
