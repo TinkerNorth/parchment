@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -107,8 +108,15 @@ public class ParchmentState(
     public var firstVisibleItemScrollOffset: Int by mutableIntStateOf(initialFirstVisibleItemScrollOffset)
         private set
 
+    private val measuredLayout = mutableStateOf(ParchmentLayoutInfo.Empty)
+
+    /** The applied layout as a read-only observable input for dwell trackers. */
+    @get:JvmSynthetic
+    internal val layoutState: State<ParchmentLayoutInfo>
+        get() = measuredLayout
+
     /** Latest snapshot-backed [ParchmentLayoutInfo] emitted by the attached measure pass. */
-    public var layoutInfo: ParchmentLayoutInfo by mutableStateOf(ParchmentLayoutInfo.Empty)
+    public var layoutInfo: ParchmentLayoutInfo by measuredLayout
         private set
 
     /** Current 64-bit cumulative scroll offset in pixels. */

@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 private const val HASH_MULTIPLIER = 31
 private const val DEFAULT_VIEWABILITY_MIN_FRACTION = 0.5f
 private const val DEFAULT_VIEWABILITY_DWELL_MILLIS = 500L
+private const val MAX_LINEAR_KEYS = 32
 
 /**
  * Lifecycle stage reported by [ParchmentViewabilityEvent].
@@ -141,6 +142,34 @@ private class TrackedViewabilityEntry(
     @JvmField var seenInPass: Boolean = true,
 )
 
+/** Owns one small window of keys in the active map's iteration order. */
+private class VisibleKeys(
+    active: MutableLongObjectMap<TrackedViewabilityEntry>,
+) : AbstractSet<Long>() {
+    private val keys = LongArray(active.size)
+
+    init {
+        var index = 0
+        active.forEachKey { keys[index++] = it }
+    }
+
+    override val size: Int
+        get() = keys.size
+
+    override fun iterator(): Iterator<Long> = keys.iterator()
+
+    override fun contains(element: Long): Boolean = element in keys
+
+    // Compose compares successive snapshots structurally. Keep this comparison on primitive keys.
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is VisibleKeys) return super.equals(other)
+        return size == other.size && other.keys.all { it in keys }
+    }
+
+    override fun hashCode(): Int = keys.sumOf { it.hashCode() }
+}
+
 /**
  * Stateful viewability and impression tracker observing [ParchmentLayoutInfo] snapshots without
  * triggering item recompositions during scroll.
@@ -197,7 +226,12 @@ public class ParchmentViewabilityTracker(
             !entry.seenInPass
         }
         if (activeKeysDirty) {
-            visibleKeysState = buildSet(active.size) { active.forEachKey { add(it) } }
+            visibleKeysState =
+                when {
+                    active.isEmpty() -> emptySet()
+                    active.size <= MAX_LINEAR_KEYS -> VisibleKeys(active)
+                    else -> buildSet(active.size) { active.forEachKey { add(it) } }
+                }
             activeKeysDirty = false
         }
         return evaluateDwell(nowMillis, onEvent)
@@ -258,7 +292,7 @@ public class ParchmentViewabilityTracker(
 }
 
 /**
- * Remembers a [ParchmentViewabilityTracker] observing [state] via `snapshotFlow` with exact dwell
+ * Remembers a [ParchmentViewabilityTracker] observing applied layouts of [state] with exact dwell
  * wakeups and disposal exit flushing, incurring zero item recompositions during scroll.
  *
  * @param state [ParchmentState] whose [ParchmentState.layoutInfo] snapshots are observed
@@ -278,7 +312,7 @@ public fun rememberParchmentViewabilityTracker(
         val emit: (ParchmentViewabilityEvent) -> Unit = remember(latestOnEvent) { { latestOnEvent.value(it) } }
         DwellEffect(
             state = state,
-            sample = remember(tracker) { DwellSample { tracker.evaluateLayoutInfo(state.layoutInfo, it, emit) } },
+            sample = remember(tracker) { DwellSample { info, now -> tracker.evaluateLayoutInfo(info, now, emit) } },
             onStop = { tracker.flushExits(SystemClock.uptimeMillis(), emit) },
         )
     }

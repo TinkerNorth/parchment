@@ -9,6 +9,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -28,7 +29,45 @@ internal const val NO_DEADLINE: Long = -1L
 
 @Stable
 internal fun interface DwellSample {
+    fun evaluate(
+        layout: ParchmentLayoutInfo,
+        nowMillis: Long,
+    ): Long
+}
+
+internal fun interface DwellWakeup {
     fun evaluate(nowMillis: Long): Long
+}
+
+/** One history per started tracker, confined to its collecting coroutine dispatcher. */
+internal class DwellLayouts(
+    state: ParchmentState,
+) {
+    private val layout = state.layoutState
+    private var previous: ParchmentLayoutInfo? = null
+
+    // A timer or focus change may sample B between two equal layouts A. Use the same
+    // immutable value for both change detection and evaluation so the return to A is seen.
+    fun sample(): ParchmentLayoutInfo = layout.value.also { previous = it }
+
+    /** Register before sampling. Apply callbacks can run on any thread and only signal the collector. */
+    suspend fun observe(onChange: (ParchmentLayoutInfo) -> Unit) {
+        val pending = Channel<Unit>(1)
+        val observer =
+            Snapshot.registerApplyObserver { changes, _ ->
+                if (layout in changes) pending.trySend(Unit)
+            }
+        try {
+            while (currentCoroutineContext().isActive) {
+                val last = previous
+                val current = sample()
+                if (current != last) onChange(current)
+                pending.receive()
+            }
+        } finally {
+            observer.dispose()
+        }
+    }
 }
 
 /** One timer per started tracker. Moving the deadline later never needs to interrupt its wait. */
@@ -47,7 +86,7 @@ internal class DwellScheduler {
         }
     }
 
-    suspend fun run(wakeup: DwellSample) {
+    suspend fun run(wakeup: DwellWakeup) {
         while (currentCoroutineContext().isActive) {
             val target = deadline.get()
             val now = SystemClock.uptimeMillis()
@@ -105,16 +144,17 @@ private fun CoroutineScope.observeDwell(
 ): Job =
     launch {
         val scheduler = DwellScheduler()
+        val layouts = DwellLayouts(state)
 
-        fun update() {
+        fun update(layout: ParchmentLayoutInfo) {
             val now = SystemClock.uptimeMillis()
-            scheduler.schedule(now, sample.evaluate(now))
+            scheduler.schedule(now, sample.evaluate(layout, now))
         }
-        launch { scheduler.run(sample) }
+        launch { scheduler.run { now -> sample.evaluate(layouts.sample(), now) } }
         if (extraInput != null) {
             launch(start = CoroutineStart.UNDISPATCHED) {
-                snapshotFlow(extraInput).drop(1).collect { update() }
+                snapshotFlow(extraInput).drop(1).collect { update(layouts.sample()) }
             }
         }
-        snapshotFlow { state.layoutInfo }.collect { update() }
+        layouts.observe { update(it) }
     }
