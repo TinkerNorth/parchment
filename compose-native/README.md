@@ -577,12 +577,15 @@ RecyclerView and Paging dependencies and inspects the compiled calls.
 
 Generate metrics with [compose-stability.conf](compose-stability.conf).
 The [metrics check](../scripts/check_compose_metrics.py) requires stable public
-classes and skippable restartable composables.
+classes and skippable restartable composables. Pass the release AAR so the
+checker can distinguish the public API from internal implementation details.
 
 ```sh
 ./gradlew -p examples/compose :parchment-compose-native:compileReleaseKotlin \
-  -PparchmentComposeMetrics=true --rerun-tasks
-python3 -B scripts/check_compose_metrics.py compose-native/build/compose-metrics
+  :parchment-compose-native:assembleRelease -PparchmentComposeMetrics=true --rerun-tasks
+python3 -B scripts/check_compose_metrics.py compose-native/build/compose-metrics \
+  --archive compose-native/build/outputs/aar/parchment-compose-native-release.aar \
+  --allowlist checks/compose-metrics/allowlist.txt
 ```
 
 See also [Parchment Compose](../compose/README.md) for Android `Adapter`
