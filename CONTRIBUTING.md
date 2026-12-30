@@ -466,7 +466,11 @@ Security checks run on pull requests.
 
 Wait for every PR check to pass before merging, including the release rehearsal,
 inventory verification, and version consistency. Branch protection requires the
-build, emulator, CodeQL, and security checks.
+build, emulator, CodeQL, and security checks. On Android pull requests the
+required `build` check verifies the host build, isolated consumers, Maven
+staging, hardening dry run and inventory. The inventory compares each signed
+payload with its original staging input. Verified docs-only pull requests
+skip the heavy Android and publication jobs.
 
 ## Preparing a release
 

@@ -239,6 +239,37 @@ class ChangeScopeTest(unittest.TestCase):
             with self.subTest(instrumented=bad), self.assertRaises(ValueError):
                 check_instrumented_gate(*bad)
 
+    def test_build_requires_all_applicable_results_and_only_expected_skips(self):
+        jobs = ("HOST_BUILD", "CONSUMERS", "STAGE", "REHEARSAL", "INVENTORY")
+        for event, scope, run, required in (
+            ("pull_request", "android", "true", jobs),
+            ("push", "android", "true", ("HOST_BUILD", "CONSUMERS")),
+            ("pull_request", "docs-only", "false", ("HOST_BUILD",)),
+        ):
+            context = dict(GITHUB_EVENT_NAME=event, CLASSIFICATION="success", SCOPE=scope, RUN_ANDROID=run)
+            context.update({job: "success" if job in required else "skipped" for job in jobs})
+            with patch.dict("os.environ", context, clear=True):
+                main(["check-results"])
+            for job in jobs:
+                for result in ("failure", "cancelled", "", "success", "skipped"):
+                    if result == context[job]:
+                        continue
+                    with self.subTest(event=event, scope=scope, job=job, result=result):
+                        with patch.dict("os.environ", {**context, job: result}, clear=True):
+                            with self.assertRaisesRegex(ValueError, job):
+                                main(["check-results"])
+
+    def test_required_build_collects_parallel_jobs_even_on_failure(self):
+        workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        gate = workflow.split("  build:\n", 1)[1]
+        self.assertIn("needs: [changes, host, consumers, stage, rehearsal, inventory]", gate)
+        self.assertIn("if: ${{ always() && !cancelled() }}", gate)
+        for job in ("host", "consumers", "stage", "rehearsal", "inventory"):
+            variable = "HOST_BUILD" if job == "host" else job.upper()
+            self.assertIn(variable + ": ${{ needs." + job + ".result }}", gate)
+        self.assertIn("run: python3 -I scripts/ci_scope.py check-results", gate)
+        self.assertNotIn("continue-on-error", gate)
+
     def test_instrumented_check_requires_distinct_immutable_shard_ids(self):
         context = dict(
             GITHUB_EVENT_NAME="pull_request", CLASSIFICATION="success",
@@ -541,11 +572,11 @@ class ChangeScopeTest(unittest.TestCase):
             "  stage:\n",
             "scripts/stage-release.sh -PVERSION_NAME=",
             "  rehearsal:\n",
-            "needs: [changes, build, stage]",
-            "if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && needs.build.result == 'success' && needs.stage.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}",
+            "needs: [changes, host, stage]",
+            "if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && needs.host.result == 'success' && needs.stage.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}",
             "uses: ./.github/workflows/_release_harden.yml",
             "  inventory:\n",
-            "python3 -I scripts/check_release_inventory.py release",
+            'python3 -I scripts/check_release_inventory.py release --version "$CANDIDATE" --compare-rebuilt staged',
         ):
             with self.subTest(android_ci=snippet):
                 self.assertIn(snippet, android_yml)
