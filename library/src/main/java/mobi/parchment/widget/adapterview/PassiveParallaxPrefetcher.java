@@ -228,38 +228,28 @@ final class PassiveParallaxPrefetcher {
                                             (long) activeFgCell - fgVisFirstCell, fgCellCount)
                             : activeFgCell - fgVisFirstCell;
             if (activeOffsetFromFirst >= 0 && activeOffsetFromFirst < visCellSpan) {
-                if (dir > 0) {
-                    visScanSteps = (visCellSpan - 1) - activeOffsetFromFirst;
-                    visScanStart =
-                            fgCircular
-                                    ? (int)
-                                            LayoutManager.floorMod(
-                                                    (long) activeFgCell + 1L, fgCellCount)
-                                    : activeFgCell + 1;
-                } else {
-                    visScanSteps = activeOffsetFromFirst;
-                    visScanStart =
-                            fgCircular
-                                    ? (int)
-                                            LayoutManager.floorMod(
-                                                    (long) activeFgCell - 1L, fgCellCount)
-                                    : activeFgCell - 1;
-                }
+                visScanSteps =
+                        dir > 0 ? (visCellSpan - 1) - activeOffsetFromFirst : activeOffsetFromFirst;
+                visScanStart = nextCell(activeFgCell, dir, fgCircular, fgCellCount);
             }
         }
         final boolean isSettling = fgState == ScrollState.settling;
-        for (int offset = 0;
-                offset < visScanSteps
-                        && (upcomingCount < MAX_UPCOMING_BACKGROUND_SCENES
-                                || (!workingRangeStopped
-                                        && workingRangeCount < MAX_UPCOMING_BACKGROUND_SCENES));
-                offset++) {
+        // Always probe the adjacent cell after the visible scan, even when the queues filled early.
+        final int edge = dir > 0 ? fgVisLastCell : fgVisFirstCell;
+        int visibleOffset = 0;
+        boolean adjacent;
+        do {
+            adjacent =
+                    visibleOffset >= visScanSteps
+                            || (upcomingCount >= MAX_UPCOMING_BACKGROUND_SCENES
+                                    && (workingRangeStopped
+                                            || workingRangeCount
+                                                    >= MAX_UPCOMING_BACKGROUND_SCENES));
             final int fgCell =
-                    fgCircular
-                            ? (int)
-                                    LayoutManager.floorMod(
-                                            (long) visScanStart + (long) dir * offset, fgCellCount)
-                            : visScanStart + dir * offset;
+                    adjacent
+                            ? nextCell(edge, dir, fgCircular, fgCellCount)
+                            : scanCell(visScanStart, dir, visibleOffset, fgCircular, fgCellCount);
+            visibleOffset++;
             if (fgCell < 0 || fgCell >= fgCellCount) {
                 continue;
             }
@@ -279,37 +269,7 @@ final class PassiveParallaxPrefetcher {
                     }
                 }
             }
-        }
-        final int adjacentFgCell =
-                dir > 0
-                        ? (fgCircular
-                                ? (int)
-                                        LayoutManager.floorMod(
-                                                (long) fgVisLastCell + 1L, fgCellCount)
-                                : fgVisLastCell + 1)
-                        : (fgCircular
-                                ? (int)
-                                        LayoutManager.floorMod(
-                                                (long) fgVisFirstCell - 1L, fgCellCount)
-                                : fgVisFirstCell - 1);
-        if (adjacentFgCell >= 0 && adjacentFgCell < fgCellCount) {
-            final int adjacentScene = projection.peekTargetScene(adjacentFgCell, backCount);
-            if (adjacentScene >= 0 && bgLayout.drawnScene(adjacentScene) == null) {
-                if (!isBeyondSettlingLanding(
-                        isSettling, adjacentScene, landingScene, dir, projection.mWrap)) {
-                    upcomingCount = appendUpcomingScene(upcomingCount, adjacentScene);
-                }
-                if (!workingRangeStopped) {
-                    final int nextRangeCount =
-                            appendContiguousWorkingRangeScene(workingRangeCount, adjacentScene);
-                    if (nextRangeCount < 0) {
-                        workingRangeStopped = true;
-                    } else {
-                        workingRangeCount = nextRangeCount;
-                    }
-                }
-            }
-        }
+        } while (!adjacent);
 
         final long horStart = dir > 0 ? fgViewport : Math.min(-1L, horizonContentPx);
         final long horEnd = dir > 0 ? Math.max(fgViewport + 1L, fgViewport + horizonContentPx) : 0L;
@@ -332,12 +292,7 @@ final class PassiveParallaxPrefetcher {
                                     || (!workingRangeStopped
                                             && workingRangeCount < MAX_UPCOMING_BACKGROUND_SCENES));
                     offset += cellStride) {
-                final int fgCell =
-                        fgCircular
-                                ? (int)
-                                        LayoutManager.floorMod(
-                                                (long) scanStart + (long) dir * offset, fgCellCount)
-                                : scanStart + dir * offset;
+                final int fgCell = scanCell(scanStart, dir, offset, fgCircular, fgCellCount);
                 if (fgCell < 0 || fgCell >= fgCellCount) {
                     continue;
                 }
@@ -406,6 +361,23 @@ final class PassiveParallaxPrefetcher {
         } else {
             background.cancelPassiveScenePrefetch();
         }
+    }
+
+    private static int nextCell(
+            final int cell, final int dir, final boolean circular, final int count) {
+        final int step = dir > 0 ? 1 : -1;
+        return scanCell(cell, step, 1, circular, count);
+    }
+
+    private static int scanCell(
+            final int start,
+            final int dir,
+            final int offset,
+            final boolean circular,
+            final int count) {
+        return circular
+                ? (int) LayoutManager.floorMod((long) start + (long) dir * offset, count)
+                : start + dir * offset;
     }
 
     private int computeImminentCount(

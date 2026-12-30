@@ -297,33 +297,13 @@ final class PatternTileSynchronizer {
         final BitSet visibleTiles = mLayout.visibleTiles();
         final int direction =
                 mLayout.patternBoundCacheScrollDirection(mLayout.patternFrameDisplacement());
-        if (direction >= 0) {
-            int removeChild = 0;
-            while (removeChild < group.getNumberOfItems()) {
-                final int index = group.tileIndex(removeChild);
-                if (visibleTiles.get(index)) {
-                    removeChild++;
-                    continue;
-                }
-                final View view = group.getView(removeChild);
-                if (!passive
-                        && (view.hasFocus()
-                                || mLayout.patternHasAccessibilityFocus(view)
-                                || mTransformedTiles.keep(view, true))) {
-                    visibleTiles.set(index);
-                    group.invalidateViewport();
-                    removeChild++;
-                } else {
-                    group.remove(removeChild);
-                    mLayout.patternDetachViewportView(view);
-                    if (!mLayout.patternIsViewportPassValid(generation, clearCount)) return false;
-                }
-            }
-        } else {
-            for (int removeChild = group.getNumberOfItems() - 1; removeChild >= 0; removeChild--) {
-                final int index = group.tileIndex(removeChild);
-                if (visibleTiles.get(index)) continue;
-                final View view = group.getView(removeChild);
+        final boolean forward = direction >= 0;
+        final int step = forward ? 1 : -1;
+        int child = forward ? 0 : group.getNumberOfItems() - 1;
+        while (forward ? child < group.getNumberOfItems() : child >= 0) {
+            final int index = group.tileIndex(child);
+            if (!visibleTiles.get(index)) {
+                final View view = group.getView(child);
                 if (!passive
                         && (view.hasFocus()
                                 || mLayout.patternHasAccessibilityFocus(view)
@@ -331,11 +311,14 @@ final class PatternTileSynchronizer {
                     visibleTiles.set(index);
                     group.invalidateViewport();
                 } else {
-                    group.remove(removeChild);
+                    group.remove(child);
                     mLayout.patternDetachViewportView(view);
                     if (!mLayout.patternIsViewportPassValid(generation, clearCount)) return false;
+                    // Forward removal shifts the next tile into this slot.
+                    if (forward) continue;
                 }
             }
+            child += step;
         }
         return true;
     }

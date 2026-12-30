@@ -633,12 +633,23 @@ final class PreparedJobPool {
     }
 
     long estimateRemainingPrepNanos(final AdapterBindingStrategy strategy, final int position) {
+        return estimatePrepNanos(strategy, position, true);
+    }
+
+    long estimateUiPrepNanos(final AdapterBindingStrategy strategy, final int position) {
+        return estimatePrepNanos(strategy, position, false);
+    }
+
+    private long estimatePrepNanos(
+            final AdapterBindingStrategy strategy,
+            final int position,
+            final boolean includeWorker) {
         if (strategy.mAdapter == null || position < 0 || position >= strategy.count()) return 0L;
         final int type = strategy.itemViewType(position);
         if (type == Adapter.IGNORE_ITEM_VIEW_TYPE || type < 0 || type >= mScrap.typeCount()) {
             return 0L;
         }
-        if (mCache.hasBoundEntry(position, type)) return 0L;
+        if (mCache.peekBoundView(position, type) != null) return 0L;
         final ScrapPoolRegistry.Pool pool = mScrap.pool(type);
         final PreparedRowJob job = findCurrentJob(position, type);
         if (job != null) {
@@ -651,6 +662,8 @@ final class PreparedJobPool {
                 case PreparedRowJob.STAGE_S0_DONE:
                     return estimateUiPrepNanosFor(strategy, position, type, pool);
                 case PreparedRowJob.STAGE_S0_PENDING:
+                    if (!includeWorker)
+                        return estimateUiPrepNanosFor(strategy, position, type, pool);
                     final boolean done =
                             job.mUsesItemPreparations
                                     ? (mPreparations != null && mPreparations.isReady(position))
@@ -662,33 +675,13 @@ final class PreparedJobPool {
             }
         }
         final long uiCost = estimateUiPrepNanosFor(strategy, position, type, pool);
+        if (!includeWorker) return uiCost;
         final boolean needsS0 =
                 (mPreparations != null
                                 && mPreparations.supportsPosition(position)
                                 && !mPreparations.isReady(position))
                         || strategy.supportsStagedAsyncPreparation(position);
         return needsS0 ? pool.estimatePrepareCostNanos() + uiCost : uiCost;
-    }
-
-    long estimateUiPrepNanos(final AdapterBindingStrategy strategy, final int position) {
-        if (strategy.mAdapter == null || position < 0 || position >= strategy.count()) return 0L;
-        final int type = strategy.itemViewType(position);
-        if (type == Adapter.IGNORE_ITEM_VIEW_TYPE || type < 0 || type >= mScrap.typeCount()) {
-            return 0L;
-        }
-        if (mCache.hasBoundEntry(position, type)) return 0L;
-        final ScrapPoolRegistry.Pool pool = mScrap.pool(type);
-        final PreparedRowJob job = findCurrentJob(position, type);
-        if (job != null) {
-            if (job.mStage == PreparedRowJob.STAGE_S2_DONE) {
-                return pool.estimateMeasureCostNanos(job.mReusedDonor);
-            }
-            if (job.mStage == PreparedRowJob.STAGE_S1_DONE) {
-                return pool.estimateBindCostNanos()
-                        + pool.estimateMeasureCostNanos(job.mReusedDonor);
-            }
-        }
-        return estimateUiPrepNanosFor(strategy, position, type, pool);
     }
 
     private long estimateUiPrepNanosFor(

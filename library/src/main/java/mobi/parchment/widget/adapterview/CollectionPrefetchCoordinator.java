@@ -199,23 +199,18 @@ final class CollectionPrefetchCoordinator {
             final int viewportPx = Math.max(0, layoutManager.getSizeInsidePadding(mHost));
             final int avgExtent = hasVisible ? layoutManager.estimateAverageItemExtent() : 0;
 
-            int landingFirst = WorkingRangeSnapshot.EMPTY_POSITION;
-            int landingLast = WorkingRangeSnapshot.EMPTY_POSITION;
-            if (hasVisible
-                    && remainingPhysicalPx != 0.0
-                    && adapterDir != 0
-                    && thermalTier != ThermalGovernor.Tier.SEVERE) {
-                final long contentShiftPx =
-                        Math.round((double) adapterDir * Math.abs(remainingPhysicalPx));
-                if (layoutManager.resolvePixelRange(
-                        contentShiftPx,
-                        contentShiftPx + viewportPx,
-                        viewportPx,
-                        mLandingRangeScratch)) {
-                    landingFirst = mLandingRangeScratch[0];
-                    landingLast = mLandingRangeScratch[1];
-                }
-            }
+            final boolean hasLanding =
+                    resolveSettlingRange(
+                            layoutManager,
+                            hasVisible,
+                            remainingPhysicalPx,
+                            adapterDir,
+                            thermalTier,
+                            viewportPx);
+            final int landingFirst =
+                    hasLanding ? mLandingRangeScratch[0] : WorkingRangeSnapshot.EMPTY_POSITION;
+            final int landingLast =
+                    hasLanding ? mLandingRangeScratch[1] : WorkingRangeSnapshot.EMPTY_POSITION;
             layoutManager.setSettlingLandingZone(landingFirst, landingLast);
             if (trackRanges) {
                 mWorkingRangeTracker.update(
@@ -358,23 +353,18 @@ final class CollectionPrefetchCoordinator {
                     itemCount > 0 && layout.resolveVisibleRange(mVisibleRangeScratch);
             final int viewportPx = Math.max(0, layout.getSizeInsidePadding(mHost));
             final int avgExtent = hasVisible ? layout.estimateAverageItemExtent() : 0;
-            int landingFirst = WorkingRangeSnapshot.EMPTY_POSITION;
-            int landingLast = WorkingRangeSnapshot.EMPTY_POSITION;
-            if (hasVisible
-                    && remainingPhysicalPx != 0.0
-                    && adapterDir != 0
-                    && thermalTier != ThermalGovernor.Tier.SEVERE) {
-                final long contentShiftPx =
-                        Math.round((double) adapterDir * Math.abs(remainingPhysicalPx));
-                if (layout.resolvePixelRange(
-                        contentShiftPx,
-                        contentShiftPx + viewportPx,
-                        viewportPx,
-                        mLandingRangeScratch)) {
-                    landingFirst = mLandingRangeScratch[0];
-                    landingLast = mLandingRangeScratch[1];
-                }
-            }
+            final boolean hasLanding =
+                    resolveSettlingRange(
+                            layout,
+                            hasVisible,
+                            remainingPhysicalPx,
+                            adapterDir,
+                            thermalTier,
+                            viewportPx);
+            final int landingFirst =
+                    hasLanding ? mLandingRangeScratch[0] : WorkingRangeSnapshot.EMPTY_POSITION;
+            final int landingLast =
+                    hasLanding ? mLandingRangeScratch[1] : WorkingRangeSnapshot.EMPTY_POSITION;
             layout.setSettlingLandingZone(landingFirst, landingLast);
             mWorkingRangeTracker.update(
                     mHost,
@@ -396,6 +386,24 @@ final class CollectionPrefetchCoordinator {
                         ? layout.physicalToAdapterDirection(confirmedDir)
                         : 0;
         updateWorkingRangeFromLayout(layout, thermalTier, dir);
+    }
+
+    private boolean resolveSettlingRange(
+            final LayoutManager<?> layout,
+            final boolean hasVisible,
+            final double remainingPhysicalPx,
+            final int adapterDir,
+            final ThermalGovernor.Tier thermalTier,
+            final int viewportPx) {
+        if (!hasVisible
+                || remainingPhysicalPx == 0.0
+                || adapterDir == 0
+                || thermalTier == ThermalGovernor.Tier.SEVERE) {
+            return false;
+        }
+        final long contentShiftPx = Math.round((double) adapterDir * Math.abs(remainingPhysicalPx));
+        return layout.resolvePixelRange(
+                contentShiftPx, contentShiftPx + viewportPx, viewportPx, mLandingRangeScratch);
     }
 
     void refreshWorkingRangeAtRest() {

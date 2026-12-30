@@ -5,6 +5,7 @@ package mobi.parchment.widget.adapterview;
 
 import android.util.SparseArray;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Adapter;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -147,6 +148,52 @@ final class BoundAndUpdateCache {
         SharedRowPool.release(row);
     }
 
+    void releaseUnbound(final View row) {
+        finalizeDetached(row);
+        release(row);
+    }
+
+    AdapterViewManager.Entry populateFreshEntry(
+            final AdapterViewManager.Entry reusable,
+            final View view,
+            final int type,
+            final SharedRowPool shared,
+            final ViewGroup parent,
+            final int position) {
+        final AdapterViewManager.Entry entry =
+                reusable != null ? reusable : new AdapterViewManager.Entry(view, type);
+        entry.mConfigGeneration = configGeneration();
+        entry.mSharedPool = shared;
+        entry.mHostContext = shared == null ? null : parent.getContext();
+        entry.mPosition = position;
+        entry.mBindGeneration = ++mNextBindGeneration;
+        entry.mPrefetchMeasured = false;
+        entry.mDisplayListWarmed = false;
+        mBoundCache.onFreshBind(entry, position);
+        return entry;
+    }
+
+    void recordStableId(
+            final AdapterBindingStrategy strategy,
+            final AdapterViewManager.Entry entry,
+            final int swapGeneration) {
+        final int position = entry.mPosition;
+        final boolean hasStableId =
+                strategy.hasStableIds()
+                        && position >= 0
+                        && position < strategy.count()
+                        && isAdapterSwapCurrent(swapGeneration);
+        entry.mHasId = hasStableId;
+        entry.mId = hasStableId ? strategy.itemId(position) : 0L;
+    }
+
+    boolean finishBinding(final View view, final View convert) {
+        if (convert == null) return false;
+        if (view == convert || (view != null && mEnv.adapterContent(view) == convert)) return true;
+        releaseUnbound(convert);
+        return false;
+    }
+
     void releaseBound(final View row) {
         onTeardownParentBoundCache(row);
         finalizeDetached(row);
@@ -275,35 +322,33 @@ final class BoundAndUpdateCache {
         }
     }
 
+    private AdapterViewManager.Entry findBinding(final View view) {
+        if (view == null) return null;
+        final AdapterViewManager.Entry entry = mAttached.get(view);
+        return entry != null ? entry : findOrphanViewportEntry(view);
+    }
+
     boolean clearInViewport(final View view) {
-        if (view == null) return false;
-        AdapterViewManager.Entry entry = mAttached.get(view);
-        if (entry == null) entry = findOrphanViewportEntry(view);
+        final AdapterViewManager.Entry entry = findBinding(view);
         if (entry == null || entry.mViewportSlot < 0) return false;
         removeViewportEntry(entry);
         return true;
     }
 
     boolean isInViewport(final View view) {
-        if (view == null) return false;
-        AdapterViewManager.Entry entry = mAttached.get(view);
-        if (entry == null) entry = findOrphanViewportEntry(view);
+        final AdapterViewManager.Entry entry = findBinding(view);
         return entry != null && entry.mViewportSlot >= 0;
     }
 
     int viewportPosition(final View view) {
-        if (view == null) return LayoutManager.INVALID_POSITION;
-        AdapterViewManager.Entry entry = mAttached.get(view);
-        if (entry == null) entry = findOrphanViewportEntry(view);
+        final AdapterViewManager.Entry entry = findBinding(view);
         return entry != null && entry.mViewportSlot >= 0
                 ? entry.mPosition
                 : LayoutManager.INVALID_POSITION;
     }
 
     long bindGenerationForView(final View view) {
-        if (view == null) return 0L;
-        AdapterViewManager.Entry entry = mAttached.get(view);
-        if (entry == null) entry = findOrphanViewportEntry(view);
+        final AdapterViewManager.Entry entry = findBinding(view);
         return entry != null ? entry.mBindGeneration : 0L;
     }
 
@@ -334,25 +379,22 @@ final class BoundAndUpdateCache {
     }
 
     boolean canPreserveDrawnChildrenInParentCache() {
-        final int viewportCount = mViewportEntries.size();
-        for (int index = 0; index < viewportCount; index++) {
-            final AdapterViewManager.Entry entry = mViewportEntries.get(index);
+        return canPreserve(mViewportEntries)
+                && canPreserve(mBound)
+                && mScrap.canPreserveAllInParentCache();
+    }
+
+    private static boolean canPreserve(final List<AdapterViewManager.Entry> entries) {
+        final int count = entries.size();
+        for (int index = 0; index < count; index++) {
+            final AdapterViewManager.Entry entry = entries.get(index);
             if (entry.mSharedPool != null
                     || entry.mView instanceof RowLifecycle
                     || entry.mView.hasTransientState()) {
                 return false;
             }
         }
-        final int boundCount = mBound.size();
-        for (int index = 0; index < boundCount; index++) {
-            final AdapterViewManager.Entry entry = mBound.get(index);
-            if (entry.mSharedPool != null
-                    || entry.mView instanceof RowLifecycle
-                    || entry.mView.hasTransientState()) {
-                return false;
-            }
-        }
-        return mScrap.canPreserveAllInParentCache();
+        return true;
     }
 
     void discard(final View row) {
@@ -789,19 +831,6 @@ final class BoundAndUpdateCache {
         return -1;
     }
 
-    boolean hasBoundEntry(final int position, final int type) {
-        for (int index = mBound.size() - 1; index >= 0; index--) {
-            final AdapterViewManager.Entry entry = mBound.get(index);
-            if (entry.mPosition == position
-                    && entry.mType == type
-                    && entry.mConfigGeneration == mConfigGeneration
-                    && !entry.mView.hasTransientState()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     boolean hasUnwarmedBoundEntry(final int position, final int type) {
         for (int index = mBound.size() - 1; index >= 0; index--) {
             final AdapterViewManager.Entry entry = mBound.get(index);
@@ -828,8 +857,7 @@ final class BoundAndUpdateCache {
         while (scrap != null
                 && (scrap.mView.hasTransientState()
                         || scrap.mConfigGeneration != mConfigGeneration)) {
-            finalizeDetached(scrap.mView);
-            release(scrap.mView);
+            releaseUnbound(scrap.mView);
             if (!generation.isCurrent()) return null;
             scrap = pool.mViews.pollFirst();
         }
@@ -886,11 +914,7 @@ final class BoundAndUpdateCache {
     }
 
     boolean hasBoundCached(final AdapterBindingStrategy strategy, final int position) {
-        if (strategy.mAdapter == null || position < 0 || position >= strategy.count()) {
-            return false;
-        }
-        final int type = strategy.itemViewType(position);
-        return type >= 0 && hasBoundEntry(position, type);
+        return peekBoundView(strategy, position) != null;
     }
 
     View peekBoundView(final AdapterBindingStrategy strategy, final int position) {
@@ -898,7 +922,10 @@ final class BoundAndUpdateCache {
             return null;
         }
         final int type = strategy.itemViewType(position);
-        if (type < 0) return null;
+        return type < 0 ? null : peekBoundView(position, type);
+    }
+
+    View peekBoundView(final int position, final int type) {
         for (int index = mBound.size() - 1; index >= 0; index--) {
             final AdapterViewManager.Entry entry = mBound.get(index);
             if (entry.mPosition == position

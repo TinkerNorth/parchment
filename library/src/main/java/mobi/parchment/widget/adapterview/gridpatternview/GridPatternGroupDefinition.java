@@ -28,6 +28,11 @@ public class GridPatternGroupDefinition {
     private final List<GridPatternItemDefinition> mGridPatternItemDefinitions =
             new ArrayList<GridPatternItemDefinition>();
 
+    private GridPatternGroupDefinition(final boolean vertical, final int extent) {
+        mIsVerticalScroll = vertical;
+        mFixedExtent = extent;
+    }
+
     /**
      * Creates a group definition from the supplied tile placements.
      *
@@ -37,8 +42,7 @@ public class GridPatternGroupDefinition {
     public GridPatternGroupDefinition(
             final boolean isVerticalScroll,
             final List<GridPatternItemDefinition> gridPatternItemDefinitions) {
-        mFixedExtent = 0;
-        mIsVerticalScroll = isVerticalScroll;
+        this(isVerticalScroll, 0);
         final boolean hasNoItemList = gridPatternItemDefinitions == null;
         if (hasNoItemList) {
             return;
@@ -60,15 +64,13 @@ public class GridPatternGroupDefinition {
 
     private GridPatternGroupDefinition(
             final boolean vertical, final GridPatternItemDefinition item, final int extent) {
-        mIsVerticalScroll = vertical;
-        mFixedExtent = extent;
+        this(vertical, extent);
         addGridPatternItemDefinition(item);
         mPrivateSnapshot = true;
     }
 
     GridPatternGroupDefinition(final boolean vertical, final int lanes, final int occupied) {
-        mFixedExtent = 0;
-        mIsVerticalScroll = vertical;
+        this(vertical, 0);
         mPrivateSnapshot = true;
         for (int lane = 0; lane < occupied; lane++) {
             final int top = vertical ? 0 : lane;
@@ -88,8 +90,7 @@ public class GridPatternGroupDefinition {
     protected GridPatternGroupDefinition(
             final GridPatternGroupDefinition gridPatternGroupDefinition,
             final boolean isVerticalScroll) {
-        mFixedExtent = 0;
-        mIsVerticalScroll = isVerticalScroll;
+        this(isVerticalScroll, 0);
         mPrivateSnapshot = true;
         final boolean hasNoGroup = gridPatternGroupDefinition == null;
         if (hasNoGroup) {

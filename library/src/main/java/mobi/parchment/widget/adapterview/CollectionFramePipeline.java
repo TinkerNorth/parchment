@@ -410,15 +410,17 @@ final class CollectionFramePipeline {
             final int right,
             final int bottom,
             final boolean movementFrame) {
+        final CollectionViewportTelemetry telemetry = mTelemetry;
+        final AbstractAdapterView<?, ?> host = mHost;
         mScrollBarAwakenedThisFrame = false;
         mLastLayoutFrameAborted = false;
         if (!movementFrame) {
-            mTelemetry.discardFlingLayers(false);
+            telemetry.discardFlingLayers(false);
         }
         final ChildTouchGestureListener childTouchListener =
-                mHost.mAdapterViewInitializer.getChildTouchListener();
-        final LayoutManager<?> layoutManager = mHost.mAdapterViewInitializer.getLayoutManager();
-        final CollectionTouchCoordinator touch = mHost.mTouchCoordinator;
+                host.mAdapterViewInitializer.getChildTouchListener();
+        final LayoutManager<?> layoutManager = host.mAdapterViewInitializer.getLayoutManager();
+        final CollectionTouchCoordinator touch = host.mTouchCoordinator;
 
         final boolean useActiveVsync = mHasActiveVsyncFrame;
         final boolean usePendingVsync = !useActiveVsync && mHasPendingVsyncFrame;
@@ -443,8 +445,8 @@ final class CollectionFramePipeline {
         mCurrentFrameTimeNanos = frameTimeNanos;
         mCurrentDeadlineNanos = deadlineNanos;
         mCurrentPhysicsTimeNanos = physicsTimeNanos;
-        final ThermalGovernor.Tier thermalTier = mTelemetry.updateThermalTier(frameTimeNanos);
-        mHost.prefetchCoordinator().applyEffectivePrefetchCount(thermalTier, false);
+        final ThermalGovernor.Tier thermalTier = telemetry.updateThermalTier(frameTimeNanos);
+        host.prefetchCoordinator().applyEffectivePrefetchCount(thermalTier, false);
 
         if (useActiveVsync || usePendingVsync) {
             childTouchListener.computeScrollOffset(physicsTimeNanos);
@@ -455,7 +457,7 @@ final class CollectionFramePipeline {
         final AdapterAnimator.State stateDuringTheFrame = childTouchListener.getState();
         final int requestedDisplacement = animation.getDisplacement();
 
-        final NestedDrag nestedDrag = mHost.nestedDrag();
+        final NestedDrag nestedDrag = host.nestedDrag();
         nestedDrag.beforeFlingLayout(animation, stateDuringTheFrame);
         final int offered = -animation.getDisplacement();
         final int flingVelocity =
@@ -493,7 +495,7 @@ final class CollectionFramePipeline {
             final int consumed = NestedDrag.clampConsumption(requestedDistance, appliedDistance);
             final int remainder = requestedDistance - consumed;
             if (remainder != 0) {
-                mHost.edges()
+                host.edges()
                         .pull(
                                 remainder,
                                 touch.lastTouchCrossAxisPx(),
@@ -510,21 +512,17 @@ final class CollectionFramePipeline {
         }
         if (state == AdapterAnimator.State.notMoving) {
             if (layoutManager != null) layoutManager.reportTheSelectionAtRest();
-        } else if (state == AdapterAnimator.State.scrolling) {
-            if (frameDisplacement != 0 && hasEnabledScrollBar()) {
-                mScrollBarAwakenedThisFrame = mHost.awakenScrollBarsInternal();
-            }
         } else {
-            mHost.requestAnimationFrame();
+            if (state != AdapterAnimator.State.scrolling) host.requestAnimationFrame();
             if (frameDisplacement != 0 && hasEnabledScrollBar()) {
-                mScrollBarAwakenedThisFrame = mHost.awakenScrollBarsInternal();
+                mScrollBarAwakenedThisFrame = host.awakenScrollBarsInternal();
             }
         }
         final ScrollState scrollStateDuringTheFrame = ScrollState.from(stateDuringTheFrame);
         final ScrollState scrollStateAtTheEnd = ScrollState.from(state);
         final int logicalDisplacement =
                 movementFrame && frameDisplacement != 0 ? layoutManager.getFrameDisplacement() : 0;
-        mHost.prefetchCoordinator()
+        host.prefetchCoordinator()
                 .updatePredictiveStateAndPrefetch(
                         layoutManager,
                         childTouchListener,
@@ -548,19 +546,19 @@ final class CollectionFramePipeline {
         setDragPredictionOffset(nextDragPrediction);
         final boolean wasMoving = scrollStateDuringTheFrame != ScrollState.idle;
         if (scrollStateAtTheEnd != ScrollState.idle) {
-            mTelemetry.markMovingForWorkloadHint();
-            mTelemetry.clearPendingProgrammaticJumpVote();
+            telemetry.markMovingForWorkloadHint();
+            telemetry.clearPendingProgrammaticJumpVote();
             if (scrollStateAtTheEnd == ScrollState.dragging && mDragPredictionOffset != 0f) {
-                mHost.requestAnimationFrame();
+                host.requestAnimationFrame();
             }
         } else {
-            if (!touch.isPointerDown() && (wasMoving || mTelemetry.wasMovingForWorkloadHint())) {
-                mTelemetry.recordMotionEndedForWorkloadHint(frameTimeNanos);
+            if (!touch.isPointerDown() && (wasMoving || telemetry.wasMovingForWorkloadHint())) {
+                telemetry.recordMotionEndedForWorkloadHint(frameTimeNanos);
             }
             setSubpixelOffset(0f);
             setDragPredictionOffset(0f);
             if (wasMoving) {
-                mHost.notifySceneHostForegroundCommitted();
+                host.notifySceneHostForegroundCommitted();
             }
         }
         final float arrVelocity =
@@ -568,24 +566,24 @@ final class CollectionFramePipeline {
                         ? 0f
                         : childTouchListener.currentSignedVelocityPxPerSec();
         if (scrollStateAtTheEnd != ScrollState.idle
-                || (!touch.isPointerDown() && !mTelemetry.hasPendingProgrammaticJumpVote())) {
-            mTelemetry.onFrameRateFrame(
+                || (!touch.isPointerDown() && !telemetry.hasPendingProgrammaticJumpVote())) {
+            telemetry.onFrameRateFrame(
                     scrollStateAtTheEnd,
                     frameDisplacement,
                     arrVelocity,
                     frameTimeNanos,
                     thermalTier);
         }
-        mTelemetry.updateFlingLayerCacheMotionState(state, arrVelocity, thermalTier);
-        mTelemetry.commitScrollItems(scrollStateAtTheEnd);
-        mTelemetry.maybeEmitSnapCrossingHaptic(frameDisplacement, scrollStateAtTheEnd);
-        mTelemetry.scheduleScrollAccessibilityEvent(frameDisplacement);
+        telemetry.updateFlingLayerCacheMotionState(state, arrVelocity, thermalTier);
+        telemetry.commitScrollItems(scrollStateAtTheEnd);
+        telemetry.maybeEmitSnapCrossingHaptic(frameDisplacement, scrollStateAtTheEnd);
+        telemetry.scheduleScrollAccessibilityEvent(frameDisplacement);
         if (scrollStateAtTheEnd == ScrollState.idle) {
-            mTelemetry.flushScrollAccessibilityEventIfPending();
+            telemetry.flushScrollAccessibilityEventIfPending();
         }
         mScrollListenerDispatcher.dispatch(
-                mHost, frameDisplacement, scrollStateDuringTheFrame, scrollStateAtTheEnd);
-        mScrollListenerDispatcher.dispatchItems(mHost);
+                host, frameDisplacement, scrollStateDuringTheFrame, scrollStateAtTheEnd);
+        mScrollListenerDispatcher.dispatchItems(host);
         return frameDisplacement;
     }
 
