@@ -83,6 +83,7 @@ public class PagerPlacementRebaseTest {
 
             assertEquals(48f, state.dispatchRawDelta(48f), 0f)
             measure(nextExtent, circular)
+            assertEquals(48, state.firstVisibleItemScrollOffset)
             val moved = state.layoutInfo.visibleItemsInfo.single { it.index == 2 }
             val placed = controller.animator.placementFor(2L, moved.offset)
             assertEquals(moved.offset, placed.offset)
@@ -90,6 +91,7 @@ public class PagerPlacementRebaseTest {
             provider.value = pages(5)
             runBlocking { state.scrollToItem(2, 96) }
             measure(nextExtent, circular)
+            assertEquals(96, state.firstVisibleItemScrollOffset)
             val jumped = state.layoutInfo.visibleItemsInfo.single { it.index == 2 }
             assertEquals(jumped.offset, controller.animator.placementFor(2L, jumped.offset).offset)
         } finally {

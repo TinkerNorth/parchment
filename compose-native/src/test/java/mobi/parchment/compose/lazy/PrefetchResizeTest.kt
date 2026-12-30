@@ -403,8 +403,13 @@ public class PrefetchResizeTest {
         }
 
         override fun close() {
-            state.detach(controller)
-            scope.cancel()
+            try {
+                controller.dispose()
+                assertEmpty()
+            } finally {
+                state.detach(controller)
+                scope.cancel()
+            }
         }
     }
 }

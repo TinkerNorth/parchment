@@ -96,7 +96,7 @@ public class ColdForwardMeasureTest {
             }
             ForwardHost(kind, TestRowHeights(1, count = 16), count = 1000, estimate = 50_000).use { host ->
                 val before = host.state.scrollOffsetPixels
-                val consumed = host.state.dispatchRawDelta(150_095f)
+                val consumed = host.dispatch(150_095f)
                 assertEquals((host.state.scrollOffsetPixels - before).toFloat(), consumed, 0f)
                 assertTrue(consumed in 1f..150_095f)
                 assertTrue(host.measuredCount < 150)
@@ -384,13 +384,16 @@ private class ForwardHost(
     }
 
     fun resize(viewport: Int) {
+        measured.clear()
         bounds = if (vertical) Constraints.fixed(192, viewport) else Constraints.fixed(viewport, 192)
         measure()
     }
 
     private fun measure() {
-        measured.clear()
+        val start = measured.size
         with(controller) { measureScope.measure(bounds) }.placeChildren()
+        val pass = measured.subList(start, measured.size)
+        assertEquals(pass.distinct(), pass)
     }
 
     fun pin(row: Int) {
@@ -407,7 +410,13 @@ private class ForwardHost(
         row: Int,
         offset: Int,
     ) {
+        measured.clear()
         runBlocking { state.scrollToItem(row * kind.lanes, offset) }
+    }
+
+    fun dispatch(delta: Float): Float {
+        measured.clear()
+        return state.dispatchRawDelta(delta)
     }
 
     fun move(
@@ -416,7 +425,7 @@ private class ForwardHost(
     ) {
         var observed = 0L
         val subscription = state.scrollEngine.observeScroll { observed += it }
-        val consumed = state.dispatchRawDelta(delta.toFloat())
+        val consumed = dispatch(delta.toFloat())
         subscription.dispose()
         assertEquals(expected.toFloat(), consumed, 0f)
         assertEquals(expected.toLong(), observed)
@@ -424,7 +433,7 @@ private class ForwardHost(
     }
 
     fun assertStable() {
-        assertMeasuredOnce()
+        measured.clear()
         val layout = state.layoutInfo
         val anchor = state.anchor
         measure()

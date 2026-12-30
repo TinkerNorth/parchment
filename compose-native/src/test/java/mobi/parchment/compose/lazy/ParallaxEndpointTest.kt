@@ -53,12 +53,12 @@ public class ParallaxEndpointTest {
         val scope = createFakeSubcomposeScope(ArrayList())
         val cache = MultiLayerParallaxCache()
         val viewport = Constraints.fixed(96, 288)
-        var measures = 0
+        val measured = mutableListOf<ParchmentAnchor?>()
 
         fun measure() {
             val params = MultiLayerStageParams(latest.value, emptyList(), ParallaxOptions.DEFAULT, false, false)
             scope.measureMultiLayerStage(viewport, params, resolver, cache, {}).placeChildren()
-            measures++
+            measured.add(state.anchor)
         }
         state.attach(resolver, resolver)
         state.scrollEngine.onRemeasurementAvailable(
@@ -77,7 +77,8 @@ public class ParallaxEndpointTest {
                 assertEquals(65, state.pendingTarget?.index)
                 measure()
             } else {
-                assertTrue(measures > 2)
+                assertTrue("Measured $measured", measured.size > 2)
+                assertEquals(ParchmentAnchor(165L, 65, -5), measured.last())
             }
             assertEquals(ParchmentAnchor(165L, 65, -5), state.anchor)
 
