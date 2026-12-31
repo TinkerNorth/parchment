@@ -322,7 +322,7 @@ private class EstimatedSnap(
     private val index: Int,
     private val key: Long,
     private val config: SnapFlingConfig,
-    private val direction: Double,
+    private val initialDelta: Double,
     val coasted: Double,
 ) {
     private var measured = false
@@ -333,7 +333,7 @@ private class EstimatedSnap(
     ): Double {
         val info = state.layoutInfo
         return when {
-            requested * direction <= 0.0 || info.visibleItemsInfo.isEmpty() -> 0.0
+            requested * initialDelta <= 0.0 || info.visibleItemsInfo.isEmpty() -> 0.0
             measured -> requested
             else -> limitToWindow(info, requested)
         }
@@ -345,7 +345,7 @@ private class EstimatedSnap(
     ): Double {
         val metrics = snapMetrics(info, config.alignment, config.layoutDirection)
         val edge = metrics.edgeFromPadding(1)
-        return if (direction > 0.0) {
+        return if (initialDelta > 0.0) {
             val last = info.visibleItemsInfo.last()
             val safe = metrics.startFromPadding(last) + metrics.itemMainExtent(last) + edge
             minOf(requested, safe.coerceAtLeast(1.0))
@@ -374,11 +374,11 @@ private class EstimatedSnap(
         delivered: Double,
         projection: Double,
     ): Double {
-        val exact = measuredDelta(state) ?: return estimatedDelta(state)
+        val exact = measuredDelta(state) ?: return estimatedDelta(state, delivered)
         val engine = state.scrollEngine
-        val atEnd = if (direction > 0.0) engine.offset == engine.maximum else engine.offset == 0L
+        val atEnd = if (initialDelta > 0.0) engine.offset == engine.maximum else engine.offset == 0L
         val coast = projection - coasted - delivered
-        return if (atEnd && exact == 0.0 && direction * coast > 0.0) {
+        return if (atEnd && exact == 0.0 && initialDelta * coast > 0.0) {
             -engine.fraction
         } else {
             finalRequest(exact, delivered, engine.fraction)
@@ -401,7 +401,10 @@ private class EstimatedSnap(
         }.toDouble()
     }
 
-    private fun estimatedDelta(state: ParchmentState): Double {
+    private fun estimatedDelta(
+        state: ParchmentState,
+        delivered: Double,
+    ): Double {
         val resolver = state.targetResolver ?: return 0.0
         val snapshot = resolver.activeSnapshot
         val same = snapshot != null && index < snapshot.itemCount && snapshot.idAt(index) == key
@@ -411,7 +414,9 @@ private class EstimatedSnap(
             val destination = resolver.scrollOffsetForItem(index, metrics.edgeFromPadding(extent))
             destination?.let { (it - state.scrollOffsetPixels).toDouble() } ?: 0.0
         } else {
-            0.0
+            // A delayed frame can arrive between a reorder and the first sight
+            // of the new position. Spend only the original, still unused motion.
+            if (measured || snapshot == null) 0.0 else initialDelta - delivered
         }
     }
 
@@ -427,7 +432,7 @@ private class EstimatedSnap(
         val corrected = remaining - (state.scrollEngine.fraction - delivered).roundToLong()
         if (corrected != physics.targetOffset()) {
             val distance = corrected - delivered
-            val target = if (direction * distance > 0.0) corrected else delivered
+            val target = if (initialDelta * distance > 0.0) corrected else delivered
             val speed = physics.currentVelocity().takeIf { it * distance > 0 } ?: 0.0
             val omega = ScrollPhysicsEngine.chooseSnapOmega(distance, speed, config.densityDpi)
             physics.startCriticalSpring(delivered, target, speed, omega, frame)

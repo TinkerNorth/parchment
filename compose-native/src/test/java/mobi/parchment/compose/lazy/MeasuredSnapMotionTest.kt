@@ -117,15 +117,29 @@ internal class MeasuredSnapMotionTest {
 
     @Test
     fun aMeasuredKeyCanMoveDuringTheSpring() {
+        assertReorderedKey(callToMove = 7, frames = FrameClock(16_666_667L))
+    }
+
+    @Test
+    fun delayedFrameFindsAKeyThatMovedBeforeMeasurement() {
+        assertReorderedKey(callToMove = 1, frames = FrameClock(1_000_000_000L))
+    }
+
+    private fun assertReorderedKey(
+        callToMove: Int,
+        frames: FrameClock,
+    ) {
         Host(Kind.LIST).use { host ->
             host.estimates = Estimates().apply { value = 32 }
             host.show()
-            host.release(562.4954f) { call ->
-                if (call == 7) {
-                    host.rows = host.rows.toMutableList().apply { add(44, removeAt(42)) }
-                    host.measure()
+            val result =
+                host.release(562.4954f, frames = frames) { call ->
+                    if (call == callToMove) {
+                        host.rows = host.rows.toMutableList().apply { add(44, removeAt(42)) }
+                        host.measure()
+                    }
                 }
-            }
+            result.assertMonotone()
             host.assertEdge(44, -48)
             assertEquals(142L, host.rows[44])
         }
