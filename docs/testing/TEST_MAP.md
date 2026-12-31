@@ -65,13 +65,18 @@ frame and a repeated request. The three-column jump to tile 9,950 should
 measure exactly 24 tiles. The list jump to 9,982 should measure eight rows.
 Use a separate presentation trace to check which frames reached the screen.
 
-First separate scrolling from the resize that follows it.
+For the gallery, separate scrolling from the resize that follows it.
 [GridScrollEndTest](../../benchmark/src/phase14Test/java/mobi/parchment/benchmark/GridScrollEndTest.java)
 captures the last wide frame on Views.
 [BenchmarkSceneTest](../../examples/compose/benchmark-compose/src/test/java/mobi/parchment/benchmark/compose/BenchmarkSceneTest.kt)
 also checks the painted edge columns during the centered Compose resize.
 [NativeGalleryReflowTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeGalleryReflowTest.kt)
 compares individual tile bounds on Android before and after the append.
+[NativeGalleryDrawTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeGalleryDrawTest.kt)
+also checks the outer two pixel columns on each side of the gallery and
+the full margins during the centered resize. Each step advances the Compose
+test clock. It checks recorded content draws and forces a software replay,
+so these runs measure correctness only.
 
 When a returning tile reports its item index as its row, check
 [SpatialPinnedCellTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/SpatialPinnedCellTest.kt)
