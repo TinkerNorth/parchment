@@ -267,6 +267,28 @@ class ShowcaseChecks(unittest.TestCase):
             with self.subTest(value=value, change=change):
                 self.assertFalse(launch.showcase_visible(WINDOW.replace(value, change)))
 
+    def test_nested_launch_markers_require_visible_text(self):
+        for bounds in ("[108,30][500,82]", "[44,440][700,530]"):
+            with self.subTest(bounds=bounds):
+                self.assertFalse(launch.showcase_visible(WINDOW_NESTED_TEXT.replace(bounds, "[0,0][0,0]")))
+
+    @patch.object(launch.time, "sleep")
+    def test_restored_engine_label_and_description_must_agree_when_both_are_present(self, _sleep):
+        def read_pill(text, description):
+            dump = (
+                f'<hierarchy><node package="{PACKAGE}" resource-id="home:engine_pill" '
+                f'text="{text}" content-desc="{description}" bounds="[100,80][260,128]"/></hierarchy>'
+            )
+            return launch._wait_for_engine(lambda *args: dump, "View Host")
+
+        selected = "Engine View Host. Tap to switch"
+        for text, description in [("View Host", ""), ("", selected), ("View Host", selected)]:
+            with self.subTest(text=text, description=description):
+                self.assertEqual(("180", "104"), read_pill(text, description))
+        for text, description in [("", ""), ("Native", selected), ("View Host", "Engine Native. Tap to switch")]:
+            with self.subTest(text=text, description=description), self.assertRaisesRegex(ValueError, "View Host"):
+                read_pill(text, description)
+
     def test_rejects_unverified_devices_before_installing(self):
         for outputs in (["other"], [SERIAL, "0"]):
             with self.subTest(outputs=outputs), patch.object(launch, "adb", side_effect=outputs) as adb:

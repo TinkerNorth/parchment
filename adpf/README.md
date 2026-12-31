@@ -107,3 +107,33 @@ the value locally.
 Use `getGpuDispatchedHintCount()` and `getGpuAcceptedHintCount()` to track GPU
 requests. If the device rejects GPU support, the sink continues with CPU
 hints. A `RESULT_PERMISSION_DENIED` result leaves the session open.
+
+## What ran on the device?
+
+[AdpfInstrumentedTest](src/androidTest/java/mobi/parchment/adpf/AdpfInstrumentedTest.java)
+checks the fallback paths on API 35. To check whether the device also ran
+the native paths, install the ADPF test APK on a dedicated API 36 or later
+device and keep the raw class result.
+
+```sh
+./gradlew :adpf:assembleDebugAndroidTest
+adb -s "$SERIAL" install -t -r adpf/build/outputs/apk/androidTest/debug/adpf-debug-androidTest.apk
+adb -s "$SERIAL" shell am instrument -w -r \
+  -e class mobi.parchment.adpf.AdpfInstrumentedTest \
+  mobi.parchment.adpf.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Check that all four methods pass. Read the `parchment.adpf.` fields in the
+instrumentation result alongside the test count.
+
+- `replacement=same-slot` checks that a closed handle cannot affect the next
+  session in its slot. A different slot exercises two sessions but leaves
+  slot reuse untested. An unavailable session limits coverage to the path
+  reached before creation failed.
+- `cpu` and `gpu` report direct calls. `listCpu` and `listGpu` report calls
+  from the attached list. A zero dispatch count means that the probe did
+  not reach the hardware hint call. Compare dispatch and acceptance counts
+  separately. A rejected hint can still satisfy the API contract.
+
+These tests establish which paths ran. Use the [benchmark](../benchmark/README.md)
+to compare frame times.

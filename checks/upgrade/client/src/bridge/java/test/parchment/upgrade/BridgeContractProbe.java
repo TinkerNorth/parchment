@@ -9,6 +9,7 @@ import android.os.Parcelable;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.TextView;
@@ -41,6 +42,7 @@ final class BridgeContractProbe {
     private static final int NO_SPACING = 0;
     private static final int DISTANCE_COMPONENTS = 2;
     private static final int SNAP_VELOCITY_Y = 500;
+    private static final String PRINT_PREFIX = "Print ";
 
     private BridgeContractProbe() {}
 
@@ -129,10 +131,39 @@ final class BridgeContractProbe {
         JavaContractProbe.check(
                 hasInitialTiles,
                 "Expected horizontal PatternLayoutManager to lay out initial tiles");
-        final boolean distinctX = firstTile.getLeft() != secondTile.getLeft();
-        final boolean distinctY = firstTile.getTop() != secondTile.getTop();
-        JavaContractProbe.check(
-                distinctX || distinctY, "Expected distinct horizontal pattern tile coordinates");
+        verifyTileLabel(firstTile, "Print 0");
+        verifyTileLabel(secondTile, "Print 1");
+        final int firstLeft = firstTile.getLeft();
+        final int secondLeft = secondTile.getLeft();
+        final int firstTop = firstTile.getTop();
+        final int secondTop = secondTile.getTop();
+        final boolean distinct = firstLeft != secondLeft || firstTop != secondTop;
+        JavaContractProbe.check(distinct, "Expected distinct horizontal pattern tile coordinates");
+        verifyHorizontalSnap(horizontal, manager, firstTile);
+    }
+
+    private static void verifyTileLabel(final View tile, final String expected) {
+        final AccessibilityNodeInfo node = tile.createAccessibilityNodeInfo();
+        final CharSequence description = node.getContentDescription();
+        final boolean matches = description != null && expected.contentEquals(description);
+        JavaContractProbe.check(matches, "Expected accessible tile label " + expected);
+    }
+
+    private static void verifyHorizontalSnap(
+            final RecyclerView horizontal,
+            final PatternLayoutManager manager,
+            final View firstTile) {
+        final PatternSnapHelper snap = new PatternSnapHelper();
+        snap.attachToRecyclerView(horizontal);
+        try {
+            final View target = snap.findSnapView(manager);
+            JavaContractProbe.check(target == firstTile, "Expected snap to the first RTL tile");
+            final int position = manager.getPosition(target);
+            JavaContractProbe.check(position == 0, "Snap target belongs to another item");
+            verifyTileLabel(target, "Print 0");
+        } finally {
+            snap.attachToRecyclerView(null);
+        }
     }
 
     private static void verifyAndroidXNestedFling(final Activity activity) {
@@ -234,6 +265,8 @@ final class BridgeContractProbe {
         public void onBindViewHolder(final TileHolder holder, final int position) {
             final String label = Integer.toString(position);
             holder.mLabel.setText(label);
+            final String description = PRINT_PREFIX + label;
+            holder.mLabel.setContentDescription(description);
         }
     }
 

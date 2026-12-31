@@ -226,9 +226,9 @@ final class SinkLifecycleAnalyzer {
                 if (file != null) {
                     final List<UClass> classes = file.getClasses();
                     for (int i = 0; i < classes.size(); i++) {
-                        final UClass candidate = classes.get(i);
-                        if (!sameUastElement(candidate, enclosingClass)
-                                && target.ownerFqn.equals(candidate.getQualifiedName())
+                        final UClass candidate = findOwner(classes.get(i), target.ownerFqn);
+                        if (candidate != null
+                                && !sameUastElement(candidate, enclosingClass)
                                 && classHasTeardownClose(candidate, fieldTargets, null)) {
                             return true;
                         }
@@ -237,6 +237,18 @@ final class SinkLifecycleAnalyzer {
             }
         }
         return false;
+    }
+
+    private static UClass findOwner(final UClass candidate, final String ownerFqn) {
+        final String name = candidate.getQualifiedName();
+        if (ownerFqn.equals(name)) return candidate;
+        if (name != null && ownerFqn.startsWith(name + ".")) {
+            for (final UClass nested : candidate.getInnerClasses()) {
+                final UClass match = findOwner(nested, ownerFqn);
+                if (match != null) return match;
+            }
+        }
+        return null;
     }
 
     private static boolean classHasTeardownClose(

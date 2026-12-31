@@ -654,6 +654,18 @@ class CompareBaselineTest(unittest.TestCase):
         after[0] = with_pss(after[0], 122881)
         self.assertEqual("FAIL", self.compare(before, after)["status"])
 
+    def test_final_pss_gate_is_independent_of_cold_start_and_growth(self):
+        before = abba(("list", "list-tracked"), engine="compose-native", scenario=bench32.CORE)
+        for cold, final, expected in ((83000, 100000, "PASS"), (97000, 107000, "FAIL")):
+            # A 7,000 KiB shift can appear in growth alone or in both endpoint readings.
+            after = [dict(r, coldPssKb=cold, pssKb=final, pssDeltaKb=final - cold)
+                     for r in candidate_trials(before)]
+            with self.subTest(cold=cold, final=final):
+                rows = list(gate.android(before, after))
+                for key in ("coldPssKb", "pssDeltaKb", "pssKb"):
+                    status = expected if key == "pssKb" else "INFO"
+                    self.assertEqual([status] * 2, [r["status"] for r in rows if r["metric"] == key])
+
     def test_single_arm_noise_and_low_ram_tv_ceiling(self):
         before = abba(("tv", "tv"), engine="compose-native")
         for row in before:
@@ -670,6 +682,23 @@ class CompareBaselineTest(unittest.TestCase):
         after = candidate_trials(before)
         after[0].update(overrunCount=1, missedDeadlineFraction=1 / 50)
         self.assertEqual("FAIL", self.compare(before, after)["status"])
+
+    def test_deck_worst_deadline_count_and_rate_can_come_from_different_launches(self):
+        before = abba(("deck", "deck"), engine="compose-native", scenario=bench32.DECK)
+        after = candidate_trials(before)
+        # The first pair adds 15 misses at exactly +1 point. The second adds 14
+        # at more than +1 point. The highest absolute count is unchanged.
+        for i, (frames, old, new) in enumerate(((1500, 20, 35), (1300, 15, 29), (1440, 48, 48))):
+            for row, misses in ((before[i], old), (after[i], new)):
+                row.update(frameCount=frames, allocatedBytesPerFrame=row["allocatedBytes"] / frames,
+                           overrunCount=misses, missedDeadlineFraction=misses / frames)
+        metrics = {r["metric"]: r for r in gate.android(before, reversed(after))}
+        count = metrics["overrunCount"]
+        rate = metrics["overrunRatePct"]
+        self.assertEqual(("FAIL", 20, 35), (count["status"], count["baseline"], count["candidate"]))
+        self.assertEqual("FAIL", rate["status"])
+        self.assertAlmostEqual(100 * 15 / 1300, rate["baseline"])
+        self.assertAlmostEqual(100 * 29 / 1300, rate["candidate"])
 
     def test_rejects_invented_or_crossed_arms_even_when_balanced(self):
         for rows in (
@@ -721,6 +750,17 @@ class CompareBaselineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.android_runs([dict(row, refreshRateHz=120) for row in rows])
 
+    def test_tv_key_and_draw_diagnostics_cannot_replace_gpu_or_deadline_measurements(self):
+        before = abba(("grid", "grid"), engine="compose-native", scenario=bench32.TV)
+        after = [dict(r, keyEventToFocusSettleMsP95=40, drawMsP95=8) for r in candidate_trials(before)]
+        metrics = {r["metric"]: r for r in gate.android(before, after)}
+        for name in ("keyEventToFocusSettleMsP95", "drawMsP95"):
+            self.assertEqual("INFO", metrics[name]["status"])
+            self.assertGreater(metrics[name]["delta"], 0)
+        for change in (dict(sdkInt=30), dict(gpuMsP50=None), dict(missedDeadlineFraction=None)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                gate.android_runs([dict(r, **change) for r in after])
+
     def test_tracker_overhead_is_median_of_paired_block_differences_per_layout(self):
         for layout in ("list", "grid", "pattern"):
             a = abba((layout, layout + "-tracked"), engine="compose-native", scenario=bench32.CORE)
@@ -740,6 +780,25 @@ class CompareBaselineTest(unittest.TestCase):
                 self.assertEqual(128 + extra, result["candidate"])
                 self.assertEqual(128, result["ceiling"])
                 self.assertEqual(2, sum(r["metric"] == "allocatedBytesPerFrame" for r in report["rows"]))
+
+    def test_tracker_budget_averages_each_launch_rate_before_subtraction(self):
+        before = abba(("pattern", "pattern-tracked"), engine="compose-native", scenario=bench32.CORE)
+        # Pooling bytes and frames would fail the exact boundary and pass the
+        # one-byte breach when the more expensive launch is the shorter one.
+        for first, second, extra, expected in ((0, 256, 0, "PASS"), (256, 0, 1, "FAIL")):
+            after = candidate_trials(before)
+            for row in after:
+                index = row["orderIndex"]
+                frames = (562, 562, 564, 564)[index]
+                size = frames * (10000 + (0, first, second, 0)[index])
+                if index == 2:
+                    size += extra
+                row.update(frameCount=frames, allocatedBytes=size, allocatedBytesPerFrame=size / frames)
+            with self.subTest(extra=extra):
+                result = next(r for r in gate.android(before, after)
+                              if r["metric"] == "trackerOverheadBytesPerFrame")
+                self.assertEqual(expected, result["status"])
+                self.assertAlmostEqual(128 + extra / (2 * 564), result["candidate"])
 
     def test_legacy_core_counts_are_disclosed_without_claiming_activity_during_measurement(self):
         before = abba(("list", "list-tracked"), engine="compose-native", scenario=bench32.CORE)

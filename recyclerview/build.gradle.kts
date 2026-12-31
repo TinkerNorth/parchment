@@ -4,6 +4,7 @@ plugins {
 }
 
 android {
+    sourceSets.getByName("test").java.srcDir("src/pagingFixture/java")
     namespace = "mobi.parchment.recyclerview"
     lint {
         lintConfig = project(":library").file("lint.xml")

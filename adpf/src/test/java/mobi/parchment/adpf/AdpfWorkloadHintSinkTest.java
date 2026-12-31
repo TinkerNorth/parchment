@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -534,6 +535,59 @@ public final class AdpfWorkloadHintSinkTest {
     public void api36_closeDoesNotBlockWhileNotifyWorkloadIncreaseIsInFlight() throws Exception {
         verifyCloseDoesNotBlockWhileNotifyParked(AdpfWorkloadHintSink.RESULT_OK);
         verifyCloseDoesNotBlockWhileNotifyParked(AdpfWorkloadHintSink.RESULT_PIPE);
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void api36_twoInFlightGpuRejectionsStillLeaveCpuAvailableUntilItsOwnRejection()
+            throws Exception {
+        final CountDownLatch entered = new CountDownLatch(2);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicInteger closes = new AtomicInteger();
+        final AtomicReference<Throwable> failure = new AtomicReference<>();
+        final AdpfNativeBridge.Ops ops =
+                new ParkedNotifyOps(
+                        0x8000000000000001L,
+                        entered,
+                        release,
+                        AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED,
+                        closes,
+                        failure);
+        final ExecutorService pool = Executors.newFixedThreadPool(2);
+        try (AdpfWorkloadHintSink sink =
+                AdpfWorkloadHintSink.create(
+                        Build.VERSION.SDK_INT, ops, AdpfWorkloadHintSink.SYSTEM_CLOCK)) {
+            // Both calls entered the HAL with GPU enabled. The second result still describes
+            // that request even though the first result has already disabled GPU hints.
+            final Future<?> burst = pool.submit(() -> sink.notifyGpuWorkloadIncrease(true, 1L));
+            final Future<?> combined =
+                    pool.submit(() ->
+                            sink.notifyWorkloadIncrease(
+                                    true, true, WorkloadHintSink.Reason.FLING_START));
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            release.countDown();
+            burst.get(5, TimeUnit.SECONDS);
+            combined.get(5, TimeUnit.SECONDS);
+            assertThat(sink.isActive()).isTrue();
+            assertThat(closes.get()).isZero();
+            assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(2);
+
+            sink.notifyGpuWorkloadIncrease(true, 1L);
+            assertThat(sink.getDispatchedHintCount()).isEqualTo(2);
+            sink.notifyWorkloadIncrease(true, true, WorkloadHintSink.Reason.TOUCH_DOWN);
+            assertThat(sink.getDispatchedHintCount()).isEqualTo(3);
+            assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(2);
+            assertThat(sink.getAcceptedHintCount()).isZero();
+            assertThat(sink.getLastResultCode())
+                    .isEqualTo(AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED);
+            assertThat(sink.isActive()).isFalse();
+            assertThat(closes.get()).isOne();
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(failure.get()).isNull();
+        assertThat(closes.get()).isOne();
     }
 
     @Test

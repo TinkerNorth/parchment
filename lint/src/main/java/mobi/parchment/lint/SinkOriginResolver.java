@@ -10,12 +10,14 @@ import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiNamedElement;
+import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiType;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import org.jetbrains.kotlin.name.FqName;
 import org.jetbrains.kotlin.psi.KtClassOrObject;
+import org.jetbrains.kotlin.psi.KtParameter;
 import org.jetbrains.kotlin.psi.KtProperty;
 import org.jetbrains.uast.UAnnotated;
 import org.jetbrains.uast.UBinaryExpression;
@@ -62,13 +64,24 @@ final class SinkOriginResolver {
         final String memberName;
         final String key;
         final String ownerFqn;
+        private final PsiElement receiverParameter;
 
         private UastMemberTarget(
                 final int kind, final String memberName, final String key, final String ownerFqn) {
+            this(kind, memberName, key, ownerFqn, null);
+        }
+
+        private UastMemberTarget(
+                final int kind,
+                final String memberName,
+                final String key,
+                final String ownerFqn,
+                final PsiElement receiverParameter) {
             this.kind = kind;
             this.memberName = memberName;
             this.key = key;
             this.ownerFqn = ownerFqn;
+            this.receiverParameter = receiverParameter;
         }
 
         static UastMemberTarget local(final String name, final String key) {
@@ -82,10 +95,21 @@ final class SinkOriginResolver {
         }
 
         static UastMemberTarget qualifiedField(
-                final String name, final String key, final String ownerFqn) {
-            return name == null
-                    ? NONE
-                    : new UastMemberTarget(KIND_QUALIFIED_FIELD, name, key, ownerFqn);
+                final String name,
+                final String key,
+                final String ownerFqn,
+                final UExpression receiver) {
+            if (name == null) return NONE;
+            final PsiElement declaration =
+                    receiver instanceof UReferenceExpression
+                            ? UastComposeAndSymbolSupport.canonicalPsiElement(
+                                    ((UReferenceExpression) receiver).resolve())
+                            : null;
+            final PsiElement parameter =
+                    declaration instanceof PsiParameter || declaration instanceof KtParameter
+                            ? declaration
+                            : null;
+            return new UastMemberTarget(KIND_QUALIFIED_FIELD, name, key, ownerFqn, parameter);
         }
 
         boolean isNone() {
@@ -111,6 +135,14 @@ final class SinkOriginResolver {
             if (kind != other.kind) {
                 return ownerFqn != null && ownerFqn.equals(other.ownerFqn);
             }
+            // Two holder parameters of one callback are distinct receivers. Across separate
+            // bind and recycle callbacks the parameter declarations necessarily differ.
+            if (receiverParameter != null
+                    && other.receiverParameter != null
+                    && receiverParameter != other.receiverParameter
+                    && receiverParameter.getParent() == other.receiverParameter.getParent()) {
+                return false;
+            }
             if (key != null && other.key != null && key.equals(other.key)) {
                 return true;
             }
@@ -129,12 +161,13 @@ final class SinkOriginResolver {
             return kind == other.kind
                     && Objects.equals(memberName, other.memberName)
                     && Objects.equals(key, other.key)
+                    && Objects.equals(receiverParameter, other.receiverParameter)
                     && Objects.equals(ownerFqn, other.ownerFqn);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(kind, memberName, key, ownerFqn);
+            return Objects.hash(kind, memberName, key, ownerFqn, receiverParameter);
         }
     }
 
@@ -461,7 +494,7 @@ final class SinkOriginResolver {
                     resolveKtPropertyOwnerFqn(
                             ktProperty, rawResolved, rawExpr, qualifiedMember, qualifiedReceiver);
             return qualifiedMember
-                    ? UastMemberTarget.qualifiedField(name, key, ownerFqn)
+                    ? UastMemberTarget.qualifiedField(name, key, ownerFqn, qualifiedReceiver)
                     : UastMemberTarget.field(name, key, ownerFqn);
         }
 
@@ -476,7 +509,7 @@ final class SinkOriginResolver {
                             qualifiedMember,
                             qualifiedReceiver);
             return qualifiedMember
-                    ? UastMemberTarget.qualifiedField(name, key, ownerFqn)
+                    ? UastMemberTarget.qualifiedField(name, key, ownerFqn, qualifiedReceiver)
                     : UastMemberTarget.field(name, key, ownerFqn);
         }
 
@@ -494,7 +527,8 @@ final class SinkOriginResolver {
                                 ? UastComposeAndSymbolSupport.psiElementKey(backingField, propName)
                                 : (ownerFqn != null ? ownerFqn + "#" + propName : propName);
                 return qualifiedMember
-                        ? UastMemberTarget.qualifiedField(propName, key, ownerFqn)
+                        ? UastMemberTarget.qualifiedField(
+                                propName, key, ownerFqn, qualifiedReceiver)
                         : UastMemberTarget.field(propName, key, ownerFqn);
             }
         }
@@ -514,7 +548,10 @@ final class SinkOriginResolver {
         }
         if (qualifiedMember) {
             return UastMemberTarget.qualifiedField(
-                    simpleName, null, receiverTypeQualifiedName(qualifiedReceiver));
+                    simpleName,
+                    null,
+                    receiverTypeQualifiedName(qualifiedReceiver),
+                    qualifiedReceiver);
         }
         if (explicitThis) {
             return UastMemberTarget.field(simpleName, null, enclosingClassFqn(rawExpr));

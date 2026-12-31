@@ -338,9 +338,9 @@ method with `python3 -B scripts/test_inventory.py focus`.
 - A layout-engine change needs a unit test in the matching
   `*LayoutManagerTest`; a change to attribute parsing or inflation needs
   coverage in `HorizontalListViewTest` or the instrumented test.
-- [Sample journeys](sample/src/androidTest/java/mobi/parchment/sample/SampleFlagshipInstrumentedTest.java)
-  exercise the app from its menu through real activities, including editing,
-  playback and scrolling. Run just these with
+- [Sample journeys](sample/src/androidTest/java/mobi/parchment/sample)
+  cover gallery accessibility, artwork, editing, playback and scrolling.
+  Run the sample suite with
   `./gradlew :sample:connectedDebugAndroidTest` on a dedicated emulator.
 
 ### Test-driven, every flow

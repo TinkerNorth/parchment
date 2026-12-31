@@ -11,6 +11,7 @@ as the report checks and work before a build.
 
 ```sh
 python3 -B scripts/test_inventory.py
+python3 -B scripts/test_inventory.py --classes focus
 python3 -B scripts/test_inventory.py scroll pixel
 python3 -B scripts/test_inventory.py android focus
 python3 -B scripts/test_inventory.py consumer motion
@@ -22,12 +23,22 @@ match together, in any order, across the project, layer, class and method.
 Results include the fully qualified class and method. A method may have
 separate results for multiple SDKs or Kotlin language levels.
 
+Use `--classes` with or without filters to count matching results for each
+fully qualified test class. To compare two checkouts, run
+`python3 -B scripts/test_inventory.py --cases` in each and save the output to
+separate files. Compare them with `diff -u`. Each line is one expected result.
+Review renames and changes to assertions separately.
+
 These counts describe the current source. Use the [host and device
 checks](../../CONTRIBUTING.md#running-the-checks) to establish what ran.
 A test name can tell you where to look. Read its setup, action and assertions
 to decide which conditions it proves.
 
 ## Follow a behavior through the layers
+
+The [regression paths](REGRESSION_PATHS.md) connect specific observations
+to an implementation file, a host test and an Android test. The guide checks
+require both test methods to be active in their respective suites.
 
 | Concern | First check | Integration or device check |
 | --- | --- | --- |
@@ -37,10 +48,28 @@ to decide which conditions it proves.
 | Spans, photo ratios and seams | [GridSpanUpdatesTest](../../library/src/test/java/mobi/parchment/widget/adapterview/GridSpanUpdatesTest.java), [MasonryIndexTest](../../library/src/test/java/mobi/parchment/widget/adapterview/MasonryIndexTest.java) and [JustifiedIndexTest](../../library/src/test/java/mobi/parchment/widget/adapterview/JustifiedIndexTest.java) cover packing. [DividerGeometryTest](../../library/src/test/java/mobi/parchment/widget/adapterview/DividerGeometryTest.java) compares individual edges to an independent implementation. | [NativeLayoutsTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeLayoutsTest.kt) and [LazyParchmentPatternTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/LazyParchmentPatternTest.kt) measure rendered children. |
 | Data replacement, selection and restoration | [AsyncListAdapterTest](../../library/src/test/java/mobi/parchment/widget/adapterview/AsyncListAdapterTest.java) checks submission order. [ListLayoutManagerUpdatesTest](../../library/src/test/java/mobi/parchment/widget/adapterview/ListLayoutManagerUpdatesTest.java) and [CheckedItemsRestoreTest](../../library/src/test/java/mobi/parchment/widget/adapterview/CheckedItemsRestoreTest.java) follow anchors and checked IDs. | [MultiSelectionInstrumentedTest](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/MultiSelectionInstrumentedTest.java) exercises the actual hierarchy and activity recreation. |
 | Controller focus and activation | [TvFocusInputAndScrollHardeningTest](../../library/src/test/java/mobi/parchment/widget/adapterview/TvFocusInputAndScrollHardeningTest.java) and [NativeTvFocusHardeningTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/NativeTvFocusHardeningTest.kt) isolate key handling and navigation. | [NativeTvFocusAndNavigationTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeTvFocusAndNavigationTest.kt) and [ShowcaseTvNavigationTest](../../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseTvNavigationTest.kt) check focus on an attached screen. |
+| Gamepad input | [GamepadBoundaryTest](../../library/src/test/java/mobi/parchment/widget/adapterview/GamepadBoundaryTest.java) checks unhandled directions at shelf edges. [GamepadRepeatTest](../../library/src/test/java/mobi/parchment/widget/adapterview/GamepadRepeatTest.java) checks when a held stick stops moving focus. | [CollectionInteractionInstrumentedTest](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/CollectionInteractionInstrumentedTest.java) dispatches key events with distinct controller IDs and checks which card receives a click. |
 | Motion, drag targets and decks | [CardDeckAndGesturesFuzzTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/CardDeckAndGesturesFuzzTest.kt) and [NativeSpatialMotion3DAndCardDeckTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/NativeSpatialMotion3DAndCardDeckTest.kt) check the geometry behind each action. | [NativeTvCarouselDeckAnd3DTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeTvCarouselDeckAnd3DTest.kt) and [SampleFlagshipInstrumentedTest](../../sample/src/androidTest/java/mobi/parchment/sample/SampleFlagshipInstrumentedTest.java) exercise controls and visible results. |
 | Playback and app lifecycle | [DwellSchedulerTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/DwellSchedulerTest.kt), [PlaybackFocusFlowTest](../../coroutines/src/test/java/mobi/parchment/coroutines/PlaybackFocusFlowTest.kt) and [CinemaPlaybackSnapshotTest](../../sample/src/test/java/mobi/parchment/domain/cinema/CinemaPlaybackSnapshotTest.java) check time, emissions and displayed state. | [LifecycleCollectionOwnerTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/LifecycleCollectionOwnerTest.kt) and [ShowcaseProcessDeathAndConfigSoakTest](../../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseProcessDeathAndConfigSoakTest.kt) exercise owner changes and restoration. |
+| Compose prefetch | [PrefetchResizeTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/PrefetchResizeTest.kt) checks working ranges, direction and reuse of pending requests. | [NativeObserverJourneyTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeObserverJourneyTest.kt) checks which rows become visible and which artwork the observer prepares. |
 | Paging and cancellation | [ScrollAwaitTest](../../coroutines/src/test/java/test/parchment/coroutines/ScrollAwaitTest.kt) checks how waits finish. [BoundedPagingLifecycleTest](../../checks/paging/src/test/java/test/parchment/paging/BoundedPagingLifecycleTest.kt) checks collection lifetime. | [PagingAnchorAndPlaybackIntegrationTest](../../checks/paging/src/test/java/test/parchment/paging/PagingAnchorAndPlaybackIntegrationTest.kt) runs the consumer and its adapter together on the JVM. |
 | Cost and telemetry | [AllocationWorkloadsTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/AllocationWorkloadsTest.kt) and [ReleaseSuiteTelemetryTest](../../benchmark/src/test/java/mobi/parchment/benchmark/ReleaseSuiteTelemetryTest.java) check the workloads and measurements. | Follow the [benchmark protocol](../../benchmark/README.md) for matched device captures. Preserve input order, hardware and compilation settings when comparing revisions. |
+
+## Check a one-frame jump
+
+First separate scrolling from the resize that follows it.
+[GridScrollEndTest](../../benchmark/src/phase14Test/java/mobi/parchment/benchmark/GridScrollEndTest.java)
+captures the last wide frame on Views.
+[BenchmarkSceneTest](../../examples/compose/benchmark-compose/src/test/java/mobi/parchment/benchmark/compose/BenchmarkSceneTest.kt)
+also checks the painted edge columns during the centered Compose resize.
+[NativeGalleryReflowTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeGalleryReflowTest.kt)
+compares individual tile bounds on Android before and after the append.
+
+For a jump requested while resolving a photo’s aspect ratio, follow
+[SpatialNestedScrollTest](../../library/src/test/java/mobi/parchment/widget/adapterview/SpatialNestedScrollTest.java)
+and [SpatialNavigationTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/SpatialNavigationTest.kt).
+For a page key received while a child has no measured width, start with
+[NativeNavigationRestoreTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeNavigationRestoreTest.kt).
 
 ## Extend the map
 
@@ -56,17 +85,37 @@ to decide which conditions it proves.
   source file and share setup through named fixtures. Add a row here when a
   new contract needs a different combination of layers.
 
+After editing either guide, run the link and inventory checks from the
+repository root.
+
+```sh
+python3 -I -B -m unittest discover -s scripts -p 'test_inventory*_test.py'
+```
+
 ## Check completeness
 
 The [host verifier](../../scripts/jvm_reports.py) compares declarations with
 Gradle XML. The candidate benchmark includes `src/phase14Test`. Its opt-in
 measurement export requires `-PbenchmarkSuiteOutput` and runs separately.
-The [device verifier](../../scripts/android_reports.py) checks API 35 shard
-membership and compares active and ignored declarations with the combined
-results. Missing cases, duplicates and unexpected skips fail the checks.
+The [device verifier](../../scripts/android_reports.py) requires API 35 reports for
+each project on its configured shards. It compares active and ignored
+declarations with the combined results. Missing cases, duplicates and unexpected skips fail the checks.
+
+[ShowcaseProcessDeathAndConfigSoakTest#modalAndEditedStateSurviveRepeatedRecreationAndMemoryPressure](../../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseProcessDeathAndConfigSoakTest.kt)
+recreates the activity with an edited note and the controls open. For a real
+process restart, follow the [launcher check](../../scripts/check_showcase_launch.py)
+that [CI shard 5](../../scripts/android-gates.sh) runs after instrumentation
+on a disposable emulator. It checks a cold start, switches from Native to
+View Host and verifies that View Host remains selected after the
+[process ID changes](../../scripts/verify_process_death.py). This separate
+check has no JUnit result.
 
 The Consumer rows cover the isolated JVM sources for [upgrades](../../checks/upgrade)
-and [website examples](../../website/tests/consumer). Counts are per source suite.
+and [website examples](../../website/tests/consumer). Follow
+[UpgradeTest#configurationRotationPreservesVisibleAnchor](../../checks/upgrade/app/src/test/java/test/parchment/runner/UpgradeTest.kt)
+for rotation in the upgrade client and
+[MotionTest#pagingAdvancesExactlyOneCardPerFling](../../website/tests/consumer/app/src/test/java/com/example/coast/MotionTest.kt)
+for paging in both Java and Kotlin examples. Counts are per source suite.
 The same test may run against multiple versions, build variants or metadata
 formats. Each consumer has its own runner and evidence. A source-set check
 flags new Java and Kotlin test directories that need adding to the inventory.

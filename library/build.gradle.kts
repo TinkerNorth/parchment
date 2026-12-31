@@ -4,6 +4,7 @@ plugins {
 }
 
 android {
+    sourceSets.getByName("androidTest").java.srcDir(project(":recyclerview").file("src/pagingFixture/java"))
     namespace = "mobi.parchment"
 
     defaultConfig {
@@ -25,6 +26,7 @@ dependencies {
     testImplementation(libs.assertj.core)
     testImplementation(libs.androidx.test.core)
     androidTestImplementation(project(":recyclerview"))
+    androidTestImplementation(libs.paging.runtime)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)

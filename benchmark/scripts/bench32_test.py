@@ -349,6 +349,30 @@ class RunnerTest(unittest.TestCase):
                 self.assertEqual(1, len(self.fake.emitted))
                 self.assertFalse(any("settings" in args or "install" in args for args in self.fake.commands))
 
+    def test_dropped_grid_report_excludes_even_the_completed_list_blocks(self):
+        original = sample
+
+        def drop_during_grid(step, token):
+            row = original(step, token)
+            if len(self.fake.emitted) == 26:
+                row["droppedFrames"] = 2
+            return row
+
+        args = ("--input-mode", "touch", "--scenario", bench32.CORE)
+        with mock.patch(__name__ + ".sample", drop_during_grid):
+            self.assertEqual(2, self.invoke(*args), self.err.getvalue())
+        self.assertIn("droppedFrames", self.err.getvalue())
+        self.assertEqual(27, len(self.fake.emitted))
+        self.assertEqual("grid-tracked", self.fake.emitted[-1]["arm"])
+        self.assertFalse(self.path.exists())
+        self.assertNotIn("trackerOverheadBytesPerFrame", self.err.getvalue())
+
+        rejected = {row["trialId"] for row in self.fake.emitted}
+        self.assertEqual(0, self.invoke(*args), self.err.getvalue())
+        accepted = compare_baseline.read_android(self.path)
+        self.assertEqual(60, len(accepted))
+        self.assertTrue(rejected.isdisjoint(row["trialId"] for row in accepted))
+
     def test_preflight_fails_before_launch_on_missing_apk_or_wrong_device_state(self):
         for key, value in (("get-state", "offline"), ("shell dumpsys power", "mWakefulness=Asleep"),
                            ("shell dumpsys window", "mInTouchMode=false"),
