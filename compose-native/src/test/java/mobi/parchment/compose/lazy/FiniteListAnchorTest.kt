@@ -5,10 +5,14 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutFlags
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +35,170 @@ internal class FiniteListAnchorTest {
         for (reverse in listOf(false, true)) {
             checkBoundary(Orientation.Vertical, reverse, clip = true)
             checkBoundary(Orientation.Horizontal, reverse, clip = true)
+        }
+    }
+
+    @Test
+    fun theFirstJumpResolvesTheMeasuredTailAfterTheCountChanges() {
+        for (oldCount in listOf(9_900, 10_000, 10_100)) {
+            verifyTail(oldCount, 144, 7, 9_998, listOf(-7, 145))
+            verifyTail(oldCount, 144, -9, 9_998, listOf(-143, 9, 161))
+            verifyTail(oldCount, 48, 0, 9_997, listOf(-16, 40, 96, 152, 208))
+        }
+    }
+
+    private fun verifyTail(
+        oldCount: Int,
+        height: Int,
+        offset: Int,
+        target: Int,
+        expected: List<Int>,
+    ) {
+        val spec = CircularListHarnessSpec(oldCount, Orientation.Vertical, circular = false, spacingPx = 8)
+        val host = createCircularListHarness(spec)
+        val measured = mutableListOf<Int>()
+        val scope =
+            createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = true) {
+                measured.add(it)
+                height
+            }
+        val state = host.state
+        val bounds = Constraints.fixed(192, 256)
+        try {
+            host.measure(scope, bounds)
+            if (oldCount != 10_000) host.providerState.value = buildCircularHardeningListProvider(host.tracker, 10_000)
+            repeat(2) { attempt ->
+                val previous = state.layoutInfo
+                measured.clear()
+                runBlocking { state.scrollToItem(target, offset) }
+                host.measure(scope, bounds)
+                val items = state.layoutInfo.visibleItemsInfo
+                assertEquals((10_000 - expected.size until 10_000).toList(), items.map { it.index })
+                assertEquals(expected, items.map { it.offset.y })
+                assertEquals(items.map { it.index }, measured.sorted())
+                if (attempt > 0) assertEquals(previous, state.layoutInfo)
+            }
+        } finally {
+            host.close()
+        }
+    }
+
+    @Test
+    fun gridAnchorSkipsSpacingAndFullyHiddenTiles() {
+        for (reverse in listOf(false, true)) {
+            for (clip in listOf(false, true)) {
+                checkGridEdge(reverse, clip)
+            }
+        }
+    }
+
+    private fun checkGridEdge(
+        reverse: Boolean,
+        clip: Boolean,
+    ) {
+        val state = ParchmentState()
+        val host = GridControllerHarness(state, mutableStateOf((100L..139L).toList())) {}
+        val config = GridLayoutConfig(2, 0, 0, 8, null, PaddingValues(8.dp))
+        val scope = createFakeLazyMeasureScope(LayoutDirection.Ltr) { if (it == 1) 137 else 96 }
+        val bounds = Constraints.fixed(192, 192)
+        val boundary = if (clip) 8 else 0
+        try {
+            with(host.controller) {
+                sync(config, GridLayoutFlags(reverse, clip, animationsDisabled = true))
+                scope.measure(bounds).placeChildren()
+                state.scrollEngine.setOffsetSilently(145L - boundary)
+                scope.measure(bounds).placeChildren()
+                assertEquals(2, state.firstVisibleItemIndex)
+                assertEquals(0, state.firstVisibleItemScrollOffset)
+                assertEquals(ParchmentAnchor(102L, 2, boundary), state.anchor)
+
+                // Only the taller second tile crosses the edge by one pixel.
+                state.scrollEngine.setOffsetSilently(144L - boundary)
+                scope.measure(bounds).placeChildren()
+                assertEquals(1, state.firstVisibleItemIndex)
+                assertEquals(144 - boundary, state.firstVisibleItemScrollOffset)
+                assertEquals(ParchmentAnchor(101L, 1, boundary - 144), state.anchor)
+            }
+        } finally {
+            host.dispose()
+        }
+    }
+
+    @Test
+    fun savedKeysKeepTheirSignedEdgeAfterMovingToANewColdTail() {
+        verifySavedTail(1_498, 0, 244)
+        verifySavedTail(1_495, 101, 254)
+    }
+
+    private fun verifySavedTail(
+        target: Int,
+        offset: Int,
+        height: Int,
+    ) {
+        val spec = CircularListHarnessSpec(1_500, Orientation.Vertical, circular = false)
+        val scope = createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = true) { height }
+        val bounds = Constraints.fixed(192, 300)
+        val host = createCircularListHarness(spec)
+        val restored =
+            try {
+                host.measure(scope, bounds)
+                runBlocking { host.state.scrollToItem(target, offset) }
+                host.measure(scope, bounds)
+                val bundle = with(ParchmentState.Saver) { SaverScope { true }.save(host.state) }
+                requireNotNull(ParchmentState.Saver.restore(requireNotNull(bundle)))
+            } finally {
+                host.close()
+            }
+        val fresh = createCircularListHarness(spec, existingState = restored)
+        try {
+            fresh.providerState.value =
+                ListItemProvider.collect(fresh.tracker) {
+                    item(key = -1L) {}
+                    items(1_500, key = { 100L + it }) {}
+                }
+            fresh.measure(scope, bounds)
+            assertEquals(ParchmentAnchor(100L + target, target + 1, -offset), restored.anchor)
+            val first = restored.layoutInfo.visibleItemsInfo.first()
+            assertEquals(-offset, first.offset.y)
+        } finally {
+            fresh.close()
+        }
+    }
+
+    @Test
+    fun anUnavailablePrefixAtTheTargetOrSearchPivotKeepsTheRequestedRow() {
+        for (missing in listOf(750, 1_201)) {
+            val estimates =
+                object : ParchmentItemExtentProvider {
+                    override fun getItemExtent(
+                        position: Int,
+                        vertical: Boolean,
+                    ): Int = 32
+
+                    override fun getItemExtentPrefix(
+                        count: Int,
+                        vertical: Boolean,
+                    ): Long = if (count == missing) -1L else 96L * count
+                }
+            val spec = CircularListHarnessSpec(1_500, Orientation.Vertical, false, extentProvider = estimates)
+            val host = createCircularListHarness(spec)
+            val measured = mutableListOf<Int>()
+            val scope =
+                createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = true) {
+                    measured.add(it)
+                    144
+                }
+            val bounds = Constraints.fixed(192, 120)
+            try {
+                host.measure(scope, bounds)
+                measured.clear()
+                runBlocking { host.state.scrollToItem(1_200, 20) }
+                host.measure(scope, bounds)
+                assertEquals(listOf(1_200), measured)
+                assertEquals(ParchmentAnchor(1_300L, 1_200, -20), host.state.anchor)
+            } finally {
+                host.close()
+            }
         }
     }
 

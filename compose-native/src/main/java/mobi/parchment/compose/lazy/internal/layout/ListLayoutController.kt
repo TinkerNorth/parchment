@@ -212,6 +212,7 @@ internal class ListLayoutController(
         }
 
         val breadth = viewportCross - padding.crossTotalPx
+        val pending = state.pendingTarget
         val surface = ensureExtentSurface(currentConfig, provider, viewportMain, breadth, padding)
         val childConstraints =
             if (vertical) {
@@ -220,6 +221,17 @@ internal class ListLayoutController(
                 Constraints(minWidth = 0, maxWidth = Constraints.Infinity, minHeight = breadth, maxHeight = breadth)
             }
         val pass = ListMeasurePass(currentConfig, provider, surface, childConstraints, viewportSize, padding)
+        val jump = pending?.index ?: state.pendingJumpIndex
+        if (jump >= 0 && !isCircular) {
+            val offset = pending?.scrollOffset ?: state.pendingJumpScrollOffset
+            pass.prepareJump(this, state, clipToPadding, jump.coerceAtMost(provider.itemCount - 1), offset.toLong())
+        } else if (pendingAnchorPos >= 0) {
+            // The saved key can move. Only its resolved position and signed edge survive a rebuild.
+            val edge = state.anchor?.edgeFromPadding ?: 0
+            val before = state.scrollEngine.offset
+            pass.prepareJump(this, state, clipToPadding, pendingAnchorPos, -edge.toLong())
+            pendingSilentShift += state.scrollEngine.offset - before
+        }
         pass.animations = animator.frame
         return measureVisibleRows(pass)
     }

@@ -153,6 +153,17 @@ across two active layouts throws `IllegalStateException`), and persists both its
   when jumping to the start. With empty data or no viewport, the latest
   request waits for a usable layout. If the provider still exposes the old
   nonempty collection, its bounds still apply.
+- **Jumping near the end.** In a finite list, shelf or grid, a positive
+  offset moves the row toward the leading edge and a negative one moves
+  it away. If the remaining rows cannot fill the viewport at that offset,
+  the layout shows earlier rows on the first jump. For example, in a
+  256 px viewport with 48 px rows and 8 px gaps, jumping to the last
+  row places its top at 208 px. The preceding four rows start at
+  −16, 40, 96 and 152 px in a vertical list with no padding.
+  Use the item index to choose the destination and the offset to position
+  it. If the offset spans many unseen rows, the layout uses estimates
+  and limits the number of skipped rows it measures. A later jump can
+  refine the result as more of those rows become known.
 - **Deterministic programmatic reveals:** Use `scrollToItem(index, scrollOffset = 0)`,
   `animateScrollToItem(index, scrollOffset = 0)`, or
   `revealItem(key: Long, animate: Boolean = true): ParchmentScrollOutcome` which

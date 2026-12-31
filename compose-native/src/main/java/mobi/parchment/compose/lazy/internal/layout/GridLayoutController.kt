@@ -199,7 +199,7 @@ internal class GridLayoutController(
                 previousAnchor = previousAnchor,
                 prependOptions = flags.prependOptions,
             )
-        restoreGridOffset(state, pass, restoreContext)
+        restoreGridOffset(state, pass, restoreContext, flags.clipToPadding)
         return pass
     }
 

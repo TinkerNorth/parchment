@@ -12,7 +12,7 @@ import mobi.parchment.compose.lazy.internal.core.SafeMeasuredContent
 import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
 
 // With one-pixel rows this covers the default list and grid estimate.
-private const val MAX_SKIPPED_ROWS = GridBandMeasurements.ESTIMATE
+internal const val MAX_SKIPPED_ROWS = GridBandMeasurements.ESTIMATE
 
 internal fun ParchmentState.needsScrollWindow(previousOffset: Long?): Boolean =
     scrollEngine.pendingMotion != null && previousOffset == scrollEngine.offset - scrollEngine.lastConsumedPixels
@@ -33,14 +33,27 @@ internal fun ParchmentState.recordScrollWindow(
     scrollEngine.backwardThreshold = if (circular) Long.MIN_VALUE else limit.coerceIn(-inner, -1L)
 }
 
-private class ScrollWindow(
-    private val surface: ListExtentSurface,
-    private val inner: Int,
-    private val leading: Long,
-    private val trailing: Long,
+internal class ScrollWindow(
+    @JvmField val surface: ListExtentSurface,
+    @JvmField val inner: Int,
+    @JvmField val leading: Long,
+    @JvmField val trailing: Long,
 ) {
-    val tiles = ArrayDeque<SafeMeasuredContent>()
-    var silentShift = 0L
+    @JvmField val tiles = ArrayDeque<SafeMeasuredContent>()
+
+    @JvmField var silentShift = 0L
+
+    @JvmField var first = -1
+
+    // The requested row can be outside the contiguous window but still needed for focus.
+    @JvmField var probeStart = -1
+
+    @JvmField var probe: List<SafeMeasuredContent>? = null
+
+    fun prepared(position: Int): SafeMeasuredContent? {
+        val visible = if (first >= 0) tiles.getOrNull(position - first) else null
+        return visible ?: probe?.getOrNull(position - probeStart)
+    }
 
     // Compute the window before emitting positions or animation inputs. Keep every
     // placeable, including skipped items that focus or sticky headers may still use.
@@ -122,7 +135,7 @@ private class ScrollWindow(
     }
 }
 
-private fun ResolvedContentPadding.window(
+internal fun ResolvedContentPadding.window(
     surface: ListExtentSurface,
     viewport: Int,
     clip: Boolean,
@@ -148,8 +161,8 @@ internal fun GridMeasurePass.prepareScrollWindow(
             measurePreparedBand(scope, band, window.tiles, prepend)
             true
         }
-    preparedStart = spans.firstInBand(first, provider.itemCount)
-    preparedItems = window.tiles
+    window.first = spans.firstInBand(first, provider.itemCount)
+    preparedWindow = window
     silentOffsetShift += window.silentShift
 }
 
@@ -162,25 +175,36 @@ internal fun ListMeasurePass.prepareScrollWindow(
     if (restored >= 0 || pinToTail || config.circular) return
     val window = padding.window(surface, viewportMain, clip, state.candidateOverscanPx.toLong())
     var consecutiveZeroProgress = 0
-    preparedStart =
+    window.first =
         window.prepare(state.scrollEngine, state.anchor?.position ?: -1) { position, prepend ->
-            val tile = measureTile(scope, position)
-            if (prepend) window.tiles.addFirst(tile) else window.tiles.addLast(tile)
-            val extent = if (vertical) tile.height else tile.width
-            surface.observeMeasured(position, extent)
-            consecutiveZeroProgress = if (extent == 0 && surface.spacingPx == 0) consecutiveZeroProgress + 1 else 0
+            val advanced = prepareRow(scope, window, position, prepend)
+            consecutiveZeroProgress = if (advanced) 0 else consecutiveZeroProgress + 1
             consecutiveZeroProgress < MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS
         }
-    preparedRows = window.tiles
+    preparedWindow = window
     silentOffsetShift += window.silentShift
+}
+
+internal fun ListMeasurePass.prepareRow(
+    scope: LazyLayoutMeasureScope,
+    window: ScrollWindow,
+    index: Int,
+    prepend: Boolean,
+): Boolean {
+    val tile = measureTile(scope, index)
+    if (prepend) window.tiles.addFirst(tile) else window.tiles.addLast(tile)
+    val extent = if (vertical) tile.height else tile.width
+    surface.observeMeasured(index, extent)
+    return extent > 0 || surface.spacingPx > 0
 }
 
 internal fun ListMeasurePass.measureTile(
     scope: LazyLayoutMeasureScope,
     position: Int,
-): SafeMeasuredContent =
-    preparedRows?.getOrNull(position - preparedStart)
-        ?: LayoutPlacementCore.measureItemSafely(scope, position, childConstraints)
+): SafeMeasuredContent {
+    val prepared = preparedWindow?.prepared(position)
+    return prepared ?: LayoutPlacementCore.measureItemSafely(scope, position, childConstraints)
+}
 
 internal fun GridMeasurePass.measurePreparedBand(
     scope: LazyLayoutMeasureScope,

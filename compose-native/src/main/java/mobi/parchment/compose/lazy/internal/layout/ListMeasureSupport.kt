@@ -143,9 +143,7 @@ internal class ListMeasurePass(
 
     @JvmField var silentOffsetShift: Long = 0L
 
-    @JvmField var preparedStart: Int = -1
-
-    @JvmField var preparedRows: List<SafeMeasuredContent>? = null
+    @JvmField var preparedWindow: ScrollWindow? = null
 
     fun itemOffset(
         layoutDirection: LayoutDirection,

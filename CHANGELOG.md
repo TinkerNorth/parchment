@@ -55,6 +55,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Native Compose lists, shelves and grids now land on the requested row on the first jump near the end of a collection. When the last rows are too short to fill the viewport, earlier rows fill the space immediately. Grids also skip fully hidden tiles when choosing the first visible item across a gap.
 - Right-to-left lists now apply padding changes when a row returns from the cache or first appears after a jump. Labels move into place without another scroll.
 - Android lists and grids now preserve edge feedback when a late frame crosses the end of a fling. A nested parent receives only the distance left after the child reaches its boundary, even when every visible row changes. A new touch or scroll started from a callback takes precedence over the old fling.
 - A one-way swipe on a native Compose card deck can slow down past the dismissal threshold without snapping back. Deliberate reverse flicks still cancel or change direction. Holding a card still before release discards stale velocity.
