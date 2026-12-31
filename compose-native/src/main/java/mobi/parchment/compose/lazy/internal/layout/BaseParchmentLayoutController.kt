@@ -194,6 +194,7 @@ internal abstract class BaseParchmentLayoutController(
                 measuredVersion != layoutConfigVersion,
             )
             val reapplyJump = state.pendingJumpIndex >= 0 && (measuredSize != viewport || needsRemeasure)
+            state.retainResizeInput(measuredSize, cross, vertical, lastScrollOffset)
             state.prepareForMeasure(reapplyJump)
             prefetcher.motion.prepare(state, lastScrollOffset)
             if (state.pendingTarget != null) {
@@ -217,6 +218,24 @@ internal abstract class BaseParchmentLayoutController(
         val axis = ParchmentAxisConfig(orientation, reverseLayout, padding.beforePx, padding.afterPx)
         state.applyEmptyMeasure(ParchmentLayoutInfo(emptyList(), offset, offset, count, viewport, axis))
         return false
+    }
+}
+
+// Rebuilding the extent cache restores the saved key. Carry the current
+// input through that restore only when the child changes breadth during it.
+private fun ParchmentState.retainResizeInput(
+    measuredSize: IntSize,
+    cross: Int,
+    vertical: Boolean,
+    previousOffset: Long?,
+) {
+    val pixels = scrollEngine.measuringPixels
+    if (pixels == 0L || scrollEngine.forwardThreshold == Long.MAX_VALUE) return
+    val previous = if (vertical) measuredSize.width else measuredSize.height
+    val ordinaryDrag = pendingTarget == null && pendingJumpIndex < 0
+    if (ordinaryDrag && previous != cross && previousOffset == scrollEngine.offset - pixels) {
+        scrollEngine.postJumpPixels = pixels
+        scrollEngine.postJumpFraction = scrollEngine.fraction
     }
 }
 

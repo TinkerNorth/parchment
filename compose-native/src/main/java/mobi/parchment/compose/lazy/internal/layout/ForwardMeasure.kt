@@ -14,8 +14,44 @@ import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
 // With one-pixel rows this covers the default list and grid estimate.
 internal const val MAX_SKIPPED_ROWS = GridBandMeasurements.ESTIMATE
 
-internal fun ParchmentState.needsScrollWindow(previousOffset: Long?): Boolean =
-    scrollEngine.pendingMotion != null && previousOffset == scrollEngine.offset - scrollEngine.lastConsumedPixels
+// A larger viewport can pull the end backwards. Extra leading padding or
+// overscan can also expose predecessors before the next scroll.
+internal class ScrollWindowSize {
+    private var leading = 0L
+    private var inner = 0
+
+    @JvmField var overscan = 0
+
+    fun update(
+        viewport: Int,
+        padding: ResolvedContentPadding,
+        clip: Boolean,
+        previous: Int,
+        extra: Int,
+    ): Boolean {
+        val nextLeading = extra.toLong() + if (clip) 0 else padding.beforePx
+        val nextInner = viewport - padding.beforePx - padding.afterPx
+        val expanded = previous > 0 && (nextLeading > leading || nextInner > inner)
+        leading = nextLeading
+        inner = nextInner
+        overscan = extra
+        return expanded
+    }
+}
+
+internal fun ParchmentState.needsScrollWindow(
+    previousOffset: Long?,
+    expanded: Boolean,
+): Boolean =
+    if (scrollEngine.pendingMotion == null) {
+        // A small drag can be published before a simultaneous resize. Only
+        // restore the old reading edge at rest or after the new end clamps it.
+        expanded && previousOffset?.coerceAtMost(scrollEngine.maximum) == scrollEngine.offset
+    } else {
+        val movement = scrollEngine.lastConsumedPixels
+        val prepare = movement < 0L || movement >= scrollEngine.forwardWindowThreshold
+        prepare && previousOffset == scrollEngine.offset - movement
+    }
 
 internal fun ParchmentState.recordScrollWindow(
     viewport: Int,
@@ -23,12 +59,15 @@ internal fun ParchmentState.recordScrollWindow(
     remaining: Int,
     circular: Boolean = false,
 ) {
-    // An overlapping scroll keeps a measured leading row. A short tail can still
-    // move the end backwards if the remaining items would fit in the new strip.
+    // A breadth change can shrink every row during the forced measure.
+    // Delay publication when one-pixel rows could move the end into view.
+    // Only prepare a new window when the unseen rows could fit in the strip.
     val inner = (viewport - padding.beforePx - padding.afterPx).toLong()
-    val forward = if (remaining > 0) minOf(inner, remaining.toLong()) else inner
+    val edge = (anchor?.edgeFromPadding ?: 0).toLong()
+    val forward = (remaining.toLong() + minOf(0L, edge) - inner).coerceIn(1L, inner)
     val leading = padding.beforePx.toLong() + candidateOverscanPx
-    val limit = (anchor?.edgeFromPadding ?: 0) + leading - 1L
+    val limit = edge + leading - 1L
+    scrollEngine.forwardWindowThreshold = minOf(inner, maxOf(1L, remaining.toLong()))
     scrollEngine.forwardThreshold = if (circular) Long.MAX_VALUE else forward
     scrollEngine.backwardThreshold = if (circular) Long.MIN_VALUE else limit.coerceIn(-inner, -1L)
 }
@@ -194,6 +233,13 @@ internal fun GridMeasurePass.prepareScrollWindow(
     previous: Int,
 ) {
     if (upwardAnchorBand >= 0) return
+    if (state.scrollEngine.pendingMotion == null) {
+        silentOffsetShift +=
+            state.prepareExpansion(provider.itemCount) { position, offset ->
+                prepareJump(scope, state, clip, spans.band(position), offset)
+            }
+        return
+    }
     val window = padding.window(bands, viewportSize.height, clip)
     val first =
         window.prepare(state.scrollEngine, previous, { bands.firstIndexAt(it) }) { band, prepend ->
@@ -213,6 +259,13 @@ internal fun ListMeasurePass.prepareScrollWindow(
     previous: Int,
 ) {
     if (restored >= 0 || pinToTail || config.circular) return
+    if (state.scrollEngine.pendingMotion == null) {
+        silentOffsetShift +=
+            state.prepareExpansion(provider.itemCount) { position, offset ->
+                prepareJump(scope, state, clip, position, offset)
+            }
+        return
+    }
     val window = padding.window(surface, viewportMain, clip, state.candidateOverscanPx.toLong())
     var consecutiveZeroProgress = 0
     window.first =

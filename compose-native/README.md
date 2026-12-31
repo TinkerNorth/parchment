@@ -190,6 +190,13 @@ across two active layouts throws `IllegalStateException`), and persists both its
   A backward drag can reuse the previous leading row even when the
   windows touch only at the spacing between rows. A longer step that
   skips unseen rows still depends on their estimated sizes.
+- **Editing the collection and scrolling together.** Use stable keys to
+  preserve the reading position across a prepend or trim. If the layout
+  detects a changed collection before a drag, it refreshes the bounds
+  before accepting the movement. If the host cannot measure that change
+  yet, the drag returns zero and the caller retains the distance.
+  A size provider can receive a generation query before input as well as
+  during measurement. Keep that query inexpensive and free of side effects.
 - **Jumping through a million rows.** Pass a `ParchmentItemExtentProvider` to
   `LazyParchmentList` or `LazyParchmentShelf` via `extentProvider`. Provide the
   main-axis size in pixels in `getItemExtent(position, vertical)`. For fast

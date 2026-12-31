@@ -10,6 +10,20 @@ import mobi.parchment.compose.lazy.internal.core.SafeMeasuredContent
 import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
 import mobi.parchment.compose.lazy.internal.core.setJumpOffset
 
+// Reuse the signed reading edge so a short tail fills back to the new
+// leading edge on the first measure. Resizing must preserve subpixel input.
+internal inline fun ParchmentState.prepareExpansion(
+    count: Int,
+    prepare: (Int, Long) -> Unit,
+): Long {
+    val saved = anchor
+    if (saved == null || saved.position !in 0 until count) return 0L
+    val offset = scrollEngine.offset
+    scrollEngine.postJumpFraction = scrollEngine.fraction
+    prepare(saved.position, -saved.edgeFromPadding.toLong())
+    return scrollEngine.offset - offset
+}
+
 internal fun GridMeasurePass.prepareJump(
     scope: LazyLayoutMeasureScope,
     state: ParchmentState,

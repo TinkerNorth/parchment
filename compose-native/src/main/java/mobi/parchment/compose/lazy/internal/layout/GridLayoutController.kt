@@ -49,6 +49,7 @@ internal class GridLayoutController(
     private var lastMeasureCommandGeneration: Int = 0
     private var extraFocusBand: Int = -1
     private var lastFirstBand: Int = -1
+    private val windowSize = ScrollWindowSize()
 
     internal val currentBandExtents: ListExtentSurface?
         get() = bandExtents
@@ -213,7 +214,8 @@ internal class GridLayoutController(
         val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
         val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
         lastMeasureCommandGeneration = jumpGeneration
-        if (!programmaticJump && state.needsScrollWindow(lastScrollOffset)) {
+        val expanded = windowSize.update(viewportExtent, pass.padding, flags.clipToPadding, lastFirstBand, extra = 0)
+        if (!programmaticJump && state.needsScrollWindow(lastScrollOffset, expanded)) {
             pass.prepareScrollWindow(this, state, flags.clipToPadding, lastFirstBand)
         }
         pass.configureUpwardHeal(state, programmaticJump, initialOffset)

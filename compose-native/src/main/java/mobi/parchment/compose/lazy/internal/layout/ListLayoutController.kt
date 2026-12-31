@@ -51,6 +51,7 @@ internal class ListLayoutController(
     private var pendingAnchorPos: Int = -1
     private var lastMeasureCommandGeneration: Int = 0
     private var lastFirstMeasured: Int = -1
+    private val windowSize = ScrollWindowSize()
 
     // The last position and the end used to decide whether to follow an append
     // must both use the same estimates.
@@ -68,7 +69,10 @@ internal class ListLayoutController(
         get() = providerState.value
 
     override val needsRemeasure: Boolean
-        get() = super.needsRemeasure || extentCache.generationChanged()
+        get() =
+            super.needsRemeasure ||
+                state.candidateOverscanPx != windowSize.overscan ||
+                extentCache.generationChanged()
 
     override val activeItemProvider: LazyLayoutItemProvider
         get() = currentProvider
@@ -312,7 +316,9 @@ internal class ListLayoutController(
         val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
         val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
         lastMeasureCommandGeneration = jumpGeneration
-        if (!programmaticJump && state.needsScrollWindow(lastMeasuredOffset)) {
+        val expanded =
+            windowSize.update(viewportExtent, pass.padding, clipToPadding, lastFirstMeasured, state.candidateOverscanPx)
+        if (!programmaticJump && state.needsScrollWindow(lastMeasuredOffset, expanded)) {
             pass.prepareScrollWindow(this, state, clipToPadding, restoredAnchorPos, lastFirstMeasured)
         }
         pass.configureUpwardHeal(state, restoredAnchorPos, programmaticJump, initialOffset)
