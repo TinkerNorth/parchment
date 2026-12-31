@@ -10,13 +10,12 @@ internal const val DEFAULT_FLING_VELOCITY_THRESHOLD_PX_PER_SEC: Float = 1_500f
 internal const val IDLE_DWELL_MS: Long = 100L
 internal const val COOLDOWN_MS: Long = 250L
 internal const val MIN_VELOCITY_WINDOW_NANOS: Long = 16_000_000L
-private const val NANOS_PER_MS: Long = 1_000_000L
 private const val NANOS_PER_SECOND: Double = 1_000_000_000.0
 
 internal class WorkloadHintTracker(
     private val sink: WorkloadHintSink,
     private val flingVelocityThresholdPxPerSec: Float = DEFAULT_FLING_VELOCITY_THRESHOLD_PX_PER_SEC,
-    private val clockMs: () -> Long = { System.nanoTime() / NANOS_PER_MS },
+    private val clockMs: () -> Long,
 ) {
     private var lastIdleStartMs: Long = clockMs() - IDLE_DWELL_MS
     private var lastHintMs: Long = 0L
@@ -93,19 +92,17 @@ internal class WorkloadHintTracker(
         return hintCount != before
     }
 
-    fun recordProgrammaticJump(deltaPixels: Long) {
+    fun recordProgrammaticJump() {
         hasVelocityAnchor = false
-        if (deltaPixels != 0L) {
-            val now = clockMs()
-            isIdle = false
-            trySendHint(now, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP)
-            onIdle()
-        }
+        isIdle = false
+        trySendHint(clockMs(), WorkloadHintSink.Reason.PROGRAMMATIC_JUMP)
+        onIdle()
     }
 
     fun onProgrammaticJump(deltaPixels: Long): Boolean {
+        if (deltaPixels == 0L) return false
         val before = hintCount
-        recordProgrammaticJump(deltaPixels)
+        recordProgrammaticJump()
         return hintCount != before
     }
 

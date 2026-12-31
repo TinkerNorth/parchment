@@ -134,7 +134,7 @@ class NativeInteractionsTest {
             }
         }) { host ->
             awaitFrames(3)
-            dispatchFastFlingSwipe(host, startY = 450f, endY = 24f)
+            dispatchFastFlingSwipe(host, state, hintReasons, startY = 450f, endY = 24f)
             awaitCondition("Snap fling up settles forward") {
                 !state.isScrollInProgress && state.scrollOffsetPixels > 0L
             }
@@ -159,6 +159,10 @@ class NativeInteractionsTest {
             }
             awaitFrames(2)
             assertTrue("Expected reverse fling to reduce offset", state.scrollOffsetPixels < afterUpOffset)
+            assertTrue(
+                "No item command during either fling, saw $hintReasons",
+                WorkloadHintSink.Reason.PROGRAMMATIC_JUMP !in hintReasons,
+            )
         }
     }
 
@@ -368,6 +372,8 @@ class NativeInteractionsTest {
 
     private fun dispatchFastFlingSwipe(
         view: View,
+        state: ParchmentState,
+        hintReasons: List<WorkloadHintSink.Reason>,
         startY: Float,
         endY: Float,
     ) {
@@ -381,18 +387,24 @@ class NativeInteractionsTest {
             sendTouch(view, downTime, downTime + 8L, MotionEvent.ACTION_MOVE, Offset(x, engagedY))
             Snapshot.sendApplyNotifications()
         }
-        awaitFrames(2)
-        // Drain the post-TOUCH_DOWN workload hint cooldown using Choreographer frames (no Thread.sleep).
-        while (SystemClock.uptimeMillis() - downTime < 280L) {
-            awaitFrames(1)
+        awaitCondition("Active drag delivered TOUCH_DOWN") {
+            state.isScrollInProgress && WorkloadHintSink.Reason.TOUCH_DOWN in hintReasons
         }
+        val observedDown = SystemClock.uptimeMillis()
+        awaitCondition("Touch hint cooldown elapsed") { SystemClock.uptimeMillis() - observedDown >= 250L }
+        val beforeAnchor = state.scrollOffsetPixels
         val anchorTime = SystemClock.uptimeMillis()
         runOnMain {
             sendTouch(view, downTime, anchorTime, MotionEvent.ACTION_MOVE, Offset(x, anchorY))
             Snapshot.sendApplyNotifications()
         }
-        awaitFrames(1)
-        val burstStartTime = maxOf(SystemClock.uptimeMillis(), anchorTime + 16L)
+        awaitCondition("Drag moved to the velocity anchor") {
+            state.isScrollInProgress && state.scrollOffsetPixels != beforeAnchor
+        }
+        // Synthetic event timestamps drive Compose's fling, but the hint observer times real offsets.
+        val observedAnchor = System.nanoTime()
+        awaitCondition("Full velocity sample window elapsed") { System.nanoTime() - observedAnchor >= 16_000_000L }
+        val burstStartTime = SystemClock.uptimeMillis()
         val steps = 6
         val stepMs = 8L
         runOnMain {
