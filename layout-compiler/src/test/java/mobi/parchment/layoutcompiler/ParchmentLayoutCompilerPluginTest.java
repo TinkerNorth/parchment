@@ -227,7 +227,7 @@ public final class ParchmentLayoutCompilerPluginTest {
     @Test
     public void testKitAddingNewIncludeAndVariantOverlayWorksAcrossConfigurationCacheHit()
             throws IOException {
-        final Path projectDir = tempFolder.newFolder("testkit-lazy-include-cc").toPath();
+        final Path projectDir = newTestKitProject("testkit-lazy-include-cc");
         final Path cacheDir = tempFolder.newFolder("local-lazy-include-cache").toPath();
         writeSettingsWithLocalBuildCache(projectDir, cacheDir);
 
@@ -403,7 +403,7 @@ public final class ParchmentLayoutCompilerPluginTest {
     @Test
     public void testKitNarrowedIncludeInputsPreserveBuildCacheWhenUnrelatedLayoutsChange()
             throws IOException {
-        final Path projectDir = tempFolder.newFolder("testkit-narrow-cache").toPath();
+        final Path projectDir = newTestKitProject("testkit-narrow-cache");
         final Path cacheDir = tempFolder.newFolder("local-narrow-cache").toPath();
         writeSettingsWithLocalBuildCache(projectDir, cacheDir);
 
@@ -521,7 +521,7 @@ public final class ParchmentLayoutCompilerPluginTest {
     public void
             testKitInlinesIncludesInvalidatesOnIncludedEditsAndDetectsTransitiveQualifiedOverrides()
                     throws IOException {
-        final Path projectDir = tempFolder.newFolder("testkit-includes").toPath();
+        final Path projectDir = newTestKitProject("testkit-includes");
         final Path cacheDir = tempFolder.newFolder("local-includes-cache").toPath();
         writeSettingsWithLocalBuildCache(projectDir, cacheDir);
 
@@ -667,7 +667,7 @@ public final class ParchmentLayoutCompilerPluginTest {
 
     @Test
     public void testKitSupportsBuildCacheConfigurationCacheAndStaleCleanup() throws IOException {
-        final Path projectDir = tempFolder.newFolder("testkit-cache").toPath();
+        final Path projectDir = newTestKitProject("testkit-cache");
         final Path cacheDir = tempFolder.newFolder("local-build-cache").toPath();
         writeSettingsWithLocalBuildCache(projectDir, cacheDir);
 
@@ -771,7 +771,7 @@ public final class ParchmentLayoutCompilerPluginTest {
     @Test
     public void testKitHandlesConfigurationQualifiedOverridesAndInvalidatesCache()
             throws IOException {
-        final Path projectDir = tempFolder.newFolder("testkit-qualified").toPath();
+        final Path projectDir = newTestKitProject("testkit-qualified");
         final Path cacheDir = tempFolder.newFolder("local-qualified-cache").toPath();
         writeSettingsWithLocalBuildCache(projectDir, cacheDir);
 
@@ -876,7 +876,7 @@ public final class ParchmentLayoutCompilerPluginTest {
     @Test
     public void testKitFailsCleanlyOnMissingLayoutAndDuplicateClassAndSupportsFallback()
             throws IOException {
-        final Path projectDir = tempFolder.newFolder("testkit-errors").toPath();
+        final Path projectDir = newTestKitProject("testkit-errors");
         Files.writeString(
                 projectDir.resolve("settings.gradle.kts"),
                 "rootProject.name = \"testkit-errors\"\n",
@@ -969,6 +969,17 @@ public final class ParchmentLayoutCompilerPluginTest {
                         .withArguments("generateFactories", "--configuration-cache")
                         .buildAndFail();
         assertThat(xxeResult.getOutput()).contains("xxe_card.xml:");
+    }
+
+    private Path newTestKitProject(final String name) throws IOException {
+        final Path projectDir = tempFolder.newFolder(name).toPath();
+        // These tests edit inputs and delete outputs between consecutive builds. Rescan the
+        // fixture instead of relying on asynchronous file events reaching the daemon in time.
+        Files.writeString(
+                projectDir.resolve("gradle.properties"),
+                "org.gradle.vfs.watch=false\n",
+                StandardCharsets.UTF_8);
+        return projectDir;
     }
 
     private static void writeSettingsWithLocalBuildCache(final Path projectDir, final Path cacheDir)
