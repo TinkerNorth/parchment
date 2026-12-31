@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
+import static android.view.View.LAYOUT_DIRECTION_LTR;
 import static android.view.View.LAYOUT_DIRECTION_RTL;
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -61,12 +62,36 @@ public final class CachedRowAttachmentTest {
         checkAttachment(Change.PREFETCH);
     }
 
+    @Test
+    public void clippedReturnToLtrMeasuresOnceDetachedAndOnceOnScreen() {
+        checkAttachment(Change.RETURN_LTR);
+    }
+
+    @Test
+    public void clippedReturnToLtrRemeasuresChildResizedOnAttachment() {
+        checkAttachment(Change.RESIZE_ON_RETURN);
+    }
+
+    @Test
+    public void clippedReturnToLtrRemeasuresChildResizedDuringDirectionResolution() {
+        checkAttachment(Change.RESIZE_ON_DIRECTION);
+    }
+
+    @Test
+    public void unclippedReturnToLtrMeasuresOnceAfterAttachment() {
+        checkAttachment(Change.UNCLIPPED_RETURN);
+    }
+
     private enum Change {
         NONE,
         ON_ATTACH,
         ON_DIRECTION,
         AFTER_PROBE,
-        PREFETCH
+        PREFETCH,
+        RETURN_LTR,
+        RESIZE_ON_RETURN,
+        RESIZE_ON_DIRECTION,
+        UNCLIPPED_RETURN
     }
 
     private static void checkAttachment(final Change change) {
@@ -90,7 +115,12 @@ public final class CachedRowAttachmentTest {
         final SurfaceListView list =
                 (SurfaceListView) View.inflate(activity, R.layout.surface_list_view, null);
         list.setLayoutDirection(LAYOUT_DIRECTION_RTL);
-        list.setUseLogicalDirection(true);
+        final boolean returnToLtr =
+                change == Change.RETURN_LTR
+                        || change == Change.RESIZE_ON_RETURN
+                        || change == Change.RESIZE_ON_DIRECTION
+                        || change == Change.UNCLIPPED_RETURN;
+        list.setUseLogicalDirection(!returnToLtr);
         list.setItemViewCacheSize(2);
         list.setItemPrefetchCount(0);
         list.setAdapter(new Rows(change));
@@ -116,11 +146,16 @@ public final class CachedRowAttachmentTest {
         assertThat(first.getWidth()).isEqualTo(SIZE);
         assertThat(label.getWidth()).isEqualTo(SIZE);
 
-        assertThat(list.scrollByPixels(-SCROLL)).isEqualTo(-SCROLL);
+        final int travel = returnToLtr ? SCROLL : -SCROLL;
+        assertThat(list.scrollByPixels(travel)).isEqualTo(travel);
         shadowOf(Looper.getMainLooper()).idleFor(SETTLE);
         assertThat(first.isAttachedToWindow()).isFalse();
         final AdapterViewManager views = layout.getAdapterViewManager();
         assertThat(views.peekBoundView(0)).isSameAs(first);
+        if (returnToLtr) {
+            checkLtrReturn(list, first, change);
+            return;
+        }
         if (change == Change.PREFETCH) {
             // Reuse a fully laid-out RTL row without a binding-time layout request.
             list.setItemViewCacheSize(0);
@@ -147,6 +182,37 @@ public final class CachedRowAttachmentTest {
         assertThat(label.getWidth()).isEqualTo(SIZE - inset);
         final int measures = first.mMeasures - before;
         assertThat(measures).isLessThanOrEqualTo(1);
+    }
+
+    private static void checkLtrReturn(
+            final SurfaceListView list, final Row first, final Change change) {
+        final LayoutManager<?> layout = list.sceneLayout();
+        final AdapterViewManager views = layout.getAdapterViewManager();
+        list.setLayoutDirection(LAYOUT_DIRECTION_LTR);
+        shadowOf(Looper.getMainLooper()).idleFor(SETTLE);
+        assertThat(views.peekBoundView(0)).isSameAs(first);
+        first.mChange = change;
+        final int before = first.mMeasures;
+        final int probes = first.mDetachedMeasures;
+        final int admissions = first.mAttaches;
+        final int clip = change == Change.UNCLIPPED_RETURN ? 0 : INSET;
+        list.scrollToPositionWithOffset(0, -clip);
+        shadowOf(Looper.getMainLooper()).idleFor(SETTLE);
+        assertThat(layout.getViewForPosition(0)).isSameAs(first);
+        assertThat(first.getLayoutDirection()).isEqualTo(LAYOUT_DIRECTION_LTR);
+        assertThat(first.getLeft()).isEqualTo(-clip);
+        assertThat(first.mAttaches - admissions).isOne();
+        assertThat(first.getWidth()).isEqualTo(SIZE);
+        final boolean resize =
+                change == Change.RESIZE_ON_RETURN || change == Change.RESIZE_ON_DIRECTION;
+        final int width = resize ? SIZE / 2 : SIZE;
+        final View label = first.getChildAt(0);
+        assertThat(label.getLayoutParams().width).isEqualTo(resize ? width : MATCH_PARENT);
+        assertThat(label.getMeasuredWidth()).isEqualTo(width);
+        assertThat(label.getWidth()).isEqualTo(width);
+        final int detached = first.mDetachedMeasures - probes;
+        assertThat(detached).isEqualTo(clip == 0 ? 0 : 1);
+        assertThat(first.mMeasures - before - detached).isOne();
     }
 
     private static final class Rows extends BaseAdapter {
@@ -184,6 +250,7 @@ public final class CachedRowAttachmentTest {
         private Change mChange = Change.NONE;
         private int mMeasures;
         private int mDetachedMeasures;
+        private int mAttaches;
 
         Row(final ViewGroup parent, final boolean wrap) {
             super(parent.getContext());
@@ -195,6 +262,11 @@ public final class CachedRowAttachmentTest {
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
+            mAttaches++;
+            if (mChange == Change.RESIZE_ON_RETURN) {
+                getChildAt(0).setLayoutParams(new LayoutParams(SIZE / 2, MATCH_PARENT));
+                return;
+            }
             if (mChange == Change.AFTER_PROBE) {
                 setPadding(INSET, 0, 0, 0);
                 return;
@@ -208,6 +280,12 @@ public final class CachedRowAttachmentTest {
         @Override
         public void onRtlPropertiesChanged(final int direction) {
             super.onRtlPropertiesChanged(direction);
+            if (mChange == Change.RESIZE_ON_DIRECTION
+                    && direction == LAYOUT_DIRECTION_LTR
+                    && isAttachedToWindow()) {
+                mChange = Change.NONE;
+                getChildAt(0).setLayoutParams(new LayoutParams(SIZE / 2, MATCH_PARENT));
+            }
             if (mChange == Change.ON_DIRECTION
                     && direction == LAYOUT_DIRECTION_RTL
                     && getParent() != null) {
