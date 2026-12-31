@@ -232,7 +232,8 @@ class ShowcaseEditorialParityTest {
             ui.awaitStatus("g6:status", "g6:view")
             ui.closeControls()
             ui.clickTag("stage:back")
-            ui.awaitStatus("home:header", "Parchment")
+            ui.awaitTagGone("stage:back")
+            assertPositiveBounds("home:spotlight_spatial")
         }
     }
 
@@ -342,7 +343,8 @@ class ShowcaseEditorialParityTest {
         ui.awaitStatus(statusTag, expectedPrefix)
         ui.closeControls()
         ui.clickTag("stage:back")
-        ui.awaitStatus("home:header", "Parchment")
+        ui.awaitTagGone("stage:back")
+        assertPositiveBounds(homeTag)
     }
 
     private fun verifyRtlStageChrome(homeTag: String) {
@@ -356,7 +358,8 @@ class ShowcaseEditorialParityTest {
             backRect.centerX() > controlsRect.centerX(),
         )
         ui.clickTag("stage:back")
-        ui.awaitStatus("home:header", "Parchment")
+        ui.awaitTagGone("stage:back")
+        assertPositiveBounds(homeTag)
     }
 
     private fun awaitPositiveBounds(tag: String): Rect {

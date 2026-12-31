@@ -38,6 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -48,6 +50,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.lazy.LazyParchmentList
@@ -91,7 +94,7 @@ private const val HOME_SPOTLIGHT_PAD_START_DP: Int = 14
 private const val HOME_SPOTLIGHT_PAD_TOP_DP: Int = 32
 private const val HOME_SPOTLIGHT_PAD_END_DP: Int = 12
 private const val HOME_SPOTLIGHT_PAD_BOTTOM_DP: Int = 12
-private const val HOME_SPOTLIGHT_STACK_WIDTH_DP: Int = 300
+private const val HOME_SPOTLIGHT_STACK_VIEWPORT_DP: Int = 340
 private const val HOME_SPOTLIGHT_STACK_FONT_SCALE: Float = 1.75f
 private const val HOME_TOPIC_MIN_HEIGHT_DP: Int = 72
 private const val HOME_THUMBNAIL_SIZE_DP: Int = 56
@@ -133,24 +136,10 @@ internal fun CoastalHomeScreen(
         }
     }
 
-    var availablePx by remember { mutableIntStateOf(0) }
-    val maxWidth = with(LocalDensity.current) { availablePx.toDp() }
-    Box(
-        modifier =
-            modifier
-                .onSizeChanged { availablePx = it.width }
-                .fillMaxSize()
-                .background(tokens.colors.surfaces.canvas),
-    ) {
-        val columnMaxWidth =
-            when {
-                tvConfig.isTv -> maxWidth
-                maxWidth >= HOME_BREAKPOINT_LARGE_DP.dp -> HOME_MAX_WIDTH_LARGE_DP.dp
-                maxWidth >= HOME_BREAKPOINT_MEDIUM_DP.dp -> HOME_MAX_WIDTH_MEDIUM_DP.dp
-                else -> maxWidth
-            }
-        val effectiveColumnWidth = (columnMaxWidth - (HOME_HORIZONTAL_PAD_DP * 2).dp).coerceAtLeast(0.dp)
-        if (tvConfig.isTv && maxWidth >= HOME_TV_WIDESCREEN_DP.dp) {
+    var tvWidthPx by remember { mutableIntStateOf(0) }
+    val tvSize = if (tvConfig.isTv) Modifier.onSizeChanged { tvWidthPx = it.width } else Modifier
+    Box(modifier = modifier.fillMaxSize().background(tokens.colors.surfaces.canvas).then(tvSize)) {
+        if (tvConfig.isTv && with(LocalDensity.current) { tvWidthPx.toDp() >= HOME_TV_WIDESCREEN_DP.dp }) {
             CoastalTvWidescreenHome(
                 engine = engine,
                 topics = topics,
@@ -162,8 +151,6 @@ internal fun CoastalHomeScreen(
         } else {
             CoastalHomeList(
                 listState = listState,
-                columnMaxWidth = columnMaxWidth,
-                effectiveColumnWidth = effectiveColumnWidth,
                 engine = engine,
                 topics = topics,
                 heroFocusRequester = if (tvConfig.isTv) heroFocusRequester else null,
@@ -260,8 +247,6 @@ private fun CoastalTvWidescreenHome(
 @Composable
 private fun CoastalHomeList(
     listState: ParchmentState,
-    columnMaxWidth: Dp,
-    effectiveColumnWidth: Dp,
     engine: ShowcaseEngine,
     topics: HomeTopicList,
     heroFocusRequester: FocusRequester?,
@@ -281,9 +266,9 @@ private fun CoastalHomeList(
         contentPadding = listPadding,
         spacing = tokens.spacing.md,
     ) {
-        item(key = HOME_KEY_HEADER) { HomeColumnSlot(columnMaxWidth) { CoastalHomeHeader(engine, onCycleEngine) } }
+        item(key = HOME_KEY_HEADER) { HomeColumnSlot { CoastalHomeHeader(engine, onCycleEngine) } }
         item(key = HOME_KEY_HERO) {
-            HomeColumnSlot(columnMaxWidth) {
+            HomeColumnSlot {
                 CoastalHomeParts.HeroSlot(
                     requester = heroFocusRequester,
                     onAttachChanged = onHeroAttachChanged,
@@ -293,16 +278,16 @@ private fun CoastalHomeList(
             }
         }
         item(key = HOME_KEY_SPOTLIGHTS) {
-            HomeColumnSlot(columnMaxWidth) {
+            HomeColumnSlot {
                 CoastalHomeParts.SpotlightRow(
-                    availableWidth = effectiveColumnWidth,
+                    horizontalPad = horizontalPad,
                     onOpenGallery = { onOpenScreen(ShowcaseScreen.G2_PHOTOS) },
                     onOpenSpatial = { onOpenScreen(ShowcaseScreen.SPATIAL_GALLERY) },
                 )
             }
         }
         item(key = HOME_KEY_HEADING) {
-            HomeColumnSlot(columnMaxWidth) {
+            HomeColumnSlot {
                 BasicText(
                     text = "EXPLORE BY FEATURE",
                     style = typography.eyebrow,
@@ -312,7 +297,7 @@ private fun CoastalHomeList(
         }
         items(count = topics.size, key = { HOME_KEY_TOPIC_BASE + topics[it].screen.ordinal }) { index ->
             val topic = topics[index]
-            HomeColumnSlot(columnMaxWidth) {
+            HomeColumnSlot {
                 CoastalHomeParts.TopicCard(topic = topic, modifier = Modifier.fillMaxWidth()) {
                     onOpenScreen(topic.screen)
                 }
@@ -322,15 +307,26 @@ private fun CoastalHomeList(
 }
 
 @Composable
-private fun HomeColumnSlot(
-    maxWidth: Dp,
-    content: @Composable () -> Unit,
-) {
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(modifier = Modifier.widthIn(max = maxWidth).fillMaxWidth()) {
-            content()
-        }
-    }
+private fun HomeColumnSlot(content: @Composable () -> Unit) {
+    val isTv = LocalShowcaseTvConfig.current.isTv
+    // The list restores its anchor on the first measure. A width reported after layout is too late.
+    Box(
+        modifier =
+            Modifier.layout { measurable, constraints ->
+                val width = constraints.maxWidth
+                val viewport = (width + 2 * HOME_HORIZONTAL_PAD_DP.dp.roundToPx()).toDp()
+                val column =
+                    when {
+                        isTv -> width
+                        viewport >= HOME_BREAKPOINT_LARGE_DP.dp -> HOME_MAX_WIDTH_LARGE_DP.dp.roundToPx()
+                        viewport >= HOME_BREAKPOINT_MEDIUM_DP.dp -> HOME_MAX_WIDTH_MEDIUM_DP.dp.roundToPx()
+                        else -> width
+                    }.coerceAtMost(width)
+                val child = measurable.measure(Constraints.fixedWidth(column))
+                val left = Alignment.CenterHorizontally.align(column, width, layoutDirection)
+                layout(width, child.height) { child.place(left, 0) }
+            },
+    ) { content() }
 }
 
 @Composable
@@ -517,54 +513,44 @@ private object CoastalHomeParts {
 
     @Composable
     fun SpotlightRow(
-        availableWidth: Dp,
+        horizontalPad: Dp,
         onOpenGallery: () -> Unit,
         onOpenSpatial: () -> Unit,
     ) {
         val tokens = LocalCoastalTokens.current
-        val fontScale = LocalDensity.current.fontScale
-        val stackVertically =
-            fontScale >= HOME_SPOTLIGHT_STACK_FONT_SCALE || availableWidth < HOME_SPOTLIGHT_STACK_WIDTH_DP.dp
-
-        if (stackVertically) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(tokens.spacing.md),
-            ) {
+        Layout(
+            content = {
                 SpotlightCard(
                     "Coastal Gallery",
                     tokens.atlasPrints.arch,
                     "home:spotlight_gallery",
-                    Modifier.fillMaxWidth(),
+                    Modifier,
                     onOpenGallery,
                 )
                 SpotlightCard(
                     "Spatial 3D Folio",
                     tokens.atlasPrints.wharf,
                     "home:spotlight_spatial",
-                    Modifier.fillMaxWidth(),
+                    Modifier,
                     onOpenSpatial,
                 )
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.md),
-            ) {
-                SpotlightCard(
-                    "Coastal Gallery",
-                    tokens.atlasPrints.arch,
-                    "home:spotlight_gallery",
-                    Modifier.weight(1f),
-                    onOpenGallery,
-                )
-                SpotlightCard(
-                    "Spatial 3D Folio",
-                    tokens.atlasPrints.wharf,
-                    "home:spotlight_spatial",
-                    Modifier.weight(1f),
-                    onOpenSpatial,
-                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { (gallery, spatial), constraints ->
+            val width = constraints.maxWidth
+            val gap = tokens.spacing.md.roundToPx()
+            // Use the same viewport breakpoint on TV, where the list has smaller insets.
+            val viewport = (width + 2 * horizontalPad.roundToPx()).toDp()
+            val stack =
+                fontScale >= HOME_SPOTLIGHT_STACK_FONT_SCALE || viewport < HOME_SPOTLIGHT_STACK_VIEWPORT_DP.dp
+            val firstWidth = if (stack) width else (width - gap) / 2
+            val secondWidth = if (stack) width else width - gap - firstWidth
+            val first = gallery.measure(Constraints.fixedWidth(firstWidth))
+            val second = spatial.measure(Constraints.fixedWidth(secondWidth))
+            val height = if (stack) first.height + gap + second.height else maxOf(first.height, second.height)
+            layout(width, height) {
+                first.placeRelative(0, 0)
+                if (stack) second.placeRelative(0, first.height + gap) else second.placeRelative(first.width + gap, 0)
             }
         }
     }
