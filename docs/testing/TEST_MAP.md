@@ -57,6 +57,14 @@ require both test methods to be active in their respective suites.
 
 ## Check a one-frame jump
 
+For jumps near the end of a list or grid, start with
+[NativeTailGeometryTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeTailGeometryTest.kt).
+It uses a 1,080 × 2,400 px viewport, 294 px rows and 21 px gaps. Compare
+the first measured window with the placed tiles after the next Compose
+frame and a repeated request. The three-column jump to tile 9,950 should
+measure exactly 24 tiles. The list jump to 9,982 should measure eight rows.
+Use a separate presentation trace to check which frames reached the screen.
+
 First separate scrolling from the resize that follows it.
 [GridScrollEndTest](../../benchmark/src/phase14Test/java/mobi/parchment/benchmark/GridScrollEndTest.java)
 captures the last wide frame on Views.

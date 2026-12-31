@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,6 +67,47 @@ class NativeCrossAxisScrollTest {
 
     @Test
     fun gridKeepsTheScrollWhenItsParentWidens() = checkScroll(Surface.GRID, 1, resizeParent = true)
+
+    @Test
+    fun listScrollsBackwardWhenItsParentWidens() = checkScroll(Surface.LIST, -1, resizeParent = true)
+
+    @Test
+    fun shelfScrollsBackwardWhenItsParentGrowsTaller() = checkScroll(Surface.SHELF, -1, resizeParent = true)
+
+    @Test
+    fun gridScrollsBackwardWhenItsParentWidens() = checkScroll(Surface.GRID, -1, resizeParent = true)
+
+    @Test
+    fun wideningTheListUntilItsTailFitsRejectsTheForwardPixel() = checkShortTail(Surface.LIST)
+
+    @Test
+    fun growingTheShelfUntilItsTailFitsRejectsTheForwardPixel() = checkShortTail(Surface.SHELF)
+
+    @Test
+    fun wideningTheGridUntilItsTailFitsRejectsTheForwardPixel() = checkShortTail(Surface.GRID)
+
+    private fun checkShortTail(surface: Surface) {
+        showRows(surface, resizeParent = false, shrinkRows = true)
+        compose.runOnIdle { runBlocking { state.scrollToItem(115 * surface.lanes) } }
+        assertRow(surface, 115, 0)
+        assertRow(surface, 119, 96)
+        compose.runOnIdle {
+            assertTrue(state.canScrollForward)
+            breadth.intValue = 168
+            assertEquals(0f, state.dispatchRawDelta(1f), 0f)
+            assertFalse(state.canScrollForward)
+            assertEquals(112 * surface.lanes, state.firstVisibleItemIndex)
+            assertEquals(0, state.firstVisibleItemScrollOffset)
+        }
+        assertRow(surface, 112, 0)
+        assertRow(surface, 121, 108)
+        compose.runOnIdle {
+            assertEquals(0f, state.dispatchRawDelta(0.25f), 0f)
+            scroll(-1)
+        }
+        assertRow(surface, 111, -11)
+        assertRow(surface, 121, 109)
+    }
 
     private fun checkScroll(
         surface: Surface,
@@ -106,11 +149,18 @@ class NativeCrossAxisScrollTest {
     private fun showRows(
         surface: Surface,
         resizeParent: Boolean,
+        shrinkRows: Boolean = false,
     ) {
         val horizontal = surface == Surface.SHELF
-        val tile = if (horizontal) Modifier.fillMaxHeight().width(24.dp) else Modifier.fillMaxWidth().height(24.dp)
+        val count = if (shrinkRows) 122 else 240
+        val tile =
+            when {
+                shrinkRows -> shrinkingTile(surface)
+                horizontal -> Modifier.fillMaxHeight().width(24.dp)
+                else -> Modifier.fillMaxWidth().height(24.dp)
+            }
         val rows: ParchmentPatternScope.() -> Unit = {
-            items(240 * surface.lanes, key = { it.toLong() }) { Box(tile.testTag("tile-$it")) }
+            items(count * surface.lanes, key = { it.toLong() }) { Box(tile.testTag("tile-$it")) }
         }
         // Only a modifier on the scrolling layout reads the new breadth during the scroll's forced measure.
         val resize =
@@ -138,6 +188,16 @@ class NativeCrossAxisScrollTest {
             }
         }
     }
+
+    private fun shrinkingTile(surface: Surface): Modifier =
+        Modifier.layout { measurable, constraints ->
+            val shelf = surface == Surface.SHELF
+            val cross = if (shelf) constraints.maxHeight else constraints.maxWidth
+            val extent = if (cross * surface.lanes == 168) 12 else 24
+            val bounds = if (shelf) Constraints.fixed(extent, cross) else Constraints.fixed(cross, extent)
+            val child = measurable.measure(bounds)
+            layout(child.width, child.height) { child.place(0, 0) }
+        }
 
     private fun assertRow(
         surface: Surface,
