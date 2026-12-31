@@ -6,6 +6,7 @@ package mobi.parchment.compose.lazy
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -169,7 +170,7 @@ internal class LookaheadEditTest {
     @Test
     fun mountedEditsKeepTheFirstRowReadingEdgeAndAnimatedTail() {
         val rows = mutableStateOf(ids)
-        val height = mutableStateOf(288)
+        val height = mutableIntStateOf(288)
         val state = ParchmentState()
         val events = mutableListOf<ParchmentPrependEvent>()
         val positions = mutableMapOf<Long, Float>()
@@ -187,7 +188,7 @@ internal class LookaheadEditTest {
                         }
                     }
                 }) { children, _ ->
-                    val size = if (isLookingAhead) 483 else height.value
+                    val size = if (isLookingAhead) 483 else height.intValue
                     val child = children.single().measure(Constraints.fixed(96, size))
                     layout(96, 288) { child.place(0, 0) }
                 }
@@ -214,7 +215,7 @@ internal class LookaheadEditTest {
             host.stepFrames(3)
             assertFalse(state.canScrollForward)
             assertEquals(192f, positions[140L])
-            height.value = 192
+            height.intValue = 192
             host.stepFrames(3)
             assertFalse(state.canScrollForward)
             assertEquals(96f, positions[140L])
