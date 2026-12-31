@@ -10,13 +10,18 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.os.ConditionVariable;
 import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.EdgeEffect;
+import android.widget.FrameLayout;
+import androidx.core.view.ViewCompat;
+import androidx.core.widget.NestedScrollView;
 import androidx.test.annotation.UiThreadTest;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
@@ -25,6 +30,7 @@ import mobi.parchment.engine.ScrollPhysicsEngine;
 import mobi.parchment.harness.FixedSizeAdapter;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.harness.ParchmentViewHarness;
+import mobi.parchment.recyclerview.AndroidXNestedFling;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Before;
@@ -32,7 +38,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-/** Replays one Android fling at the boundary between a live and a finished spline. */
+/** Checks controlled and delayed Android fling frames at the top of a list. */
 @RunWith(AndroidJUnit4.class)
 public final class FlingTimingInstrumentedTest implements CollectionEdgeEffectFactory {
     private static final int WIDTH = 900;
@@ -44,18 +50,22 @@ public final class FlingTimingInstrumentedTest implements CollectionEdgeEffectFa
     public final ActivityScenarioRule<HarnessActivity> mActivity =
             new ActivityScenarioRule<>(HarnessActivity.class);
 
+    private ParchmentViewHarness<ListView<BaseAdapter>> mHarness;
     private AbstractAdapterView<?, ?> mList;
+    private ScrollingParent mParent;
+    private int mAvailable;
+    private long mEndNanos;
     private TopEdge mTop;
 
     @Before
     public void attachList() {
-        final ParchmentViewHarness<ListView<BaseAdapter>> harness =
+        mHarness =
                 ParchmentViewHarness.attach(
                         mActivity.getScenario(), R.layout.instrumented_surface_list, WIDTH, HEIGHT);
         final Context context = ApplicationProvider.getApplicationContext();
-        harness.setAdapter(
+        mHarness.setAdapter(
                 new FixedSizeAdapter(context, 60, ViewGroup.LayoutParams.MATCH_PARENT, ROW_HEIGHT));
-        mList = harness.view();
+        mList = mHarness.view();
     }
 
     @Test
@@ -100,6 +110,130 @@ public final class FlingTimingInstrumentedTest implements CollectionEdgeEffectFa
         checkImpact(1L, false, new Parent(false), HEIGHT);
     }
 
+    @Test
+    public void delayedFlingAtTheParentsLimitAbsorbsOnceAtTheTop() {
+        checkScrollingParent(0, 3943);
+    }
+
+    @Test
+    public void delayedFlingUsesTheRemainingParentRangeBeforeAbsorbing() {
+        checkScrollingParent(516, 2646);
+    }
+
+    @Test
+    public void delayedFlingMovesTheParentOnlyByTheExcessAndSkipsTheEdge() {
+        // Leave room for more than the whole fling. Clipping must not hide a double count.
+        checkScrollingParent(1400, 0);
+    }
+
+    private void checkScrollingParent(final int available, final int impactSpeed) {
+        mAvailable = available;
+        mHarness.apply(this::wrapList);
+        mHarness.apply(this::releaseFling);
+        assertTrue("The non-touch session did not finish", mParent.mSettled.block(5000L));
+        mActivity.getScenario().onActivity(this::verifyHandoff);
+        if (impactSpeed == 0) {
+            assertNull(mTop);
+        } else {
+            assertNotNull(mTop);
+            assertEquals(1, mTop.mHits);
+            // Reference speeds for 202 and 718 consumed pixels, rounded to whole px/s.
+            assertEquals(impactSpeed, mTop.mVelocity, 1.0);
+        }
+    }
+
+    private void wrapList(final ListView<BaseAdapter> list) {
+        final ViewGroup host = (ViewGroup) list.getParent();
+        host.removeView(list);
+        mParent = new ScrollingParent(list.getContext());
+        final FrameLayout content = new FrameLayout(list.getContext());
+        final FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(WIDTH, HEIGHT);
+        params.topMargin = mAvailable;
+        content.addView(list, params);
+        mParent.addView(content);
+        host.addView(mParent, WIDTH, HEIGHT);
+        list.setNestedScrollingEnabled(true);
+        AndroidXNestedFling.install(list);
+        list.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        list.setEdgeEffectFactory(this);
+    }
+
+    private void releaseFling(final ListView<BaseAdapter> list) {
+        mParent.scrollTo(0, mAvailable);
+        assertEquals(mAvailable, mParent.getScrollY());
+        // Normalize the friction-density product to the 420 dpi reproduction. The platform
+        // gesture detector supplies the velocity. No retargeting or synthetic frame times.
+        final int dpi = list.getResources().getDisplayMetrics().densityDpi;
+        list.setFlingFriction(0.015f * 420f / dpi);
+        assertEquals(412, list.scrollByPixels(412));
+        swipe(SystemClock.uptimeMillis() - 64L, 16f * 4368f / 1000f);
+        assertNull(mTop);
+        assertEquals(202, distanceToTop());
+        assertEquals(ScrollState.settling, mList.currentScrollState());
+        final ScrollAnimator fling = mList.scrollAnimatorOracle();
+        assertEquals(4368f, fling.getLastFlingVelocity(), 0.5f);
+        assertEquals(1235, fling.getFinalOffset());
+        mEndNanos = fling.remainingDurationNanos(0L);
+
+        // Hold just this list's callback. The main looper and display keep running.
+        final VsyncFrameScheduler frames = mList.vsyncSchedulerForTest();
+        assertTrue(frames.isScheduled());
+        frames.cancel();
+        assertTrue(list.postDelayed(frames::requestFrame, fling.getDuration() + 100L));
+    }
+
+    private void verifyHandoff(final HarnessActivity activity) {
+        assertTrue(mParent.mFrameNanos > mEndNanos);
+        assertEquals(1, mParent.mPosts);
+        assertEquals(1, mParent.mStops);
+        assertEquals(-202, mParent.mChildTravel);
+        assertEquals(-1033, mParent.mRemainder);
+        assertEquals(Math.max(0, mAvailable - 1033), mParent.getScrollY());
+        assertEquals(0, distanceToTop());
+        assertEquals(ScrollState.idle, mList.currentScrollState());
+    }
+
+    private static final class ScrollingParent extends NestedScrollView {
+        private final ConditionVariable mSettled = new ConditionVariable();
+        private long mFrameNanos;
+        private int mPosts;
+        private int mStops;
+        private int mChildTravel;
+        private int mRemainder;
+
+        ScrollingParent(final Context context) {
+            super(context);
+        }
+
+        @Override
+        public void onNestedScroll(
+                final View target,
+                final int dx,
+                final int dy,
+                final int ux,
+                final int uy,
+                final int type,
+                final int[] consumed) {
+            if (type == ViewCompat.TYPE_NON_TOUCH) {
+                mPosts++;
+                final AbstractAdapterView<?, ?> list = (AbstractAdapterView<?, ?>) target;
+                mFrameNanos = list.vsyncSchedulerForTest().lastFrameTimeNanos();
+                mChildTravel += dy;
+                mRemainder += uy;
+            }
+            super.onNestedScroll(target, dx, dy, ux, uy, type, consumed);
+        }
+
+        @Override
+        public void onStopNestedScroll(final View target, final int type) {
+            super.onStopNestedScroll(target, type);
+            if (type == ViewCompat.TYPE_NON_TOUCH) {
+                mStops++;
+                postOnAnimation(mSettled::open);
+            }
+        }
+    }
+
     private void checkImpact(final long afterEndNanos, final boolean advance, final Parent parent) {
         checkImpact(afterEndNanos, advance, parent, START_OFFSET);
     }
@@ -118,10 +252,7 @@ public final class FlingTimingInstrumentedTest implements CollectionEdgeEffectFa
         assertEquals(offset, mList.scrollByPixels(offset));
 
         // Keep release and frame delivery in one main-thread turn so no VSYNC can win the race.
-        final long down = SystemClock.uptimeMillis();
-        dispatch(down, 0, MotionEvent.ACTION_DOWN);
-        for (int i = 1; i < 4; i++) dispatch(down, i, MotionEvent.ACTION_MOVE);
-        dispatch(down, 4, MotionEvent.ACTION_UP);
+        swipe(SystemClock.uptimeMillis(), 255f / 4f);
         assertNull(mTop);
         assertEquals(ScrollState.settling, mList.currentScrollState());
         final int toEdge = distanceToTop();
@@ -179,12 +310,19 @@ public final class FlingTimingInstrumentedTest implements CollectionEdgeEffectFa
         }
     }
 
-    private void dispatch(final long down, final int step, final int action) {
-        final float y = 90f + 255f * step / 4f;
+    private void swipe(final long down, final float stepPx) {
+        dispatch(down, 0, MotionEvent.ACTION_DOWN, stepPx);
+        for (int i = 1; i < 4; i++) dispatch(down, i, MotionEvent.ACTION_MOVE, stepPx);
+        dispatch(down, 4, MotionEvent.ACTION_UP, stepPx);
+    }
+
+    private void dispatch(final long down, final int step, final int action, final float stepPx) {
+        final float y = 90f + stepPx * step;
         final MotionEvent event =
                 MotionEvent.obtain(down, down + 16L * step, action, WIDTH / 2f, y, 0);
         try {
-            mList.dispatchTouchEvent(event);
+            event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            assertTrue(mList.dispatchTouchEvent(event));
         } finally {
             event.recycle();
         }
