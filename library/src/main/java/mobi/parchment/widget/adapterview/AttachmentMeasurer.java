@@ -201,7 +201,15 @@ final class AttachmentMeasurer implements DeferredMeasurementHook {
                     complete = true;
                     return row;
                 }
-                measureEntering(row, width, height, probed || alreadyMeasured);
+                // Attachment can change padding even when the measured direction still matches.
+                // Resolve inherited direction on the mounted row so callbacks can request layout.
+                if (entry.mMeasured && row.isLayoutRequested()) {
+                    // A prefetch can cover its own request, never a later one from attachment.
+                    entry.mPrefetchMeasured = false;
+                    measureAttachedProbe(row, width, height, true);
+                } else {
+                    measureEntering(row, width, height, false);
+                }
                 checkBinding(generation, direction);
             }
             complete = true;

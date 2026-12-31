@@ -39,6 +39,7 @@ public final class ListDirectionInstrumentedTest implements ActivityAction<Harne
     private static final int START_PADDING = 7;
     private static final int END_PADDING = 19;
     private static final int BUTTON = 32;
+    private static final int NARROW_BUTTON = 13;
     private static final int OVERRIDE = 1;
     private static final int TARGET = 24;
     private static final int COUNT = 64;
@@ -193,17 +194,124 @@ public final class ListDirectionInstrumentedTest implements ActivityAction<Harne
     @Test
     @UiThreadTest
     public void cachedVerticalRowReturnsTallerInRtlWithoutRebinding() {
-        checkReturn(true, LTR, RTL);
+        checkReturn(true, LTR, RTL, Resize.NONE, CLIP);
     }
 
     @Test
     @UiThreadTest
     public void cachedHorizontalRowReturnsNarrowerInLtrWithoutRebinding() {
-        checkReturn(false, RTL, LTR);
+        checkReturn(false, RTL, LTR, Resize.NONE, CLIP);
     }
 
-    private void checkReturn(final boolean vertical, final int from, final int to) {
+    @Test
+    @UiThreadTest
+    public void cachedHorizontalRowRemeasuresButtonResizedOnReturnToLtr() {
+        checkReturn(false, RTL, LTR, Resize.ON_ATTACH, CLIP);
+    }
+
+    @Test
+    @UiThreadTest
+    public void clippedReturnResizesButtonWhenInheritedDirectionResolves() {
+        checkReturn(false, RTL, LTR, Resize.ON_DIRECTION, CLIP);
+    }
+
+    @Test
+    @UiThreadTest
+    public void unclippedVerticalReturnToRtlMeasuresOnlyOnce() {
+        checkReturn(true, LTR, RTL, Resize.NONE, 0);
+    }
+
+    @Test
+    @UiThreadTest
+    public void unclippedHorizontalReturnToLtrMeasuresOnlyOnce() {
+        checkReturn(false, RTL, LTR, Resize.NONE, 0);
+    }
+
+    private enum Resize {
+        NONE,
+        ON_ATTACH,
+        ON_DIRECTION
+    }
+
+    private void checkReturn(
+            final boolean vertical,
+            final int from,
+            final int to,
+            final Resize resize,
+            final int clip) {
         final ListView<Rows> list = mount(vertical, from);
+        final Row first = cacheFirstRow(list, from, to);
+        final int admissions = first.mFirstAttaches;
+        final int binds = list.getAdapter().mBinds;
+        final int measures = first.mMeasures;
+        final int probes = first.mFirstProbes;
+        final View button = first.getChildAt(1);
+        assertEquals(BUTTON, button.getWidth());
+        final int buttonWidth = resize == Resize.NONE ? BUTTON : NARROW_BUTTON;
+        first.mResize = resize;
+        list.scrollToPositionWithOffset(0, -clip);
+        layout(list);
+        assertSame(first, row(list, 0));
+        assertRow(first, to, -clip);
+        assertEquals(admissions + 1, first.mFirstAttaches);
+        assertEquals(clip, list.getScrollOffsetPixels());
+        assertEquals(binds, list.getAdapter().mBinds);
+        assertEquals(buttonWidth, button.getMeasuredWidth());
+        assertEquals(buttonWidth, button.getWidth());
+        // Only clipped rows need a detached size check. A mounted measure resolves the new
+        // inherited direction and honors any requests from the row or its descendants.
+        final int detached = first.mFirstProbes - probes;
+        assertEquals(clip == 0 ? 0 : 1, detached);
+        assertEquals(1, first.mMeasures - measures - detached);
+
+        // A host layout after the return must reuse the result, even for a resized child.
+        final int settled = first.mMeasures;
+        list.requestLayout();
+        layout(list);
+        assertSame(first, row(list, 0));
+        assertEquals(settled, first.mMeasures);
+        assertEquals(admissions + 1, first.mFirstAttaches);
+        assertEquals(buttonWidth, button.getWidth());
+    }
+
+    @Test
+    @UiThreadTest
+    public void cachedHorizontalRowThatShrinksPastTheClipNeverAttaches() {
+        final ListView<Rows> list = mount(false, RTL);
+        final Row first = cacheFirstRow(list, RTL, LTR);
+        final int admissions = first.mFirstAttaches;
+        final int probes = first.mFirstProbes;
+        // The previous 120 px width crossed this edge, but the new 96 px width does not.
+        final int clip = 100;
+        list.scrollToPositionWithOffset(0, -clip);
+        layout(list);
+        assertNull(list.sceneLayout().getViewForPosition(0));
+        assertRow(row(list, 1), LTR, LTR_EXTENT - clip);
+        // The same object can be recycled for another position in this pass.
+        assertEquals(admissions, first.mFirstAttaches);
+        assertEquals(probes + 1, first.mFirstProbes);
+    }
+
+    @Test
+    @UiThreadTest
+    public void cachedRowThatShrinksOnAttachmentMovesItsNeighborIntoPlace() {
+        final ListView<Rows> list = mount(false, RTL);
+        final Row first = cacheFirstRow(list, RTL, LTR);
+        final int admissions = first.mFirstAttaches;
+        final int probes = first.mFirstProbes;
+        first.mWrapButtons = true;
+        first.mResize = Resize.ON_ATTACH;
+        // The detached row reaches 10 px into the viewport. On attachment it loses 19 px.
+        final int clip = 86;
+        list.scrollToPositionWithOffset(0, -clip);
+        layout(list);
+        assertEquals(probes + 1, first.mFirstProbes);
+        assertEquals(admissions + 1, first.mFirstAttaches);
+        assertNull(list.sceneLayout().getViewForPosition(0));
+        assertRow(row(list, 1), LTR, LTR_EXTENT - BUTTON + NARROW_BUTTON - clip);
+    }
+
+    private static Row cacheFirstRow(final ListView<Rows> list, final int from, final int to) {
         list.setItemViewCacheSize(CACHE);
         final Row first = row(list, 0);
         assertRow(first, from, 0);
@@ -218,15 +326,8 @@ public final class ListDirectionInstrumentedTest implements ActivityAction<Harne
         layout(list);
         assertSame(target, row(list, TARGET));
         assertRow(target, to, -CLIP);
-        final int binds = list.getAdapter().mBinds;
-        final int measures = first.mMeasures;
-        list.scrollToPositionWithOffset(0, -CLIP);
-        layout(list);
-        assertSame(first, row(list, 0));
-        assertRow(first, to, -CLIP);
-        assertEquals(CLIP, list.getScrollOffsetPixels());
-        assertEquals(binds, list.getAdapter().mBinds);
-        assertEquals(measures + 1, first.mMeasures);
+        assertSame(first, list.sceneLayout().getAdapterViewManager().peekBoundView(0));
+        return first;
     }
 
     @Test
@@ -400,6 +501,10 @@ public final class ListDirectionInstrumentedTest implements ActivityAction<Harne
         private final boolean mVertical;
         private int mPosition;
         private int mMeasures;
+        private int mFirstAttaches;
+        private int mFirstProbes;
+        private Resize mResize = Resize.NONE;
+        private boolean mWrapButtons;
         private int mDirectionOnAttach = View.LAYOUT_DIRECTION_INHERIT;
         private int mMeasuredDirection = LAYOUT_DIRECTION_INHERIT;
 
@@ -418,15 +523,37 @@ public final class ListDirectionInstrumentedTest implements ActivityAction<Harne
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
+            if (mPosition == 0) mFirstAttaches++;
+            if (mResize == Resize.ON_ATTACH) resizeButton();
             if (mDirectionOnAttach != LAYOUT_DIRECTION_INHERIT)
                 setLayoutDirection(mDirectionOnAttach);
         }
 
         @Override
+        public void onRtlPropertiesChanged(final int direction) {
+            super.onRtlPropertiesChanged(direction);
+            if (mResize == Resize.ON_DIRECTION && direction == LTR && isAttachedToWindow()) {
+                resizeButton();
+            }
+        }
+
+        private void resizeButton() {
+            mResize = Resize.NONE;
+            final View button = getChildAt(1);
+            final ViewGroup.LayoutParams params = button.getLayoutParams();
+            params.width = NARROW_BUTTON;
+            button.setLayoutParams(params);
+        }
+
+        @Override
         protected void onMeasure(final int width, final int height) {
             mMeasures++;
+            if (mPosition == 0 && !isAttachedToWindow()) mFirstProbes++;
             mMeasuredDirection = getLayoutDirection();
-            final int desired = mMeasuredDirection == RTL ? RTL_EXTENT : LTR_EXTENT;
+            int desired = mMeasuredDirection == RTL ? RTL_EXTENT : LTR_EXTENT;
+            if (mPosition == 0 && mWrapButtons) {
+                desired += getChildAt(1).getLayoutParams().width - BUTTON;
+            }
             final int extent = resolveSize(desired, mVertical ? height : width);
             final int exact = MeasureSpec.makeMeasureSpec(extent, MeasureSpec.EXACTLY);
             super.onMeasure(mVertical ? width : exact, mVertical ? exact : height);
