@@ -134,12 +134,12 @@ public inline fun <T> ParchmentPatternScope.itemsIndexed(
 }
 
 internal class PatternSegment(
-    val startIndex: Int,
-    val count: Int,
-    val keyProvider: ((Int) -> Long)?,
-    val contentType: (Int) -> Any?,
-    val itemContent: @Composable ParchmentItemScope.(Int) -> Unit,
-    val backingSnapshot: ParchmentSnapshot? = null,
+    @JvmField val startIndex: Int,
+    @JvmField val count: Int,
+    @JvmField val keyProvider: ((Int) -> Long)?,
+    @JvmField val contentType: (Int) -> Any?,
+    @JvmField val itemContent: @Composable ParchmentItemScope.(Int) -> Unit,
+    @JvmField val backingSnapshot: ParchmentSnapshot? = null,
 )
 
 internal class PatternContentCollector : ParchmentPatternScope {

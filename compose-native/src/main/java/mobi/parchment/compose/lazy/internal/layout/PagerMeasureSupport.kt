@@ -164,9 +164,9 @@ internal class PagerMeasureFrame(
     @JvmField val provider: PatternItemProvider,
     @JvmField val viewport: PagerViewportSpec,
     @JvmField val padding: ResolvedContentPadding,
-    val currentOffset: Long,
-    val effectiveCircular: Boolean,
-    val focus: PagerFocusRequest = PagerFocusRequest(),
+    @JvmField val currentOffset: Long,
+    @JvmField val effectiveCircular: Boolean,
+    @JvmField val focus: PagerFocusRequest = PagerFocusRequest(),
 ) {
     fun measurePageAt(
         scope: LazyLayoutMeasureScope,
