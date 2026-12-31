@@ -17,6 +17,7 @@ import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 import mobi.parchment.compose.lazy.internal.core.CriticalSpringDriver
 import mobi.parchment.compose.lazy.internal.core.IndexedExtentSource
+import mobi.parchment.compose.lazy.internal.core.ScrollConsumptionObserver
 import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
 import mobi.parchment.compose.lazy.internal.core.ViewportItemMetrics
 import mobi.parchment.engine.ScrollPhysicsEngine
@@ -354,8 +355,30 @@ private class EstimatedSnap(
     private val config: SnapFlingConfig,
     private val initialDelta: Double,
     val coasted: Double,
-) {
+) : ScrollConsumptionObserver {
     private var measured = false
+    private var intercepted = 0.0
+
+    override fun onConsumed(amount: Float) {
+        intercepted -= amount
+    }
+
+    // ScrollScope includes all ancestors. Count their part as spent even when
+    // the child is remeasured, rebased, or never receives the step.
+    fun dispatch(
+        state: ParchmentState,
+        scope: ScrollScope,
+        request: Float,
+    ): Float {
+        val engine = state.scrollEngine
+        val previous = engine.consumptionObserver
+        engine.consumptionObserver = this
+        try {
+            return scope.scrollBy(request).also { intercepted += it }
+        } finally {
+            engine.consumptionObserver = previous
+        }
+    }
 
     fun step(
         state: ParchmentState,
@@ -409,7 +432,7 @@ private class EstimatedSnap(
         val atEnd = if (initialDelta > 0.0) engine.offset == engine.maximum else engine.offset == 0L
         val coast = projection - coasted - delivered
         return if (atEnd && exact == 0.0 && initialDelta * coast > 0.0) {
-            edgeRequest(-engine.fraction)
+            edgeRequest(-engine.fraction - intercepted)
         } else {
             finalRequest(exact, coasted + delivered, engine.fraction)
         }
@@ -433,8 +456,9 @@ private class EstimatedSnap(
         delivered: Double,
         fraction: Double,
     ): Double {
-        val step = (pixels - (fraction - delivered).roundToLong() - delivered).toFloat()
-        val actual = (fraction + step).roundToLong()
+        val carried = fraction + intercepted
+        val step = (pixels - (carried - delivered).roundToLong() - delivered).toFloat()
+        val actual = (carried + step).roundToLong()
         return when {
             actual < pixels -> step.nextUp()
             actual > pixels -> step.nextDown()
@@ -453,7 +477,8 @@ private class EstimatedSnap(
         return if (extent != null) {
             val metrics = snapMetrics(state.layoutInfo, config.alignment, config.layoutDirection)
             val destination = resolver.scrollOffsetForItem(index, metrics.edgeFromPadding(extent))
-            destination?.let { (it - state.scrollOffsetPixels).toDouble() } ?: 0.0
+            val delta = destination?.let { (it - state.scrollOffsetPixels).toDouble() } ?: 0.0
+            if (intercepted == 0.0) delta else finalRequest(delta, coasted + delivered, state.scrollEngine.fraction)
         } else {
             // A delayed frame can arrive between a reorder and the first sight
             // of the new position. Spend only the original, still unused motion.
@@ -470,7 +495,7 @@ private class EstimatedSnap(
         val remaining = measuredDelta(state) ?: return
         // Measured offsets include the whole pixels already delivered. Retain the
         // fractional carry, including when an edit reset it mid-flight.
-        val traveled = coasted + delivered
+        val traveled = coasted + delivered - intercepted
         val corrected = remaining - (state.scrollEngine.fraction - traveled).roundToLong() - coasted
         if (corrected != physics.targetOffset()) {
             val distance = corrected - delivered
@@ -648,7 +673,7 @@ internal class SnapFlight(
             val request = target.step(state, correction).toFloat()
             if (request == 0f) break
             val before = state.layoutInfo
-            val consumed = scope.scrollBy(request)
+            val consumed = target.dispatch(state, scope, request)
             check(consumed.isFinite())
             delivered += consumed
             stalled = before === state.layoutInfo || state.isStalled(request, consumed)
@@ -735,12 +760,14 @@ internal class SnapFlight(
             val increment = step.toFloat()
             if (increment == 0f) return
             val before = state.layoutInfo
-            val consumed = scope.scrollBy(increment)
+            val consumed = target?.dispatch(state, scope, increment) ?: scope.scrollBy(increment)
             delivered += consumed
             stalled = state.isStalled(increment, consumed)
-            if (!stalled) target?.retarget(state, physics, delivered, frame)
+            if (target != null) {
+                coroutineContext.ensureActive()
+                if (!stalled) target.retarget(state, physics, delivered, frame)
+            }
             val split = step != motion && before !== state.layoutInfo
-            if (split) coroutineContext.ensureActive()
         } while (split && !stalled && ++steps < MAX_SNAP_STEPS_PER_FRAME)
     }
 

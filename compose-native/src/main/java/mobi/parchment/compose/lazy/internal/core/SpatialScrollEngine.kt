@@ -288,6 +288,10 @@ internal fun SpatialScrollEngine.setJumpOffset(target: Long) {
     if (resize && (clipped || fraction != postJumpFraction)) pendingMotion?.limit(movement)
 }
 
+internal fun interface ScrollConsumptionObserver {
+    fun onConsumed(amount: Float)
+}
+
 internal fun interface ScrollDeltaObserver {
     fun onScroll(delta: Long)
 }
@@ -600,7 +604,11 @@ internal class SpatialScrollEngine(
 
     @JvmField internal var observers: List<ScrollDeltaObserver> = emptyList()
 
-    fun consume(delta: Float): Float = consume(delta, byPage = false)
+    // Nested dispatch can skip this child or deliver only a fraction of a step.
+    // Report input after synchronous measurement, excluding any anchor changes.
+    @JvmField internal var consumptionObserver: ScrollConsumptionObserver? = null
+
+    fun consume(delta: Float): Float = consume(delta, byPage = false).also { consumptionObserver?.onConsumed(it) }
 
     fun consume(
         delta: Float,
