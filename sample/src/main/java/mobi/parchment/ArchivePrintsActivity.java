@@ -9,9 +9,11 @@ import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.Button;
 import android.widget.TextView;
+import androidx.annotation.Nullable;
 import mobi.parchment.domain.archive.ArchiveOrderState;
 import mobi.parchment.generated.ArchivePrintRowFactory;
 import mobi.parchment.host.BaseSampleActivity;
@@ -25,6 +27,7 @@ public final class ArchivePrintsActivity extends BaseSampleActivity
     private static final int NONE = ArchiveOrderState.NONE;
     private ArchiveOrderState mOrder;
     private ArchivePrintsAdapter mPrints;
+    private FocusMovingPrint mMoveFocus;
     private String[] mTitles;
     private boolean mAnimate;
     private Button mMoveModeButton;
@@ -46,6 +49,7 @@ public final class ArchivePrintsActivity extends BaseSampleActivity
                     state.getInt("reordering", NONE));
         }
         final ListView<ArchivePrintsAdapter> list = findViewById(R.id.parchment_view);
+        mMoveFocus = new FocusMovingPrint(list);
         final Drawable line = getDrawable(R.drawable.archive_insertion);
         mPrints =
                 new ArchivePrintsAdapter(
@@ -64,6 +68,12 @@ public final class ArchivePrintsActivity extends BaseSampleActivity
         }
         updateMoveModeChrome();
         showUndo();
+    }
+
+    @Override
+    protected void onStop() {
+        mMoveFocus.cancel();
+        super.onStop();
     }
 
     @Override
@@ -108,7 +118,7 @@ public final class ArchivePrintsActivity extends BaseSampleActivity
         }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_X) {
             if (!repeating) {
-                final int pos = resolveFocusedRowPosition();
+                final int pos = resolveFocusedRowPosition(false);
                 if (pos >= 0 && pos < mOrder.size()) {
                     archive(pos);
                     if (tvAudio() != null) {
@@ -127,10 +137,17 @@ public final class ArchivePrintsActivity extends BaseSampleActivity
             }
             return true;
         }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP
+                || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                || keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                || keyCode == KeyEvent.KEYCODE_TAB) {
+            mMoveFocus.cancel();
+        }
         return false;
     }
 
-    private int resolveFocusedRowPosition() {
+    private int resolveFocusedRowPosition(final boolean allowFirstVisible) {
         final ListView<?> list = findViewById(R.id.parchment_view);
         if (list == null || mOrder.size() == 0) {
             return NONE;
@@ -142,6 +159,12 @@ public final class ArchivePrintsActivity extends BaseSampleActivity
                 return pos;
             }
         }
+        // A subsequent row choice takes precedence over the pending focus transfer.
+        final int pending = mMoveFocus.mPendingPrint;
+        if (pending != NONE) {
+            return mOrder.indexOf(pending);
+        }
+        if (!allowFirstVisible) return NONE;
         final int first = list.getFirstVisiblePosition();
         return first >= 0 && first < mOrder.size() ? first : 0;
     }
@@ -150,7 +173,7 @@ public final class ArchivePrintsActivity extends BaseSampleActivity
         if (mOrder.size() <= 1) {
             return;
         }
-        final int position = resolveFocusedRowPosition();
+        final int position = resolveFocusedRowPosition(true);
         if (position < 0 || position >= mOrder.size()) {
             return;
         }
@@ -188,28 +211,85 @@ public final class ArchivePrintsActivity extends BaseSampleActivity
             return;
         }
         mPrints.onMove(from, to);
-        focusRowAtPosition(to);
+        final ListView<?> list = findViewById(R.id.parchment_view);
+        list.scrollToPosition(to);
+        mMoveFocus.schedule(mOrder.moving());
         if (tvAudio() != null) {
             tvAudio().playFocusTick();
         }
     }
 
-    private void focusRowAtPosition(final int position) {
-        final ListView<?> list = findViewById(R.id.parchment_view);
-        if (list == null) {
-            return;
+    private static final class FocusMovingPrint
+            implements ViewTreeObserver.OnPreDrawListener,
+                    ViewTreeObserver.OnGlobalFocusChangeListener,
+                    View.OnAttachStateChangeListener {
+        private final ListView<?> mList;
+        private int mPendingPrint = NONE;
+        @Nullable private ViewTreeObserver mObserver;
+
+        private FocusMovingPrint(final ListView<?> list) {
+            mList = list;
         }
-        final int count = list.getChildCount();
-        for (int index = 0; index < count; index++) {
-            final View child = list.getChildAt(index);
-            if (list.getPositionForView(child) == position) {
-                final View toggle = child.findViewById(R.id.archive_toggle);
-                if (toggle != null) {
-                    toggle.requestFocus();
-                } else {
-                    child.requestFocus();
-                }
+
+        private void schedule(final int print) {
+            if (!mList.isAttachedToWindow()) return;
+            if (mObserver == null) {
+                // Row removal may already have left focus on Move. Watch only later choices,
+                // including a trip to Sound and back to Move before the next draw.
+                mObserver = mList.getViewTreeObserver();
+                mObserver.addOnGlobalFocusChangeListener(this);
+                mObserver.addOnPreDrawListener(this);
+                mList.addOnAttachStateChangeListener(this);
+            }
+            mPendingPrint = print;
+        }
+
+        @Override
+        public void onGlobalFocusChanged(
+                @Nullable final View oldFocus, @Nullable final View newFocus) {
+            if (newFocus != null && !mList.hasFocus()) cancel();
+        }
+
+        @Override
+        public void onViewAttachedToWindow(final View view) {}
+
+        @Override
+        public void onViewDetachedFromWindow(final View view) {
+            cancel();
+        }
+
+        private void cancel() {
+            if (mObserver == null) return;
+            if (mObserver.isAlive()) {
+                mObserver.removeOnGlobalFocusChangeListener(this);
+                mObserver.removeOnPreDrawListener(this);
+            }
+            mList.removeOnAttachStateChangeListener(this);
+            mObserver = null;
+            mPendingPrint = NONE;
+        }
+
+        @Override
+        public boolean onPreDraw() {
+            final int moving = mPendingPrint;
+            cancel();
+            if (moving != NONE) focusPrint(moving);
+            return true;
+        }
+
+        private void focusPrint(final int moving) {
+            final View focused = mList.findFocus();
+            if (focused != null && focused != mList && mList.getPositionForView(focused) >= 0) {
                 return;
+            }
+            final int count = mList.getChildCount();
+            for (int index = 0; index < count; index++) {
+                final View row = mList.getChildAt(index);
+                final View toggle = row.findViewById(R.id.archive_toggle);
+                if (Integer.valueOf(moving).equals(toggle.getTag())) {
+                    toggle.requestFocus();
+                    return;
+                }
             }
         }
     }
@@ -267,6 +347,7 @@ public final class ArchivePrintsActivity extends BaseSampleActivity
 
     @Override
     public void onClick(final View control) {
+        mMoveFocus.cancel();
         if (control.getId() == R.id.archive_undo) {
             undo();
             return;
@@ -310,6 +391,7 @@ public final class ArchivePrintsActivity extends BaseSampleActivity
     }
 
     private void archive(final int position) {
+        mMoveFocus.cancel();
         mOrder.archive(position);
         updateMoveModeChrome();
         mPrints.notifyItemRangeRemoved(position, 1);

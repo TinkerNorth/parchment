@@ -30,6 +30,7 @@ public final class TvFocusHelper {
     static final long ANIMATION_DURATION_MS = 110L;
 
     private static final DecelerateInterpolator INTERPOLATOR = new DecelerateInterpolator();
+    private static final ResetLiftOnDetach RESET_ON_DETACH = new ResetLiftOnDetach();
 
     public interface FocusCallback {
         void onFocusChanged(boolean hasFocus);
@@ -44,7 +45,7 @@ public final class TvFocusHelper {
     }
 
     /**
-     * Requests initial TV focus on Card 0 / primary item inside {@code host} once laid out.
+     * Requests initial TV focus on the first focusable item inside {@code host} once laid out.
      *
      * <p>Never steals focus if a child inside {@code host} already holds focus (e.g. after state
      * restoration or user navigation).
@@ -53,10 +54,11 @@ public final class TvFocusHelper {
         if (!TvMode.isTelevision(host.getContext())) {
             return;
         }
-        if (tryFocusPrimaryContent(host)) {
+        if (host.isLaidOut() && tryFocusPrimaryContent(host)) {
             return;
         }
         final InitialContentFocus pending = new InitialContentFocus(host);
+        host.addOnAttachStateChangeListener(pending);
         host.addOnLayoutChangeListener(pending);
         host.post(pending);
     }
@@ -74,23 +76,22 @@ public final class TvFocusHelper {
 
     @Nullable
     private static View resolvePrimaryContentChild(@NonNull final ViewGroup host) {
-        if (host.getChildCount() == 0) {
-            return null;
-        }
         View first = null;
-        if (host instanceof AbstractAdapterView) {
-            final AbstractAdapterView<?, ?> collection = (AbstractAdapterView<?, ?>) host;
-            final int count = collection.getChildCount();
-            for (int index = 0; index < count; index++) {
-                final View child = collection.getChildAt(index);
-                if (collection.getPositionForView(child) == 0) {
-                    first = child;
+        int firstPosition = Integer.MAX_VALUE;
+        final int count = host.getChildCount();
+        for (int index = 0; index < count; index++) {
+            final View child = host.getChildAt(index);
+            final int position =
+                    host instanceof AbstractAdapterView
+                            ? ((AbstractAdapterView<?, ?>) host).getPositionForView(child)
+                            : index;
+            if (position >= 0 && position < firstPosition && child.hasFocusable()) {
+                first = child;
+                firstPosition = position;
+                if (position == 0) {
                     break;
                 }
             }
-        }
-        if (first == null) {
-            first = host.getChildAt(0);
         }
         if (first instanceof ViewGroup) {
             final AbstractAdapterView<?, ?> nested = findNestedCollection((ViewGroup) first);
@@ -124,7 +125,9 @@ public final class TvFocusHelper {
 
     /** Animates (or snaps when animators are disabled) {@code view} to its focused/resting lift. */
     public static void applyFocusLift(@NonNull final View view, final boolean focused) {
-        cancelAnimator(view);
+        cancelLift(view);
+        // A card can leave the window before the adapter unbinds it, even with motion disabled.
+        view.addOnAttachStateChangeListener(RESET_ON_DETACH);
         final float targetScale = focused ? FOCUSED_SCALE : UNFOCUSED_SCALE;
         final float targetTranslationZ =
                 focused ? view.getResources().getDimension(R.dimen.tv_focus_elevation) : 0f;
@@ -149,13 +152,14 @@ public final class TvFocusHelper {
 
     /** Cancels any running lift animation and snaps {@code view} to resting 1.0x / 0dp Z. */
     public static void resetForRecycle(@NonNull final View view) {
-        cancelAnimator(view);
+        cancelLift(view);
         view.setScaleX(UNFOCUSED_SCALE);
         view.setScaleY(UNFOCUSED_SCALE);
         view.setTranslationZ(0f);
     }
 
-    private static void cancelAnimator(final View view) {
+    private static void cancelLift(final View view) {
+        view.removeOnAttachStateChangeListener(RESET_ON_DETACH);
         final Object existing = view.getTag(R.id.tv_focus_animator_tag);
         if (existing instanceof ObjectAnimator) {
             ((ObjectAnimator) existing).cancel();
@@ -170,6 +174,16 @@ public final class TvFocusHelper {
         return true;
     }
 
+    private static final class ResetLiftOnDetach implements View.OnAttachStateChangeListener {
+        @Override
+        public void onViewAttachedToWindow(final View view) {}
+
+        @Override
+        public void onViewDetachedFromWindow(final View view) {
+            resetForRecycle(view);
+        }
+    }
+
     private static final class FocusLiftListener implements View.OnFocusChangeListener {
         @Nullable private final FocusCallback mCallback;
 
@@ -179,6 +193,9 @@ public final class TvFocusHelper {
 
         @Override
         public void onFocusChange(final View view, final boolean hasFocus) {
+            if (!view.isAttachedToWindow()) {
+                return;
+            }
             applyFocusLift(view, hasFocus);
             if (mCallback != null) {
                 mCallback.onFocusChanged(hasFocus);
@@ -187,7 +204,7 @@ public final class TvFocusHelper {
     }
 
     private static final class InitialContentFocus
-            implements Runnable, View.OnLayoutChangeListener {
+            implements Runnable, View.OnLayoutChangeListener, View.OnAttachStateChangeListener {
         private static final int MAX_RETRIES = 4;
 
         private final ViewGroup mHost;
@@ -198,6 +215,14 @@ public final class TvFocusHelper {
         private InitialContentFocus(final ViewGroup host) {
             mHost = host;
             mHadFocus = host.isAttachedToWindow() && host.hasFocus();
+        }
+
+        @Override
+        public void onViewAttachedToWindow(final View view) {}
+
+        @Override
+        public void onViewDetachedFromWindow(final View view) {
+            finish();
         }
 
         private boolean focusResolved() {
@@ -234,6 +259,7 @@ public final class TvFocusHelper {
 
         private void finish() {
             mFinished = true;
+            mHost.removeOnAttachStateChangeListener(this);
             mHost.removeOnLayoutChangeListener(this);
             mHost.removeCallbacks(this);
         }

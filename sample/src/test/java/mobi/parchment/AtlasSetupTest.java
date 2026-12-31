@@ -114,9 +114,14 @@ public class AtlasSetupTest {
         assertAttachedPlane(stage.get(), R.id.atlas_foreground, front);
         assertAttachedPlane(stage.get(), R.id.atlas_background, back);
         final AbstractAdapterView<?, ?> driver = stage.get().findViewById(R.id.atlas_foreground);
-        driver.setSelection(driver.getCount() - 1);
+        final int distance = 20 * driver.getWidth();
+        assertThat(driver.scrollByPixels(distance)).isPositive();
+        assertThat(driver.scrollByPixels(1)).isZero();
+        assertThat(driver.getLastVisiblePosition()).isEqualTo(driver.getCount() - 1);
         shadowOf(Looper.getMainLooper()).idle();
         assertAttachedPlane(stage.get(), R.id.atlas_background, back);
+        final AbstractAdapterView<?, ?> follower = stage.get().findViewById(R.id.atlas_background);
+        assertThat(follower.getFirstVisiblePosition()).isPositive();
         stage.pause().stop().destroy();
     }
 

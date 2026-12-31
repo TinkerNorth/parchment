@@ -5,6 +5,7 @@ package mobi.parchment.ui.feature.spatial;
 
 import android.app.Activity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.TextView;
 import androidx.annotation.Nullable;
@@ -12,6 +13,7 @@ import mobi.parchment.domain.spatial.SpatialMode;
 import mobi.parchment.host.SampleColors;
 import mobi.parchment.host.TvMode;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.widget.TvFocusHelper;
 
 final class SpatialGalleryChrome {
     private final Activity mActivity;
@@ -24,7 +26,7 @@ final class SpatialGalleryChrome {
     private final TextView mBadgeLike;
     private final TextView mBadgeNope;
     private final TextView mBadgeSuper;
-    private final View mDeckEmptyOverlay;
+    private final ViewGroup mDeckEmptyOverlay;
     private final TextView mDeckEmptyMessage;
     private final Button[] mModeChips = new Button[SpatialMode.values().length];
     private final int mAccentColor;
@@ -76,6 +78,14 @@ final class SpatialGalleryChrome {
 
     boolean focusMode(final SpatialMode mode) {
         return mModeChips[mode.ordinal()].requestFocus();
+    }
+
+    void focusEmptyReset() {
+        TvFocusHelper.requestInitialContentFocus(mDeckEmptyOverlay);
+    }
+
+    boolean emptyResetFocused() {
+        return mDeckEmptyOverlay.hasFocus();
     }
 
     boolean undoFocused() {

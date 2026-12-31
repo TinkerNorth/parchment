@@ -38,8 +38,8 @@ public final class TvControllerHintBar extends LinearLayout {
         mHint.setText(hint);
     }
 
-    public void setOnSoundToggleListener(final OnSoundToggleListener listener) {
-        mSoundToggle.setOnClickListener(new ToggleClick(listener));
+    public void setOnSoundToggleListener(@Nullable final OnSoundToggleListener listener) {
+        mSoundToggle.setOnClickListener(listener == null ? null : new ToggleClick(listener));
     }
 
     public void renderSound(final boolean enabled) {

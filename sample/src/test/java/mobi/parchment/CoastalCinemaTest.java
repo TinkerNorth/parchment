@@ -9,6 +9,7 @@ import static org.robolectric.Shadows.shadowOf;
 import android.database.DataSetObserver;
 import android.os.Bundle;
 import android.os.Looper;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -43,6 +44,107 @@ import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
 public final class CoastalCinemaTest {
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    public void mediaKeysKeepTheActiveRowAndPosterInSync() {
+        try (final ActivityController<CoastalCinemaActivity> controller =
+                Robolectric.buildActivity(CoastalCinemaActivity.class).setup()) {
+            final CoastalCinemaActivity activity = controller.get();
+            final View row = activeCinemaRow(activity);
+            assertPlaybackBadges(activity, row, R.string.cinema_badge_playing);
+            pressMediaKey(activity, KeyEvent.KEYCODE_MEDIA_PAUSE);
+            assertPlaybackBadges(activity, row, R.string.cinema_badge_paused);
+            final ListView<?> list = activity.findViewById(R.id.parchment_view);
+            final int position = list.getPositionForView(row);
+            final View rebound = activity.adapterForTest().getView(position, null, list);
+            assertPlaybackBadges(activity, rebound, R.string.cinema_badge_paused);
+            pressMediaKey(activity, KeyEvent.KEYCODE_MEDIA_PLAY);
+            assertPlaybackBadges(activity, row, R.string.cinema_badge_playing);
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    public void manualPauseSurvivesRecreationAndReacquisitionOfPlaybackFocus() {
+        try (final ActivityController<CoastalCinemaActivity> controller =
+                Robolectric.buildActivity(CoastalCinemaActivity.class).setup()) {
+            final CoastalCinemaActivity activity = controller.get();
+            assertPlaybackBadges(
+                    activity, activeCinemaRow(activity), R.string.cinema_badge_playing);
+            pressMediaKey(activity, KeyEvent.KEYCODE_MEDIA_PAUSE);
+            assertThat(activity.isManuallyPausedForTest()).isTrue();
+
+            controller.recreate();
+            final CoastalCinemaActivity restored = controller.get();
+            final View row = activeCinemaRow(restored);
+            assertThat(restored.isManuallyPausedForTest()).isTrue();
+            assertPlaybackBadges(restored, row, R.string.cinema_badge_paused);
+            pressMediaKey(restored, KeyEvent.KEYCODE_MEDIA_PLAY);
+            assertPlaybackBadges(restored, row, R.string.cinema_badge_playing);
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    public void retryBeforeTheNextFrameReacquiresPlaybackAfterAnError() {
+        try (final ActivityController<CoastalCinemaActivity> controller =
+                Robolectric.buildActivity(CoastalCinemaActivity.class).setup()) {
+            final CoastalCinemaActivity activity = controller.get();
+            assertPlaybackBadges(
+                    activity, activeCinemaRow(activity), R.string.cinema_badge_playing);
+            pressMediaKey(activity, KeyEvent.KEYCODE_MEDIA_PAUSE);
+            activity.findViewById(R.id.cinema_simulate_error).performClick();
+            final View retry = activity.findViewById(R.id.cinema_retry);
+            assertThat(retry.isShown()).isTrue();
+            assertThat(retry.performClick()).isTrue();
+            final View row = activeCinemaRow(activity);
+            assertPlaybackBadges(activity, row, R.string.cinema_badge_paused);
+            pressMediaKey(activity, KeyEvent.KEYCODE_MEDIA_PLAY);
+            assertPlaybackBadges(activity, row, R.string.cinema_badge_playing);
+        }
+    }
+
+    private static View activeCinemaRow(final CoastalCinemaActivity activity) {
+        final ListView<?> list = activity.findViewById(R.id.parchment_view);
+        makeWindowVisible(list);
+        final ActivePlaybackFocusController focus = activity.playbackFocusForTest();
+        focus.evaluateNow();
+        shadowOf(Looper.getMainLooper())
+                .idleFor(Duration.ofMillis(PlaybackFocusConfig.DEFAULT_DWELL_MILLIS + 50L));
+        focus.evaluateNow();
+        shadowOf(Looper.getMainLooper()).idle();
+        final int active = focus.getActivePosition();
+        assertThat(active).isNotEqualTo(AdapterView.INVALID_POSITION);
+        final View row = findChildForPosition(list, active);
+        assertThat(row).isNotNull();
+        return row;
+    }
+
+    private static void assertPlaybackBadges(
+            final CoastalCinemaActivity activity, final View row, final int expected) {
+        final TextView poster = activity.findViewById(R.id.cinema_poster_badge);
+        final TextView badge = row.findViewById(R.id.cinema_row_badge);
+        final String text = activity.getString(expected);
+        assertThat(poster.getText().toString()).isEqualTo(text);
+        assertThat(badge.getText().toString()).isEqualTo(text);
+        assertThat(row.getContentDescription().toString()).contains(text);
+        final View header = activity.findViewById(R.id.cinema_player_header);
+        assertThat(header.getContentDescription().toString()).contains(text);
+        if (row.isAttachedToWindow()) {
+            final String title =
+                    row.<TextView>findViewById(R.id.cinema_row_title).getText().toString();
+            assertThat(row.createAccessibilityNodeInfo().getContentDescription().toString())
+                    .contains(title, text);
+            assertThat(header.createAccessibilityNodeInfo().getContentDescription().toString())
+                    .contains(title, text);
+        }
+    }
+
+    private static void pressMediaKey(final CoastalCinemaActivity activity, final int key) {
+        activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
+        activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
+    }
 
     @Test
     public void warmedRowRetainsTheSameHolderAcrossPlaybackAndStillBindings() {
@@ -89,29 +191,15 @@ public final class CoastalCinemaTest {
 
             final ActivePlaybackFocusController focus = activity.playbackFocusForTest();
             assertThat(focus).isNotNull();
-            makeWindowVisible(list);
-            focus.evaluateNow();
-            shadowOf(Looper.getMainLooper())
-                    .idleFor(Duration.ofMillis(PlaybackFocusConfig.DEFAULT_DWELL_MILLIS + 50L));
-            focus.evaluateNow();
-            shadowOf(Looper.getMainLooper()).idle();
-
+            final View winnerRow = activeCinemaRow(activity);
             final int winner = focus.getActivePosition();
-            assertThat(winner).isNotEqualTo(AdapterView.INVALID_POSITION);
             assertThat(adapter.getItem(winner).isVideo()).isTrue();
 
             final int nextCandidate = focus.getNextCandidatePosition();
             assertThat(nextCandidate).isNotEqualTo(AdapterView.INVALID_POSITION);
             assertThat(adapter.getItem(nextCandidate).isVideo()).isTrue();
 
-            final TextView posterBadge = activity.findViewById(R.id.cinema_poster_badge);
-            assertThat(posterBadge.getText().toString())
-                    .isEqualTo(activity.getString(R.string.cinema_badge_playing));
-
-            final View winnerRow = findChildForPosition(list, winner);
-            assertThat(winnerRow).isNotNull();
-            assertThat(winnerRow.<TextView>findViewById(R.id.cinema_row_badge).getText().toString())
-                    .isEqualTo(activity.getString(R.string.cinema_badge_playing));
+            assertPlaybackBadges(activity, winnerRow, R.string.cinema_badge_playing);
 
             // Bring still photo interstitial (position 3) directly into the viewport and verify
             // eligibility predicate skips it.
@@ -235,6 +323,43 @@ public final class CoastalCinemaTest {
         assertThat(restored.getAppliedCount()).isEqualTo(1);
         assertThat(restored.getDroppedCount()).isEqualTo(2);
         assertThat(restored.getSourceGeneration()).isEqualTo(1);
+    }
+
+    @Test
+    @Config(qualifiers = "w851dp-h393dp-land-mdpi")
+    public void cinemaControlsRestoreAcrossLandscapeAndPortrait() {
+        try (final ActivityController<CoastalCinemaActivity> controller =
+                Robolectric.buildActivity(CoastalCinemaActivity.class).setup()) {
+            final CoastalCinemaActivity landscape = controller.get();
+            assertThat(landscape.<LinearLayout>findViewById(R.id.cinema_root).getOrientation())
+                    .isEqualTo(LinearLayout.HORIZONTAL);
+            final CheckBox offline = landscape.findViewById(R.id.cinema_offline);
+            offline.performClick();
+            assertThat(offline.isChecked()).isTrue();
+            assertThat(landscape.findViewById(R.id.cinema_next_page).performClick()).isTrue();
+            assertThat(landscape.findViewById(R.id.cinema_seek_30).performClick()).isTrue();
+
+            RuntimeEnvironment.setQualifiers("w393dp-h851dp-port-mdpi");
+            controller.recreate();
+            final CoastalCinemaActivity portrait = controller.get();
+            assertThat(portrait.<LinearLayout>findViewById(R.id.cinema_root).getOrientation())
+                    .isEqualTo(LinearLayout.VERTICAL);
+            assertThat(portrait.<CheckBox>findViewById(R.id.cinema_offline).isChecked()).isTrue();
+            assertThat(portrait.adapterForTest().getCount())
+                    .isEqualTo(CinemaClip.INITIAL_PAGE_SIZE + CinemaClip.NEXT_PAGE_SIZE);
+            assertThat(portrait.findViewById(R.id.cinema_flush_seek).performClick()).isTrue();
+            assertThat(portrait.seekCoalescerForTest().getAppliedPositionMs()).isEqualTo(30_000L);
+
+            RuntimeEnvironment.setQualifiers("w851dp-h393dp-land-mdpi");
+            controller.recreate();
+            final CoastalCinemaActivity restored = controller.get();
+            assertThat(restored.<LinearLayout>findViewById(R.id.cinema_root).getOrientation())
+                    .isEqualTo(LinearLayout.HORIZONTAL);
+            assertThat(restored.<CheckBox>findViewById(R.id.cinema_offline).isChecked()).isTrue();
+            assertThat(restored.adapterForTest().getCount())
+                    .isEqualTo(CinemaClip.INITIAL_PAGE_SIZE + CinemaClip.NEXT_PAGE_SIZE);
+            assertThat(restored.seekCoalescerForTest().getAppliedPositionMs()).isEqualTo(30_000L);
+        }
     }
 
     @Test

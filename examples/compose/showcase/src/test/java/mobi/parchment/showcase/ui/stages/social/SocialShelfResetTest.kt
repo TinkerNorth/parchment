@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -22,6 +23,7 @@ import mobi.parchment.showcase.ShowcaseActivity
 import mobi.parchment.showcase.domain.ShowcaseEngine
 import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,21 +39,58 @@ internal class SocialShelfResetTest {
     @Test
     fun resetReturnsTheMountedViewShelfToStartAndSavesItsNextPosition() {
         start(ShowcaseEngine.PARCHMENT_VIEW).use { scenario ->
-            scenario.onFirstShelf { scrollToPositionWithOffset(3, 0) }
-            scenario.onFirstShelf { assertEquals(3, firstVisiblePosition) }
+            scenario.onShelf(101L) { scrollToPositionWithOffset(3, 0) }
+            scenario.onShelf(101L) { assertEquals(3, firstVisiblePosition) }
 
-            reset()
+            controls("g1:reset")
 
-            scenario.onFirstShelf {
+            scenario.onShelf(101L) {
                 assertEquals(0, firstVisiblePosition)
                 assertEquals(0, getChildAt(0).left)
                 scrollToPositionWithOffset(2, -12)
             }
             compose.waitForIdle()
             scenario.recreate()
-            scenario.onFirstShelf {
+            scenario.onShelf(101L) {
                 assertEquals(2, firstVisiblePosition)
                 assertEquals(-12, getChildAt(0).left)
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h960dp")
+    fun hidingAndReorderingShelvesKeepsTheReadingWithItsIdThroughRecreation() {
+        start(ShowcaseEngine.PARCHMENT_VIEW).use { scenario ->
+            scenario.onShelf(101L) { scrollToPositionWithOffset(3, -12) }
+            scenario.onShelf(101L) { assertReading(10_103L, -12) }
+            controls("load:empty")
+            scenario.assertNoShelves()
+            controls("g1:move_s4")
+            scenario.recreate()
+            scenario.assertNoShelves()
+
+            controls("load:ready")
+            var movedTop = 0
+            scenario.onShelf(104L) {
+                assertReading(10_400L, 0)
+                movedTop = windowTop()
+            }
+            scenario.onShelf(101L) {
+                assertTrue("Shelf 4 must precede shelf 1", movedTop < windowTop())
+                assertReading(10_103L, -12)
+                assertTrue(performItemClick(getChildAt(0), firstVisiblePosition, 10_103L))
+            }
+
+            // The click belongs to shelf 1, even though shelf 4 now occupies its old slot.
+            click("stage:controls_toggle")
+            compose.onNodeWithTag("g1:status").assertTextContains("top=104 react=4 ", substring = true)
+            click("g1:delete_first")
+            compose.onNodeWithTag("g1:status").assertTextContains("shelves=5 top=101 react=2 ", substring = true)
+            click("stage:controls_close")
+            scenario.onShelf(101L) {
+                assertEquals(movedTop, windowTop())
+                assertReading(10_103L, -12)
             }
         }
     }
@@ -74,7 +113,7 @@ internal class SocialShelfResetTest {
             compose.onNodeWithTag("g1:card_101_3").assertIsDisplayed()
             compose.onNodeWithTag(firstCard).assertIsNotDisplayed()
 
-            reset()
+            controls("g1:reset")
 
             compose.onNodeWithTag(firstCard).assertIsDisplayed()
         }
@@ -89,18 +128,47 @@ internal class SocialShelfResetTest {
         return ActivityScenario.launch(intent)
     }
 
-    private fun ActivityScenario<ShowcaseActivity>.onFirstShelf(action: ListView<*>.() -> Unit) {
+    private fun ActivityScenario<ShowcaseActivity>.assertNoShelves() {
         compose.waitForIdle()
         onActivity { activity ->
             val views = activity.window.decorView.allViews
-            val first = views.filterIsInstance<ListView<*>>().single { it.adapter?.getItemId(0) == 10_100L }
-            first.action()
+            assertTrue(views.none { it is ListView<*> })
         }
     }
 
-    private fun reset() {
-        for (tag in listOf("stage:controls_toggle", "g1:reset", "stage:controls_close")) {
-            compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+    private fun ListView<*>.windowTop(): Int {
+        val location = IntArray(2)
+        getLocationInWindow(location)
+        return location[1]
+    }
+
+    private fun ListView<*>.assertReading(
+        id: Long,
+        left: Int,
+    ) {
+        assertEquals(id, requireNotNull(adapter).getItemId(firstVisiblePosition))
+        assertEquals(left, getChildAt(0).left)
+    }
+
+    private fun ActivityScenario<ShowcaseActivity>.onShelf(
+        id: Long,
+        action: ListView<*>.() -> Unit,
+    ) {
+        compose.waitForIdle()
+        onActivity { activity ->
+            val views = activity.window.decorView.allViews
+            val shelf = views.filterIsInstance<ListView<*>>().single { it.adapter?.getItemId(0) == id * 100 }
+            shelf.action()
         }
+    }
+
+    private fun controls(action: String) {
+        click("stage:controls_toggle")
+        click(action)
+        click("stage:controls_close")
+    }
+
+    private fun click(tag: String) {
+        compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
     }
 }

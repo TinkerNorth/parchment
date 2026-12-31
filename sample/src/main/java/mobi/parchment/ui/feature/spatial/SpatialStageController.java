@@ -418,7 +418,9 @@ public final class SpatialStageController implements AutoCloseable {
         if (!initial) {
             host.refreshItemMotion();
         }
-        if (focusContent) {
+        if (focusContent && deckMode && mState.order().isEmpty()) {
+            mControls.focusEmptyReset();
+        } else if (focusContent) {
             if (!initial) {
                 host.requestFocus();
             }
@@ -605,8 +607,12 @@ public final class SpatialStageController implements AutoCloseable {
         }
         playDeckDismissEarcon(direction);
         updateDeckChrome();
-        if (retainDeckFocus && !mState.order().isEmpty()) {
-            focusDeckTopCardAfterRelayout();
+        if (retainDeckFocus) {
+            if (mState.order().isEmpty()) {
+                mControls.focusEmptyReset();
+            } else {
+                focusDeckTopCardAfterRelayout();
+            }
         }
         updateStatusText();
     }
@@ -661,6 +667,7 @@ public final class SpatialStageController implements AutoCloseable {
         final boolean retainDeckFocus =
                 mTvMode
                         && (!isFocusInChrome()
+                                || mControls.emptyResetFocused()
                                 || (mControls.undoFocused() && !mDeckController.canUndo()));
 
         mState.restoreToFront(key);

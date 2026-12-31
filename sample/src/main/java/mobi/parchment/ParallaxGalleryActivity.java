@@ -22,6 +22,7 @@ import mobi.parchment.data.AtlasPair;
 import mobi.parchment.data.AtlasWalk;
 import mobi.parchment.host.BaseSampleActivity;
 import mobi.parchment.host.CaptureHooks;
+import mobi.parchment.host.TvMode;
 import mobi.parchment.playground.OrientationOption;
 import mobi.parchment.sample.R;
 import mobi.parchment.ui.feature.atlas.AtlasAdapter;
@@ -108,6 +109,7 @@ public final class ParallaxGalleryActivity extends BaseSampleActivity {
             }
         }
         if (tvMode) {
+            TvMode.applyTopAndHorizontalOverscanPadding(findViewById(R.id.sample_content));
             setTvHint(CaptureHooks.shouldHideChrome(this) ? 0 : R.string.tv_hint_atlas);
             final TextView modeHint = findViewById(R.id.atlas_mode);
             if (modeHint != null) {

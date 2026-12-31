@@ -64,13 +64,14 @@ public final class CinemaUiMapper {
         final long durationMs = ready && hasPoster ? poster.getDurationMs() : 0L;
         final CinemaPlaybackSnapshot.Badge badge = state.badge(active != null, hasPoster);
         mPosterTitle.setText(titleText);
-        mPosterBadge.setText(badgeResource(badge));
+        final String badgeText = mResources.getString(badgeResource(badge));
+        mPosterBadge.setText(badgeText);
         mPlayerHeader.setContentDescription(
-                mResources.getString(R.string.cinema_poster_description, titleText));
+                mResources.getString(R.string.cinema_poster_description, titleText, badgeText));
         mTimecodeView.setText(formatTimecode(durationMs));
     }
 
-    private static int badgeResource(final CinemaPlaybackSnapshot.Badge badge) {
+    static int badgeResource(final CinemaPlaybackSnapshot.Badge badge) {
         switch (badge) {
             case PLAYING:
                 return R.string.cinema_badge_playing;

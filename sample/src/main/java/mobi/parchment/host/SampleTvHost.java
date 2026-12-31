@@ -65,6 +65,9 @@ final class SampleTvHost
 
     @Override
     public void onSoundToggle() {
+        if (mScaffold == null) {
+            return;
+        }
         final boolean enabled = !mAudio.isUserEnabled();
         mAudio.setUserEnabled(enabled);
         if (enabled) {
@@ -117,8 +120,13 @@ final class SampleTvHost
     void detach() {
         onStop();
         mAudio.removeListener(this);
+        if (mBar != null) {
+            mBar.setOnSoundToggleListener(null);
+            mBar = null;
+        }
         if (mScaffold != null) {
             setSystemSounds(mScaffold, true);
+            mScaffold = null;
         }
     }
 }
