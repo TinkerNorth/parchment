@@ -103,6 +103,12 @@ checks the selected key after a prepend, the six-item limit in both
 directions with uneven rows, and an RTL shelf with reduced motion or a
 delayed frame.
 
+[MeasuredSnapMotionTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/MeasuredSnapMotionTest.kt)
+checks the direction of every accepted step, including multiple steps in
+one delayed frame. At a newly measured edge, the parent should receive
+the remaining velocity. If the selected item moves during the spring,
+check the final key and the fraction available to the next drag.
+
 ## Check the first placement after a resize
 
 Open Custom Studio, recreate the activity and return to Home.
