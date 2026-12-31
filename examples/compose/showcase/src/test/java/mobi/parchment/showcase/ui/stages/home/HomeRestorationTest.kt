@@ -65,7 +65,7 @@ internal class HomeRestorationTest {
                 if (action == Action.RESIZE) {
                     // Both widths keep the two spotlight cards side by side.
                     scenario.onActivity { activity ->
-                        val root = activity.requireViewById<View>(R.id.showcase_compose_root)
+                        val root = checkNotNull(activity.findViewById<View>(R.id.showcase_compose_root))
                         root.layoutParams = root.layoutParams.apply { width = newWidth }
                     }
                     assertEquals(newWidth, viewport.fetchSemanticsNode().size.width)
