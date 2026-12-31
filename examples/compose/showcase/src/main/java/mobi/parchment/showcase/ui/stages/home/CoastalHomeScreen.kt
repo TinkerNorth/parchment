@@ -261,7 +261,7 @@ private fun CoastalHomeList(
         PaddingValues(start = horizontalPad, top = tokens.spacing.md, end = horizontalPad, bottom = tokens.spacing.xl)
 
     LazyParchmentList(
-        modifier = Modifier.fillMaxSize().measureHomeAtPlacement().parchmentFrameRate(listState),
+        modifier = Modifier.fillMaxSize().parchmentFrameRate(listState),
         state = listState,
         contentPadding = listPadding,
         spacing = tokens.spacing.md,
@@ -305,15 +305,6 @@ private fun CoastalHomeList(
         }
     }
 }
-
-// Android can measure the window at full height before applying the system bars. The list
-// consumes its saved anchor on first measure, so use the size that reaches placement.
-private fun Modifier.measureHomeAtPlacement(): Modifier =
-    layout { measurable, constraints ->
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            measurable.measure(constraints).place(0, 0)
-        }
-    }
 
 @Composable
 private fun HomeColumnSlot(content: @Composable () -> Unit) {
