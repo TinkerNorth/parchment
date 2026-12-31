@@ -75,6 +75,29 @@ class NativeMovingReleaseTest {
     @Test
     fun aMovingReleaseCentersTheMeasuredShelfItemAfterLosingAnExactSum() = snapAndDrag(Surface.SHELF, 24, 24)
 
+    @Test
+    fun reducedMotionReachesTheMeasuredTailAndAcceptsTheNextDrag() {
+        showRows(Surface.LIST, 50) { _, _ -> 16 }
+        val snap = ParchmentSnapFlingBehavior(state, maxCellsPerFling = 6)
+        compose.runOnIdle {
+            runBlocking(ReducedMotion) {
+                state.scrollToItem(39)
+                assertEquals(47.25f, state.dispatchRawDelta(47.25f), 0f)
+                assertEquals(983, position(Surface.LIST))
+                state.scroll {
+                    val impact = with(snap) { performFling(1048.4305f) }
+                    assertTrue(impact > 0f)
+                }
+            }
+        }
+        compose.runOnIdle {
+            assertFalse(state.canScrollForward)
+            assertEquals(48, coordinate(Surface.LIST, 47))
+            assertEquals(-1.25f, state.dispatchRawDelta(-1.25f), 0f)
+        }
+        compose.runOnIdle { assertEquals(49, coordinate(Surface.LIST, 47)) }
+    }
+
     private fun resizeDuringFling(surface: Surface) {
         showRows(surface, 240, null)
         compose.runOnIdle { runBlocking { state.scrollToItem(115 * surface.lanes) } }
@@ -240,5 +263,9 @@ class NativeMovingReleaseTest {
 
     private object ActiveMotion : MotionDurationScale {
         override val scaleFactor = 1f
+    }
+
+    private object ReducedMotion : MotionDurationScale {
+        override val scaleFactor = 0f
     }
 }

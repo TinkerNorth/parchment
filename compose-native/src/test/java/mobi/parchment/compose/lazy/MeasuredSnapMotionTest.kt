@@ -32,6 +32,84 @@ internal class MeasuredSnapMotionTest {
         }
 
     @Test
+    fun expandingTailReselectsTheNearestAlignmentBeforeTheSplinePassesIt() {
+        for (speed in listOf(500f, 550f)) {
+            Host(Kind.LIST).use { host ->
+                host.estimates = Estimates().apply { value = 16 }
+                host.show(start = 40, count = 50)
+                val flight = host.release(speed)
+                flight.assertMonotone()
+                assertEquals(0f, flight.impact, 0f)
+                val target = if (speed == 500f) 46 else 47
+                host.assertEdge(target, -48)
+                assertEquals(target == 46, host.state.canScrollForward)
+                assertEquals(-1.25f, host.state.dispatchRawDelta(-1.25f), 0f)
+                host.assertEdge(target, -49)
+            }
+        }
+    }
+
+    @Test
+    fun aDelayedTickCannotCrossTheNearestMeasuredAlignmentAndComeBack() {
+        Host(Kind.LIST).use { host ->
+            host.estimates = Estimates().apply { value = 16 }
+            host.show(start = 40, count = 50)
+            val flight = host.release(500f, frames = FrameClock(1_000_000_000L))
+            flight.assertMonotone()
+            host.assertEdge(46, -48)
+            assertEquals(0.25, host.state.scrollEngine.fraction, 0.001)
+        }
+    }
+
+    @Test
+    fun aLongStepDoesNotStopAtAnUnderestimatedTail() {
+        val velocity = 1048.4305f
+        val coast = projectCoastDistance(ScrollPhysicsEngine(), velocity, 160f)
+        val expected = ScrollPhysicsEngine.splineImpactVelocity(velocity.toDouble(), 96.75, coast)
+        for (delay in listOf(0L, 1_000_000_000L)) {
+            Host(Kind.SHELF).use { host ->
+                host.estimates = Estimates().apply { value = 16 }
+                host.show(start = 39, count = 50)
+                val flight = host.release(velocity, frames = FrameClock(delay))
+                flight.assertMonotone()
+                host.assertEdge(47, -48)
+                assertFalse(host.state.canScrollForward)
+                assertEquals(expected, flight.impact.toDouble(), 0.001)
+                assertEquals(-1.25f, host.state.dispatchRawDelta(-1.25f), 0f)
+                host.assertEdge(47, -49)
+            }
+        }
+    }
+
+    @Test
+    fun exposingAnUnderestimatedTailDoesNotResetThePagingLimit() {
+        Host(Kind.LIST).use { host ->
+            host.estimates = Estimates().apply { value = 12 }
+            host.show(start = 36, count = 50)
+            val result = host.release(1048.4305f)
+            result.assertMonotone()
+            // Row 39 is the last center behind the release.
+            host.assertEdge(45, -48)
+            assertEquals(0f, result.impact, 0f)
+        }
+    }
+
+    @Test
+    fun anUnboundedLateFrameDoesNotCoastPastItsSnap() {
+        for (delay in listOf(0L, 1_000_000_000L)) {
+            Host(Kind.LIST).use { host ->
+                host.estimates = Estimates().apply { value = 32 }
+                host.show()
+                val snap = ParchmentSnapFlingBehavior(host.state)
+                val result = host.release(1048.4305f, frames = FrameClock(delay), behavior = snap)
+                result.assertMonotone()
+                assertEquals(0f, result.impact, 0f)
+                assertEquals(0, host.state.firstVisibleItemScrollOffset)
+            }
+        }
+    }
+
+    @Test
     fun measuredTailPreservesMomentumOnBothAxes() {
         val velocity = 1048.4305f
         val coast = projectCoastDistance(ScrollPhysicsEngine(), velocity, 160f)
@@ -62,7 +140,8 @@ internal class MeasuredSnapMotionTest {
     fun endSnapDoesNotReverseAcrossOrdinaryFrames() {
         Host(Kind.LIST).use { host ->
             host.show()
-            host.release(1420f, alignment = SnapAlignment.END).assertMonotone()
+            val snap = ParchmentSnapFlingBehavior(host.state, SnapAlignment.END, maxCellsPerFling = 6)
+            host.release(1420f, behavior = snap).assertMonotone()
             host.assertEdge(45, -96)
         }
     }
@@ -81,7 +160,7 @@ internal class MeasuredSnapMotionTest {
         Host(Kind.LIST).use { host ->
             host.show()
             val result = host.release(1048.4305f, frames = FrameClock(0L))
-            assertEquals(0f, result.reverseTaken, 0f)
+            assertEquals(0f, result.reverseRequests, 0f)
             host.assertEdge(43, -48)
         }
     }
@@ -92,8 +171,9 @@ internal class MeasuredSnapMotionTest {
             host.estimates = Estimates().apply { value = 32 }
             host.show()
             val policy = ParchmentMagneticSnapPolicy(100f, 2000f)
+            val snap = ParchmentSnapFlingBehavior(host.state, maxCellsPerFling = 6, magneticPolicy = policy)
             val result =
-                host.release(562.4954f, policy = policy) { call ->
+                host.release(562.4954f, behavior = snap) { call ->
                     if (call == 1) {
                         host.rows = host.rows.toMutableList().apply { add(38, removeAt(42)) }
                         host.measure()
@@ -202,9 +282,10 @@ internal class MeasuredSnapMotionTest {
     private data class Result(
         val positions: List<Int>,
         val impact: Float,
-        val reverseTaken: Float,
+        val reverseRequests: Float,
     ) {
         fun assertMonotone() {
+            assertEquals(0f, reverseRequests, 0f)
             val ticks = listOf(0) + positions
             assertTrue("Reversed across ticks $ticks", ticks.zipWithNext().all { (a, b) -> a <= b })
         }
@@ -212,15 +293,13 @@ internal class MeasuredSnapMotionTest {
 
     private fun Host.release(
         speed: Float,
-        alignment: SnapAlignment = SnapAlignment.CENTER,
         frames: FrameClock = FrameClock(16_666_667L),
-        policy: ParchmentMagneticSnapPolicy? = null,
+        behavior: ParchmentSnapFlingBehavior = ParchmentSnapFlingBehavior(state, maxCellsPerFling = 6),
         beforeStep: (Int) -> Unit = {},
     ): Result {
-        val behavior = ParchmentSnapFlingBehavior(state, alignment, maxCellsPerFling = 6, magneticPolicy = policy)
         var calls = 0
         var impact = Float.NaN
-        var reverseTaken = 0f
+        var reverseRequests = 0f
         val samples = linkedMapOf<Int, Int>()
 
         fun read() = state.firstVisibleItemIndex * 24 + state.firstVisibleItemScrollOffset
@@ -232,13 +311,8 @@ internal class MeasuredSnapMotionTest {
                     object : ScrollScope {
                         override fun scrollBy(pixels: Float): Float {
                             beforeStep(++calls)
-                            val taken =
-                                if (frames.reduced && pixels < 0f) {
-                                    reverseTaken += pixels
-                                    pixels
-                                } else {
-                                    child.scrollBy(pixels)
-                                }
+                            if (pixels < 0f) reverseRequests += pixels
+                            val taken = if (frames.reduced && pixels < 0f) pixels else child.scrollBy(pixels)
                             samples[frames.number] = read() - origin
                             return taken
                         }
@@ -246,7 +320,7 @@ internal class MeasuredSnapMotionTest {
                 with(behavior) { impact = recording.performFling(speed) }
             }
         }
-        return Result(samples.values.toList(), impact, reverseTaken)
+        return Result(samples.values.toList(), impact, reverseRequests)
     }
 
     private class FrameClock(
