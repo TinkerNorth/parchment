@@ -149,6 +149,18 @@ measurements. A busy UI thread can delay timer delivery. Cancelling a trial
 also prevents a late result. This covers work already queued on the listener.
 Android can still lose reports before delivery.
 
+The Compose activity accepts each launch once. Closing the activity
+before its effect starts reports a setup failure. Cancelling the effect
+during a gesture or while waiting for reports identifies the interrupted
+stage. Recreating the composition cannot run the same trial twice.
+
+The Compose workload has a separate 45-second deadline. If the deadline
+expires during warmup, the activity reports a frame failure. After
+`BENCH32_ACTIVE`, a timeout invalidates the measurement. If reporting
+finishes, the result preserves the first validation error or records
+`Timed out`. Both paths stop the run. The [activity tests](../../examples/compose/benchmark-compose/src/test/java/mobi/parchment/benchmark/compose/BenchmarkSceneTest.kt)
+exercise both timeout paths and recreate the composition during reporting.
+
 The [Views session tests](../src/phase14Test/java/mobi/parchment/benchmark/Phase14ReportDrainTest.java)
 and [Compose telemetry tests](../../examples/compose/benchmark-compose/src/test/java/mobi/parchment/benchmark/TelemetryDrainTest.kt)
 hold the last callback until reporting starts. A late callback must affect
