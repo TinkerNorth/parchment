@@ -188,17 +188,23 @@ private class SnapTarget(
     val delta: Double,
     private val index: Int = -1,
 ) {
+    fun isAligned(estimate: EstimatedSnap?): Boolean = estimate != null && delta == 0.0
+
     fun estimate(
         state: ParchmentState,
         config: SnapFlingConfig,
         coasted: Double,
+        circular: Boolean,
     ): EstimatedSnap? {
         val resolver = state.targetResolver
-        val snapshot = if (resolver is IndexedExtentSource) resolver.activeSnapshot else null
+        val snapshot = if (!circular && resolver is IndexedExtentSource) resolver.activeSnapshot else null
         if (snapshot == null) return null
         val selected = if (index >= 0) index else visibleTarget(state, config, coasted)
         return if (selected in 0 until snapshot.itemCount) {
-            EstimatedSnap(selected, snapshot.idAt(selected), config, delta, coasted)
+            // The visible key can already be aligned in whole pixels while a
+            // preceding coast leaves part of a pixel before the physical edge.
+            val travel = if (delta == 0.0) -state.scrollEngine.fraction else delta
+            EstimatedSnap(selected, snapshot.idAt(selected), config, travel, coasted)
         } else {
             null
         }
@@ -621,8 +627,16 @@ internal class SnapFlight(
             coroutineContext.ensureActive()
             snap = selection.select(remainingDelta)
         }
-        estimate = if (finiteList) snap.estimate(state, config, delivered) else null
-        return settleToTarget(snap.delta, config.magneticPolicy)
+        estimate = snap.estimate(state, config, delivered, circular)
+        val aligned = captured && snap.isAligned(estimate)
+        return if (aligned && exceedsBoundary(-state.scrollEngine.fraction, remainingDelta)) {
+            // The estimate already owns the coast. Request only its final
+            // fraction and hand off velocity only if the child reaches the edge.
+            delivered = 0.0
+            finishSnap(0f)
+        } else {
+            settleToTarget(snap.delta, config.magneticPolicy)
+        }
     }
 
     suspend fun settleToTarget(

@@ -25,6 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.coroutines.CoroutineContext
+import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -174,6 +175,66 @@ internal class EstimatedSnapTest {
             host.assertEdge(49, -288)
             assertFalse(state.canScrollForward)
             assertEquals(0.0, state.scrollEngine.fraction, 0.0)
+        }
+    }
+
+    @Test
+    fun anUnboundedCoastHandsOffTheVelocityAfterTheLastFractionInEitherDirection() {
+        for (forward in listOf(false, true)) {
+            checkCoast(forward, ZeroMotion, intercept = false)
+            checkCoast(forward, FrameClock(16_666_667L, 1_000_000_000L), intercept = false)
+        }
+    }
+
+    @Test
+    fun aParentTakingTheLastFractionGetsNoSecondHandoff() {
+        checkCoast(forward = true, ZeroMotion, intercept = true)
+        checkCoast(forward = false, FrameClock(16_666_667L, 1_000_000_000L), intercept = true)
+    }
+
+    private fun checkCoast(
+        forward: Boolean,
+        clock: CoroutineContext,
+        intercept: Boolean,
+    ) {
+        Host(Kind.LIST).use { host ->
+            host.extent = 72
+            host.size = 360
+            host.estimates = Estimates().apply { value = 72 }
+            host.load(ids)
+            host.jump(if (forward) 44 else 1, 0)
+            val state = host.state
+            val sign = if (forward) 1f else -1f
+            val velocity = sign * 2250f
+            val alignment = if (forward) SnapAlignment.END else SnapAlignment.START
+            val snap = ParchmentSnapFlingBehavior(state, alignment, densityDpi = 420f)
+            val projection = abs(projectCoastDistance(ScrollPhysicsEngine(), velocity, 420f))
+            assertEquals(41.25f * sign, state.dispatchRawDelta(41.25f * sign), 0f)
+            var lastStep = 0f
+            var impact = Float.NaN
+            runBlocking(clock) {
+                state.scroll {
+                    val child = this
+                    val scope =
+                        object : ScrollScope {
+                            override fun scrollBy(pixels: Float): Float {
+                                assertEquals(0f, lastStep, 0f)
+                                if (abs(pixels) < 1f) {
+                                    lastStep = pixels
+                                    if (intercept) return pixels
+                                }
+                                return child.scrollBy(pixels)
+                            }
+                        }
+                    with(snap) { impact = scope.performFling(velocity) }
+                }
+            }
+            // The first coast leaves about 0.45 px to the limit, but the row is already aligned.
+            assertEquals((390.75 - projection) * sign, lastStep.toDouble(), 0.001)
+            val expected = ScrollPhysicsEngine.splineImpactVelocity(velocity.toDouble(), 30.75, projection)
+            assertEquals(if (intercept) 0.0 else expected, impact.toDouble(), 0.001)
+            assertEquals(intercept, if (forward) state.canScrollForward else state.canScrollBackward)
+            host.assertEdge(if (forward) 49 else 0, if (forward) -288 else 0)
         }
     }
 
