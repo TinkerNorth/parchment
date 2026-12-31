@@ -1,5 +1,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:supportsRtl="true">
+        <!-- Move the test task out of Android's protected previous-process slot without opening another app. -->
+        <activity
+            android:name="android.app.Activity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:process=":cover"
+            android:taskAffinity="mobi.parchment.compose.test.cover"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity
+            android:name="mobi.parchment.compose.lazy.DeferredJumpActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <activity
             android:name="androidx.activity.ComponentActivity"
             android:exported="false"

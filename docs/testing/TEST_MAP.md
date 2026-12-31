@@ -129,6 +129,17 @@ View Host and verifies that View Host remains selected after the
 [process ID changes](../../scripts/verify_process_death.py). This separate
 check has no JUnit result.
 
+For a list that cannot measure when input arrives, use the
+[deferred jump restart check](../../scripts/check_deferred_jump.py) with a
+fresh installation of the Compose Android test APK on an unlocked emulator.
+Run `python3 scripts/check_deferred_jump.py --serial emulator-5554` with the
+actual emulator serial. The `DeferredJumpActivity` fixture
+starts on key 102, defers measurement, jumps seven pixels into the next
+row and consumes five more. The check waits for a cached process, ends it
+with `am kill`, and reopens the saved task. It requires a new process ID
+and key 103 at −12 px. It leaves the test APK installed. Physical devices
+require an explicit `--allow-physical` and a dedicated test package.
+
 The Consumer rows cover the isolated JVM sources for [upgrades](../../checks/upgrade)
 and [website examples](../../website/tests/consumer). Follow
 [UpgradeTest#configurationRotationPreservesVisibleAnchor](../../checks/upgrade/app/src/test/java/test/parchment/runner/UpgradeTest.kt)
