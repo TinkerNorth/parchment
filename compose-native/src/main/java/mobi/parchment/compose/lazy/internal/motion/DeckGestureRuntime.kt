@@ -108,15 +108,24 @@ internal class DeckGestureRuntime(
             else -> SoundEffectConstants.NAVIGATION_DOWN
         }
 
+    // A quadratic fit can report reverse velocity as a one-way swipe slows down.
+    // Check recent movement on each axis so a real reversal still counts.
+    private fun releaseVelocity(
+        speed: Float,
+        delta: Float,
+        allowed: Boolean,
+    ): Float = if (allowed && speed.isFinite() && speed * delta > 0f) speed else 0f
+
     fun release(
         slot: DeckCardSlotInfo,
         state: ParchmentCardDeckState,
         threshold: Float,
         tracker: VelocityTracker,
+        motion: Offset,
     ) {
         val velocity = tracker.calculateVelocity()
-        val vx = if (allowedDirections.horizontal && velocity.x.isFinite()) velocity.x else 0f
-        val vy = if (allowedDirections.vertical && velocity.y.isFinite()) velocity.y else 0f
+        val vx = releaseVelocity(velocity.x, motion.x, allowedDirections.horizontal)
+        val vy = releaseVelocity(velocity.y, motion.y, allowedDirections.vertical)
         val sample = DeckReleaseSample(state.dragOffsetX, state.dragOffsetY, vx, vy, bounds.widthPx, bounds.heightPx)
         settle(slot, state, resolveDeckCommitDirection(sample, threshold, allowedDirections), vx, vy)
     }
