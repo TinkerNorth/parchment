@@ -19,8 +19,11 @@ the recycler checks that the work still belongs to the current generation.
 
 The first three paths can avoid a new bind. [`RowMeasureCache`](../../library/src/main/java/mobi/parchment/widget/adapterview/RowMeasureCache.java) checks the measure
 specs and layout requests. [`AttachmentMeasurer`](../../library/src/main/java/mobi/parchment/widget/adapterview/AttachmentMeasurer.java) handles deferred measurement when
-the child needs its host context, including RTL attachment. For unbound rows the
-adapter still controls the final View returned by `getView`.
+the child needs its host context, including RTL attachment. A list can measure
+a row while it is detached to decide whether it enters the viewport. If the
+row requests layout when it attaches, the list measures it again. Resolving
+an inherited direction can also change a label’s position inside the row.
+For unbound rows the adapter still controls the final View returned by `getView`.
 
 [`ScrapPoolRegistry`](../../library/src/main/java/mobi/parchment/widget/adapterview/ScrapPoolRegistry.java) keeps unbound rows by type, with a default limit of five per
 type. `IGNORE_ITEM_VIEW_TYPE` bypasses ordinary pooling. `swapAdapter` can preserve
