@@ -409,10 +409,21 @@ private class EstimatedSnap(
         val atEnd = if (initialDelta > 0.0) engine.offset == engine.maximum else engine.offset == 0L
         val coast = projection - coasted - delivered
         return if (atEnd && exact == 0.0 && initialDelta * coast > 0.0) {
-            -engine.fraction
+            edgeRequest(-engine.fraction)
         } else {
             finalRequest(exact, coasted + delivered, engine.fraction)
         }
+    }
+
+    // At the physical limit an inward Float rounding leaves the child able
+    // to scroll by a tiny fraction, hiding the impact from its parent.
+    private fun edgeRequest(distance: Double): Double {
+        val step = distance.toFloat()
+        return when {
+            abs(step) >= abs(distance) -> step
+            distance > 0.0 -> step.nextUp()
+            else -> step.nextDown()
+        }.toDouble()
     }
 
     // Keep the release fraction across substeps. A Float request can round to

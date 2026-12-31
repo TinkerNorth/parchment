@@ -14,6 +14,8 @@ import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.lazy.NavigationRestoreTest.Estimates
 import mobi.parchment.compose.lazy.NavigationRestoreTest.Host
 import mobi.parchment.compose.lazy.NavigationRestoreTest.Kind
+import mobi.parchment.compose.lazy.internal.layout.projectCoastDistance
+import mobi.parchment.engine.ScrollPhysicsEngine
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -150,6 +152,31 @@ internal class EstimatedSnapTest {
         }
     }
 
+    @Test
+    fun aDelayedEndSnapTransfersMomentumAfterTheFinalFractionOfTheGap() {
+        Host(Kind.LIST).use { host ->
+            host.extent = 72
+            host.spacing = 42
+            host.size = 360
+            host.load(ids)
+            host.jump(45, 0)
+            val state = host.state
+            assertEquals(41.25f, state.dispatchRawDelta(41.25f), 0f)
+            val snap = ParchmentSnapFlingBehavior(state, SnapAlignment.END, maxCellsPerFling = 6, densityDpi = 420f)
+            val projection = projectCoastDistance(ScrollPhysicsEngine(), 1250f, 420f)
+            val expected = ScrollPhysicsEngine.splineImpactVelocity(1250.0, 126.75, projection)
+            runBlocking(FrameClock(16_666_667L, 67_000_000L)) {
+                state.scroll {
+                    val impact = with(snap) { performFling(1250f) }
+                    assertEquals(expected, impact.toDouble(), 0.001)
+                }
+            }
+            host.assertEdge(49, -288)
+            assertFalse(state.canScrollForward)
+            assertEquals(0.0, state.scrollEngine.fraction, 0.0)
+        }
+    }
+
     private fun Host.showSpaced(
         start: Int,
         estimate: Int,
@@ -174,13 +201,14 @@ internal class EstimatedSnapTest {
 
     private class FrameClock(
         private val interval: Long,
+        private val second: Long = interval,
     ) : MonotonicFrameClock {
         var steps = 0
         private var now = 0L
 
         override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
             steps = 0
-            now += interval
+            now += if (now == interval) second else interval
             return onFrame(now)
         }
     }
