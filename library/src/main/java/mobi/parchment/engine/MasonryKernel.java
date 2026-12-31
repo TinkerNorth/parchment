@@ -571,8 +571,7 @@ final class MasonryKernel extends SpatialKernel {
         return packedBottom(packedPosition(lane, mLaneSizes[lane] - 1));
     }
 
-    private int readHeight(final int position, final int lane) {
-        final float ratio = aspectRatio(position);
+    private int heightFor(final float ratio, final int lane) {
         final long pixels = Math.round(laneWidth(lane) / (double) ratio);
         final int limit = lane < mWideColumns ? mMaxWideHeight : mMaxHeight;
         return (int) Math.max(1L, Math.min(limit, pixels));
@@ -581,13 +580,11 @@ final class MasonryKernel extends SpatialKernel {
     private void append(final long top, final int target) {
         checkCanPack();
         final int position = mCount;
+        final float ratio = aspectRatioForPacking(position, 0);
+        if (ratio == 0f) return;
         final boolean firstInLane = mOccupied < mColumns;
         final int lane = firstInLane ? mOccupied : mShortest[0];
-        final long bottom = top + readHeight(position, lane);
-        if (position != mCount) {
-            // A nested request has already committed this tile.
-            return;
-        }
+        final long bottom = top + heightFor(ratio, lane);
 
         final int block = position >>> CHECKPOINT_SHIFT;
         if ((position & CHECKPOINT_MASK) == 0) {

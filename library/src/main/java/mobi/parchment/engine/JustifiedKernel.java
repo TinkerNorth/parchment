@@ -352,10 +352,8 @@ final class JustifiedKernel extends SpatialKernel {
         if (offset < loaded) {
             return mLookaheadRatios[offset];
         }
-        final int start = mCount;
-        final float ratio = aspectRatio(start + offset);
-        // A nested request already committed this row and shifted the lookahead.
-        if (start != mCount) return 0f;
+        final float ratio = aspectRatioForPacking(mCount, offset);
+        if (ratio == 0f) return 0f;
         if (offset >= mLookaheadRatios.length) {
             mLookaheadRatios = Arrays.copyOf(mLookaheadRatios, capacityFor(offset + 1));
         }

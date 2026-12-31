@@ -41,10 +41,16 @@ abstract class SpatialKernel {
         }
     }
 
-    final float aspectRatio(final int position) {
+    /**
+     * Reads a ratio for the row or tile starting at {@code start}. The host can reenter packing
+     * from the lookup. Return zero if that request already advanced the packed prefix, so the
+     * caller leaves the new lane or lookahead intact. A host-supplied zero is still invalid.
+     */
+    final float aspectRatioForPacking(final int start, final int offset) {
         if (mLookup == null) {
             return 1f;
         }
+        final int position = start + offset;
         final float ratio;
         mOuterLookupPosition = mLookupPosition;
         mLookupPosition = position;
@@ -66,7 +72,7 @@ abstract class SpatialKernel {
                             + position
                             + " must be positive and finite");
         }
-        return ratio;
+        return packedCount() == start ? ratio : 0f;
     }
 
     abstract void ensurePosition(int position, int itemCount);
