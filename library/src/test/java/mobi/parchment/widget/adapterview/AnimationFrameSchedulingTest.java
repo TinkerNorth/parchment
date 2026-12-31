@@ -533,6 +533,39 @@ public class AnimationFrameSchedulingTest {
     }
 
     @Test
+    public void aPixelScrollFromFlingPreScrollIsAppliedOnlyOnce() {
+        final SettlingParent parent = new SettlingParent();
+        parent.mBefore = () -> assertThat(mListView.scrollByPixels(10)).isEqualTo(10);
+        mListView.setNestedFlingConnection(parent);
+        final RecordingScrollListener listener = new RecordingScrollListener();
+        mListView.setOnScrollListener(listener);
+        fling();
+        ShadowSystemClock.advanceBy(Duration.ofMillis(A_LATE_FRAME));
+        idleMainLooper();
+
+        assertThat(parent.mStops).isOne();
+        assertThat(listener.mDisplacements).containsExactly(-10);
+        assertThat(firstChild().getLeft()).isEqualTo(CENTRED_CELL_START - 10);
+    }
+
+    @Test
+    public void aNewTouchFromFlingPreScrollCancelsTheOldStep() {
+        final SettlingParent parent = new SettlingParent();
+        parent.mBefore = () -> touch(mListView, MotionEvent.ACTION_DOWN, 200, 150);
+        mListView.setNestedFlingConnection(parent);
+        final RecordingScrollListener listener = new RecordingScrollListener();
+        mListView.setOnScrollListener(listener);
+        fling();
+        ShadowSystemClock.advanceBy(Duration.ofMillis(A_LATE_FRAME));
+        idleMainLooper();
+
+        assertThat(parent.mStops).isOne();
+        assertThat(listener.mDisplacements).isEmpty();
+        assertThat(firstChild().getLeft()).isEqualTo(CENTRED_CELL_START);
+        touch(mListView, MotionEvent.ACTION_CANCEL, 200, 150);
+    }
+
+    @Test
     public void publicStopEndsTheNonTouchParentOnceAndPreventsFurtherMotion() {
         final SettlingParent parent = new SettlingParent();
         mListView.setNestedFlingConnection(parent);
@@ -719,6 +752,7 @@ public class AnimationFrameSchedulingTest {
         private int mRemainders;
         private int mRemainderFrames;
         private boolean mConsumeBefore = true;
+        private Runnable mBefore;
         private boolean mAccept = true;
 
         @Override
@@ -735,6 +769,7 @@ public class AnimationFrameSchedulingTest {
         @Override
         public int preScroll(final int distance) {
             mDistances += distance;
+            if (mBefore != null) mBefore.run();
             return mConsumeBefore ? distance : 0;
         }
 

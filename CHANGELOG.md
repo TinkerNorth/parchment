@@ -55,6 +55,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Android lists and grids now preserve edge feedback when a late frame crosses the end of a fling. A nested parent receives only the distance left after the child reaches its boundary, even when every visible row changes. A new touch or scroll started from a callback takes precedence over the old fling.
 - A one-way swipe on a native Compose card deck can slow down past the dismissal threshold without snapping back. Deliberate reverse flicks still cancel or change direction. Holding a card still before release discards stale velocity.
 - Native Compose decks now return a held card to rest when a font scale or touch configuration change interrupts the drag. The next swipe starts from the center.
 - View carousels now wait for the host to accept an advance before changing the active slide. Auto-play can continue when the adapter grows after the last stop.

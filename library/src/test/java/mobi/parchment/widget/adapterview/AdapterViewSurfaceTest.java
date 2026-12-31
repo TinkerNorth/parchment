@@ -153,6 +153,25 @@ public class AdapterViewSurfaceTest {
     }
 
     @Test
+    public void aSeekStartedByAnEdgeEffectSurvivesTheEndOfTheNestedFling() {
+        final AbstractAdapterView<?, ?> host =
+                flingTowardTop(new EdgeRecorder(), new EdgeParent(false));
+        host.setEdgeEffectFactory((view, edge) ->
+                new EdgeEffect(view.getContext()) {
+                    @Override
+                    public void onAbsorb(final int velocity) {
+                        view.smoothScrollToPosition(12);
+                    }
+                });
+        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        scroll.setFinalOffset(250);
+        final long end = scroll.nowNanos() + 3_000_000_000L;
+        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+
+        assertThat(host.currentScrollState()).isEqualTo(ScrollState.settling);
+    }
+
+    @Test
     public void aParentTakingTheEntireFinalRemainderPreventsAbsorption() {
         final EdgeRecorder recorder = new EdgeRecorder();
         final EdgeParent parent = new EdgeParent(true);
@@ -249,6 +268,34 @@ public class AdapterViewSurfaceTest {
         host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
 
         assertThat(host.getChildAt(0).getTop()).isZero();
+        assertThat(recorder.mEdges).isEmpty();
+    }
+
+    @Test
+    public void aLocalScrollDuringSceneCommitCancelsThePendingImpact() {
+        final EdgeRecorder recorder = new EdgeRecorder();
+        final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, null);
+        host.setSceneHost(
+                new SceneHost() {
+                    private boolean mLaidOut;
+
+                    @Override
+                    public void onForegroundCommitted() {
+                        if (mLaidOut) return;
+                        mLaidOut = true;
+                        assertThat(host.scrollByPixels(10)).isEqualTo(10);
+                    }
+
+                    @Override
+                    public void onSceneDataChanged() {}
+                },
+                false);
+        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        scroll.setFinalOffset(250);
+        final long end = scroll.nowNanos() + 3_000_000_000L;
+        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+
+        assertThat(host.getChildAt(0).getTop()).isEqualTo(-10);
         assertThat(recorder.mEdges).isEmpty();
     }
 

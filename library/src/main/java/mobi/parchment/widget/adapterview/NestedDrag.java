@@ -276,7 +276,7 @@ final class NestedDrag {
             final int applied,
             final double velocity,
             final double splineTarget) {
-        if (fling != mFling || (fling == null && velocity == 0.0)) return false;
+        if (fling != mFling) return false;
         final int residual;
         if (fling != null) {
             if (!fling.afterLayout(applied)) return false;
@@ -296,7 +296,8 @@ final class NestedDrag {
                                     Math.abs(splineTarget));
             mView.edges().absorb(residual, Math.round((float) Math.abs(speed)));
         }
-        return fling != null;
+        // A custom edge effect may have started a new motion in onAbsorb.
+        return fling != null && !fling.mStopped;
     }
 
     int prepareFling(final float velocityX, final float velocityY) {

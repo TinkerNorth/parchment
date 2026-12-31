@@ -472,7 +472,13 @@ final class CollectionFramePipeline {
                         ? scroller.initialSplineVelocity()
                         : flinging ? childTouchListener.flingVelocity() : 0.0;
         final NestedDrag nestedDrag = host.nestedDrag();
+        final long command = childTouchListener.currentItemCommand();
         final NestedDrag.Fling parent = nestedDrag.beforeFlingLayout(animation, flinging);
+        // A parent can interrupt the fling or scroll the list itself from preScroll.
+        // Both commands share the animation. Never replay the replacement's displacement.
+        if (flinging && command != childTouchListener.currentItemCommand()) {
+            animation.setDisplacement(0);
+        }
         final int offered = -animation.getDisplacement();
         final boolean isDragFrame =
                 movementFrame && stateDuringTheFrame == AdapterAnimator.State.scrolling;
@@ -514,7 +520,9 @@ final class CollectionFramePipeline {
                                 touch.hasLastTouchCrossAxis());
             }
         }
-        if (!mLastLayoutFrameAborted
+        if (flinging
+                && !mLastLayoutFrameAborted
+                && command == childTouchListener.currentItemCommand()
                 && nestedDrag.afterFlingLayout(
                         parent, offered, consumedDisplacement, flingVelocity, splineTarget)) {
             childTouchListener.onAnimationStopped();
