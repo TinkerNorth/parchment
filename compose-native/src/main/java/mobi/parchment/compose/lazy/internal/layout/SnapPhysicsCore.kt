@@ -188,7 +188,15 @@ private class SnapTarget(
     val delta: Double,
     private val index: Int = -1,
 ) {
-    fun isAligned(estimate: EstimatedSnap?): Boolean = estimate != null && delta == 0.0
+    fun isAligned(
+        estimate: EstimatedSnap?,
+        captured: Boolean,
+    ): Boolean = captured && estimate != null && delta == 0.0
+
+    fun reversesProbe(
+        probing: Boolean,
+        coasted: Double,
+    ): Boolean = probing && coasted * delta < 0.0
 
     fun estimate(
         state: ParchmentState,
@@ -524,6 +532,7 @@ private class SnapSelection(
     private val circular: Boolean,
 ) {
     private var lastIndex = Int.MAX_VALUE
+    private var probesLeft = MAX_SNAP_STEPS_PER_FRAME
 
     fun select(projection: Double): SnapTarget {
         val previous = state.scrollOffsetPixels
@@ -546,7 +555,8 @@ private class SnapSelection(
         delta: Double,
     ): Double {
         val last = info.visibleItemsInfo.lastOrNull()
-        if (last == null || delta <= 0.0 || last.index == info.totalItemsCount - 1) return 0.0
+        val canAdvance = delta > 0.0 && probesLeft-- > 0
+        if (!canAdvance || last == null || last.index == info.totalItemsCount - 1) return 0.0
         val metrics = snapMetrics(info, config.alignment, config.layoutDirection)
         val limit = config.maxCellsPerFling
         if (limit > 0 && lastIndex == Int.MAX_VALUE) {
@@ -612,8 +622,7 @@ internal class SnapFlight(
         var snap = selection.select(remainingDelta)
         val captured = config.magneticPolicy?.shouldCapture(snap.delta - remainingDelta, initialVelocity) != false
         val probe = finiteList && captured
-        var checks = 0
-        while (probe && exceedsBoundary(snap.delta, remainingDelta) && checks++ < MAX_SNAP_STEPS_PER_FRAME) {
+        while (probe && exceedsBoundary(snap.delta, remainingDelta)) {
             val before = state.layoutInfo
             val step = selection.approach(before, snap.delta)
             if (step == 0.0) break
@@ -628,8 +637,12 @@ internal class SnapFlight(
             snap = selection.select(remainingDelta)
         }
         estimate = snap.estimate(state, config, delivered, circular)
-        val aligned = captured && snap.isAligned(estimate)
-        return if (aligned && exceedsBoundary(-state.scrollEngine.fraction, remainingDelta)) {
+        val aligned = snap.isAligned(estimate, captured)
+        return if (snap.reversesProbe(probe, delivered)) {
+            // A parent can share the probe, leaving the nearest row behind the
+            // child. Finish the coast without pulling either of them back.
+            if (delivered * remainingDelta > 0.0) coastSpline() else 0f
+        } else if (aligned && exceedsBoundary(-state.scrollEngine.fraction, remainingDelta)) {
             // The estimate already owns the coast. Request only its final
             // fraction and hand off velocity only if the child reaches the edge.
             delivered = 0.0

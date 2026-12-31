@@ -80,6 +80,41 @@ internal class NestedSnapTest {
     }
 
     @Test
+    fun aSharedCoastCannotSnapBackAfterProbingTheTail() {
+        checkTailProbe(72, Reduced)
+    }
+
+    @Test
+    fun aDelayedTailProbeKeepsItsDirectionWhenTheEstimateIsShort() {
+        checkTailProbe(36, TestStepFrameClock(1_000_000_000L))
+    }
+
+    private fun checkTailProbe(
+        estimate: Int,
+        clock: CoroutineContext,
+    ) {
+        Host(Kind.LIST).use { host ->
+            host.size = 360
+            host.extent = 72
+            host.spacing = 42
+            host.estimates = Estimates().apply { value = estimate }
+            host.load(List(50) { it + 100L })
+            host.jump(44, 0)
+            val state = host.state
+            assertEquals(41.25f, state.dispatchRawDelta(41.25f), 0f)
+            val projection = projectCoastDistance(ScrollPhysicsEngine(), 2250f, 420f)
+            val result = host.fling(clock = clock) { _, pixels -> pixels / 2 }
+            result.assertTravel(projection)
+            assertEquals(projection / 2, result.child, 0.001)
+            assertTrue(state.canScrollForward)
+            val offset = state.scrollOffsetPixels
+            host.measure()
+            assertEquals(offset, state.scrollOffsetPixels)
+            assertEquals(-1.25f, state.dispatchRawDelta(-1.25f), 0f)
+        }
+    }
+
+    @Test
     fun aPrependDoesNotCountAsPartOfTheParentsShare() {
         Host(Kind.LIST).use { host ->
             host.show()
@@ -177,7 +212,7 @@ internal class NestedSnapTest {
                 val scope =
                     object : ScrollScope {
                         override fun scrollBy(pixels: Float): Float {
-                            assertTrue(pixels * velocity > 0f)
+                            assertTrue("Unexpected $pixels px request at $velocity px/s", pixels * velocity > 0f)
                             val parent = take(++calls, pixels)
                             val amount = if (pixels == parent) 0f else child.scrollBy(pixels - parent)
                             travel.child += amount
