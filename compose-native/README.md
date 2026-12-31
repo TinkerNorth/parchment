@@ -174,8 +174,10 @@ across two active layouts throws `IllegalStateException`), and persists both its
   the end in view on append while the reader is within that distance
   of the end. Appending six 48 px rows to a 256 px viewport leaves
   the first new row 32 px above the top and the last flush with the
-  bottom when there is no spacing or padding. Scroll farther from the
-  end to keep the reading position while new rows arrive.
+  bottom when there is no spacing or padding. A backward drag in that
+  same callback starts at the new end. For example, moving back one
+  pixel leaves the first new row 31 px above the top. To keep the
+  previous reading position, scroll beyond the threshold before appending.
 - **Deterministic programmatic reveals:** Use `scrollToItem(index, scrollOffset = 0)`,
   `animateScrollToItem(index, scrollOffset = 0)`, or
   `revealItem(key: Long, animate: Boolean = true): ParchmentScrollOutcome` which

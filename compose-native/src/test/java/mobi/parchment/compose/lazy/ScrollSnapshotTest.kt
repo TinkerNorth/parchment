@@ -20,6 +20,32 @@ internal class ScrollSnapshotTest {
     private val ids = List(240) { 100L + it }
 
     @Test
+    fun followingAnAppendKeepsTheFirstBackwardDragAndOnlyReportsItsDistance() {
+        for (kind in listOf(Kind.LIST, Kind.SHELF)) {
+            Host(kind, ParchmentState(ids.lastIndex)).use { host ->
+                host.size = 256
+                host.extent = 48
+                host.followTail = 48
+                host.load(ids)
+                host.assertEdge(ids.lastIndex, -208)
+                val events = mutableListOf<Long>()
+                val subscription = host.state.scrollEngine.observeScroll(events::add)
+                host.rows = ids + (340L until 346L)
+                assertEquals(-1f, host.state.dispatchRawDelta(-1f), 0f)
+                host.assertEdge(240, 31)
+                host.assertEdge(245, -209)
+                host.measure()
+                host.assertEdge(240, 31)
+                assertEquals(1f, host.state.dispatchRawDelta(2f), 0f)
+                host.assertEdge(240, 32)
+                host.assertEdge(245, -208)
+                subscription.dispose()
+                assertEquals(listOf(-1L, 1L), events)
+            }
+        }
+    }
+
+    @Test
     fun trimAndPrependKeepTheFirstDragRelativeToTheSurvivingKey() {
         for (added in listOf(0, 10)) {
             withLayouts {

@@ -18,6 +18,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Remeasurement
+import androidx.compose.ui.layout.RemeasurementModifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -289,24 +291,68 @@ class NativeScrollWindowTest {
 
     @Test
     fun followingABatchOfShortRowsFillsTheWindowAboveTheNewTail() {
+        lateinit var host: Remeasurement
+        val capture =
+            object : RemeasurementModifier {
+                override fun onRemeasurementAvailable(remeasurement: Remeasurement) {
+                    host = remeasurement
+                }
+            }
+        appendShortRows(capture) { state ->
+            // Inspect the first placement without injecting any scroll input.
+            host.forceRemeasure()
+            assertTail(state, 32)
+        }
+        assertTileAt(1_500, -32)
+        assertTileAt(1_505, 208)
+    }
+
+    @Test
+    fun aDragInTheAppendCallbackStartsAtTheNewTail() {
+        val state =
+            appendShortRows(Modifier) {
+                assertEquals(-1f, it.dispatchRawDelta(-1f), 0f)
+                assertTail(it, 31)
+            }
+        assertTileAt(1_500, -31)
+        assertTileAt(1_505, 209)
+        compose.runOnIdle {
+            assertEquals(1f, state.dispatchRawDelta(1f), 0f)
+            assertTail(state, 32)
+        }
+        assertTileAt(1_500, -32)
+        assertTileAt(1_505, 208)
+    }
+
+    private fun appendShortRows(
+        modifier: Modifier,
+        afterAppend: (ParchmentState) -> Unit,
+    ): ParchmentState {
         val count = mutableIntStateOf(1_500)
         val state = coldState(first = 1_499)
         setWindow(height = 256) {
-            LazyParchmentList(state = state, followTailThreshold = 48.dp, overscrollEffect = null) {
+            LazyParchmentList(modifier, state, followTailThreshold = 48.dp, overscrollEffect = null) {
                 items(count.intValue, key = { it.toLong() }) { index -> RowTile(index, 48) }
             }
         }
         assertTileAt(1_499, 208)
         compose.runOnIdle {
             count.intValue += 6
-            // Stay inside the follow threshold and force placement before another frame can fill a gap.
-            assertEquals(-1f, state.dispatchRawDelta(-1f), 0f)
-            assertEquals(1_500, state.firstVisibleItemIndex)
-            assertEquals(32, state.firstVisibleItemScrollOffset)
-            assertFalse(state.canScrollForward)
+            afterAppend(state)
         }
-        assertTileAt(1_500, -32)
-        assertTileAt(1_505, 208)
+        return state
+    }
+
+    private fun assertTail(
+        state: ParchmentState,
+        offset: Int,
+    ) {
+        val visible = state.layoutInfo.visibleItemsInfo
+        assertEquals((1_500..1_505).toList(), visible.map { it.index })
+        assertEquals(List(6) { it * 48 - offset }, visible.map { it.offset.y })
+        assertEquals(1_500, state.firstVisibleItemIndex)
+        assertEquals(offset, state.firstVisibleItemScrollOffset)
+        assertEquals(offset < 32, state.canScrollForward)
     }
 
     @Test
