@@ -551,11 +551,11 @@ internal fun LazyLayoutMeasureScope.measureCircularListWindow(
 }
 
 private class CircularMeasuredEntry(
-    val cursor: Int,
-    val dataIndex: Int,
-    var mainCoord: Int,
-    val measuredMain: Int,
-    val measured: SafeMeasuredContent,
+    @JvmField val cursor: Int,
+    @JvmField val dataIndex: Int,
+    @JvmField var mainCoord: Int,
+    @JvmField val measuredMain: Int,
+    @JvmField val measured: SafeMeasuredContent,
 )
 
 private class CircularListWindowMeasurer(

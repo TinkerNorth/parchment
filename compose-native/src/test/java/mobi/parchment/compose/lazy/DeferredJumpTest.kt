@@ -93,6 +93,139 @@ internal class DeferredJumpTest {
     }
 
     @Test
+    fun aDeferredDragStartsAtTheMeasuredEndEvenWhenTheLastRowLeavesTheWindow() {
+        checkDeferredEdge(index = 36, offset = 0, drag = -50)
+    }
+
+    @Test
+    fun aNegativeJumpOffsetStillClampsBeforeDraggingAwayFromTheEnd() {
+        checkDeferredEdge(index = 38, offset = -20, drag = -90)
+    }
+
+    @Test
+    fun aRestoredDragStartsAtTheMeasuredBeginningAfterRowZeroLeavesTheWindow() {
+        checkDeferredEdge(index = 1, offset = -36, drag = 40)
+    }
+
+    @Test
+    fun aRestoredDragCanCrossSeveralUnknownRowsAfterClampingToTheBeginning() {
+        checkDeferredEdge(index = 3, offset = -90, drag = 115)
+    }
+
+    private fun checkDeferredEdge(
+        index: Int,
+        offset: Int,
+        drag: Int,
+    ) {
+        val height = 24
+        val viewport = 120
+        val end = ids.size.toLong() * height - viewport
+        val jump = (index.toLong() * height + offset).coerceIn(0L, end)
+        val expected = (jump + drag).coerceIn(0L, end)
+        val first = (expected / height).toInt()
+        val clipped = (expected % height).toInt()
+
+        fun Host.loadRows() {
+            size = viewport
+            extent = height
+            load(ids)
+        }
+
+        fun Host.checkWindow() {
+            assertEdge(first, clipped)
+            measure()
+            assertEdge(first, clipped)
+            assertEquals(1f, state.dispatchRawDelta(1f), 0f)
+            assertEdge(first, clipped + 1)
+        }
+
+        for (kind in layouts) {
+            Host(kind).use { host ->
+                host.loadRows()
+                host.defer = true
+                host.jump(index, offset)
+                assertEquals(drag.toFloat(), host.state.dispatchRawDelta(drag.toFloat()), 0f)
+                val saved = roundTrip(host.state)
+                host.defer = false
+                host.measure()
+                host.checkWindow()
+                Host(kind, saved).use { restored ->
+                    restored.loadRows()
+                    restored.checkWindow()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aDeferredDragFromTheEndCanCrossTwoWindowsOfOnePixelRows() {
+        val rows = List(500) { it.toLong() }
+        for (kind in layouts) {
+            Host(kind).use { host ->
+                host.size = 120
+                host.extent = 1
+                host.load(rows)
+                host.defer = true
+                host.jump(rows.lastIndex, 0)
+                assertEquals(-200f, host.state.dispatchRawDelta(-200f), 0f)
+                host.defer = false
+                host.measure()
+                host.assertEdge(180, 0)
+                host.assertEdge(299, -119)
+                host.measure()
+                host.assertEdge(180, 0)
+            }
+        }
+    }
+
+    @Test
+    fun aDistantDragPastTheMeasuredEndAlsoDropsItsRoundingRemainder() {
+        checkFraction(index = 36, drag = 260.75f, available = 0f)
+    }
+
+    @Test
+    fun aDeferredDragPastTheMeasuredEndDropsItsRoundingRemainder() {
+        checkFraction(index = 36, drag = 5.75f, available = 0f)
+    }
+
+    @Test
+    fun aDeferredDragBeforeTheMeasuredStartDropsItsRoundingRemainder() {
+        checkFraction(index = 6, drag = -145.75f, available = 0f)
+    }
+
+    @Test
+    fun aDeferredDragJustInsideEitherMeasuredEdgeKeepsItsRoundingRemainder() {
+        checkFraction(index = 34, drag = 23.75f, available = 0.25f)
+        checkFraction(index = 6, drag = -143.75f, available = -0.25f)
+    }
+
+    private fun checkFraction(
+        index: Int,
+        drag: Float,
+        available: Float,
+    ) {
+        val forward = drag > 0f
+        for (kind in layouts) {
+            Host(kind).use { host ->
+                host.size = 120
+                host.extent = 24
+                host.load(ids)
+                host.defer = true
+                host.jump(index, 0)
+                assertEquals(drag, host.state.dispatchRawDelta(drag), 0f)
+                host.defer = false
+                host.measure()
+                host.assertEdge(if (forward) 35 else 0, 0)
+                val state = host.state
+                assertEquals(-available.toDouble(), state.scrollEngine.fraction, 0.0)
+                assertEquals(available != 0f, if (forward) state.canScrollForward else state.canScrollBackward)
+                assertEquals(available, state.dispatchRawDelta(if (forward) 0.25f else -0.25f), 0f)
+                assertEquals(0.0, state.scrollEngine.fraction, 0.0)
+            }
+        }
+    }
+
+    @Test
     fun aDragWaitsForTheDeferredTargetInANewProvider() {
         for (kind in layouts) {
             Host(kind).use { host ->

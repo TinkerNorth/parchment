@@ -5,10 +5,10 @@ package mobi.parchment.compose.lazy.internal.layout
 
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import mobi.parchment.compose.lazy.ParchmentState
-import mobi.parchment.compose.lazy.internal.core.ListExtentSurface
 import mobi.parchment.compose.lazy.internal.core.PackedTileLimit
 import mobi.parchment.compose.lazy.internal.core.SafeMeasuredContent
 import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
+import mobi.parchment.compose.lazy.internal.core.setJumpOffset
 
 internal fun GridMeasurePass.prepareJump(
     scope: LazyLayoutMeasureScope,
@@ -77,40 +77,23 @@ private fun ScrollWindow.landing(
     position: Int,
     offset: Long,
     drag: Long,
-): Int =
-    when {
-        drag > 0L && surface.startOf(position) + offset <= drag ->
-            surface.jumpAnchor(0, (drag - leading).coerceAtLeast(0L))
-        offset < 0L && surface.startOf(position) + offset > 0L ->
-            surface.jumpAnchor(position, offset + inner + trailing - 1L) + 1
-        else -> {
-            val start = if (offset > 0L) (offset - leading).coerceAtLeast(0L) else offset
-            surface.jumpAnchor(position, start)
-        }
-    }
-
-private fun ListExtentSurface.jumpAnchor(
-    position: Int,
-    offset: Long,
 ): Int {
-    val wasPrefix = usesPrefix
-    val index = firstIndexAt(startOf(position) + offset)
-    return if (wasPrefix && !usesPrefix) firstIndexAt(startOf(position) + offset) else index
+    val atStart = drag > 0L && surface.startOf(position) + offset <= drag
+    val fromEnd = !atStart && offset < 0L && surface.startOf(position) + offset > 0L
+    val base = if (atStart) 0 else position
+    val edge =
+        when {
+            atStart -> (drag - leading).coerceAtLeast(0L)
+            fromEnd -> offset + inner + trailing - 1L
+            offset > 0L -> (offset - leading).coerceAtLeast(0L)
+            else -> offset
+        }
+    // A missing estimate invalidates the prefix and can change the base itself.
+    val wasPrefix = surface.usesPrefix
+    var index = surface.firstIndexAt(surface.startOf(base) + edge)
+    if (wasPrefix && !surface.usesPrefix) index = surface.firstIndexAt(surface.startOf(base) + edge)
+    return if (fromEnd) index + 1 else index
 }
-
-// For a distant drag off the end, estimate the new window before walking
-// backwards. A nearby drag waits for the actual tail measurements below.
-private fun ScrollWindow.afterDrag(
-    position: Int,
-    offset: Long,
-    drag: Long,
-    backward: Long,
-): Long =
-    when {
-        drag > 0L -> maxOf(offset, drag - surface.startOf(position))
-        drag < -backward -> minOf(offset, surface.totalContentExtent() - inner - surface.startOf(position) + drag)
-        else -> offset
-    }
 
 private inline fun ScrollWindow.jump(
     engine: SpatialScrollEngine,
@@ -122,7 +105,12 @@ private inline fun ScrollWindow.jump(
     // leave it visible through padding. Estimate across disjoint windows.
     val backward = maxOf(2L * inner, inner + trailing)
     val drag = engine.postJumpPixels
-    val adjusted = if (drag == 0L) offset else afterDrag(position, offset, drag, backward)
+    val adjusted =
+        when {
+            drag > 0L && (drag > 2L * inner || offset < -backward) -> maxOf(offset, drag - surface.startOf(position))
+            drag < -backward -> minOf(offset, surface.totalContentExtent() - inner - surface.startOf(position) + drag)
+            else -> offset
+        }
     val local = adjusted in -backward..2L * inner
     val anchor = if (local) position else landing(position, adjusted, drag)
     // Missing prefix estimates can change every absolute start while measuring a row.
@@ -132,30 +120,56 @@ private inline fun ScrollWindow.jump(
         } else {
             (surface.startOf(position) + adjusted).coerceAtLeast(0L) - surface.startOf(anchor)
         }
-    var target = measureJumpForward(anchor, within, local, measure)
+    return fillJump(engine, anchor, within, local, measure)
+}
+
+private inline fun ScrollWindow.fillJump(
+    engine: SpatialScrollEngine,
+    anchor: Int,
+    within: Long,
+    local: Boolean,
+    measure: (Int, Boolean) -> Boolean,
+): Int {
+    val drag = engine.postJumpPixels
+    val backward = maxOf(2L * inner, inner + trailing)
+    val movement = if (local && drag in -backward..2L * inner) drag else 0L
+    val prepared = measureBeforeDrag(anchor, within, movement, measure)
+    var destination = measureJumpForward(anchor, within, local, movement, measure)
     val tail = surface.totalContentExtent() - surface.startOf(anchor)
     // A drag away from the end starts after the jump clamps, even if the last
     // unmeasured rows are shorter than estimated. Backfill that strip too.
-    target = minOf(target, tail - inner + minOf(0L, drag))
+    var target = minOf(destination, tail - inner + minOf(0L, drag))
     var needed = leading - target
-    var first = anchor
-    var available = 0L
+    var first = prepared
+    var available = if (first == anchor) 0L else surface.startOf(anchor) - surface.startOf(first)
+    val skipLimit = maxOf(inner, MAX_SKIPPED_ROWS)
     while (first > 0 && available < needed) {
         first--
         if (!measure(first, true)) break
         available += surface.extentOf(first).toLong() + surface.spacingPx
         // A tall estimated predecessor can collapse to a few pixels. Keep the
         // landing before the request while limiting how many hidden rows we visit.
-        if (anchor - first == maxOf(inner, MAX_SKIPPED_ROWS) && available < -target - inner - trailing) {
+        if (movement == 0L && anchor - first == skipLimit && available < -target - inner - trailing) {
             target = -available - inner - trailing
+            destination = target
             needed = -target + leading
         }
     }
     // Reaching row zero can expose rows past a disjoint backward window whose
     // forward pass was empty. Fill the uncovered end before placement heals it.
     if (!local && first == 0 && target + inner + trailing <= 0L) {
-        measureJumpForward(anchor, -surface.startOf(anchor), false, measure)
+        measureJumpForward(anchor, -surface.startOf(anchor), false, 0L, measure)
     }
+    settleJump(engine, anchor, target, destination - drag)
+    return first
+}
+
+private fun ScrollWindow.settleJump(
+    engine: SpatialScrollEngine,
+    anchor: Int,
+    target: Long,
+    requested: Long,
+) {
     if (surface.usesPrefix) {
         // The final lookup itself can invalidate a sparse prefix. Resolve it before settling.
         val maximum = (surface.totalContentExtent() - inner).coerceAtLeast(0L)
@@ -163,7 +177,28 @@ private inline fun ScrollWindow.jump(
         surface.firstIndexAt(query)
     }
     engine.updateBounds(surface.totalContentExtent() - inner)
-    engine.setOffsetSilently(maxOf(drag, surface.startOf(anchor) + target))
+    // Let the engine clamp the request and the drag separately. A clipped
+    // whole-pixel movement must also discard its subpixel remainder.
+    engine.setJumpOffset(surface.startOf(anchor) + requested)
+}
+
+// A forward drag can hide rows needed to locate the start of the original jump.
+// Skip the probe if even one-pixel rows would leave the start out of reach.
+private inline fun ScrollWindow.measureBeforeDrag(
+    anchor: Int,
+    offset: Long,
+    movement: Long,
+    measure: (Int, Boolean) -> Boolean,
+): Int {
+    val needed = movement - offset
+    if (movement <= 0L || anchor * (1L + surface.spacingPx) >= needed) return anchor
+    var first = anchor
+    var available = 0L
+    while (first > 0 && available < needed) {
+        first--
+        if (!measure(first, true)) break
+        available += surface.extentOf(first).toLong() + surface.spacingPx
+    }
     return first
 }
 
@@ -171,9 +206,11 @@ private inline fun ScrollWindow.measureJumpForward(
     anchor: Int,
     offset: Long,
     local: Boolean,
+    movement: Long,
     measure: (Int, Boolean) -> Boolean,
 ): Long {
-    var target = offset
+    // A forward drag can hide row zero even when the request started there.
+    var target = if (movement > 0L) maxOf(offset, movement - surface.startOf(anchor)) else offset
     var next = 0L
     var cursor = anchor
     // A distant backward jump starts immediately after the exposed window. Measuring
@@ -190,6 +227,12 @@ private inline fun ScrollWindow.measureJumpForward(
             target = next + leading
         }
         needsRow = next < target + inner + trailing
+        if (!needsRow && -movement > trailing) {
+            // Only look past the drag window if the original jump could clamp.
+            // Remaining rows occupy at least a pixel apiece, plus spacing between rows.
+            val minimumSpan = (surface.itemCount - cursor) * (1L + surface.spacingPx)
+            needsRow = next + minimumSpan - surface.spacingPx < target + inner - movement
+        }
     }
     return target
 }

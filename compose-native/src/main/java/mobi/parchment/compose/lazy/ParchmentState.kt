@@ -32,10 +32,10 @@ import mobi.parchment.compose.lazy.internal.core.animateToTarget
 import mobi.parchment.compose.lazy.internal.focus.ParchmentFocusMemory
 
 private class PendingRestoreState(
-    val firstIndex: Int,
-    val firstOffset: Int,
-    val pixels: Long,
-    val anchor: ParchmentAnchor?,
+    @JvmField val firstIndex: Int,
+    @JvmField val firstOffset: Int,
+    @JvmField val pixels: Long,
+    @JvmField val anchor: ParchmentAnchor?,
 )
 
 /**
