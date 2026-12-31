@@ -89,19 +89,41 @@ internal class NestedSnapTest {
         checkTailProbe(36, TestStepFrameClock(1_000_000_000L))
     }
 
+    @Test
+    fun aSharedTailProbeHandsOffOnlyTheVelocityLeftAtThePhysicalEdge() {
+        Host(Kind.LIST).use { host ->
+            host.showTail(estimate = 72, gap = 12)
+            val result = host.fling(1450f, Reduced) { _, pixels -> pixels / 2 }
+            val projection = projectCoastDistance(ScrollPhysicsEngine(), 1450f, 420f)
+            assertFalse(host.state.canScrollForward)
+            assertEquals(90.75, result.child, 0.001)
+            assertEquals(projection / 2, result.parent, 0.001)
+            val expected = ScrollPhysicsEngine.splineImpactVelocity(1450.0, result.child + result.parent, projection)
+            assertTrue(expected > 0.0)
+            assertEquals(expected, result.impact.toDouble(), 0.001)
+        }
+    }
+
+    private fun Host.showTail(
+        estimate: Int,
+        gap: Int,
+    ) {
+        size = 360
+        extent = 72
+        spacing = gap
+        estimates = Estimates().apply { value = estimate }
+        load(List(50) { it + 100L })
+        jump(44, 0)
+        assertEquals(41.25f, state.dispatchRawDelta(41.25f), 0f)
+    }
+
     private fun checkTailProbe(
         estimate: Int,
         clock: CoroutineContext,
     ) {
         Host(Kind.LIST).use { host ->
-            host.size = 360
-            host.extent = 72
-            host.spacing = 42
-            host.estimates = Estimates().apply { value = estimate }
-            host.load(List(50) { it + 100L })
-            host.jump(44, 0)
+            host.showTail(estimate, gap = 42)
             val state = host.state
-            assertEquals(41.25f, state.dispatchRawDelta(41.25f), 0f)
             val projection = projectCoastDistance(ScrollPhysicsEngine(), 2250f, 420f)
             val result = host.fling(clock = clock) { _, pixels -> pixels / 2 }
             result.assertTravel(projection)
