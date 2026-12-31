@@ -20,6 +20,7 @@ import android.widget.EdgeEffect;
 import android.widget.FrameLayout;
 import java.util.ArrayList;
 import java.util.List;
+import mobi.parchment.engine.ScrollPhysicsEngine;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroup;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
@@ -102,6 +103,222 @@ public class AdapterViewSurfaceTest {
         assertThat(recorder.mEffect.mDistance).isPositive();
     }
 
+    @Test
+    public void aTerminalFlingFrameAbsorbsTheSpeedAtTheBoundaryAfterEarlierTravel() {
+        final EdgeRecorder recorder = new EdgeRecorder();
+        final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, null);
+        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        final long now = scroll.nowNanos();
+        final long end = now + scroll.remainingDurationNanos(now);
+        final double speed = scroll.predictVelocityAtNanos(0L);
+        final double target = scroll.predictOffsetAtNanos(end);
+        final long first = now + 8_000_000L;
+        host.vsyncSchedulerForTest().dispatchFrameForTest(first, first, 0L);
+        assertThat(host.getChildAt(0).getTop()).isBetween(-69, -1);
+        assertThat(recorder.mEdges).isEmpty();
+
+        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+        host.vsyncSchedulerForTest().dispatchFrameForTest(end + 1, end + 1, 0L);
+        assertThat(host.getChildAt(0).getTop()).isZero();
+        assertThat(recorder.mEdges).containsExactly(Gravity.TOP);
+        assertThat(recorder.mEffect.mAbsorptions).isOne();
+        assertThat(recorder.mEffect.mAbsorbed)
+                .isEqualTo(
+                        (int)
+                                Math.round(
+                                        ScrollPhysicsEngine.splineImpactVelocity(
+                                                speed, 70, target)));
+    }
+
+    @Test
+    public void aRetargetedFlingUsesItsNewSpeedAndSubtractsBothParentContributions() {
+        final EdgeRecorder recorder = new EdgeRecorder();
+        final EdgeParent parent = new EdgeParent(false);
+        final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, parent);
+        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        scroll.setFinalOffset(250);
+        final double speed = scroll.predictVelocityAtNanos(0L);
+        final long end = scroll.nowNanos() + 3_000_000_000L;
+        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+
+        assertThat(parent.mChild).isEqualTo(-70);
+        assertThat(parent.mRemainder).isEqualTo(-160);
+        assertThat(recorder.mEdges).containsExactly(Gravity.TOP);
+        assertThat(recorder.mEffect.mAbsorbed)
+                .isEqualTo(
+                        (int)
+                                Math.round(
+                                        ScrollPhysicsEngine.splineImpactVelocity(
+                                                speed, 70 + 20 + 30, 250)));
+    }
+
+    @Test
+    public void aParentTakingTheEntireFinalRemainderPreventsAbsorption() {
+        final EdgeRecorder recorder = new EdgeRecorder();
+        final EdgeParent parent = new EdgeParent(true);
+        final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, parent);
+        final long end = host.scrollAnimatorOracle().nowNanos() + 3_000_000_000L;
+        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+        assertThat(parent.mChild).isEqualTo(-70);
+        assertThat(parent.mRemainder).isNegative();
+        assertThat(recorder.mEdges).isEmpty();
+    }
+
+    private AbstractAdapterView<?, ?> flingTowardTop(
+            final EdgeRecorder recorder, final EdgeParent parent) {
+        final SurfaceListView view = listView(R.layout.surface_vertical_list_view, 20);
+        animateBy(view, -90);
+        assertThat(view.getChildAt(0).getTop()).isEqualTo(-90);
+        view.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        view.setEdgeEffectFactory(recorder);
+        view.setNestedScrollingEnabled(true);
+        if (parent != null) view.setNestedFlingConnection(parent);
+        final int slop = android.view.ViewConfiguration.get(mActivity).getScaledTouchSlop();
+        final long down = android.os.SystemClock.uptimeMillis();
+        edgeTouch(view, down, down, MotionEvent.ACTION_DOWN, true, 60);
+        edgeTouch(view, down, down + 16, MotionEvent.ACTION_MOVE, true, 80 + slop);
+        edgeTouch(view, down, down + 32, MotionEvent.ACTION_UP, true, 100 + slop);
+        assertThat(view.getChildAt(0).getTop()).isEqualTo(-70);
+        return view;
+    }
+
+    private static final class EdgeParent implements NestedFlingConnection {
+        private final boolean mTakeAll;
+        private int mChild;
+        private int mRemainder;
+
+        EdgeParent(final boolean takeAll) {
+            mTakeAll = takeAll;
+        }
+
+        @Override
+        public boolean start(final int axis) {
+            return true;
+        }
+
+        @Override
+        public int preScroll(final int distance) {
+            return -20;
+        }
+
+        @Override
+        public int scroll(final int consumed, final int unconsumed) {
+            mChild = consumed;
+            mRemainder = unconsumed;
+            return mTakeAll ? unconsumed : -30;
+        }
+
+        @Override
+        public void stop() {}
+    }
+
+    @Test
+    public void aFlingEndingExactlyAtTheBoundaryHasNoExcessToAbsorb() {
+        final EdgeRecorder recorder = new EdgeRecorder();
+        final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, null);
+        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        scroll.setFinalOffset(70);
+        final long end = scroll.nowNanos() + 3_000_000_000L;
+        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+        assertThat(host.getChildAt(0).getTop()).isZero();
+        assertThat(recorder.mEdges).isEmpty();
+    }
+
+    @Test
+    public void aSecondLayoutDuringSceneCommitDoesNotTurnAnExactLandingIntoAnImpact() {
+        final EdgeRecorder recorder = new EdgeRecorder();
+        final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, null);
+        host.setSceneHost(
+                new SceneHost() {
+                    private boolean mLaidOut;
+
+                    @Override
+                    public void onForegroundCommitted() {
+                        if (mLaidOut) return;
+                        mLaidOut = true;
+                        layOut(host);
+                    }
+
+                    @Override
+                    public void onSceneDataChanged() {}
+                },
+                false);
+        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        scroll.setFinalOffset(70);
+        final long end = scroll.nowNanos() + 3_000_000_000L;
+        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+
+        assertThat(host.getChildAt(0).getTop()).isZero();
+        assertThat(recorder.mEdges).isEmpty();
+    }
+
+    @Test
+    public void aDataChangeThatStopsTheFlingBeforeTheLastFrameDoesNotHitAnEdge() {
+        final EdgeRecorder recorder = new EdgeRecorder();
+        final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, null);
+        final long end = host.scrollAnimatorOracle().nowNanos() + 3_000_000_000L;
+        ((BaseAdapter) host.getAdapter()).notifyDataSetChanged();
+        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+        layOut(host);
+
+        assertThat(host.getChildAt(0).getTop()).isEqualTo(-70);
+        assertThat(recorder.mEdges).isEmpty();
+    }
+
+    @Test
+    public void aSnapDoesNotReuseTheSpeedOfTheFlingItReplaced() {
+        final EdgeRecorder recorder = new EdgeRecorder();
+        final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, null);
+        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        scroll.snapTo(200);
+        final long end = scroll.nowNanos() + 3_000_000_000L;
+        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+        assertThat(host.getChildAt(0).getTop()).isZero();
+        assertThat(recorder.mEdges).isEmpty();
+    }
+
+    @Test
+    public void aLiveSplineStillUsesTheSpeedAtTheSampledTime() {
+        final EdgeRecorder recorder = new EdgeRecorder();
+        final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, null);
+        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        final long now = scroll.nowNanos();
+        final long frame = now + scroll.remainingDurationNanos(now) - 1L;
+        final int speed = Math.round((float) scroll.predictVelocityAtNanos(frame));
+        host.vsyncSchedulerForTest().dispatchFrameForTest(frame, frame, 0L);
+        assertThat(host.getChildAt(0).getTop()).isZero();
+        assertThat(recorder.mEdges).containsExactly(Gravity.TOP);
+        assertThat(recorder.mEffect.mAbsorptions).isOne();
+        assertThat(recorder.mEffect.mAbsorbed).isEqualTo(speed).isPositive();
+    }
+
+    @Test
+    public void aLateUpwardFlingReachesThePhysicalBottom() {
+        final EdgeRecorder recorder = new EdgeRecorder();
+        final SurfaceListView view = listView(R.layout.surface_vertical_list_view, 4);
+        final AbstractAdapterView<?, ?> host = view;
+        animateBy(view, -30);
+        assertThat(view.getChildAt(0).getTop()).isEqualTo(-30);
+        view.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        view.setEdgeEffectFactory(recorder);
+        view.getGestureListener().onFling(null, null, 0f, -2400f);
+        view.getGestureListener().onUp();
+        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        final long now = scroll.nowNanos();
+        final long frame = now + scroll.remainingDurationNanos(now);
+        final double speed = -scroll.predictVelocityAtNanos(0);
+        final double total = -scroll.predictOffsetAtNanos(frame);
+        host.vsyncSchedulerForTest().dispatchFrameForTest(frame, frame, 0L);
+        assertThat(recorder.mEdges).containsExactly(Gravity.BOTTOM);
+        assertThat(recorder.mEffect.mAbsorptions).isOne();
+        assertThat(recorder.mEffect.mAbsorbed)
+                .isEqualTo(
+                        (int)
+                                Math.round(
+                                        ScrollPhysicsEngine.splineImpactVelocity(
+                                                speed, 70, total)));
+    }
+
     private static void edgeDrag(final View view, final boolean vertical, final boolean trailing) {
         final long time = android.os.SystemClock.uptimeMillis();
         final int start = trailing ? 220 : 60;
@@ -148,6 +365,15 @@ public class AdapterViewSurfaceTest {
     private static final class RecordedEffect extends EdgeEffect {
         private float mDistance;
         private int mReleases;
+        private int mAbsorbed;
+        private int mAbsorptions;
+
+        @Override
+        public void onAbsorb(final int velocity) {
+            mAbsorbed = velocity;
+            mAbsorptions++;
+            super.onAbsorb(velocity);
+        }
 
         RecordedEffect(final Context context) {
             super(context);

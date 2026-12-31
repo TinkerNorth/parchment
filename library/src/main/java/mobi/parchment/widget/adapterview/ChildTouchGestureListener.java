@@ -248,10 +248,15 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         final float previous = mLastTouchCoordinate;
         final float current = touchCoordinate(event, 0);
         mLastTouchCoordinate = current;
-        // Nested parents receive signed travel even when the finger leaves the viewport.
-        if (nested) return Math.round(previous) - Math.round(current);
-        // Standalone uses RecyclerView's coordinate conversion for each received MOVE.
-        return (int) (previous + 0.5f) - (int) (current + 0.5f);
+        return touchPixel(previous, nested) - touchPixel(current, nested);
+    }
+
+    private static int touchPixel(final float coordinate, final boolean nested) {
+        // Preserve signed nested rounding and RecyclerView's standalone MOVE conversion.
+        final int pixel = nested ? Math.round(coordinate) : (int) (coordinate + 0.5f);
+        // A pointer may leave the viewport. Leave room for subtraction and child offsets.
+        final int limit = Integer.MAX_VALUE / 4;
+        return Math.max(-limit, Math.min(limit, pixel));
     }
 
     private void applyTouchDistance(final int distance, final boolean nested) {

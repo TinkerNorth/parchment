@@ -1027,6 +1027,37 @@ public final class IndexedListLayoutManagerTest {
     }
 
     @Test
+    public void clippedIndexedOvershootsConsumeOnlyTheDistanceBetweenCellCenters() {
+        final FixedRows rows = new FixedRows(true, 32);
+        final CountingListView list = list(R.layout.counting_vertical_list_view, rows);
+        final int travel = (rows.getCount() - 1) * 32;
+        rows.mBinds = 0;
+
+        assertThat(dragVertically(list, 1_500_000_000)).isEqualTo(travel);
+        assertThat(dragVertically(list, -1_500_000_000)).isEqualTo(-travel);
+        assertThat(rows.mBinds).isLessThan(rows.getCount());
+        assertThat(dragVertically(list, 7)).isEqualTo(7);
+    }
+
+    @Test
+    public void reversedOverlappingRowsConsumeOnlyTheirPhysicalTravelAtBothEnds() {
+        final View root = View.inflate(mActivity, R.layout.passive_overlapping_list, null);
+        final ListView<BaseAdapter> list = root.findViewById(R.id.overlapping_list);
+        list.setReverseLayout(true);
+        list.setAdapter(new ExplicitRows(new int[] {64, 96, 80, 112, 48}));
+        layout(list, 192);
+        final int travel = 64 + 96 + 80 + 112 + 48 - 4 * 20 - list.getHeight();
+
+        assertThat(dragVertically(list, -2000)).isEqualTo(-travel);
+        assertThat(dragVertically(list, 2000)).isEqualTo(travel);
+    }
+
+    private static int dragVertically(final AbstractAdapterView<?, ?> list, final int distance) {
+        list.mAdapterViewInitializer.getChildTouchListener().accumulateDrag(0f, distance);
+        return list.mFramePipeline.layoutTouchDrag();
+    }
+
+    @Test
     public void forwardOvershootWithSpacingExceedingHalfIntRangeMatchesUnindexedGeometry() {
         final int[] extents = new int[] {10, 25};
         final ExplicitRows measured = new ExplicitRows(extents);

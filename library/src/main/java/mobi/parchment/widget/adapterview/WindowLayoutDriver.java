@@ -32,6 +32,8 @@ final class WindowLayoutDriver<Cell> {
     private int mNextCellOffset;
     private int mAnimationDisplacement;
     private int mFrameDisplacement;
+    private int mResetConsumption;
+    private long mClippedSeekOffset;
     private Cell mHeldCell;
     private int mLeadingAdmissionMargin;
     private int mTrailingAdmissionMargin;
@@ -77,6 +79,13 @@ final class WindowLayoutDriver<Cell> {
         mOffset = offset;
     }
 
+    void setSeekOffset(final long requested, final int clamped) {
+        // The drawing coordinate is bounded. Preserve the overflow for endpoint accounting.
+        mClippedSeekOffset = requested - clamped;
+        mOffset = clamped;
+        mNextCellOffset = clamped;
+    }
+
     int startCellPosition() {
         return mStartCellPosition;
     }
@@ -107,6 +116,12 @@ final class WindowLayoutDriver<Cell> {
 
     int frameDisplacement() {
         return mFrameDisplacement;
+    }
+
+    // Endpoint recovery is a jump for scroll listeners, but a nested parent can only
+    // take the portion of the gesture that did not carry this window to its edge.
+    int frameConsumption() {
+        return LayoutManager.drawingCoordinate((long) mFrameDisplacement + mResetConsumption);
     }
 
     boolean isStopOwedToJump() {
@@ -143,6 +158,7 @@ final class WindowLayoutDriver<Cell> {
         mAStopIsOwedToAJump = false;
         mAnimationDisplacement = 0;
         mFrameDisplacement = 0;
+        mResetConsumption = 0;
     }
 
     void setDragAdmissionMargins(final int leadingMargin, final int trailingMargin) {
@@ -279,6 +295,8 @@ final class WindowLayoutDriver<Cell> {
             final int right,
             final int bottom,
             final boolean movementFrame) {
+        mResetConsumption = 0;
+        mClippedSeekOffset = 0L;
         resolveLogicalDirection();
         mLayout.stateRestorer().restoreWhenDataArrives();
         final LayoutRequestCoordinator<Cell> req = mLayout.requestCoordinator();
@@ -452,6 +470,7 @@ final class WindowLayoutDriver<Cell> {
                         mFiller.removeEdgeCell(mLayout.mCells.size() - 1);
                     }
                     mStartCellPosition = sourceCell;
+                    mClippedSeekOffset = 0L;
                     mOffset = (int) movedStart;
                     mFiller.layoutCells(viewportEnd, breadth);
                 }
@@ -495,6 +514,14 @@ final class WindowLayoutDriver<Cell> {
                             ? Integer.signum(mOffset)
                             : displacement;
             if (resetWhenNoCellsAreDrawn(newSize, endpointDirection)) {
+                if (revealing
+                        || firstLayout
+                        || !animation.isAGesture()
+                        || mLayout.isCircular()
+                        || !mFiller.seekSceneIntact(
+                                seekGeneration, seekReversed, seekStackFromEnd)) {
+                    mResetConsumption = 0;
+                }
                 mLayout.onAnimationStopped();
                 mAnimationDisplacement = 0;
                 mFrameDisplacement = 0;
@@ -741,23 +768,23 @@ final class WindowLayoutDriver<Cell> {
             return false;
         }
         final Move direction = mLayout.getMove(scrollDisplacement);
-        if (scrollDisplacement > 0) {
-            final Cell cell = mLayout.getLayoutCell(0);
-            mOffset =
-                    mLayout.snapEngine()
-                            .absoluteSnapPosition(size, mLayout.getCellSize(cell), direction);
-            mLayout.recycleViews(cell);
-            mStartCellPosition = 0;
-        } else if (scrollDisplacement < 0) {
-            final int lastCellPosition = mLayout.getCellCount() - 1;
-            final Cell cell =
-                    mLayout.getLayoutCell(mLayout.getFirstAdapterPositionInCell(lastCellPosition));
-            mOffset =
-                    mLayout.snapEngine()
-                            .absoluteSnapPosition(size, mLayout.getCellSize(cell), direction);
-            mLayout.recycleViews(cell);
-            mStartCellPosition = lastCellPosition;
-        }
+        // After skipping the entire finite list, the cursor is at the first cell's start
+        // for prepend, or just beyond the last cell including its trailing spacing for append.
+        final long cursor = (long) mOffset + mClippedSeekOffset;
+        if (scrollDisplacement == 0) return true;
+        final boolean prepend = scrollDisplacement > 0;
+        final int endpoint = prepend ? 0 : mLayout.getCellCount() - 1;
+        final Cell cell =
+                mLayout.getLayoutCell(
+                        prepend ? 0 : mLayout.getFirstAdapterPositionInCell(endpoint));
+        final int extent = mLayout.getCellSize(cell);
+        mOffset = mLayout.snapEngine().absoluteSnapPosition(size, extent, direction);
+        mLayout.recycleViews(cell);
+        mStartCellPosition = endpoint;
+        final long alignedCursor =
+                prepend ? mOffset : (long) mOffset + extent + mLayout.getCellSpacing();
+        mResetConsumption =
+                LayoutManager.drawingCoordinate(mFrameDisplacement + alignedCursor - cursor);
         return true;
     }
 

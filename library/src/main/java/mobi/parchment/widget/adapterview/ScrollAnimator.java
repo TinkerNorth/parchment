@@ -380,6 +380,16 @@ public class ScrollAnimator {
         return (float) mLastFlingVelocity;
     }
 
+    double completedSplineTarget() {
+        return mPhysics.isFinished() && mPhysics.mode() == ScrollPhysicsEngine.MODE_SPLINE_FLING
+                ? mPhysics.targetOffset()
+                : 0.0;
+    }
+
+    double initialSplineVelocity() {
+        return mPhysics.velocityAtNanos(mPhysics.startNanos());
+    }
+
     int currentSpeed() {
         return Math.round(Math.abs(getCurrentSignedVelocity()));
     }

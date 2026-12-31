@@ -107,8 +107,11 @@ public final class AdapterViewSurfaceInstrumentedTest {
         assertTrue("the finger released the effect", edges.mTop.mReleases > 0);
         harness.dragAndRelease(GESTURE_X, 510, GESTURE_X, 110, 8);
         assertTrue(harness.settle().adapterPosition(0) > 0);
+        assertEquals("the held drags did not fling", 0, edges.mTop.mAbsorbed);
         harness.fling(GESTURE_X, 90, GESTURE_X, 345, 4);
-        assertEquals(0, harness.settle().adapterPosition(0));
+        final LaidOutChildren landed = harness.settle();
+        assertEquals(0, landed.adapterPosition(0));
+        assertEquals("row zero reached the physical top", atStart.top(0), landed.top(0));
         assertTrue("the residual fling reached the top with velocity", edges.mTop.mAbsorbed > 0);
     }
 

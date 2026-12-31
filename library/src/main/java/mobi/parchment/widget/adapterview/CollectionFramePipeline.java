@@ -457,13 +457,23 @@ final class CollectionFramePipeline {
         final AdapterAnimator.State stateDuringTheFrame = childTouchListener.getState();
         final int requestedDisplacement = animation.getDisplacement();
 
-        final NestedDrag nestedDrag = host.nestedDrag();
-        nestedDrag.beforeFlingLayout(animation, stateDuringTheFrame);
-        final int offered = -animation.getDisplacement();
-        final int flingVelocity =
+        // Snapshot before parent callbacks and layout can stop or replace this animation.
+        // A final spline step can cross an edge even though it ends at zero speed.
+        // A pending jump discards the step. It did not reach a physical boundary.
+        final boolean flinging =
                 stateDuringTheFrame == AdapterAnimator.State.flinging
-                        ? childTouchListener.flingVelocity()
-                        : 0;
+                        && layoutManager != null
+                        && !layoutManager.windowDriver().isStopOwedToJump()
+                        && !layoutManager.hasPendingJump();
+        final ScrollAnimator scroller = childTouchListener.scrollAnimator();
+        final double splineTarget = flinging ? scroller.completedSplineTarget() : 0.0;
+        final double flingVelocity =
+                splineTarget != 0.0
+                        ? scroller.initialSplineVelocity()
+                        : flinging ? childTouchListener.flingVelocity() : 0.0;
+        final NestedDrag nestedDrag = host.nestedDrag();
+        final NestedDrag.Fling parent = nestedDrag.beforeFlingLayout(animation, flinging);
+        final int offered = -animation.getDisplacement();
         final boolean isDragFrame =
                 movementFrame && stateDuringTheFrame == AdapterAnimator.State.scrolling;
         final boolean coalescedDrag =
@@ -477,7 +487,7 @@ final class CollectionFramePipeline {
         final float stagedDragPrediction =
                 touch.clampDragPredictionForStaging(
                         layoutManager, rawDragPrediction, animation.getId());
-        final int frameDisplacement =
+        final long movement =
                 layOutCells(
                         layoutManager,
                         animation,
@@ -489,9 +499,11 @@ final class CollectionFramePipeline {
                         movementFrame,
                         isDragFrame,
                         stagedDragPrediction);
+        final int frameDisplacement = (int) movement;
+        final int consumedDisplacement = (int) (movement >> Integer.SIZE);
         if (coalescedDrag && requestedDisplacement != 0) {
             final int requestedDistance = -requestedDisplacement;
-            final int appliedDistance = -frameDisplacement;
+            final int appliedDistance = -consumedDisplacement;
             final int consumed = NestedDrag.clampConsumption(requestedDistance, appliedDistance);
             final int remainder = requestedDistance - consumed;
             if (remainder != 0) {
@@ -502,7 +514,9 @@ final class CollectionFramePipeline {
                                 touch.hasLastTouchCrossAxis());
             }
         }
-        if (nestedDrag.afterFlingLayout(offered, frameDisplacement, flingVelocity)) {
+        if (!mLastLayoutFrameAborted
+                && nestedDrag.afterFlingLayout(
+                        parent, offered, consumedDisplacement, flingVelocity, splineTarget)) {
             childTouchListener.onAnimationStopped();
         }
         childTouchListener.onFrameLaidOut();
@@ -584,10 +598,15 @@ final class CollectionFramePipeline {
         mScrollListenerDispatcher.dispatch(
                 host, frameDisplacement, scrollStateDuringTheFrame, scrollStateAtTheEnd);
         mScrollListenerDispatcher.dispatchItems(host);
-        return frameDisplacement;
+        return consumedDisplacement;
     }
 
-    int layOutCells(
+    /**
+     * Returns signed physical pixels. The low word reports scroll to listeners and the high word
+     * reports travel consumed from a gesture. A jump to an endpoint can consume input without
+     * scrolling any previously visible child. Keep both results local across scene callbacks.
+     */
+    long layOutCells(
             final LayoutManager<?> layoutManager,
             final Animation animation,
             final int requestedDisplacement,
@@ -662,6 +681,8 @@ final class CollectionFramePipeline {
         if (transitions != null) transitions.finishWhenLaidOut();
         final int applied = layoutManager.getFrameDisplacement();
         final int physicalApplied = layoutManager.axisDelta(applied);
+        final int physicalConsumed =
+                layoutManager.axisDelta(layoutManager.windowDriver().frameConsumption());
         mLastPhysicalFrameDisplacement = physicalApplied;
         final CollectionTouchCoordinator touch = mHost.mTouchCoordinator;
         if (!mHost.mPassive
@@ -685,7 +706,7 @@ final class CollectionFramePipeline {
             mRenderOffsetChanged = true;
         }
         mHost.notifySceneHostForegroundCommitted();
-        return physicalApplied;
+        return ((long) physicalConsumed << Integer.SIZE) | (physicalApplied & 0xffff_ffffL);
     }
 
     void invalidateAfterLayoutFrame(final boolean force, final boolean moved) {
