@@ -967,5 +967,5 @@ internal fun recordListState(
             viewportSize = pass.viewportSize,
             axisConfig = axis,
         )
-    state.applyMeasureResult(info, first?.index ?: 0, (-edgeFromPadding).coerceAtLeast(0), anchor)
+    state.applyMeasureResult(info, first?.index ?: 0, (-edgeFromPadding).coerceAtLeast(0), anchor, awaitPlacement = true)
 }

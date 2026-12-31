@@ -315,12 +315,12 @@ internal class PatternLayoutController(
         val boundsShift = if (circularInitialized || !resolveResult.isReusable) scrollOffset - previousOffset else 0L
         pendingSilentShift =
             if (period > 0L) {
-                val preserveOffset = circularInitialized && resolveResult.mode == ExtentReuseMode.UNCHANGED
+                val preserveOffset = circularInitialized && resolveResult.forRestore().mode == ExtentReuseMode.UNCHANGED
                 restoreCircularPatternOffset(window, period, provider, preserveOffset)
             } else {
                 val restoreContext =
                     PatternOffsetRestoreContext(
-                        resolveResult = resolveResult.forFiniteLayout(circularInitialized),
+                        resolveResult = resolveResult.forRestore().forFiniteLayout(circularInitialized),
                         previousOffset = previousOffset,
                         previousAnchor = previousAnchor,
                         prependOptions = currentConfig.prependOptions,
@@ -402,7 +402,7 @@ internal class PatternLayoutController(
         pendingSilentShift = 0L
         lastScrollOffset = currentOffset
 
-        animator.frame.prepare(animator, placement.scrollShift(scrollDelta))
+        prepareItemAnimation(placement.scrollShift(scrollDelta))
 
         recordLayoutState(state, provider, tiles, infos, placement)
         if (prefetchEnabled && tiles.isNotEmpty()) {
@@ -423,7 +423,7 @@ internal class PatternLayoutController(
             prefetcher.cancelAll()
         }
 
-        return layout(placement.viewportSize.width, placement.viewportSize.height) {
+        return layoutItems(placement.viewportSize, infos) {
             LayoutPlacementCore.placeAnimatedItems(this, placed, animator)
         }
     }

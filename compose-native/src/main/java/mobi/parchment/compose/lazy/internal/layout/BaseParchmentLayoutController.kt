@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayout
 import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasurePolicy
+import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
@@ -25,12 +26,15 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsContext
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
 import mobi.parchment.compose.lazy.ParchmentAxisConfig
 import mobi.parchment.compose.lazy.ParchmentItemAnimator
+import mobi.parchment.compose.lazy.ParchmentItemInfo
 import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentPatternScope
 import mobi.parchment.compose.lazy.ParchmentSnapshot
@@ -78,6 +82,7 @@ internal abstract class BaseParchmentLayoutController(
     private var measuredVersion = 0
     private var measuredProvider: ParchmentSnapshot? = null
     private var measuredSize = IntSize.Zero
+    private var measuredPadding: ResolvedContentPadding? = null
     private var providerChanged = false
 
     override val needsRemeasure: Boolean
@@ -174,7 +179,43 @@ internal abstract class BaseParchmentLayoutController(
         return saved.position >= provider.itemCount || provider.idAt(saved.position) != saved.itemId
     }
 
-    protected fun prepareMeasure(
+    // The platform can measure a full window and then an inset viewport before placing either.
+    // A reused extent cache still needs to resolve the original key against the final viewport.
+    protected fun ExtentResolveResult.forRestore(): ExtentResolveResult = if (state.restoringPosition) RESTORE_EXTENTS else this
+
+    protected fun LazyLayoutMeasureScope.prepareItemAnimation(shift: IntOffset) {
+        // A prediction must not replace or release the actual window's animation layers.
+        if (!state.restoringPosition || !isLookingAhead) animator.frame.prepare(animator, shift)
+    }
+
+    protected inline fun LazyLayoutMeasureScope.layoutItems(
+        size: IntSize,
+        items: List<ParchmentItemInfo>,
+        crossinline place: Placeable.PlacementScope.() -> Unit,
+    ): MeasureResult {
+        if (!state.restoringPosition || isLookingAhead) return layout(size.width, size.height) { place() }
+        return layout(size.width, size.height) {
+            place()
+            state.finishRestore(items)
+        }
+    }
+
+    // A wider prediction can shorten wrapped rows. Insets can also change the available
+    // space without a change in the outer size or the PaddingValues instance.
+    private fun geometryChanged(
+        viewport: IntSize,
+        padding: ResolvedContentPadding,
+    ): Boolean {
+        val previous = measuredPadding ?: return true
+        return measuredSize != viewport ||
+            measuredVersion != layoutConfigVersion ||
+            padding.beforePx != previous.beforePx ||
+            padding.afterPx != previous.afterPx ||
+            padding.crossStartPx != previous.crossStartPx ||
+            padding.crossEndPx != previous.crossEndPx
+    }
+
+    protected fun LazyLayoutMeasureScope.prepareMeasure(
         provider: ParchmentSnapshot,
         viewport: IntSize,
         padding: ResolvedContentPadding,
@@ -187,8 +228,19 @@ internal abstract class BaseParchmentLayoutController(
         val hasMain = main > padding.beforePx.toLong() + padding.afterPx
         val hasCross = cross > padding.crossStartPx.toLong() + padding.crossEndPx
         val count = provider.itemCount
+        if (!boundedChildMain && lastScrollOffset != null && isLookingAhead && geometryChanged(viewport, padding)) {
+            Snapshot.withoutReadObservation {
+                if (lastScrollOffset == scrollOffset) state.retainForLookahead()
+            }
+        }
         measuredViewportExtent = if (hasMain && hasCross && count > 0) main else 0
-        val disabled = animationsDisabled || (count > 0 && measuredViewportExtent == 0)
+        if (state.restoringPosition && lastScrollOffset != null) {
+            // A provisional window was never visible. Use the placed rows as the animation baseline.
+            lastScrollOffset = null
+            if (!state.predictingPosition) Snapshot.withoutReadObservation { animator.releaseAll() }
+        }
+        val prediction = !boundedChildMain && state.restoringPosition && isLookingAhead
+        val disabled = animationsDisabled || prediction || (count > 0 && measuredViewportExtent == 0)
         animator.frame.reset(provider, disabled, animator.hasActiveAnimations)
         if (measuredViewportExtent > 0) {
             prefetcher.onMeasure(
@@ -210,6 +262,7 @@ internal abstract class BaseParchmentLayoutController(
             measuredProvider = provider
             measuredVersion = layoutConfigVersion
             measuredSize = viewport
+            measuredPadding = padding
             return true
         }
 
@@ -224,6 +277,8 @@ internal abstract class BaseParchmentLayoutController(
         return false
     }
 }
+
+private val RESTORE_EXTENTS = ExtentResolveResult(ExtentReuseMode.REBUILT)
 
 // Rebuilding the extent cache restores the saved key. Carry the current
 // input through that restore only when the child changes breadth during it.

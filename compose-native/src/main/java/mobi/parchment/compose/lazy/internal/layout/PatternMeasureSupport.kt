@@ -370,6 +370,7 @@ internal fun recordLayoutState(
         firstIndex = firstTile?.position ?: 0,
         firstOffset = (-firstEdgeFromPadding).coerceAtLeast(0),
         nextAnchor = anchor,
+        awaitPlacement = true,
     )
 }
 

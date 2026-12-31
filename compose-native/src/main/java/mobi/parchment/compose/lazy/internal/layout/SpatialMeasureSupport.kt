@@ -334,7 +334,7 @@ internal fun recordSpatialState(
             frame.viewportSize,
             axis,
         )
-    state.applyMeasureResult(info, if (firstPos >= 0) firstPos else 0, (-firstEdge).coerceAtLeast(0), anchor)
+    state.applyMeasureResult(info, if (firstPos >= 0) firstPos else 0, (-firstEdge).coerceAtLeast(0), anchor, awaitPlacement = true)
 }
 
 internal fun buildSpatialEngine(

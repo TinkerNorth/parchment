@@ -612,6 +612,7 @@ internal class SpatialScrollEngine(
         measureInput(awaitingMeasure)
         finishMotion { lastConsumedPixels = it }
         return resolveMovement(delta) { nextOffset, actualPixels, remainder, consumedPx ->
+            if (consumedPx != 0f) state?.discardRestore()
             val previousFraction = fraction
             fraction = remainder
             if (state != null && state.pendingJumpIndex >= 0) {

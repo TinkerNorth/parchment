@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
@@ -696,6 +697,7 @@ internal class NavigationRestoreTest {
         AutoCloseable {
         var rows by mutableStateOf(emptyList<Long>())
         var size = 288
+        var breadth = 96
         var followTail = 0
         var extent = 96
         var estimates: Estimates? = null
@@ -764,7 +766,9 @@ internal class NavigationRestoreTest {
             assertEquals(kind.name, -offset, if (vertical) target.offset.y else target.offset.x)
         }
 
-        fun measure() {
+        fun measure() = measureWithoutPlacement().placeChildren()
+
+        fun measureWithoutPlacement(lookahead: Boolean = false): MeasureResult {
             when (controller) {
                 is ListLayoutController -> {
                     val flags = ListLayoutFlags(reverse, circular)
@@ -788,8 +792,14 @@ internal class NavigationRestoreTest {
                 is PagerLayoutController ->
                     controller.sync(PagerLayoutConfig(orientation, circular, 0, padding, false), true)
             }
-            val bounds = if (vertical) Constraints.fixed(96, size) else Constraints.fixed(size, 96)
-            with(controller) { measureScope.measure(bounds) }.placeChildren()
+            val bounds = if (vertical) Constraints.fixed(breadth, size) else Constraints.fixed(size, breadth)
+            val current =
+                if (lookahead) {
+                    createCircularAxisMeasureScope(direction, vertical, lookahead = true) { extent }
+                } else {
+                    measureScope
+                }
+            return with(controller) { current.measure(bounds) }
         }
 
         override fun close() {
