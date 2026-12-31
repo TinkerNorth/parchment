@@ -23,6 +23,7 @@ import mobi.parchment.widget.adapterview.SnapAlignment
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToLong
 
 internal const val SNAP_CENTER_FRACTION: Double = 0.5
 internal const val SNAP_SETTLE_EPSILON_PX: Double = 0.5
@@ -74,6 +75,11 @@ internal class SnapAxisMetrics(
         val alignedEdge = CriticalSpringDriver.alignedStart(alignment, paddedExtent, itemExtent.toLong())
         return itemStart.toDouble() - alignedEdge.toDouble()
     }
+
+    fun edgeFromPadding(extent: Int): Int =
+        (-CriticalSpringDriver.alignedStart(alignment, paddedExtent, extent.toLong()))
+            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
+            .toInt()
 
     fun itemMainExtent(item: ParchmentItemInfo): Int {
         val vertical = info.orientation == Orientation.Vertical
@@ -132,7 +138,7 @@ internal class SnapAxisMetrics(
         projectedDelta: Double,
         maxCellsPerFling: Int,
         isCircular: Boolean,
-    ): Pair<Double, Double> {
+    ): Double {
         var bestDelta = anchor.delta
         var bestScore = Double.POSITIVE_INFINITY
         val total = info.totalItemsCount
@@ -147,7 +153,7 @@ internal class SnapAxisMetrics(
                 bestDelta = deltaToAlign
             }
         }
-        return bestDelta to bestScore
+        return bestDelta
     }
 }
 
@@ -156,6 +162,24 @@ internal class SnapAnchorCandidate(
     @JvmField val delta: Double,
     @JvmField val extent: Int,
 )
+
+private class SnapTarget(
+    val delta: Double,
+    private val index: Int = -1,
+) {
+    fun estimate(
+        state: ParchmentState,
+        config: SnapFlingConfig,
+    ): EstimatedSnap? {
+        val resolver = state.targetResolver
+        val snapshot = if (index >= 0 && resolver is IndexedExtentSource) resolver.activeSnapshot else null
+        return if (snapshot != null && index < snapshot.itemCount) {
+            EstimatedSnap(index, snapshot.idAt(index), config)
+        } else {
+            null
+        }
+    }
+}
 
 private class OffscreenSnapResolver(
     private val metrics: SnapAxisMetrics,
@@ -170,7 +194,7 @@ private class OffscreenSnapResolver(
     fun resolveBestDelta(
         projectedDelta: Double,
         maxCellsPerFling: Int,
-    ): Double? {
+    ): SnapTarget? {
         if (resolver == null || totalCount <= 0) return null
         val (lowStep, highStep) = resolveStepBounds(projectedDelta, maxCellsPerFling)
         return searchClosestStep(lowStep, highStep, projectedDelta)
@@ -210,7 +234,7 @@ private class OffscreenSnapResolver(
         lowStep: Int,
         highStep: Int,
         projectedDelta: Double,
-    ): Double? {
+    ): SnapTarget? {
         var lo = lowStep
         var hi = highStep
         while (lo < hi) {
@@ -228,19 +252,15 @@ private class OffscreenSnapResolver(
         }
         val atLo = evaluateStepDelta(lo)
         val atPrev = if (lo > lowStep) evaluateStepDelta(lo - 1) else null
-        return when {
-            atLo == null -> atPrev
-            atPrev == null -> atLo
-            abs(atPrev - projectedDelta) < abs(atLo - projectedDelta) -> atPrev
-            else -> atLo
-        }
+        val previous = atPrev != null && (atLo == null || abs(atPrev - projectedDelta) < abs(atLo - projectedDelta))
+        val delta = (if (previous) atPrev else atLo) ?: return null
+        val step = if (previous) lo - 1 else lo
+        return SnapTarget(delta, if (circular) -1 else anchor.index + step)
     }
 
     private fun edgeFromPaddingFor(targetIndex: Int): Int {
         val targetExtent = (resolver as? IndexedExtentSource)?.estimatedItemExtent(targetIndex) ?: anchor.extent
-        return (-CriticalSpringDriver.alignedStart(metrics.alignment, metrics.paddedExtent, targetExtent.toLong()))
-            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
-            .toInt()
+        return metrics.edgeFromPadding(targetExtent)
     }
 
     private fun evaluateStepDelta(step: Int): Double? =
@@ -289,6 +309,75 @@ private class OffscreenSnapResolver(
     }
 }
 
+// An estimated snap on a finite list becomes exact when the chosen key is first measured.
+private class EstimatedSnap(
+    private val index: Int,
+    private val key: Long,
+    private val config: SnapFlingConfig,
+) {
+    private var measured = false
+    private var retried = false
+
+    fun refine(
+        state: ParchmentState,
+        finished: Boolean,
+    ): Double? {
+        if (measured) return null
+        val info = state.layoutInfo
+        val item = findByKey(info.visibleItemsInfo)
+        return when {
+            item != null -> {
+                measured = true
+                snapMetrics(info, config.alignment, config.layoutDirection).deltaToAlign(item)
+            }
+            finished && !retried -> retry(state)
+            else -> null
+        }
+    }
+
+    private fun findByKey(items: List<ParchmentItemInfo>): ParchmentItemInfo? {
+        for (i in items.indices) if (items[i].key == key) return items[i]
+        return null
+    }
+
+    // A short estimate can stop before the target enters. A delayed frame can skip it.
+    // Retry once with the intervening measurements, never with a replacement item's size.
+    private fun retry(state: ParchmentState): Double? {
+        retried = true
+        val resolver = state.targetResolver ?: return null
+        val snapshot = resolver.activeSnapshot
+        val same = snapshot != null && index < snapshot.itemCount && snapshot.idAt(index) == key
+        val extent = if (same && resolver is IndexedExtentSource) resolver.estimatedItemExtent(index) else null
+        return if (extent != null) {
+            val metrics = snapMetrics(state.layoutInfo, config.alignment, config.layoutDirection)
+            val destination = resolver.scrollOffsetForItem(index, metrics.edgeFromPadding(extent))
+            destination?.let { (it - state.scrollOffsetPixels).toDouble() }
+        } else {
+            null
+        }
+    }
+
+    fun retarget(
+        state: ParchmentState,
+        physics: ScrollPhysicsEngine,
+        delivered: Double,
+        frame: Long,
+        stalled: Boolean,
+    ) {
+        if (stalled || physics.isFinished) return
+        val remaining = refine(state, finished = false) ?: return
+        // Measured offsets already include the whole pixels of this step. Subtract the current
+        // remainder before rounding, even if an intervening data edit reset the old fraction.
+        val corrected = remaining - (state.scrollEngine.fraction - delivered).roundToLong()
+        if (corrected != physics.targetOffset()) {
+            val distance = corrected - delivered
+            val speed = physics.currentVelocity().takeIf { it * distance > 0 } ?: 0.0
+            val omega = ScrollPhysicsEngine.chooseSnapOmega(distance, speed, config.densityDpi)
+            physics.startCriticalSpring(delivered, corrected, speed, omega, frame)
+        }
+    }
+}
+
 /** One physics trajectory shared by list, pager, carousel and tap-to-focus snaps. */
 internal class SnapFlight(
     private val state: ParchmentState,
@@ -303,6 +392,7 @@ internal class SnapFlight(
     private var frame = CriticalSpringDriver.NO_FRAME_NANOS
     private var velocity = initialVelocity
     private var stalled = false
+    private var estimate: EstimatedSnap? = null
 
     val remainingDelta: Double
         get() = if (frame != CriticalSpringDriver.NO_FRAME_NANOS && physics.isFinished) 0.0 else projection - delivered
@@ -324,22 +414,23 @@ internal class SnapFlight(
             }
         }
 
-        fun snapDelta(): Double {
+        fun selectTarget(): SnapTarget {
             val options =
                 SnapDeltaOptions(config.layoutDirection, circular, state.targetResolver, state.scrollOffsetPixels)
             val limit = config.maxCellsPerFling
-            return computeSnapDelta(state.layoutInfo, config.alignment, remainingDelta, limit, options)
+            return resolveSnapTarget(state.layoutInfo, config.alignment, remainingDelta, limit, options)
         }
 
         val previous = state.scrollOffsetPixels
-        var snap = snapDelta()
+        var snap = selectTarget()
         // A missing sum can rebase a finite list halfway through a target search.
         // Refresh its viewport and compare all candidates in the same coordinates.
         if (state.scrollOffsetPixels != previous) {
             state.scrollEngine.host?.forceRemeasure()
-            snap = snapDelta()
+            snap = selectTarget()
         }
-        return settleToTarget(snap, policy)
+        estimate = snap.estimate(state, config)
+        return settleToTarget(snap.delta, policy)
     }
 
     suspend fun settleToTarget(
@@ -357,8 +448,8 @@ internal class SnapFlight(
             !captured && abs(coast) >= SNAP_SETTLE_EPSILON_PX -> coastSpline()
             !captured || abs(delta) < SNAP_SETTLE_EPSILON_PX -> if (blocked(velocity)) velocity else 0f
             exceedsBoundary(delta, coast) -> coastSpline()
-            coroutineContext[MotionDurationScale]?.scaleFactor == 0f -> jump(delta)
-            else -> animate(springDelta = delta)
+            coroutineContext[MotionDurationScale]?.scaleFactor == 0f -> finishSnap(jump(delta))
+            else -> finishSnap(animate(springDelta = delta, springTarget = estimate))
         }
     }
 
@@ -389,22 +480,27 @@ internal class SnapFlight(
             abs(requested) > STALL_MIN_INCREMENT_PX && abs(consumed) < abs(requested) * STALL_CONSUMPTION_RATIO
         }
 
+    // A jump or delayed final frame can reveal the target only at the end.
+    // Finish in that same frame without disturbing a real boundary impact.
+    private fun finishSnap(impact: Float): Float {
+        val target = estimate ?: return impact
+        var result = impact
+        while (!stalled && !blocked(initialVelocity)) {
+            val correction = target.refine(state, finished = true) ?: 0.0
+            if (correction == 0.0) break
+            result = jump(correction)
+        }
+        return result
+    }
+
     private fun jump(delta: Double): Float {
         val requested = delta.toFloat()
         val consumed = scope.scrollBy(requested)
         check(consumed.isFinite())
         stalled = isStalled(requested, consumed)
         delivered += delta
-        velocity = if (stalled) impactVelocity(consumed.toDouble(), delta) else 0f
+        velocity = if (stalled) impactVelocity(initialVelocity, consumed.toDouble(), delta) else 0f
         return velocity
-    }
-
-    private fun impactVelocity(
-        consumed: Double,
-        target: Double,
-    ): Float {
-        val launch = initialVelocity.toDouble()
-        return ScrollPhysicsEngine.splineImpactVelocity(launch, abs(consumed), abs(target)).toFloat()
     }
 
     private suspend fun coastSpline(stopAt: Double = 0.0): Float =
@@ -416,6 +512,7 @@ internal class SnapFlight(
 
     private suspend fun animate(
         springDelta: Double? = null,
+        springTarget: EstimatedSnap? = null,
         stopAt: Double = 0.0,
     ): Float {
         var starting = springDelta != null || frame == CriticalSpringDriver.NO_FRAME_NANOS
@@ -433,12 +530,13 @@ internal class SnapFlight(
                 val consumed = scope.scrollBy(increment)
                 delivered += consumed.toDouble()
                 stalled = isStalled(increment, consumed)
+                springTarget?.retarget(state, physics, delivered, frame, stalled)
             }
             val current = physics.currentVelocity()
             velocity =
                 when {
                     !stalled || current != 0.0 -> current.toFloat()
-                    springDelta == null -> impactVelocity(delivered, projection)
+                    springDelta == null -> impactVelocity(initialVelocity, delivered, projection)
                     else -> previous.toFloat()
                 }
         } while (!stalled && !physics.isFinished && abs(physics.targetOffset() - physics.currentOffset()) > stopAt)
@@ -466,6 +564,12 @@ internal class SnapFlight(
     }
 }
 
+private fun impactVelocity(
+    launch: Float,
+    consumed: Double,
+    target: Double,
+): Float = ScrollPhysicsEngine.splineImpactVelocity(launch.toDouble(), abs(consumed), abs(target)).toFloat()
+
 internal fun projectCoastDistance(
     physics: ScrollPhysicsEngine,
     initialVelocity: Float,
@@ -487,27 +591,42 @@ internal fun computeSnapDelta(
     projectedDelta: Double,
     maxCellsPerFling: Int,
     options: SnapDeltaOptions = DEFAULT_SNAP_DELTA_OPTIONS,
-): Double {
-    val visible = info.visibleItemsInfo
-    if (visible.isEmpty()) return 0.0
+): Double = resolveSnapTarget(info, alignment, projectedDelta, maxCellsPerFling, options).delta
+
+private fun snapMetrics(
+    info: ParchmentLayoutInfo,
+    alignment: SnapAlignment,
+    layoutDirection: LayoutDirection,
+): SnapAxisMetrics {
     val viewportMain = ViewportItemMetrics.viewportMainExtent(info)
     val paddedExtent = (viewportMain - info.beforeContentPadding - info.afterContentPadding).coerceAtLeast(1)
     val mirrored =
-        CircularVirtualSpace.isEffectiveReverseScrolling(info.orientation, info.reverseLayout, options.layoutDirection)
-    val metrics = SnapAxisMetrics(info, alignment, viewportMain, paddedExtent, mirrored)
+        CircularVirtualSpace.isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
+    return SnapAxisMetrics(info, alignment, viewportMain, paddedExtent, mirrored)
+}
 
+private fun resolveSnapTarget(
+    info: ParchmentLayoutInfo,
+    alignment: SnapAlignment,
+    projectedDelta: Double,
+    maxCellsPerFling: Int,
+    options: SnapDeltaOptions,
+): SnapTarget {
+    val visible = info.visibleItemsInfo
+    if (visible.isEmpty()) return SnapTarget(0.0)
+    val metrics = snapMetrics(info, alignment, options.layoutDirection)
     val anchor = metrics.scanVisibleAnchor(visible, projectedDelta, maxCellsPerFling)
-    val (bestVisibleDelta, bestVisibleScore) =
-        metrics.bestVisibleCandidate(visible, anchor, projectedDelta, maxCellsPerFling, options.isCircular)
+    val best = metrics.bestVisibleCandidate(visible, anchor, projectedDelta, maxCellsPerFling, options.isCircular)
     val beyondVisible = projectedDelta < metrics.minVisibleDelta || projectedDelta > metrics.maxVisibleDelta
-    var bestDelta = bestVisibleDelta
-    if (options.targetResolver != null && (maxCellsPerFling > 0 || beyondVisible)) {
-        val offscreenDelta =
-            OffscreenSnapResolver(metrics, anchor, options)
-                .resolveBestDelta(projectedDelta, maxCellsPerFling)
-        if (offscreenDelta != null && abs(offscreenDelta - projectedDelta) < bestVisibleScore) {
-            bestDelta = offscreenDelta
+    val offscreen =
+        if (options.targetResolver != null && (maxCellsPerFling > 0 || beyondVisible)) {
+            OffscreenSnapResolver(metrics, anchor, options).resolveBestDelta(projectedDelta, maxCellsPerFling)
+        } else {
+            null
         }
+    return if (offscreen != null && abs(offscreen.delta - projectedDelta) < abs(best - projectedDelta)) {
+        offscreen
+    } else {
+        SnapTarget(best)
     }
-    return bestDelta
 }

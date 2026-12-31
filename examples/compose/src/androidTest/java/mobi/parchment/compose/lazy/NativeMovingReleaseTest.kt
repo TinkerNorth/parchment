@@ -123,7 +123,10 @@ class NativeMovingReleaseTest {
         val settled = 35 * 24 + 47 + delivered.roundToInt()
         compose.runOnIdle {
             assertEquals(settled, position(surface))
-            if (fallback == 24) assertEquals(48, coordinate(surface, state.firstVisibleItemIndex + 2))
+            // With a 96 px estimate the last visible row wins. The smaller estimates
+            // select row 42 just beyond the window. Its measured width or height is 24 px.
+            val target = if (fallback == 96) 41 else 42
+            assertEquals(48, coordinate(surface, target))
             assertEquals(1.25f, state.dispatchRawDelta(1.25f), 0f)
             assertEquals(settled + 1, position(surface))
         }

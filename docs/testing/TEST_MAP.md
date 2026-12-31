@@ -97,9 +97,11 @@ For a page key received while a child has no measured width, start with
 checks each accepted fling step before the next frame, including a width or
 height change on the second callback. It also follows a list and shelf from
 a centered item through a missing prefix, a moving snap and the next
-fractional drag. With exact extents it checks the center separately.
-For estimated extents, inspect the final alignment as well as the distance
-delivered to the scroll scope.
+fractional drag. The selected item should reach the center with either
+exact or estimated sizes. [EstimatedSnapTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/EstimatedSnapTest.kt)
+checks the selected key after a prepend, the six-item limit in both
+directions with uneven rows, and an RTL shelf with reduced motion or a
+delayed frame.
 
 ## Check the first placement after a resize
 
