@@ -91,6 +91,16 @@ and [SpatialNavigationTest](../../compose-native/src/test/java/mobi/parchment/co
 For a page key received while a child has no measured width, start with
 [NativeNavigationRestoreTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeNavigationRestoreTest.kt).
 
+## Follow a moving release
+
+[NativeMovingReleaseTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeMovingReleaseTest.kt)
+checks each accepted fling step before the next frame, including a width or
+height change on the second callback. It also follows a list and shelf from
+a centered item through a missing prefix, a moving snap and the next
+fractional drag. With exact extents it checks the center separately.
+For estimated extents, inspect the final alignment as well as the distance
+delivered to the scroll scope.
+
 ## Check the first placement after a resize
 
 Open Custom Studio, recreate the activity and return to Home.
