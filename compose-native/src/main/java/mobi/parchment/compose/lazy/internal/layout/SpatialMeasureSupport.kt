@@ -18,6 +18,7 @@ import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.PatternItemProvider
+import mobi.parchment.compose.lazy.dispatchPrependEvent
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
 import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
@@ -262,7 +263,7 @@ internal fun restoreSpatialOffset(
     if (prependTarget != null && event != null) {
         val anchor = ParchmentAnchor(event.anchorKey, prependTarget.anchorPosition, prependTarget.anchorEdgeFromPadding)
         state.anchor = anchor
-        PrependAnchorCore.dispatchPrependEvent(frame.flags.prependOptions.onPrepend, event)
+        state.dispatchPrependEvent(frame.flags.prependOptions.onPrepend, event)
     }
     return state.scrollEngine.offset - previousOffset
 }
@@ -334,7 +335,8 @@ internal fun recordSpatialState(
             frame.viewportSize,
             axis,
         )
-    state.applyMeasureResult(info, if (firstPos >= 0) firstPos else 0, (-firstEdge).coerceAtLeast(0), anchor, awaitPlacement = true)
+    val firstOffset = (-firstEdge).coerceAtLeast(0)
+    state.applyMeasureResult(info, if (firstPos >= 0) firstPos else 0, firstOffset, anchor, awaitPlacement = true)
 }
 
 internal fun buildSpatialEngine(

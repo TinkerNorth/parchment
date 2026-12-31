@@ -287,7 +287,7 @@ internal class SpatialGridController(
                     )
                 created
             }
-        pendingSilentShift = restoreSpatialOffset(state, frame, built, resolveResult.forRestore(), geometryOnly)
+        pendingSilentShift = restoreSpatialOffset(state, frame, built, resolveResult.forRestore(state), geometryOnly)
         return built
     }
 
@@ -341,7 +341,7 @@ internal class SpatialGridController(
         lastScrollOffset = offset
         val clampedDelta = scrollDelta.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         val shift = IntOffset(0, if (flags.reverseLayout) clampedDelta else -clampedDelta)
-        prepareItemAnimation(shift)
+        prepareItemAnimation(state, animator, shift)
         recordSpatialState(state, frame, firstPos, firstTop, frame.infos)
 
         if (resetPrefetch) prefetcher.invalidateConstraints()
@@ -361,7 +361,7 @@ internal class SpatialGridController(
             prefetcher.cancelAll()
         }
         updateCollectionDimensions(indexEngine, frame.provider.itemCount)
-        return layoutItems(frame.viewportSize, frame.infos) {
+        return layoutItems(state, frame.viewportSize, frame.infos) {
             LayoutPlacementCore.placeAnimatedItems(this, frame.placed, animator)
         }
     }

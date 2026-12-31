@@ -197,7 +197,7 @@ internal class GridLayoutController(
         pass.measurements = surfaceCache.measurements
         val restoreContext =
             GridOffsetRestoreContext(
-                resolveResult = resolved.forRestore(),
+                resolveResult = resolved.forRestore(state),
                 previousOffset = previousOffset,
                 previousAnchor = previousAnchor,
                 prependOptions = flags.prependOptions,
@@ -234,13 +234,13 @@ internal class GridLayoutController(
         lastScrollOffset = finalOffset
         val clampedDelta = scrollDelta.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         val shift = IntOffset(0, if (flags.reverseLayout) clampedDelta else -clampedDelta)
-        prepareItemAnimation(shift)
+        prepareItemAnimation(state, animator, shift)
         recordGridState(state, pass, flags.clipToPadding)
         val remaining = pass.bands.itemCount - 1 - visibleBands.last
         state.recordScrollWindow(viewportExtent, pass.padding, remaining)
         if (spansChanged) prefetcher.invalidateConstraints()
         updateGridPrefetch(pass, isInitialBind)
-        return layoutItems(pass.viewportSize, pass.infos) {
+        return layoutItems(state, pass.viewportSize, pass.infos) {
             LayoutPlacementCore.placeAnimatedItems(this, pass.placed, animator)
         }
     }

@@ -23,6 +23,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
+import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
 import mobi.parchment.compose.lazy.internal.core.observeScroll
 import mobi.parchment.compose.lazy.internal.layout.BaseParchmentLayoutController
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
@@ -699,6 +701,7 @@ internal class NavigationRestoreTest {
         var size = 288
         var breadth = 96
         var followTail = 0
+        var prepend: PrependAnchorOptions = PrependAnchorCore.DEFAULT_OPTIONS
         var extent = 96
         var estimates: Estimates? = null
         var circular = false
@@ -771,22 +774,22 @@ internal class NavigationRestoreTest {
         fun measureWithoutPlacement(lookahead: Boolean = false): MeasureResult {
             when (controller) {
                 is ListLayoutController -> {
-                    val flags = ListLayoutFlags(reverse, circular)
+                    val flags = ListLayoutFlags(reverse, circular, prepend)
                     val config = ListLayoutConfig(orientation, 0, estimates, followTail, padding, flags)
                     controller.sync(config, clip = clip, inspection = false, disableAnimations = true)
                 }
                 is GridLayoutController ->
                     controller.sync(
                         GridLayoutConfig(1, 0, 0, 0, null, padding),
-                        GridLayoutFlags(clipToPadding = false, isInspection = false, animationsDisabled = true),
+                        GridLayoutFlags(animationsDisabled = true, prependOptions = prepend),
                     )
                 is SpatialGridController ->
                     controller.sync(
                         SpatialGridConfig(kind == Kind.MASONRY, ratios, 1, 96, 0, 0),
-                        SpatialGridFlags(padding, false, false, false, true),
+                        SpatialGridFlags(padding, false, false, false, true, prepend),
                     )
                 is PatternLayoutController -> {
-                    val flags = PatternLayoutFlags(false, false, circular)
+                    val flags = PatternLayoutFlags(false, false, circular, prepend)
                     controller.sync(PatternLayoutConfig(pattern, 0, 1f, padding, flags), false, true)
                 }
                 is PagerLayoutController ->
@@ -795,7 +798,7 @@ internal class NavigationRestoreTest {
             val bounds = if (vertical) Constraints.fixed(breadth, size) else Constraints.fixed(size, breadth)
             val current =
                 if (lookahead) {
-                    createCircularAxisMeasureScope(direction, vertical, lookahead = true) { extent }
+                    CircularHardeningMeasureScope(direction, 1f, isLookingAhead = true).axisScope(vertical) { extent }
                 } else {
                     measureScope
                 }

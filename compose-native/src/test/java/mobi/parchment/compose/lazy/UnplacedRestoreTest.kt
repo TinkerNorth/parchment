@@ -110,24 +110,30 @@ internal class UnplacedRestoreTest {
     @Test
     fun savingAgainBeforePlacementKeepsBothInitialAndRestoredPositions() {
         for (kind in layouts) {
-            for (initial in listOf(ParchmentState(36, 37), saved(kind, 36, 37))) {
-                Host(kind, initial).use { host ->
-                    host.rows = rows
-                    host.size = 483
-                    host.measureWithoutPlacement()
-                    Host(kind, roundTrip(initial)).use { second ->
-                        second.load(rows)
-                        second.assertEdge(36, 37)
-                    }
-                    host.size = 0
-                    host.measure()
-                    host.load(emptyList())
-                }
-                Host(kind, roundTrip(initial)).use { fresh ->
-                    fresh.load(rows)
-                    fresh.assertEdge(36, 37)
-                }
+            verifyResave(kind, ParchmentState(36, 37))
+            verifyResave(kind, saved(kind, 36, 37))
+        }
+    }
+
+    private fun verifyResave(
+        kind: Kind,
+        initial: ParchmentState,
+    ) {
+        Host(kind, initial).use { host ->
+            host.rows = rows
+            host.size = 483
+            host.measureWithoutPlacement()
+            Host(kind, roundTrip(initial)).use { second ->
+                second.load(rows)
+                second.assertEdge(36, 37)
             }
+            host.size = 0
+            host.measure()
+            host.load(emptyList())
+        }
+        Host(kind, roundTrip(initial)).use { fresh ->
+            fresh.load(rows)
+            fresh.assertEdge(36, 37)
         }
     }
 

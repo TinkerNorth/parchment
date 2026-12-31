@@ -31,21 +31,6 @@ import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
 import mobi.parchment.compose.lazy.internal.core.animateToTarget
 import mobi.parchment.compose.lazy.internal.focus.ParchmentFocusMemory
 
-private class PendingRestoreState(
-    @JvmField var firstIndex: Int,
-    @JvmField var firstOffset: Int,
-    @JvmField var pixels: Long,
-    @JvmField var anchor: ParchmentAnchor?,
-    @JvmField val target: PendingScrollTarget?,
-    @JvmField val afterJump: Long = 0L,
-) {
-    @JvmField var fraction: Double = 0.0
-
-    // Only the matching placement may finish a restore. The list is already retained
-    // in the current layout snapshot.
-    @JvmField var measuredItems: List<ParchmentItemInfo>? = null
-}
-
 /**
  * Hoistable, saveable scroll state for native Parchment lazy layouts.
  *
@@ -112,10 +97,10 @@ public class ParchmentState(
             null
         }
 
-    private var pendingRestore: PendingRestoreState? =
+    internal var pendingRestore: PendingRestoreState? =
         pendingTarget?.let { PendingRestoreState(it.index, it.scrollOffset, 0L, null, it) }
 
-    private var prediction: PendingRestoreState? = null
+    internal var prediction: PendingRestoreState? = null
     private var attachedOwner: Any? = null
     internal val scrollMutations = ScrollMutations(scrollEngine)
 
@@ -238,6 +223,8 @@ public class ParchmentState(
             attachedOwner = null
             targetResolver = null
             pendingRestore?.measuredItems = null
+            pendingRestore?.onPlacement = null
+            pendingRestore?.prepend = null
             detachedLayout.value = true
             hasFocusedDescendant = false
             focusMemory.pendingHeader = null
@@ -268,6 +255,7 @@ public class ParchmentState(
             anchor = null
         }
         val restore = pendingRestore ?: return
+        restore.onPlacement = null
         scrollEngine.restoreSavedOffset(restore.pixels)
         scrollEngine.postJumpPixels = restore.afterJump
         scrollEngine.postJumpFraction = restore.fraction
@@ -281,29 +269,8 @@ public class ParchmentState(
     internal val predictingPosition: Boolean
         get() = pendingRestore != null && pendingRestore === prediction
 
-    // After restoration a lookahead can still predict a larger window than the visible
-    // one on every frame. Reuse one buffer for the live edge and its fractional input.
-    internal fun retainForLookahead() {
-        if (restoringPosition || pendingTarget != null || pendingJumpIndex >= 0) return
-        val current = anchor ?: return
-        val saved = prediction ?: PendingRestoreState(0, 0, 0L, null, null).also { prediction = it }
-        saved.firstIndex = firstVisibleItemIndex
-        saved.firstOffset = firstVisibleItemScrollOffset
-        saved.pixels = scrollEngine.offset
-        saved.fraction = scrollEngine.fraction
-        saved.anchor = current
-        pendingRestore = saved
-    }
-
-    internal fun finishRestore(items: List<ParchmentItemInfo>) {
-        if (pendingRestore?.measuredItems === items) discardRestore()
-    }
-
-    internal fun discardRestore() {
-        val restore = pendingRestore ?: return
-        restore.measuredItems = null
-        pendingRestore = null
-    }
+    internal val predictionOrigin: Long?
+        get() = if (predictingPosition) prediction?.motionOrigin else null
 
     internal fun applyMeasureResult(
         info: ParchmentLayoutInfo,
@@ -402,7 +369,8 @@ public class ParchmentState(
                         state.carouselAnchorStep = value.getInt(KEY_CAROUSEL_STEP)
                         state.pendingTarget = null
                     }
-                    if (state.anchor != null || state.scrollOffsetPixels > 0L || state.scrollEngine.postJumpPixels != 0L) {
+                    val hasPosition = state.anchor != null || state.scrollOffsetPixels > 0L
+                    if (hasPosition || state.scrollEngine.postJumpPixels != 0L) {
                         state.pendingRestore =
                             PendingRestoreState(
                                 state.firstVisibleItemIndex,

@@ -19,6 +19,7 @@ import mobi.parchment.compose.lazy.ParchmentItemInfo
 import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.PatternItemProvider
+import mobi.parchment.compose.lazy.dispatchPrependEvent
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
 import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
@@ -439,7 +440,7 @@ private fun LazyLayoutMeasureScope.applyGridPrependAnchor(
         val event = target.event
         if (event != null) {
             state.anchor = ParchmentAnchor(event.anchorKey, target.anchorPosition, target.anchorEdgeFromPadding)
-            PrependAnchorCore.dispatchPrependEvent(context.prependOptions.onPrepend, event)
+            state.dispatchPrependEvent(context.prependOptions.onPrepend, event)
         }
     }
     pass.silentOffsetShift = state.scrollEngine.offset - context.previousOffset
@@ -479,7 +480,8 @@ internal fun recordGridState(
             viewportSize = pass.viewportSize,
             axisConfig = axis,
         )
-    state.applyMeasureResult(info, first?.index ?: 0, (-edgeFromPadding).coerceAtLeast(0), anchor, awaitPlacement = true)
+    val firstOffset = (-edgeFromPadding).coerceAtLeast(0)
+    state.applyMeasureResult(info, first?.index ?: 0, firstOffset, anchor, awaitPlacement = true)
 }
 
 private class GridSpanLookupBridge(

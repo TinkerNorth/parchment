@@ -16,6 +16,7 @@ import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentPattern
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.PatternItemProvider
+import mobi.parchment.compose.lazy.dispatchPrependEvent
 import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
 import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
@@ -319,7 +320,7 @@ private fun applyPatternPrependAnchor(
         val event = target.event
         if (event != null) {
             state.anchor = ParchmentAnchor(event.anchorKey, target.anchorPosition, target.anchorEdgeFromPadding)
-            PrependAnchorCore.dispatchPrependEvent(context.prependOptions.onPrepend, event)
+            state.dispatchPrependEvent(context.prependOptions.onPrepend, event)
         }
     }
 }

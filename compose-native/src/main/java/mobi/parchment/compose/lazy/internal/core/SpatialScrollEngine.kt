@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.Job
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
+import mobi.parchment.compose.lazy.discardRestore
 import mobi.parchment.compose.lazy.interruptForInput
 import kotlin.math.roundToLong
 import kotlin.math.withSign
@@ -671,11 +672,15 @@ internal class SpatialScrollEngine(
     }
 
     fun setOffsetSilently(target: Long) {
-        pendingMotion?.shifted = true
+        val next = target.coerceIn(0L, maximum)
+        // Replaying the same live edge in lookahead is not a movement or a new gesture.
+        if (offset != next || state?.predictingPosition != true) {
+            pendingMotion?.shifted = true
+            velocityTracker.clear()
+        }
         if (deferredPageInput != null) pageOriginChanged = true
-        offset = target.coerceIn(0L, maximum)
+        offset = next
         fraction = postJumpFraction.coerceIn(-offset.toDouble(), (maximum - offset).toDouble())
-        velocityTracker.clear()
     }
 
     fun notifyZOrderChanged() {
@@ -687,7 +692,7 @@ internal class SpatialScrollEngine(
         maximum = maxOf(maximum, restored)
         offset = restored
         fraction = 0.0
-        velocityTracker.clear()
+        if (state?.predictingPosition != true) velocityTracker.clear()
     }
 }
 

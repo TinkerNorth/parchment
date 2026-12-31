@@ -20,6 +20,7 @@ import mobi.parchment.compose.lazy.ParchmentItemExtentProvider
 import mobi.parchment.compose.lazy.ParchmentItemInfo
 import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentState
+import mobi.parchment.compose.lazy.dispatchPrependEvent
 import mobi.parchment.compose.lazy.extractItemAnimationSpec
 import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
@@ -436,7 +437,7 @@ internal class ListOffsetRestoreContext(
             val event = target.event
             if (event != null) {
                 state.anchor = ParchmentAnchor(event.anchorKey, target.anchorPosition, target.anchorEdgeFromPadding)
-                PrependAnchorCore.dispatchPrependEvent(prependOptions.onPrepend, event)
+                state.dispatchPrependEvent(prependOptions.onPrepend, event)
             }
             silentShift = state.scrollEngine.offset - before
         }
@@ -967,5 +968,6 @@ internal fun recordListState(
             viewportSize = pass.viewportSize,
             axisConfig = axis,
         )
-    state.applyMeasureResult(info, first?.index ?: 0, (-edgeFromPadding).coerceAtLeast(0), anchor, awaitPlacement = true)
+    val firstOffset = (-edgeFromPadding).coerceAtLeast(0)
+    state.applyMeasureResult(info, first?.index ?: 0, firstOffset, anchor, awaitPlacement = true)
 }
