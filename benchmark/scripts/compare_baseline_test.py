@@ -46,6 +46,60 @@ def with_pss(row, pss):
 
 
 class TrialMetricsTest(unittest.TestCase):
+    def test_compose_fling_steps_and_cover_center_agree_with_success(self):
+        for scenario, arm in ((bench32.COVER, "coverflow"), (bench32.CAROUSEL, "phone")):
+            step = dict(engine="compose-native", scenario=scenario, arm=arm)
+            row = sample(step, "trial")
+            gate.trial_metrics(row, 2)  # Earlier rows can omit the extra driver fields.
+            row["scrollFrames"] = row["dragFrames"]
+            if scenario == bench32.COVER:
+                row["centerErrorPx"] = 2
+            gate.trial_metrics(row, 2)
+            for value in (0, row["dragFrames"] - 1, float(row["dragFrames"]), True):
+                with self.subTest(arm=arm, steps=value), self.assertRaisesRegex(ValueError, "scrollFrames"):
+                    gate.trial_metrics(dict(row, scrollFrames=value), 2)
+            if scenario == bench32.COVER:
+                for error in (-1, 3, 0.5, True):
+                    with self.subTest(error=error), self.assertRaisesRegex(ValueError, "centerErrorPx"):
+                        bench32.validate(dict(row, centerErrorPx=error), step, "trial", {}, None)
+
+    def test_measured_placement_errors_count_whole_pixels(self):
+        cases = (
+            (bench32.CAROUSEL, "phone-outline", "phone", "focalErrorPx"),
+            (bench32.GALLERY, "masonry", "masonry", "anchorDriftPx"),
+            (bench32.TV, "grid", "grid", "pivotErrorPx"),
+        )
+        for scenario, views, compose, field in cases:
+            for engine, arm in (("views", views), ("compose-native", compose)):
+                row = sample(dict(engine=engine, scenario=scenario, arm=arm), "trial")
+                for value in (0, 1, 2):
+                    gate.trial_metrics(dict(row, **{field: value}), 2)
+                for value in (-1, 0.5, True, 3):
+                    with self.subTest(engine=engine, field=field, value=value), self.assertRaises(ValueError):
+                        gate.trial_metrics(dict(row, **{field: value}), 2)
+
+    def test_schema_two_success_cannot_report_a_failure(self):
+        for engine, arm in (("compose-native", "phone"), ("views", "phone-outline")):
+            row = sample(dict(engine=engine, scenario=bench32.CAROUSEL, arm=arm), "trial")
+            del row["validationDetail"]
+            gate.trial_metrics(row, 2)
+            for detail in ("", "ok"):
+                gate.trial_metrics(dict(row, validationDetail=detail), 2)
+            for detail in ("Carousel missed focal slot", None, False):
+                with self.subTest(engine=engine, detail=detail), self.assertRaisesRegex(ValueError, "validationDetail"):
+                    gate.trial_metrics(dict(row, validationDetail=detail), 2)
+
+    def test_failed_detail_is_rejected_by_live_and_saved_schema_two_paths(self):
+        rows = abba(("phone", "phone"), engine="compose-native")
+        candidate = candidate_trials(rows)
+        row = candidate[0]
+        step = {k: row[k] for k in ("engine", "scenario", "arm", "block", "orderIndex")}
+        row.update(validationDetail="Carousel missed focal slot")
+        with self.assertRaisesRegex(ValueError, "validationDetail"):
+            bench32.validate(row, step, row["trialId"], {}, 120)
+        with self.assertRaisesRegex(ValueError, "validationDetail"):
+            list(gate.android(rows, candidate))
+
     def test_both_schemas_require_consistent_deadline_counts_and_total_durations(self):
         for rows in (build_complete_dataset(blocks=5), abba()):
             first = rows[0]

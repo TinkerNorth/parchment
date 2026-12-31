@@ -266,12 +266,17 @@ def check_outcome(row):
     views = row["engine"] == "views"
     if scenario in (COVER, CAROUSEL):
         expect_fields(row, dragFrames=120 if scenario == COVER else 96, flingSettled=True)
+        # ScrollTrial and FlingTrial report the same scripted steps under both names.
+        if not views and "scrollFrames" in row:
+            expect_fields(row, scrollFrames=row["dragFrames"])
         check_scroll_distance(row, fling=True)
         if scenario == COVER:
             expect_fields(row, topZMatchesCenter=True)
+            if not views and "centerErrorPx" in row:
+                require(number(row, "centerErrorPx", integer=True) <= 2, "Off-center cover (centerErrorPx)")
         else:
             expect_fields(row, symmetricPreviews=True)
-            require(number(row, "focalErrorPx") <= 2, "Off-center hero")
+            require(number(row, "focalErrorPx", integer=True) <= 2, "Off-center hero")
             if views:
                 agsl = arm.endswith("-agsl")
                 expect_fields(row, agslMaskEnabled=agsl, agslMaskActive=agsl, shaderInstanceCount=int(agsl))
@@ -285,7 +290,7 @@ def check_outcome(row):
         expect_fields(row, repeatCount=100, focusMoves=moves, focusLossCount=0,
                       lastRepeatedIndex=moves * (3 if arm == "grid" else 1),
                       pageAdvanced=True, restoreCount=5 if arm == "shelves" else 0)
-        require(number(row, "pivotErrorPx") <= 2, "TV focus missed its pivot")
+        require(number(row, "pivotErrorPx", integer=True) <= 2, "TV focus missed its pivot")
         if row.get("arrVoteHz") is not None:
             vote = number(row, "arrVoteHz", minimum=-4)
             # The JSON writer can emit an Android float as its shortest decimal
@@ -303,7 +308,7 @@ def check_outcome(row):
         else:
             expect_fields(row, itemCount=11000, reflowCount=2)
             number(row, "viewportWidthPx", integer=True, minimum=1080)
-            require(number(row, "anchorDriftPx") <= 2, "Grid anchor drift")
+            require(number(row, "anchorDriftPx", integer=True) <= 2, "Grid anchor drift")
             if views:
                 expect_fields(row, unchangedTileLayouts=0)
 
@@ -323,6 +328,8 @@ def trial_metrics(row, schema, trial_ids=None):
     if schema == 1:
         return metrics
 
+    if "validationDetail" in row:
+        require(row["validationDetail"] in ("", "ok"), "validationDetail contradicts scenarioValid")
     check_stages(row)
     cold = number(row, "coldPssKb", integer=True, minimum=1)
     expect_fields(row, pssDeltaKb=metrics["pssKb"] - cold)
