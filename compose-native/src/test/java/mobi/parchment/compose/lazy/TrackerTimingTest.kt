@@ -188,15 +188,17 @@ internal class TrackerTimingTest : DwellLifecycleHarness() {
     }
 
     private fun bindGrid(events: MutableList<ParchmentViewabilityEvent>): ParchmentViewabilityTracker {
+        val columnStarts = intArrayOf(0, 315, 630)
         val host =
             object : Remeasurement {
                 override fun forceRemeasure() {
                     val offset = state.scrollOffsetPixels
-                    val first = (offset / 315L).toInt() * 3
+                    val first = (offset / 315L).toInt() * columnStarts.size
                     val items =
                         List(24) { slot ->
                             val index = first + slot
-                            val position = IntOffset(slot % 3 * 315, slot / 3 * 315)
+                            val x = columnStarts[slot % columnStarts.size]
+                            val position = IntOffset(x, slot / columnStarts.size * 315)
                             ParchmentItemInfo(index, index.toLong(), position, IntSize(315, 315))
                         }
                     val viewport = IntSize(945, 2_520)
