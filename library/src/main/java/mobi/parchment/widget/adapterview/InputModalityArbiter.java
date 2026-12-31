@@ -319,8 +319,6 @@ final class InputModalityArbiter {
             mLastHatTimeMs = -1L;
             return true;
         }
-        mLastDpadKeyCode = keyCode;
-        mLastDpadKeyTimeMs = eventTimeMs;
         return false;
     }
 
@@ -342,9 +340,14 @@ final class InputModalityArbiter {
             if (handled && isDirectionalKey(keyCode)) {
                 mLastHatKeyCode = keyCode;
                 mLastHatTimeMs = eventTimeMs;
-            } else if (mLastHatKeyCode == keyCode && mLastHatTimeMs == eventTimeMs) {
-                mLastHatTimeMs = -1L;
+            } else if (mHatDirection == keyCode) {
+                mHatDirection = KEY_UNKNOWN;
             }
+            return;
+        }
+        if (source == SOURCE_TRIGGER && !handled) {
+            if (keyCode == KEY_PAGE_DOWN) mRightTriggerEngaged = false;
+            if (keyCode == KEY_PAGE_UP) mLeftTriggerEngaged = false;
             return;
         }
         if (source == SOURCE_STICK && !handled && mStickDirection == keyCode) {

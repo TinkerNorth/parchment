@@ -9,9 +9,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
-import android.view.ViewGroup;
 import android.view.ViewParent;
-import android.widget.TextView;
 
 /**
  * Coordinates touch event dispatch, the 3-layer nested touch-intercept contract (child-scroll
@@ -45,7 +43,7 @@ final class CollectionTouchCoordinator {
     // Layer B (outer collection checking inner scrollable child before intercepting).
     private float mInterceptDownX;
     private float mInterceptDownY;
-    private boolean mHasInterceptDown;
+    private View mInterceptTarget;
     private boolean mChildCanScrollIntercept;
 
     // Layer C (scoped pre-slop disallow for horizontal ViewPager2-like ancestors).
@@ -146,11 +144,12 @@ final class CollectionTouchCoordinator {
         mUnbufferedRequestedThisGesture = false;
         mHasCoalescedDragPending = false;
         mHasLastTouchCrossAxis = false;
-        mHasInterceptDown = false;
+        mInterceptTarget = null;
         mChildCanScrollIntercept = false;
     }
 
     void resetOnPassiveToggle() {
+        mInterceptTarget = null;
         releasePreSlopDisallow();
         mPointerDown = false;
         mTouchPredictionController.reset();
@@ -168,6 +167,7 @@ final class CollectionTouchCoordinator {
     }
 
     void resetOnAdapterOrDataChange() {
+        mInterceptTarget = null;
         mTouchPredictionController.reset();
         mHasCoalescedDragPending = false;
         mHost.mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
@@ -255,7 +255,9 @@ final class CollectionTouchCoordinator {
         if (action == MotionEvent.ACTION_DOWN) {
             mInterceptDownX = event.getX();
             mInterceptDownY = event.getY();
-            mHasInterceptDown = true;
+            mInterceptTarget =
+                    mHost.mMotionHost.mHitTestRouter.findDragTarget(
+                            mInterceptDownX, mInterceptDownY);
             mChildCanScrollIntercept = false;
         } else if (action == MotionEvent.ACTION_MOVE) {
             if (mChildCanScrollIntercept) {
@@ -267,20 +269,25 @@ final class CollectionTouchCoordinator {
             final float axisDelta = vertical ? dy : dx;
             final float crossDelta = vertical ? dx : dy;
             if (Math.abs(axisDelta) > Math.abs(crossDelta) && Math.abs(axisDelta) > mTouchSlop) {
-                final int scrollDir = axisDelta > 0f ? -1 : 1;
-                final int hitX = Math.round(mHasInterceptDown ? mInterceptDownX : event.getX());
-                final int hitY = Math.round(mHasInterceptDown ? mInterceptDownY : event.getY());
-                if (canChildScroll(mHost, false, vertical, scrollDir, hitX, hitY)) {
+                if (mInterceptTarget != null
+                        && mHost.mMotionHost.mHitTestRouter.canScrollAlongDrag(
+                                mInterceptTarget,
+                                mInterceptDownX,
+                                mInterceptDownY,
+                                event.getX(),
+                                event.getY())) {
+                    mInterceptTarget = null;
                     mChildCanScrollIntercept = true;
                     return false;
                 }
             }
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            mHasInterceptDown = false;
+            mInterceptTarget = null;
             mChildCanScrollIntercept = false;
         }
         final boolean consumed = observeGesture(event);
         if (consumed) {
+            mInterceptTarget = null;
             mHost.mAdapterViewInitializer.getChildTouchListener().setIsChildConsumingTouch(false);
         }
         return consumed || mHost.superOnInterceptTouchEvent(event);
@@ -320,6 +327,7 @@ final class CollectionTouchCoordinator {
     }
 
     void cancelActiveTouchOnDisable() {
+        mInterceptTarget = null;
         final AdapterViewInitializer<?> initializer = mHost.mAdapterViewInitializer;
         if (initializer == null) {
             return;
@@ -365,6 +373,7 @@ final class CollectionTouchCoordinator {
     }
 
     void cancelTouchMotion(final int reason) {
+        mInterceptTarget = null;
         final ChildTouchGestureListener listener =
                 mHost.mAdapterViewInitializer.getChildTouchListener();
         final CollectionFramePipeline pipeline = mHost.framePipeline();
@@ -688,7 +697,7 @@ final class CollectionTouchCoordinator {
         mMultiPointerThisGesture = false;
         mUnbufferedRequestedThisGesture = false;
         mHasLastTouchCrossAxis = false;
-        mHasInterceptDown = false;
+        mInterceptTarget = null;
         mChildCanScrollIntercept = false;
         mHost.nestedDrag().resetGestureState();
         if (releaseEdgesAndNested) {
@@ -824,57 +833,6 @@ final class CollectionTouchCoordinator {
             }
         }
         return false;
-    }
-
-    private static boolean canChildScroll(
-            final View view,
-            final boolean checkSelf,
-            final boolean vertical,
-            final int direction,
-            final int x,
-            final int y) {
-        if (view instanceof ViewGroup) {
-            final ViewGroup group = (ViewGroup) view;
-            final int scrollX = group.getScrollX();
-            final int scrollY = group.getScrollY();
-            for (int index = group.getChildCount() - 1; index >= 0; index--) {
-                final View child = group.getChildAt(index);
-                if (child == null || child.getVisibility() != View.VISIBLE) {
-                    continue;
-                }
-                final int childLeft = child.getLeft() + Math.round(child.getTranslationX());
-                final int childTop = child.getTop() + Math.round(child.getTranslationY());
-                final int childRight = childLeft + child.getWidth();
-                final int childBottom = childTop + child.getHeight();
-                final int localX = x + scrollX;
-                final int localY = y + scrollY;
-                if (localX >= childLeft
-                        && localX < childRight
-                        && localY >= childTop
-                        && localY < childBottom
-                        && canChildScroll(
-                                child,
-                                true,
-                                vertical,
-                                direction,
-                                localX - childLeft,
-                                localY - childTop)) {
-                    return true;
-                }
-            }
-        }
-        if (!checkSelf || !view.isEnabled()) {
-            return false;
-        }
-        // Plain TextView subclasses (e.g. Button) inherit TextView's computeVerticalScrollRange()
-        // and report canScrollVertically(+1) == true whenever text overflows a tight height even
-        // though they have no MovementMethod and cannot consume touch drags.
-        if (view instanceof TextView && ((TextView) view).getMovementMethod() == null) {
-            return false;
-        }
-        return vertical
-                ? view.canScrollVertically(direction)
-                : view.canScrollHorizontally(direction);
     }
 
     private static float clampToHeadroom(final float rawPrediction, final int maxHeadroomPx) {

@@ -281,6 +281,8 @@ public class ChildTouchGestureListener extends AdapterAnimator {
     public boolean onSingleTapUp(MotionEvent motionEvent) {
         mIsSingleTapUp = true;
         final View target = mInitialTouchView;
+        // Both the adapter's enabled check and the click listener can issue a newer scroll.
+        final long command = currentItemCommand();
         if (!mIsChildConsumingTouch && isInteractiveTouchTarget(target)) {
             mDispatchingSingleTapUp = true;
             try {
@@ -288,13 +290,17 @@ public class ChildTouchGestureListener extends AdapterAnimator {
             } finally {
                 mDispatchingSingleTapUp = false;
             }
+            if (command != currentItemCommand()) {
+                clearInitialTouchView();
+                return true;
+            }
             return super.onSingleTapUp(motionEvent, target);
         }
         if (target != null) {
             target.setPressed(false);
         }
         mInitialTouchView = null;
-        if (!isHostEnabled()) {
+        if (!isHostEnabled() || command != currentItemCommand()) {
             return false;
         }
         return super.onSingleTapUp(motionEvent);

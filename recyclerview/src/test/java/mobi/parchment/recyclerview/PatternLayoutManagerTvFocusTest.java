@@ -10,6 +10,7 @@ import android.app.Activity;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Looper;
+import android.os.Parcelable;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
@@ -241,6 +242,29 @@ public final class PatternLayoutManagerTvFocusTest {
     }
 
     @Test
+    public void pinnedHeaderClearance_alignsScrolledDescendantIgnoringFocusScaleAndTranslation() {
+        final PatternLayoutManager layout = singleVertical();
+        layout.setSectionLayoutLookup(new FixedLookup(SectionLayout.grid(2).withPinnedHeader(48)));
+        mView.setPadding(0, 10, 0, 10);
+        mount(layout, new ConcatAdapter(new StableButtonAdapter(20)), 200, 220);
+        mView.scrollBy(0, 180);
+        final View header = layout.findViewByPosition(0);
+        final View row = layout.findViewByPosition(3);
+        final Button button = row.findViewById(android.R.id.button1);
+        row.scrollTo(0, 7);
+        row.setScaleY(1.2f);
+        button.setScaleY(1.5f);
+        button.setTranslationY(13f);
+        layout.setFocusAlignment(SnapAlignment.START);
+        assertThat(button.requestFocus()).isTrue();
+        ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS);
+        assertThat(mView.findFocus()).isSameAs(button);
+        assertThat(header.getBottom()).isEqualTo(58);
+        assertThat(row.getScrollY()).isEqualTo(7);
+        assertThat(row.getTop() + button.getTop() - row.getScrollY()).isEqualTo(header.getBottom());
+    }
+
+    @Test
     public void focusKeyline_usesReverseLayoutForFromEndOnVerticalAndHorizontalAxes() {
         for (final boolean vertical : new boolean[] {true, false}) {
             final SparseFocusAdapter adapter = new SparseFocusAdapter(20);
@@ -345,14 +369,108 @@ public final class PatternLayoutManagerTvFocusTest {
 
     @Test
     public void focusMemory_reentryReturnsToLastFocusedTileInsteadOfFirstChild() {
+        final PatternLayoutManager layout = singleVertical();
+        final Button sidebar = mountWithSidebar(layout, new SparseFocusAdapter(20));
+        final View tile1 = layout.findViewByPosition(1);
+        assertThat(tile1).isNotNull();
+        assertThat(tile1.requestFocus()).isTrue();
+        assertThat(sidebar.requestFocus()).isTrue();
+        assertThat(mView.hasFocus()).isFalse();
+        assertThat(reentryCandidates()).containsExactly(tile1);
+    }
+
+    @Test
+    public void focusMemory_removingTheRememberedItemReleasesItsSlotAndStableId() {
+        final PatternLayoutManager layout = singleVertical();
+        final SparseFocusAdapter adapter = new SparseFocusAdapter(20);
+        final Button sidebar = mountWithSidebar(layout, adapter);
+        final View tile1 = layout.findViewByPosition(1);
+        assertThat(tile1.requestFocus()).isTrue();
+        assertThat(sidebar.requestFocus()).isTrue();
+        assertThat(reentryCandidates()).containsExactly(tile1);
+
+        final long removedId = adapter.mIds.remove(1);
+        adapter.notifyItemRemoved(1);
+        layout(100, 200);
+        assertThat(adapter.getItemId(1)).isNotEqualTo(removedId);
+        assertThat(reentryCandidates())
+                .contains(layout.findViewByPosition(0), layout.findViewByPosition(1));
+
+        // An unrelated insertion reuses the old ID. A stale stable-id preference would now
+        // hide the other visible tile from focus search.
+        adapter.mIds.add(0, removedId);
+        adapter.notifyItemInserted(0);
+        layout.scrollToPositionWithOffset(0, 0);
+        layout(100, 200);
+        assertThat(sidebar.isFocused()).isTrue();
+        assertThat(mView.getChildViewHolder(layout.findViewByPosition(0)).getItemId())
+                .isEqualTo(removedId);
+        assertThat(reentryCandidates())
+                .contains(layout.findViewByPosition(0), layout.findViewByPosition(1));
+    }
+
+    @Test
+    public void focusMemory_restoresTheButtonAfterPreAttachStateAndZeroHeightLayout() {
+        final PatternLayoutManager layout = singleVertical();
+        mount(layout, new StableButtonAdapter(20), 100, 200);
+        mView.scrollBy(0, 300);
+        final View original = layout.findViewByPosition(4).findViewById(android.R.id.button1);
+        assertThat(original.requestFocus()).isTrue();
+        final Parcelable saved = layout.onSaveInstanceState();
+        mView.setLayoutManager(null);
+        final PatternLayoutManager restored = singleVertical();
+        restored.onRestoreInstanceState(saved);
+        mView.setLayoutManager(restored);
+        layout(100, 0);
+        assertThat(restored.getChildCount()).isZero();
+        layout(100, 200);
+        shadowOf(Looper.getMainLooper()).idle();
+        final View row = restored.findViewByPosition(4);
+        assertThat(row).isNotNull();
+        assertThat(mView.findFocus()).isSameAs(row.findViewById(android.R.id.button1));
+    }
+
+    @Test
+    public void focusMemory_blockingDescendantsSuspendsRememberedReentry() {
+        final PatternLayoutManager layout = singleVertical();
+        final Button sidebar = mountWithSidebar(layout, new SparseFocusAdapter(20));
+        final View tile = layout.findViewByPosition(1);
+        assertThat(tile.requestFocus()).isTrue();
+        assertThat(sidebar.requestFocus()).isTrue();
+        assertThat(reentryCandidates()).containsExactly(tile);
+        mView.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        assertThat(reentryCandidates()).doesNotContain(tile);
+        mView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        assertThat(reentryCandidates()).containsExactly(tile);
+    }
+
+    @Test
+    public void focusMemory_fallsBackWhenThePinnedHeadingFullyCoversTheRememberedTile() {
+        final PatternLayoutManager layout = singleVertical();
+        layout.setSectionLayoutLookup(new FixedLookup(SectionLayout.grid(1).withPinnedHeader(48)));
+        final Button sidebar = mountWithSidebar(layout, new ConcatAdapter(new HeadingAdapter(20)));
+        final View tile = layout.findViewByPosition(1);
+        assertThat(tile.requestFocus()).isTrue();
+        assertThat(sidebar.requestFocus()).isTrue();
+        assertThat(reentryCandidates()).containsExactly(tile);
+        mView.scrollBy(0, 100);
+        assertThat(layout.findViewByPosition(1)).isSameAs(tile);
+        final View header = layout.findViewByPosition(0);
+        assertThat(tile.getBottom()).isEqualTo(header.getBottom());
+        assertThat(tile.getTop()).isLessThan(header.getTop());
+        assertThat(reentryCandidates()).contains(header, layout.findViewByPosition(2));
+        mView.scrollBy(0, -1);
+        assertThat(reentryCandidates()).containsExactly(tile);
+    }
+
+    private Button mountWithSidebar(
+            final PatternLayoutManager layout, final RecyclerView.Adapter<?> adapter) {
         final LinearLayout container = new LinearLayout(mActivity);
         container.setOrientation(LinearLayout.HORIZONTAL);
         final Button sidebar = new Button(mActivity);
         sidebar.setFocusable(true);
         container.addView(sidebar, new LinearLayout.LayoutParams(60, 200));
 
-        final SparseFocusAdapter adapter = new SparseFocusAdapter(20);
-        final PatternLayoutManager layout = singleVertical();
         mView.setItemAnimator(null);
         mView.setLayoutManager(layout);
         mView.setAdapter(adapter);
@@ -364,18 +482,13 @@ public final class PatternLayoutManagerTvFocusTest {
         container.measure(wSpec, hSpec);
         container.layout(0, 0, 160, 200);
         shadowOf(Looper.getMainLooper()).idle();
+        return sidebar;
+    }
 
-        // Focus tile 1 (not tile 0), then leave to sidebar.
-        final View tile1 = layout.findViewByPosition(1);
-        assertThat(tile1).isNotNull();
-        assertThat(tile1.requestFocus()).isTrue();
-        assertThat(sidebar.requestFocus()).isTrue();
-        assertThat(mView.hasFocus()).isFalse();
-
-        // Re-entering RecyclerView via addFocusables targets the remembered tile 1.
+    private ArrayList<View> reentryCandidates() {
         final ArrayList<View> focusables = new ArrayList<>();
         mView.addFocusables(focusables, View.FOCUS_RIGHT, View.FOCUSABLES_ALL);
-        assertThat(focusables).containsExactly(tile1);
+        return focusables;
     }
 
     public static final class PlainFocusActivity extends Activity {
@@ -460,10 +573,10 @@ public final class PatternLayoutManagerTvFocusTest {
     }
 
     private static class SparseFocusAdapter extends RecyclerView.Adapter<SimpleHolder> {
-        private final int mCount;
+        private final List<Long> mIds = new ArrayList<>();
 
         SparseFocusAdapter(final int count) {
-            mCount = count;
+            for (int i = 0; i < count; i++) mIds.add(1000L + i);
             setHasStableIds(true);
         }
 
@@ -473,12 +586,12 @@ public final class PatternLayoutManagerTvFocusTest {
 
         @Override
         public int getItemCount() {
-            return mCount;
+            return mIds.size();
         }
 
         @Override
         public long getItemId(final int position) {
-            return 1000L + position;
+            return mIds.get(position);
         }
 
         @Override

@@ -35,7 +35,11 @@ import java.util.Collections;
 import java.util.List;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
+import mobi.parchment.widget.adapterview.snapposition.CenterSnapPosition;
+import mobi.parchment.widget.adapterview.snapposition.EndSnapPosition;
 import mobi.parchment.widget.adapterview.snapposition.OnScreenSnapPosition;
+import mobi.parchment.widget.adapterview.snapposition.SnapPositionInterface;
+import mobi.parchment.widget.adapterview.snapposition.StartSnapPosition;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -332,6 +336,53 @@ public final class CoreMotionSnapTouchHardeningTest {
     }
 
     @Test
+    public void signedSnapDisplacementsAndCandidateDistancesAgreeAtBothPaddedEdges() {
+        for (final int padding : new int[] {0, 10}) {
+            final PaddedHarness host = new PaddedHarness(mContext, 100, padding, padding, 25, 8);
+            host.layout(0);
+            final int start = padding;
+            final int end = 100 - padding;
+            final StartSnapPosition<View> leading = new StartSnapPosition<>();
+            assertSnap(host, leading, 75, 100, start - 75);
+            assertSnap(host, leading, start, start + 25, 0);
+            assertSnap(host, leading, start - 10, start + 15, 10);
+            final EndSnapPosition<View> trailing = new EndSnapPosition<>();
+            assertSnap(host, trailing, end - 15, end + 10, -10);
+            assertSnap(host, trailing, end - 25, end, 0);
+            assertSnap(host, trailing, end - 35, end - 10, 10);
+            final CenterSnapPosition<View> center = new CenterSnapPosition<>();
+            assertSnap(host, center, 50, 100, -25);
+            assertSnap(host, center, 25, 75, 0);
+            assertSnap(host, center, 0, 50, 25);
+            final OnScreenSnapPosition<View> reveal = new OnScreenSnapPosition<>();
+            assertSnap(host, reveal, 90, end + 10, -10);
+            assertSnap(host, reveal, end - 25, end, 0);
+            assertSnap(host, reveal, start, start + 10, 0);
+            assertSnap(host, reveal, -10, 10, start + 10);
+        }
+    }
+
+    private static void assertSnap(
+            final PaddedHarness host,
+            final SnapPositionInterface<View> snap,
+            final int left,
+            final int right,
+            final int expected) {
+        final ListLayoutManager manager = host.mLayoutManager;
+        final int size = manager.getSizeInsidePadding(host.mViewGroup);
+        final View cell = new View(host.mViewGroup.getContext());
+        cell.measure(
+                View.MeasureSpec.makeMeasureSpec(right - left, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(20, View.MeasureSpec.EXACTLY));
+        cell.layout(left, 0, right, 20);
+        final List<View> cells = Collections.singletonList(cell);
+        assertEquals(expected, snap.getUnboundedSnapToPixelDistance(manager, size, cell));
+        assertEquals(expected, snap.getSnapToPixelDistance(manager, cells, size, cell));
+        assertEquals(Math.abs(expected), snap.getCellDistanceFromSnapPosition(manager, size, cell));
+        assertEquals(Math.abs(expected), snap.getCellSettleDistance(manager, cells, size, cell));
+    }
+
+    @Test
     public void onScreenSnapPosition_doesNotDoubleSubtractPaddingAndMatchesOversizedDisplacement() {
         final OnScreenSnapPosition<View> onScreen = new OnScreenSnapPosition<>();
 
@@ -409,6 +460,24 @@ public final class CoreMotionSnapTouchHardeningTest {
         final View last = shortAsym.mLayoutManager.getViewForPosition(1);
         assertEquals(100, first.getLeft());
         assertEquals(200, last.getRight());
+    }
+
+    @Test
+    public void reversingAScrollKeepsShortRowsCenteredOnAnOddWidthHost() {
+        // Two 120 px rows fit the host but exceed the 221 px between the padding.
+        for (final int itemWidth : new int[] {50, 120}) {
+            final PaddedHarness host = new PaddedHarness(mContext, 301, 10, 70, itemWidth, 2);
+            host.layout(0);
+            final int start = host.mLayoutManager.getViewForPosition(0).getLeft();
+            final int end = host.mLayoutManager.getViewForPosition(1).getRight();
+            assertEquals(2 * itemWidth, end - start);
+            assertEquals(1, Math.abs(start - (301 - end)));
+            for (final int displacement : new int[] {20, -20, 0}) {
+                host.layout(displacement);
+                assertEquals(start, host.mLayoutManager.getViewForPosition(0).getLeft());
+                assertEquals(end, host.mLayoutManager.getViewForPosition(1).getRight());
+            }
+        }
     }
 
     @Test

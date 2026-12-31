@@ -78,6 +78,35 @@ public final class ParchmentViewTestFixtures {
         }
     }
 
+    static boolean dispatchJoystickAxis(
+            final View target, final int axis, final float value, final long time) {
+        final MotionEvent.PointerProperties pointer = new MotionEvent.PointerProperties();
+        pointer.id = 0;
+        final MotionEvent.PointerCoords coords = new MotionEvent.PointerCoords();
+        coords.setAxisValue(axis, value);
+        final MotionEvent event =
+                MotionEvent.obtain(
+                        time,
+                        time,
+                        MotionEvent.ACTION_MOVE,
+                        1,
+                        new MotionEvent.PointerProperties[] {pointer},
+                        new MotionEvent.PointerCoords[] {coords},
+                        0,
+                        0,
+                        1f,
+                        1f,
+                        7,
+                        0,
+                        InputDevice.SOURCE_JOYSTICK,
+                        0);
+        try {
+            return target.dispatchGenericMotionEvent(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
     /** Deterministic monotonic nanosecond clock eliminating {@link System#nanoTime()} jitter. */
     public static final class FakeClock {
         private long mNowNanos;

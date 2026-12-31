@@ -17,8 +17,10 @@ import android.os.Build;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.ViewParent;
+import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
@@ -36,7 +38,7 @@ final class CollectionMotionHitTestRouter {
     private final AbstractAdapterView<?, ?> mHost;
     private final CollectionMotionAndDrawHost mMotionHost;
     private final Matrix mMotionInverseMatrixScratch = new Matrix();
-    private final float[] mMotionPointScratch = new float[2];
+    private final float[] mMotionPointScratch = new float[4];
     private final Matrix mMotionSpecularMatrix = new Matrix();
     private final Rect mMotionOutlineRect = new Rect();
     private final Rect mMotionClipRectScratch = new Rect();
@@ -202,6 +204,95 @@ final class CollectionMotionHitTestRouter {
             return null;
         }
         return child;
+    }
+
+    @Nullable
+    View findDragTarget(final float x, final float y) {
+        final View row =
+                ViewHitTest.findTopTransformedChild(
+                        mHost, x, y, null, false, mMotionInverseMatrixScratch, mMotionPointScratch);
+        return row == null ? null : dragTarget(row, mMotionPointScratch[0], mMotionPointScratch[1]);
+    }
+
+    private View dragTarget(final View view, final float x, final float y) {
+        if (!(view instanceof ViewGroup)) return view;
+        final ViewGroup group = (ViewGroup) view;
+        View hit = null;
+        for (int index = group.getChildCount() - 1; index >= 0; index--) {
+            final View child = group.getChildAt(index);
+            if (child == null
+                    || child.getVisibility() != View.VISIBLE
+                    || !ViewHitTest.isPointInTransformedChild(
+                            group, child, x, y, mMotionInverseMatrixScratch, mMotionPointScratch)) {
+                continue;
+            }
+            if (hit != null && canReceiveDown(hit, group)) return hit;
+            hit = dragTarget(child, mMotionPointScratch[0], mMotionPointScratch[1]);
+        }
+        return hit == null ? view : hit;
+    }
+
+    private static boolean canReceiveDown(final View hit, final ViewGroup group) {
+        for (View view = hit; view != group; ) {
+            if (view.isClickable()
+                    || view.isLongClickable()
+                    || view.canScrollVertically(1)
+                    || view.canScrollVertically(-1)
+                    || view.canScrollHorizontally(1)
+                    || view.canScrollHorizontally(-1)) {
+                return true;
+            }
+            final ViewParent parent = view.getParent();
+            if (!(parent instanceof View)) return false;
+            view = (View) parent;
+        }
+        return false;
+    }
+
+    boolean canScrollAlongDrag(
+            final View target, final float downX, final float downY, final float x, final float y) {
+        mMotionPointScratch[0] = downX;
+        mMotionPointScratch[1] = downY;
+        mMotionPointScratch[2] = x;
+        mMotionPointScratch[3] = y;
+        return dragPath(target) == DragPath.SCROLLABLE;
+    }
+
+    private enum DragPath {
+        INVALID,
+        AT_EDGE,
+        SCROLLABLE
+    }
+
+    private DragPath dragPath(final View view) {
+        if (view == mHost) return DragPath.AT_EDGE;
+        final ViewParent parent = view.getParent();
+        if (!(parent instanceof View) || view.getVisibility() != View.VISIBLE) {
+            return DragPath.INVALID;
+        }
+        final DragPath ancestor = dragPath((View) parent);
+        if (ancestor != DragPath.AT_EDGE) return ancestor;
+        // Android keeps the DOWN recipient when an animation moves its bounds before slop.
+        if (!ViewHitTest.mapPointsToChild(
+                (View) parent, view, mMotionInverseMatrixScratch, mMotionPointScratch, 2)) {
+            return DragPath.INVALID;
+        }
+        if (!view.isEnabled()) return DragPath.AT_EDGE;
+        // Text that overflows a short Button reports a scroll range but cannot consume a drag.
+        if (view instanceof TextView && ((TextView) view).getMovementMethod() == null) {
+            return DragPath.AT_EDGE;
+        }
+        final float dx = mMotionPointScratch[2] - mMotionPointScratch[0];
+        final float dy = mMotionPointScratch[3] - mMotionPointScratch[1];
+        final boolean vertical = Math.abs(dy) > Math.abs(dx);
+        final float delta = vertical ? dy : dx;
+        if (delta == 0f || !Float.isFinite(delta)) return DragPath.INVALID;
+        final int direction = delta > 0f ? -1 : 1;
+        final boolean scrollable =
+                vertical
+                        ? view.canScrollVertically(direction)
+                        : view.canScrollHorizontally(direction);
+        return scrollable ? DragPath.SCROLLABLE : DragPath.AT_EDGE;
     }
 
     private void cancelSuperMotion(final MotionEvent event, final boolean hover) {

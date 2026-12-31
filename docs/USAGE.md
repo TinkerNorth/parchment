@@ -614,6 +614,8 @@ Supply ordinary adapter views. The carousel measures each card at its full size 
 
 **Page indicators and lifecycle-aware auto-play.** Pair `CarouselIndicatorView` with any `MaskedCarouselView` (or other `AbstractAdapterView`) via `indicator.attachTo(carousel)` and `indicator.detach()` to render allocation-free progress across four styles: `CarouselIndicatorView.Style.WORM` (default), `EXPANDING_PILL`, `SCROLLING_DOTS` (bounded `5..9`-dot sliding window via `setMaxVisibleDots`, scaling to 100,000+ items and circular wrapping in `O(1)` draw calls), and `SEGMENTED_BAR` (filled per slide via `setSegmentProgress`). Customize colors and geometry with `setActiveColor`, `setInactiveColor`, `setDotDiameterPx`, `setDotSpacingPx`, `setPillWidthMultiplier`, and `setCircular`. Add `CarouselAutoPlayController` to advance slides automatically across `CarouselAutoPlayController.LoopMode.WRAP` (default), `PING_PONG`, or `STOP` (`setIntervalMillis`, `setResumeDelayMillis`, `setPaused`, `advanceNow()`). Auto-play automatically pauses when detached, hidden, touched (`setPauseOnTouch`), under system reduced motion (`setPauseOnReducedMotion`), or under TalkBack touch exploration (`setPauseOnTalkBack`), and reports normalized dwell progress (`0f..1f`) via `setOnAutoPlayProgressListener` to drive `SEGMENTED_BAR`.
 
+If the host rejects a scroll, `advanceNow()` returns `false` and keeps the current slide. A rejected automatic advance can retry after one interval. In `STOP` mode, adding another reachable stop after the final dwell allows playback to continue on the next eligible frame. Pause and accessibility settings still apply.
+
 ```java
 indicator.setStyle(CarouselIndicatorView.Style.SEGMENTED_BAR);
 indicator.attachTo(carousel);

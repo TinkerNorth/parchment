@@ -8,9 +8,11 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
 import android.os.Looper;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.FrameLayout;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -149,23 +151,78 @@ public final class ScrollCompletionTest {
     }
 
     @Test
+    public void anItemClickCanReplaceASeekBeforeTheDefaultTapSnap() {
+        mList.setOnItemClickListener(new ClickSeek());
+        touchRow(1, MotionEvent.ACTION_DOWN);
+        touchRow(1, MotionEvent.ACTION_UP);
+        checkClickLanding();
+    }
+
+    @Test
+    public void anEnterClickCanReplaceASeekBeforeTheExplicitTapSnap() {
+        mList.setTapToSnapEnabled(true);
+        mList.setOnItemClickListener(new ClickSeek());
+        final View row = mList.getLayoutManager().getViewForPosition(1);
+        row.setFocusableInTouchMode(true);
+        assertThat(row.requestFocus()).isTrue();
+        final int enter = KeyEvent.KEYCODE_ENTER;
+        assertThat(mList.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, enter))).isTrue();
+        assertThat(mList.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, enter))).isTrue();
+        checkClickLanding();
+    }
+
+    private void checkClickLanding() {
+        finish();
+        assertThat(mReceipts).containsExactly("first REPLACED", "second COMPLETED");
+        assertThat(mList.getScrollItemState().getSettledPosition()).isEqualTo(17);
+        assertThat(mList.getLayoutManager().getViewForPosition(17).getTop()).isZero();
+    }
+
+    @Test
+    public void disablingTheTappedRowDuringReleasePreservesTheAdaptersNewSeek() {
+        touchRow(1, MotionEvent.ACTION_DOWN);
+        mRows.mRedirectOnCheck = true;
+        touchRow(1, MotionEvent.ACTION_UP);
+        assertThat(mRows.mRedirectOnCheck).isFalse();
+        finish();
+        assertThat(mReceipts).containsExactly("redirect COMPLETED");
+        assertThat(mList.getLayoutManager().getViewForPosition(21).getTop()).isZero();
+    }
+
+    private final class ClickSeek implements AdapterView.OnItemClickListener {
+        @Override
+        public void onItemClick(
+                final AdapterView<?> parent, final View row, final int position, final long id) {
+            assertThat(position).isEqualTo(1);
+            start(35, "first");
+            start(17, "second");
+        }
+    }
+
+    @Test
     public void realTouchCancelsAnAnimatedRequestAndLegacySeeksReplaceOne() {
         start(39, "touched");
-        final MotionEvent down = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 45, 85, 0);
-        final MotionEvent up = MotionEvent.obtain(0, 8, MotionEvent.ACTION_UP, 45, 85, 0);
-        try {
-            mList.dispatchTouchEvent(down);
-            mList.dispatchTouchEvent(up);
-        } finally {
-            down.recycle();
-            up.recycle();
-        }
+        touchRow(0, MotionEvent.ACTION_DOWN);
+        touchRow(0, MotionEvent.ACTION_UP);
         finish();
         start(26, "old seek");
         mList.smoothScrollToPosition(9);
         finish();
         assertThat(mReceipts).containsExactly("touched INTERRUPTED", "old seek REPLACED");
         assertThat(mList.getScrollItemState().getSettledPosition()).isEqualTo(9);
+    }
+
+    private void touchRow(final int position, final int action) {
+        final View row = mList.getLayoutManager().getViewForPosition(position);
+        final int x = row.getLeft() + row.getWidth() / 2;
+        final int y = row.getTop() + row.getHeight() / 2;
+        final int time = action == MotionEvent.ACTION_DOWN ? 0 : 8;
+        final MotionEvent event = MotionEvent.obtain(0, time, action, x, y, 0);
+        try {
+            mList.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
     }
 
     @Test
@@ -217,8 +274,17 @@ public final class ScrollCompletionTest {
         }
     }
 
-    private static final class Rows extends IncrementalAdapter {
+    private final class Rows extends IncrementalAdapter {
         private final List<Long> mIds = new ArrayList<>();
+        private boolean mRedirectOnCheck;
+
+        @Override
+        public boolean isEnabled(final int position) {
+            if (!mRedirectOnCheck) return true;
+            mRedirectOnCheck = false;
+            start(21, "redirect");
+            return false;
+        }
 
         Rows() {
             for (int position = 0; position < 50; position++) mIds.add((long) position - 100);

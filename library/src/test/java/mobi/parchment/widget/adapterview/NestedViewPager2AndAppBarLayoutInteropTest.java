@@ -16,6 +16,7 @@ import android.widget.Button;
 import android.widget.EdgeEffect;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -421,6 +422,203 @@ public final class NestedViewPager2AndAppBarLayoutInteropTest {
         dispatch(child, MotionEvent.ACTION_MOVE, 116L, 200f, 320f - dragPastSlop);
         assertThat(composeLikeParent.mDisallowHistory).contains(true);
         dispatch(child, MotionEvent.ACTION_UP, 132L, 200f, 320f - dragPastSlop);
+    }
+
+    @Test
+    public void expandedScrollViewKeepsDragBeginningInsideItsVisibleEdge() {
+        final ScrollView child = mountScrollableRow();
+        child.setScaleX(1.2f);
+        assertChildDrag(child, 95f);
+    }
+
+    @Test
+    public void shrunkenScrollViewLeavesItsOldBoundsToOuterList() {
+        final ScrollView child = mountScrollableRow();
+        child.setScaleX(0.8f);
+        assertOuterDrag(child, 105f);
+    }
+
+    @Test
+    public void nestedScaleAndScrollOffsetsAreMappedAtEachLevel() {
+        final ScrollView child = mountScrollableRow();
+        final View row = (View) child.getParent();
+        row.setPivotX(0f);
+        row.setScaleX(0.75f);
+        row.setTranslationX(12f);
+        row.scrollTo(20, 0);
+        child.setScaleX(1.2f);
+        // x=67.5 maps to 94 in row content, then to 3.33 in child coordinates.
+        assertChildDrag(child, 67.5f);
+    }
+
+    @Test
+    public void fractionalTranslationPreservesTheLastSubpixelInsideTheRightEdge() {
+        final ScrollView child = mountScrollableRow();
+        child.setTranslationX(0.25f);
+        assertChildDrag(child, 200.125f);
+    }
+
+    @Test
+    public void collapsedScrollViewDoesNotBlockDragAtItsFormerCenter() {
+        final ScrollView child = mountScrollableRow();
+        child.setScaleX(0f);
+        assertOuterDrag(child, 150f);
+    }
+
+    @Test
+    public void transformedChildAtItsScrollLimitLeavesTheDragToItsParent() {
+        final ScrollView child = mountScrollableRow();
+        child.setScaleX(1.2f);
+        child.scrollTo(0, 1_200);
+        assertThat(child.canScrollVertically(1)).isFalse();
+        assertOuterDrag(child, 95f);
+    }
+
+    @Test
+    public void mirroredChildAtItsLeadingEdgeSeesTheReverseDragDirection() {
+        final ScrollView child = mountScrollableRow();
+        child.setScaleY(-1f);
+        assertOuterDrag(child, 150f);
+    }
+
+    @Test
+    public void mirroredChildAtItsTrailingEdgeCanConsumeTheReverseDrag() {
+        final ScrollView child = mountScrollableRow();
+        child.setScaleY(-1f);
+        child.scrollTo(0, 1_200);
+        final int end = child.getScrollY();
+        assertThat(child.canScrollVertically(1)).isFalse();
+        final View row = (View) child.getParent();
+        dispatchDrag((View) row.getParent(), 150f, 200f, 0f, -150f, 0L);
+        assertThat(child.getScrollY()).isLessThan(end);
+        assertThat(row.getTop()).isZero();
+    }
+
+    @Test
+    public void movingOutOfTransformedBoundsAfterDragStartsKeepsTheChildInControl() {
+        shrinkDuringDrag(true);
+    }
+
+    @Test
+    public void shrinkingBeforeSlopDoesNotStealTheDragFromTheDownRecipient() {
+        shrinkDuringDrag(false);
+    }
+
+    private void shrinkDuringDrag(final boolean moveBeforeResize) {
+        final ScrollView child = mountScrollableRow();
+        final View row = (View) child.getParent();
+        final View outer = (View) row.getParent();
+        child.setScaleX(1.2f);
+        dispatch(outer, MotionEvent.ACTION_DOWN, 0L, 95f, 200f);
+        if (moveBeforeResize) dispatch(outer, MotionEvent.ACTION_MOVE, 16L, 95f, 150f);
+        child.setScaleX(0.8f);
+        dispatch(outer, MotionEvent.ACTION_MOVE, 32L, 95f, 100f);
+        dispatch(outer, MotionEvent.ACTION_MOVE, 48L, 95f, 50f);
+        dispatch(outer, MotionEvent.ACTION_CANCEL, 64L, 95f, 50f);
+        assertThat(child.getScrollY()).isGreaterThan(0);
+        assertThat(row.getTop()).isZero();
+    }
+
+    @Test
+    public void expandingUnderAnUnrelatedDownDoesNotClaimTheDrag() {
+        final ScrollView child = mountScrollableRow();
+        final View row = (View) child.getParent();
+        final View outer = (View) row.getParent();
+        child.setScaleX(0.8f);
+        dispatch(outer, MotionEvent.ACTION_DOWN, 0L, 105f, 200f);
+        child.setScaleX(1.2f);
+        dispatch(outer, MotionEvent.ACTION_MOVE, 16L, 105f, 150f);
+        dispatch(outer, MotionEvent.ACTION_MOVE, 32L, 105f, 100f);
+        dispatch(outer, MotionEvent.ACTION_MOVE, 48L, 105f, 50f);
+        dispatch(outer, MotionEvent.ACTION_CANCEL, 64L, 105f, 50f);
+        assertThat(child.getScrollY()).isZero();
+        assertThat(row.getTop()).isLessThan(0);
+    }
+
+    @Test
+    public void scrollabilityIsCheckedWhenSlopIsCrossed() {
+        final ScrollView child = mountScrollableRow();
+        final View row = (View) child.getParent();
+        final View outer = (View) row.getParent();
+        child.setScaleX(1.2f);
+        dispatch(outer, MotionEvent.ACTION_DOWN, 0L, 95f, 200f);
+        child.scrollTo(0, 1_200);
+        assertThat(child.canScrollVertically(1)).isFalse();
+        dispatch(outer, MotionEvent.ACTION_MOVE, 16L, 95f, 150f);
+        dispatch(outer, MotionEvent.ACTION_MOVE, 32L, 95f, 100f);
+        dispatch(outer, MotionEvent.ACTION_MOVE, 48L, 95f, 50f);
+        dispatch(outer, MotionEvent.ACTION_CANCEL, 64L, 95f, 50f);
+        assertThat(row.getTop()).isLessThan(0);
+    }
+
+    @Test
+    public void rotatedChildLeavesLocalHorizontalSwipesToItsParent() {
+        final ScrollView child = mountScrollableRow();
+        child.setRotation(-90f);
+        assertOuterDrag(child, 150f);
+    }
+
+    @Test
+    public void decorativeOverlayLeavesTheDragToTheExpandedScrollViewBelow() {
+        final ScrollView child = mountScrollableRow();
+        child.setScaleX(1.2f);
+        addOverlay(child, false);
+        assertChildDrag(child, 95f);
+    }
+
+    @Test
+    public void clickableOverlayBlocksTheScrollViewBelow() {
+        final ScrollView child = mountScrollableRow();
+        child.setScaleX(1.2f);
+        addOverlay(child, true);
+        assertOuterDrag(child, 95f);
+    }
+
+    private void addOverlay(final ScrollView child, final boolean clickable) {
+        final FrameLayout row = (FrameLayout) child.getParent();
+        final View overlay = new View(mActivity);
+        overlay.setClickable(clickable);
+        row.addView(overlay, new FrameLayout.LayoutParams(WIDTH, 300));
+        layoutExact(row, WIDTH, 300);
+    }
+
+    private ScrollView mountScrollableRow() {
+        final ListView<NestedListAdapter> outer =
+                new ListView<>(mActivity, Orientation.vertical, SnapPosition.onScreen);
+        final FrameLayout row = new FrameLayout(mActivity);
+        row.setClickable(true);
+        final ScrollView child = new ScrollView(mActivity);
+        final View content = new View(mActivity);
+        content.setMinimumHeight(1_200);
+        child.addView(content, new FrameLayout.LayoutParams(100, 1_200));
+        final FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(100, 300);
+        params.leftMargin = 100;
+        row.addView(child, params);
+        outer.setAdapter(new NestedListAdapter(mActivity, row, 8));
+        mRoot.addView(outer, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
+        layoutExact(outer, WIDTH, HEIGHT);
+        assertThat(child.isAttachedToWindow()).isTrue();
+        assertThat(child.getLeft()).isEqualTo(100);
+        assertThat(child.getRight()).isEqualTo(200);
+        assertThat(child.canScrollVertically(1)).isTrue();
+        assertThat(row.getTop()).isZero();
+        assertThat(outer.canScrollVertically(1)).isTrue();
+        return child;
+    }
+
+    private static void assertChildDrag(final ScrollView child, final float x) {
+        final View row = (View) child.getParent();
+        dispatchDrag((View) row.getParent(), x, 200f, 0f, -150f, 0L);
+        assertThat(child.getScrollY()).isGreaterThan(0);
+        assertThat(row.getTop()).isZero();
+    }
+
+    private static void assertOuterDrag(final ScrollView child, final float x) {
+        final View row = (View) child.getParent();
+        final int scrollY = child.getScrollY();
+        dispatchDrag((View) row.getParent(), x, 200f, 0f, -150f, 0L);
+        assertThat(child.getScrollY()).isEqualTo(scrollY);
+        assertThat(row.getTop()).isLessThan(0);
     }
 
     private static void dispatchDrag(

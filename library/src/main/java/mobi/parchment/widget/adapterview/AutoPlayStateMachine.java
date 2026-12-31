@@ -15,6 +15,9 @@ final class AutoPlayStateMachine {
     static final int LOOP_PING_PONG = 1;
     static final int LOOP_STOP = 2;
 
+    static final int END_REACHED = -1;
+    static final int NO_ADVANCE = -2;
+
     static final int SCHEDULE_NONE = 0;
     static final int SCHEDULE_TICK = 1;
     static final int SCHEDULE_RESUME = 2;
@@ -175,42 +178,33 @@ final class AutoPlayStateMachine {
         return mProgress;
     }
 
-    int beginAdvance(final int stopCount, final long nowMs) {
-        if (stopCount <= 1) return -2;
+    int nextPosition(final int stopCount) {
+        if (stopCount <= 1) return NO_ADVANCE;
         final int current = Math.max(0, Math.min(stopCount - 1, mCurrentPosition));
-        final int next;
         if (mLoopMode == LOOP_PING_PONG) {
-            if (mDirection >= 0) {
-                if (current + 1 < stopCount) {
-                    next = current + 1;
-                } else {
-                    mDirection = -1;
-                    next = current - 1;
-                }
-            } else if (current - 1 >= 0) {
-                next = current - 1;
-            } else {
-                mDirection = 1;
-                next = current + 1;
-            }
-        } else if (mLoopMode == LOOP_STOP) {
-            next = current + 1 < stopCount ? current + 1 : -1;
-        } else {
-            next = (current + 1) % stopCount;
+            final int candidate = current + mDirection;
+            return candidate >= 0 && candidate < stopCount ? candidate : current - mDirection;
         }
-        if (next < 0) {
+        if (mLoopMode == LOOP_STOP) return current + 1 < stopCount ? current + 1 : END_REACHED;
+        return (current + 1) % stopCount;
+    }
+
+    void commitAdvance(final int next, final long nowMs) {
+        if (next == NO_ADVANCE) return;
+        if (next == END_REACHED) {
             mStoppedAtEnd = true;
+            mBlockedSinceLastRun = true;
             mElapsedBeforePauseMs = mIntervalMillis;
             mProgress = 1f;
-            return -1;
+            return;
         }
+        if (mLoopMode == LOOP_PING_PONG) mDirection = next < mCurrentPosition ? -1 : 1;
         mStoppedAtEnd = false;
         mBlockedSinceLastRun = false;
         mCurrentPosition = next;
         mElapsedBeforePauseMs = 0L;
         mStepStartTimeMs = nowMs;
         mProgress = 0f;
-        return next;
     }
 
     void onDragStarted() {
@@ -242,7 +236,11 @@ final class AutoPlayStateMachine {
 
     void syncExternalPosition(final int hostPos, final int stopCount) {
         mCurrentPosition = Math.max(0, hostPos);
-        if (mStoppedAtEnd && hostPos < stopCount - 1) mStoppedAtEnd = false;
+        syncStopCount(stopCount);
+    }
+
+    void syncStopCount(final int stopCount) {
+        if (mStoppedAtEnd && mCurrentPosition < stopCount - 1) mStoppedAtEnd = false;
     }
 
     int evaluateSchedule(

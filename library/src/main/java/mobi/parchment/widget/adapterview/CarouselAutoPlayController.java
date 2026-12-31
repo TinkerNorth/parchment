@@ -35,7 +35,10 @@ public final class CarouselAutoPlayController implements AutoCloseable {
         WRAP,
         /** Reverses direction at each end, oscillating back and forth across items. */
         PING_PONG,
-        /** Stops auto-play cleanly once the final item finishes its dwell interval. */
+        /**
+         * Stops when the final item finishes its dwell interval. If more stops become reachable,
+         * playback can resume without repeating that dwell.
+         */
         STOP
     }
 
@@ -386,8 +389,9 @@ public final class CarouselAutoPlayController implements AutoCloseable {
     }
 
     /**
-     * Immediately advances the attached host to the next item according to {@link #getLoopMode()},
-     * resets the dwell timer, and notifies any registered progress listener.
+     * Asks the attached host to advance according to {@link #getLoopMode()}. An accepted advance
+     * resets the dwell timer and reports progress for the new item. If the host rejects the
+     * request, the controller keeps the current item and progress.
      *
      * @return {@code true} if the controller advanced to a next position, {@code false} otherwise
      */
@@ -397,13 +401,13 @@ public final class CarouselAutoPlayController implements AutoCloseable {
             return false;
         }
         final int stopCount = FocalItemResolver.readAutoPlayStopCount(host);
-        final int current =
-                Math.max(0, Math.min(Math.max(0, stopCount - 1), mState.mCurrentPosition));
-        final int next = mState.beginAdvance(stopCount, nowMillis());
-        if (next == -2) {
+        final int next = mState.nextPosition(stopCount);
+        if (next == AutoPlayStateMachine.NO_ADVANCE) {
             return false;
         }
-        if (next < 0) {
+        if (next == AutoPlayStateMachine.END_REACHED) {
+            final int current = stopCount - 1;
+            mState.commitAdvance(next, nowMillis());
             mPendingAdvanceCompletions = 0;
             cancelScheduledCallback(host);
             if (mProgressListener != null) mProgressListener.onAutoPlayProgress(current, 1f);
@@ -418,10 +422,16 @@ public final class CarouselAutoPlayController implements AutoCloseable {
         } finally {
             if (mCallbacks == session) mAdvancingProgrammatically = false;
         }
-        if (mCallbacks != session) return true;
-        if (!accepted && mPendingAdvanceCompletions > 0) {
-            mPendingAdvanceCompletions--;
+        if (mCallbacks != session) return accepted;
+        if (!accepted) {
+            if (mPendingAdvanceCompletions > 0) mPendingAdvanceCompletions--;
+            // A rejected due tick must not retry on every frame while the host is busy.
+            if (!mHasScheduledCallback && canRunNow(host, nowMillis())) {
+                scheduleDelayed(host, mState.mIntervalMillis);
+            }
+            return false;
         }
+        mState.commitAdvance(next, nowMillis());
         updateScheduling();
         if (mCallbacks == session && mProgressListener != null) {
             mProgressListener.onAutoPlayProgress(next, 0f);
@@ -574,6 +584,8 @@ public final class CarouselAutoPlayController implements AutoCloseable {
                         && host.isShown()
                         && host.getWindowVisibility() == View.VISIBLE;
         final boolean tick = fromTimer && mState.mResumeAtMs == 0L;
+        final int stopCount = FocalItemResolver.readAutoPlayStopCount(host);
+        mState.syncStopCount(stopCount);
         final int action =
                 mState.evaluateSchedule(
                         host.isAttachedToWindow(),
@@ -581,7 +593,7 @@ public final class CarouselAutoPlayController implements AutoCloseable {
                         mState.mPauseOnFocus && !host.isInTouchMode() && host.hasFocus(),
                         hub.isReducedMotion(),
                         hub.isTalkBackActive(),
-                        FocalItemResolver.readAutoPlayStopCount(host),
+                        stopCount,
                         now);
         cancelScheduledCallback(host);
         if (action == AutoPlayStateMachine.SCHEDULE_NONE
@@ -602,14 +614,17 @@ public final class CarouselAutoPlayController implements AutoCloseable {
             mHasScheduledCallback = true;
             host.postOnAnimation(mCallbacks);
         } else {
-            final long delay =
-                    Math.min(mState.mNextDelayMs, Long.MAX_VALUE - SystemClock.uptimeMillis());
-            mHasScheduledCallback = host.postDelayed(mCallbacks, delay);
+            scheduleDelayed(host, mState.mNextDelayMs);
         }
         if (tick && mProgressListener != null) {
             mProgressListener.onAutoPlayProgress(
                     mState.mCurrentPosition, mState.readProgress(true, now));
         }
+    }
+
+    private void scheduleDelayed(final AbstractAdapterView<?, ?> host, final long delayMs) {
+        final long delay = Math.min(delayMs, Long.MAX_VALUE - SystemClock.uptimeMillis());
+        mHasScheduledCallback = host.postDelayed(mCallbacks, delay);
     }
 
     private void noteNonTouchUserInteraction() {

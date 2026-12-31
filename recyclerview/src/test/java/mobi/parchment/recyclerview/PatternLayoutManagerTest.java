@@ -1085,6 +1085,60 @@ public final class PatternLayoutManagerTest {
     }
 
     @Test
+    public void closingAForecastTwiceRemovesOnlyItsListenerAndCancelsQueuedWork() {
+        final List<RecyclerView.OnScrollListener> added = new ArrayList<>();
+        final List<RecyclerView.OnScrollListener> removed = new ArrayList<>();
+        final RecyclerView host =
+                new RecyclerView(mActivity) {
+                    @Override
+                    public void addOnScrollListener(final OnScrollListener listener) {
+                        added.add(listener);
+                        super.addOnScrollListener(listener);
+                    }
+
+                    @Override
+                    public void removeOnScrollListener(final OnScrollListener listener) {
+                        removed.add(listener);
+                        super.removeOnScrollListener(listener);
+                    }
+                };
+        host.setPadding(5, 3, 7, 9);
+        host.setLayoutManager(manager(false));
+        host.setAdapter(new MediaRows());
+        mActivity.setContentView(host, new FrameLayout.LayoutParams(212, 112));
+        final ForecastEvents first = new ForecastEvents();
+        final ForecastEvents second = new ForecastEvents();
+        final MediaForecastSubscription one = RecyclerUpcomingMedia.observe(host, first);
+        final MediaForecastSubscription two = RecyclerUpcomingMedia.observe(host, second);
+        try {
+            ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+            assertThat(added).hasSize(2);
+            assertThat(first.mLive).hasSize(2);
+            assertThat(second.mLive).hasSize(2);
+            final List<MediaTarget> pending = new ArrayList<>(first.mLive);
+            host.scrollBy(140, 0);
+            one.close();
+            one.close();
+            ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+            assertThat(second.mCancelled).isNotEmpty();
+            // Reverse toward the now unbound first group. Only the second subscription should
+            // issue new requests.
+            host.scrollBy(-1, 0);
+            ShadowLooper.idleMainLooper(32, TimeUnit.MILLISECONDS);
+            assertThat(second.mLive).isNotEmpty();
+            assertThat(second.mLive.get(0).getPosition()).isLessThan(pending.get(0).getPosition());
+            assertThat(removed).containsExactly(added.get(0));
+            assertThat(first.mLive).isEmpty();
+            assertThat(first.mCancelled).containsExactlyInAnyOrderElementsOf(pending);
+        } finally {
+            one.close();
+            two.close();
+        }
+        assertThat(removed).containsExactlyElementsOf(added);
+        assertThat(second.mLive).isEmpty();
+    }
+
+    @Test
     public void aReversedRecyclerForecastsTheFirstUnboundTilesBeforeAnyMotion() {
         mLayout = manager(false);
         mLayout.setReverseLayout(true);
@@ -2341,6 +2395,40 @@ public final class PatternLayoutManagerTest {
             assertThat(mLayout.getChildCount()).isEqualTo(visibleBefore + 1);
             assertThat(mLayout.findViewByPosition(8)).isNull();
         }
+    }
+
+    @Test
+    public void offscreenFocusSearchWaitsForCommittedCountAndSectionPolicy() {
+        mRows.mCount = 20;
+        mLayout = single(true);
+        mount(true);
+        final View last = mLayout.findViewByPosition(1);
+        assertThat(last.requestFocus()).isTrue();
+        final int binds = mRows.mBinds;
+        final RecyclerView.Recycler recycler = ReflectionHelpers.getField(mView, "mRecycler");
+        final ItemState preLayout = new ItemState(mRows.mCount);
+        preLayout.mPreLayout = true;
+        assertThat(mLayout.onFocusSearchFailed(last, View.FOCUS_DOWN, recycler, preLayout))
+                .isNull();
+        assertThat(
+                        mLayout.onFocusSearchFailed(
+                                last, View.FOCUS_DOWN, recycler, new ItemState(mRows.mCount - 1)))
+                .isNull();
+
+        mLayout.setSectionLayoutLookup(new RecordingLookup(SectionLayout.grid(2)));
+        assertThat(mView.focusSearch(last, View.FOCUS_DOWN)).isNull();
+        assertThat(mRows.mBinds).isEqualTo(binds);
+        assertThat(mLayout.getChildCount()).isEqualTo(2);
+
+        layout(true);
+        final int visible = mLayout.getChildCount();
+        assertThat(visible).isGreaterThan(2);
+        final View bottom = mLayout.getChildAt(visible - 1);
+        assertThat(bottom.requestFocus()).isTrue();
+        final View next = mView.focusSearch(bottom, View.FOCUS_DOWN);
+        assertThat(next).isNotNull();
+        assertThat(mLayout.getPosition(next)).isEqualTo(mLayout.getPosition(bottom) + 2);
+        assertThat(mLayout.getChildCount()).isEqualTo(visible + 1);
     }
 
     @Test

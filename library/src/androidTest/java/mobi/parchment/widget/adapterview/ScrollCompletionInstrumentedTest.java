@@ -6,8 +6,10 @@ package mobi.parchment.widget.adapterview;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
@@ -15,6 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import mobi.parchment.harness.FixedSizeAdapter;
 import mobi.parchment.harness.HarnessActivity;
@@ -54,13 +57,60 @@ public final class ScrollCompletionInstrumentedTest {
     @Test
     public void aNewRequestFromAnAdapterCountGetsItsOwnReceiptAndPhysicalLanding() {
         final ParchmentViewHarness<ListView<BaseAdapter>> harness = list();
-        final ReplacingRows rows = new ReplacingRows();
+        final ReplacingRows rows = new ReplacingRows(Trigger.NEXT_FRAME, 2, true);
         harness.setAdapter(rows);
         harness.apply(rows);
         harness.settle();
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        assertTrue(rows.mAccepted);
         assertEquals(Arrays.asList("old REPLACED", "new COMPLETED"), rows.mOutcomes);
         assertEquals(110, harness.children().topOfAdapterPosition(2));
+    }
+
+    @Test
+    public void aSeekFromTouchReleaseMeasuresAndLandsOnTheNewRow() {
+        checkGestureSeek(Trigger.RELEASE, true);
+    }
+
+    @Test
+    public void aSeekWithoutACompletionFromTouchReleaseStillOwnsItsLanding() {
+        checkGestureSeek(Trigger.RELEASE, false);
+    }
+
+    @Test
+    public void aSeekFromATapMeasuresAndLandsOnTheNewRow() {
+        checkGestureSeek(Trigger.TAP_SNAP, true);
+    }
+
+    @Test
+    public void aSeekFromValidatingTheTappedRowSurvivesTheClickAndDefaultSnap() {
+        checkGestureSeek(Trigger.TAP_CHECK, true);
+    }
+
+    private void checkGestureSeek(final Trigger trigger, final boolean withReceipt) {
+        final ParchmentViewHarness<ListView<BaseAdapter>> harness =
+                ParchmentViewHarness.attach(
+                        mActivity.getScenario(), R.layout.instrumented_alignment_bounded, 420, 320);
+        final int target = 6;
+        final ReplacingRows rows = new ReplacingRows(trigger, target, withReceipt);
+        harness.setAdapter(rows);
+        harness.apply(rows);
+        assertEquals(-1, harness.children().indexOfAdapterPosition(target));
+        if (trigger == Trigger.RELEASE) {
+            harness.dragAndReleaseInDrawnSteps(160, 170, 160, 118, 4);
+            assertTrue(rows.mTopAtRelease < 0);
+            assertEquals(-1, rows.mTapped);
+        } else {
+            harness.tap(160, 250);
+            assertEquals(2, rows.mTapped);
+        }
+        assertTrue("The adapter must issue its seek during ACTION_UP", rows.mAccepted);
+        harness.settle();
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        final List<String> expected =
+                withReceipt ? Collections.singletonList("new COMPLETED") : Collections.emptyList();
+        assertEquals(expected, rows.mOutcomes);
+        assertEquals(110, harness.children().topOfAdapterPosition(target));
     }
 
     private ParchmentViewHarness<ListView<BaseAdapter>> list() {
@@ -68,8 +118,17 @@ public final class ScrollCompletionInstrumentedTest {
                 mActivity.getScenario(), R.layout.instrumented_settle_list_center, 420, 320);
     }
 
+    private enum Trigger {
+        NEXT_FRAME,
+        RELEASE,
+        TAP_CHECK,
+        TAP_SNAP
+    }
+
     private static final class ReplacingRows extends BaseAdapter
-            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>>,
+                    View.OnTouchListener,
+                    AdapterView.OnItemClickListener {
         private final FixedSizeAdapter mRows =
                 new FixedSizeAdapter(
                         ApplicationProvider.getApplicationContext(),
@@ -77,20 +136,61 @@ public final class ScrollCompletionInstrumentedTest {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         100);
         private final List<String> mOutcomes = new ArrayList<>();
+        private final Trigger mTrigger;
+        private final int mTarget;
+        private final ScrollCompletion mReceipt;
         private ListView<BaseAdapter> mHost;
+        private boolean mSeekOnCount;
+        private boolean mAccepted;
+        private int mTopAtRelease;
+        private int mTapped = -1;
+
+        ReplacingRows(final Trigger trigger, final int target, final boolean withReceipt) {
+            mTrigger = trigger;
+            mTarget = target;
+            mReceipt = withReceipt ? new Receipt("new", mOutcomes) : null;
+        }
 
         @Override
         public void setUp(final ListView<BaseAdapter> host) {
-            assertTrue(host.smoothScrollToPosition(90, new Receipt("old", mOutcomes)));
             mHost = host;
+            if (mTrigger == Trigger.NEXT_FRAME) {
+                assertTrue(host.smoothScrollToPosition(90, new Receipt("old", mOutcomes)));
+                mSeekOnCount = true;
+                return;
+            }
+            host.setOnTouchListener(this);
+            host.setOnItemClickListener(this);
+        }
+
+        @Override
+        public boolean onTouch(final View view, final MotionEvent event) {
+            if (event.getActionMasked() != MotionEvent.ACTION_UP) return false;
+            final AbstractAdapterView<?, ?> host = mHost;
+            mTopAtRelease = host.sceneLayout().getViewForPosition(0).getTop();
+            mSeekOnCount = mTrigger != Trigger.TAP_SNAP;
+            try {
+                // Scope the count callback to the actual release, before any later frame.
+                return view.onTouchEvent(event);
+            } finally {
+                mSeekOnCount = false;
+            }
+        }
+
+        @Override
+        public void onItemClick(
+                final AdapterView<?> parent, final View row, final int position, final long id) {
+            assertEquals(mTrigger == Trigger.TAP_CHECK, mAccepted);
+            mTapped = position;
+            // The next count measures the snap to the tapped item.
+            if (mTrigger == Trigger.TAP_SNAP) mSeekOnCount = true;
         }
 
         @Override
         public int getCount() {
-            final ListView<BaseAdapter> host = mHost;
-            if (host != null) {
-                mHost = null;
-                assertTrue(host.smoothScrollToPosition(2, new Receipt("new", mOutcomes)));
+            if (mSeekOnCount) {
+                mSeekOnCount = false;
+                mAccepted = mHost.smoothScrollToPosition(mTarget, mReceipt);
             }
             return mRows.getCount();
         }

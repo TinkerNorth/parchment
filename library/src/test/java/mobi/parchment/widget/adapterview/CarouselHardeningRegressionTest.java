@@ -41,6 +41,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.AttributeSetBuilderImpl;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowChoreographer;
 import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
@@ -784,6 +785,167 @@ public final class CarouselHardeningRegressionTest {
             assertTrue(seen.size() <= count);
         }
         mRoot.removeView(carousel);
+    }
+
+    @Test
+    public void advanceBeforeLayoutDoesNotPublishASlideOrRestartItsDwell() {
+        final MaskedCarouselView<MutableCards> carousel = new MaskedCarouselView<>(mActivity);
+        carousel.setPreset(MaskedCarouselView.Preset.FULL_SCREEN);
+        carousel.setAdapter(new MutableCards(3));
+        mRoot.addView(carousel, new FrameLayout.LayoutParams(300, 100));
+        final FakeClock clock = new FakeClock(1_000L);
+        final ProgressLog progress = new ProgressLog();
+        try (CarouselAutoPlayController controller = new CarouselAutoPlayController(clock)) {
+            controller.setPauseOnFocus(false);
+            controller.setOnAutoPlayProgressListener(progress);
+            controller.attach(carousel);
+            assertTrue(carousel.isAttachedToWindow());
+            assertEquals(0, carousel.getChildCount());
+            assertFalse(carousel.smoothScrollToPosition(1, null));
+            assertFalse(controller.advanceNow());
+            assertEquals(0, controller.getCurrentPosition());
+            assertTrue(progress.mPositions.isEmpty());
+
+            layoutExactly(carousel, 300, 100);
+            assertTrue(controller.advanceNow());
+            assertEquals(1, controller.getCurrentPosition());
+            assertEquals(List.of(1), progress.mPositions);
+            assertEquals(0f, progress.mLastFraction, 0f);
+            driveToRest(carousel, 300, 100);
+            assertEquals(1, carousel.getCurrentFocalPosition());
+        }
+    }
+
+    @Test
+    public void dragRejectsManualAndTimedAdvancesAndTheNextSeekStillLandsOnSlideOne() {
+        final MaskedCarouselView<MutableCards> carousel =
+                mountCarousel(new MutableCards(3), 300, 100, 0);
+        carousel.setPreset(MaskedCarouselView.Preset.FULL_SCREEN);
+        layoutExactly(carousel, 300, 100);
+        final FakeClock clock = new FakeClock(1_000L);
+        final ProgressLog progress = new ProgressLog();
+        final boolean paused = ShadowChoreographer.isPaused();
+        try (CarouselAutoPlayController controller = new CarouselAutoPlayController(clock)) {
+            ShadowChoreographer.setPaused(true);
+            controller.setPauseOnTouch(false);
+            controller.setPauseOnFocus(false);
+            controller.attach(carousel);
+            controller.setOnAutoPlayProgressListener(progress);
+            final long down = SystemClock.uptimeMillis();
+            dispatchDragEvent(carousel, down, 0, MotionEvent.ACTION_DOWN, 240f);
+            dispatchDragEvent(carousel, down, 20, MotionEvent.ACTION_MOVE, 200f);
+            assertEquals(ScrollState.dragging, carousel.currentScrollState());
+            assertFalse(carousel.smoothScrollToPosition(1, null));
+            clock.advanceBy(2_000L);
+            assertEquals(0.5f, controller.getProgress(), 0f);
+            assertFalse(controller.advanceNow());
+            assertEquals(0.5f, controller.getProgress(), 0f);
+            clock.advanceBy(2_000L);
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(40));
+            assertTrue(progress.mPositions.isEmpty());
+            assertEquals(0, controller.getCurrentPosition());
+            assertEquals(ScrollState.dragging, carousel.currentScrollState());
+
+            dispatchDragEvent(carousel, down, 40, MotionEvent.ACTION_CANCEL, 200f);
+            driveToRest(carousel, 300, 100);
+            assertEquals(0, carousel.getCurrentFocalPosition());
+            assertTrue(controller.advanceNow());
+            assertEquals(List.of(1), progress.mPositions);
+            driveToRest(carousel, 300, 100);
+            assertEquals(1, carousel.getCurrentFocalPosition());
+        } finally {
+            ShadowChoreographer.setPaused(paused);
+        }
+    }
+
+    @Test
+    public void stopRearmsOnAppendWithoutMovingTheFocalItemOrOverridingManualPause() {
+        final MutableCards adapter = new MutableCards(3);
+        final MaskedCarouselView<MutableCards> carousel = mountCarousel(adapter, 300, 100, 0);
+        carousel.setPreset(MaskedCarouselView.Preset.FULL_SCREEN);
+        carousel.scrollToPosition(2);
+        layoutExactly(carousel, 300, 100);
+        final FakeClock clock = new FakeClock(1_000L);
+        try (CarouselAutoPlayController controller = new CarouselAutoPlayController(clock)) {
+            controller.setLoopMode(CarouselAutoPlayController.LoopMode.STOP);
+            controller.setPauseOnFocus(false);
+            controller.attach(carousel);
+            assertEquals(2, controller.getCurrentPosition());
+            assertTrue(controller.isRunning());
+            clock.advanceBy(controller.getIntervalMillis());
+            controller.onScheduledRun();
+            layoutExactly(carousel, 300, 100);
+            assertFalse(controller.isRunning());
+            assertEquals(1f, controller.getProgress(), 0f);
+
+            adapter.append(1);
+            layoutExactly(carousel, 300, 100);
+            assertEquals(2, carousel.getCurrentFocalPosition());
+            assertEquals(4, carousel.getAutoPlayStopCount());
+            assertTrue(controller.isRunning());
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50));
+            driveToRest(carousel, 300, 100);
+            assertEquals(3, carousel.getCurrentFocalPosition());
+            assertEquals(3, controller.getCurrentPosition());
+            assertFalse(controller.advanceNow());
+            controller.setPaused(true);
+            adapter.append(1);
+            layoutExactly(carousel, 300, 100);
+            assertTrue(controller.isPaused());
+            assertFalse(controller.isRunning());
+            assertEquals(3, controller.getCurrentPosition());
+        }
+    }
+
+    @Test
+    public void stopRearmsAfterAnAppendWhileDetachedButWaitsForTheHost() {
+        final MutableCards adapter = new MutableCards(3);
+        final MaskedCarouselView<MutableCards> carousel = mountCarousel(adapter, 300, 100, 0);
+        carousel.setPreset(MaskedCarouselView.Preset.FULL_SCREEN);
+        carousel.scrollToPosition(2);
+        layoutExactly(carousel, 300, 100);
+        try (CarouselAutoPlayController controller = new CarouselAutoPlayController()) {
+            controller.setLoopMode(CarouselAutoPlayController.LoopMode.STOP);
+            controller.setPauseOnFocus(false);
+            controller.attach(carousel);
+            assertTrue(controller.isRunning());
+            assertFalse(controller.advanceNow());
+            assertFalse(controller.isRunning());
+            mRoot.removeView(carousel);
+            assertFalse(carousel.isAttachedToWindow());
+            adapter.append(1);
+            assertFalse(controller.isRunning());
+            mRoot.addView(carousel, new FrameLayout.LayoutParams(300, 100));
+            layoutExactly(carousel, 300, 100);
+            assertTrue(carousel.isAttachedToWindow());
+            assertEquals(2, carousel.getCurrentFocalPosition());
+            assertTrue(controller.isRunning());
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50));
+            driveToRest(carousel, 300, 100);
+            assertEquals(3, carousel.getCurrentFocalPosition());
+        }
+    }
+
+    private static void dispatchDragEvent(
+            final View view, final long down, final int elapsed, final int action, final float x) {
+        final MotionEvent event = MotionEvent.obtain(down, down + elapsed, action, x, 50f, 0);
+        try {
+            assertTrue(view.dispatchTouchEvent(event));
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private static final class ProgressLog
+            implements CarouselAutoPlayController.OnAutoPlayProgressListener {
+        private final List<Integer> mPositions = new ArrayList<>();
+        private float mLastFraction = Float.NaN;
+
+        @Override
+        public void onAutoPlayProgress(final int position, final float fraction) {
+            mPositions.add(position);
+            mLastFraction = fraction;
+        }
     }
 
     private MaskedCarouselView<MutableCards> mountCarousel(

@@ -173,9 +173,12 @@ public class SnapSettleTest {
         view.setAdapter(new StretchAdapter(mActivity, count));
         mContent.addView(view, new FrameLayout.LayoutParams(width, height));
         layoutAtSize(view, width, height);
+        final RecordingItemSelectedListener selections = new RecordingItemSelectedListener();
+        view.setOnItemSelectedListener(selections);
         view.setSelection(lastPage);
         layoutAtSize(view, width, height);
         assertThat(leftOfPosition(view, lastPage)).isZero();
+        assertThat(selections.mPositions).containsExactly(lastPage);
 
         final int velocity = -2402;
         final ScrollAnimator flight = new ScrollAnimator(mActivity, false);
@@ -188,6 +191,8 @@ public class SnapSettleTest {
         landing.snapTo(target);
         assertThat(landing.getDuration()).isLessThan(flight.getDuration());
 
+        final RecordingScrollListener scroll = new RecordingScrollListener();
+        view.setOnScrollListener(scroll);
         final ChildTouchGestureListener gesture = view.getGestureListener();
         gesture.onDown(down());
         gesture.onFling(down(), moveBy(DRAG_DISTANCE), velocity, 0);
@@ -200,10 +205,45 @@ public class SnapSettleTest {
         assertThat(view.getLayoutManager().getFrameDisplacement())
                 .isEqualTo(landing.getCurrrentOffset());
 
-        ShadowSystemClock.advanceBy(Duration.ofMillis(landing.getDuration() - half));
+        // The rounded page can already be flush while the deceleration is still running.
+        // Keep driving those zero-displacement frames through the actual end of the curve.
+        final int duration = landing.getDuration();
+        final int tail = duration - duration / 8;
+        int remaining = leftOfPosition(view, 3);
+        int previous = half;
+        boolean flushWhileSettling = false;
+        for (int elapsed = tail; elapsed <= duration; elapsed++) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(elapsed - previous));
+            previous = elapsed;
+            layoutAtSize(view, width, height);
+            final int left = leftOfPosition(view, 3);
+            assertThat(left).as("remaining at %d ms", elapsed).isBetween(0, remaining);
+            final double timeLeft = (double) (duration - elapsed) / duration;
+            assertThat(left).isEqualTo((int) Math.round(-target * timeLeft * timeLeft));
+            assertThat(view.getLayoutManager().getFrameDisplacement()).isEqualTo(left - remaining);
+            remaining = left;
+            if (elapsed < duration) {
+                assertThat(gesture.getState()).isEqualTo(AdapterAnimator.State.flinging);
+                assertThat(scroll.mStates).containsExactly(ScrollState.settling);
+                if (left == 0) flushWhileSettling = true;
+            }
+        }
+        assertThat(flushWhileSettling).isTrue();
+        assertThat(remaining).isZero();
+        assertThat(gesture.getState()).isEqualTo(AdapterAnimator.State.notMoving);
+        assertThat(scroll.mStates).containsExactly(ScrollState.settling, ScrollState.idle);
+        assertThat(selections.mPositions).containsExactly(lastPage);
+
+        ShadowSystemClock.advanceBy(Duration.ofMillis(ONE_FRAME));
         layoutAtSize(view, width, height);
         assertThat(gesture.getState()).isEqualTo(AdapterAnimator.State.notMoving);
         assertThat(leftOfPosition(view, 3)).isZero();
+        assertThat(scroll.mStates).containsExactly(ScrollState.settling, ScrollState.idle);
+        assertThat(scroll.mDisplacements).are(new IsNegative());
+        int delivered = 0;
+        for (final int delta : scroll.mDisplacements) delivered += delta;
+        assertThat(delivered).isEqualTo(target);
+        assertThat(selections.mPositions).containsExactly(lastPage);
     }
 
     @Test

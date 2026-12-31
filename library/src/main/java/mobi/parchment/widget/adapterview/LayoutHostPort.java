@@ -44,6 +44,8 @@ interface LayoutHostPort {
 
     void detachViewForLayout(View child, int removalReason);
 
+    void anchorFocusAfterChildDetach(View child);
+
     void finishDetachedViews();
 
     void finishDetachedView(View child);

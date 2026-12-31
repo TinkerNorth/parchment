@@ -25,8 +25,11 @@ final class CollectionInputRouter {
     private final AbstractAdapterView<?, ?> mHost;
     private int mConfirmKeyCode = KeyEvent.KEYCODE_UNKNOWN;
     private boolean mConfirmLongPressed;
+    private int mConfirmDeviceId;
     private View mConfirmTargetRow;
+    private long mConfirmBinding;
     private long mLastNavRepeatEventTimeMs = -1L;
+    private int mPairedHatKey = KeyEvent.KEYCODE_UNKNOWN;
     private int mLastNavRepeatKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
     CollectionInputRouter(final AbstractAdapterView<?, ?> host) {
@@ -37,10 +40,35 @@ final class CollectionInputRouter {
         if (mHost.mPassive) return false;
         final int keyCode = event.getKeyCode();
         final int action = event.getAction();
-        if (action == KeyEvent.ACTION_UP && keyCode == mLastNavRepeatKeyCode) {
-            resetNavRepeatState();
+        // Android tracks the key code alone. A second controller cannot release a live press.
+        if (mConfirmTargetRow != null
+                && mConfirmKeyCode == keyCode
+                && (action == KeyEvent.ACTION_UP || event.getRepeatCount() > 0)
+                && event.getDeviceId() != mConfirmDeviceId) {
+            return true;
+        }
+        if (action == KeyEvent.ACTION_UP && keyCode != KeyEvent.KEYCODE_UNKNOWN) {
+            if (keyCode == mPairedHatKey) {
+                mPairedHatKey = KeyEvent.KEYCODE_UNKNOWN;
+                return true;
+            }
+            if (keyCode == mLastNavRepeatKeyCode) resetNavRepeatState();
+        }
+        final boolean directionDown =
+                action == KeyEvent.ACTION_DOWN
+                        && event.getRepeatCount() == 0
+                        && event.hasNoModifiers()
+                        && CollectionNavigation.isDirectionalKey(keyCode);
+        if (directionDown) {
+            mPairedHatKey = KeyEvent.KEYCODE_UNKNOWN;
+            if (mHost.mGenericScroll.hasDirectionalGestures()
+                    && mHost.mGenericScroll.shouldDedupeDpadKey(keyCode, event.getEventTime())) {
+                mPairedHatKey = keyCode;
+                return true;
+            }
         }
         if (mHost.extensions().dispatchKeyEvent(event, mHost.mNavigation)) {
+            if (directionDown) recordDpadMove(keyCode, event.getEventTime());
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_TAB
@@ -50,6 +78,16 @@ final class CollectionInputRouter {
                 && mHost.hasFocus()
                 && mHost.focusCoordinator().canRevealTab()) {
             return mHost.focusCoordinator().dispatchTabKey(event);
+        }
+        if (isConfirmKey(keyCode) && mHost.isMotionCulledChild(mHost.getFocusedChild())) {
+            // A child can retain platform focus between the policy change and focus restoration.
+            final View focused = mHost.findFocus();
+            if (focused != null) {
+                focused.cancelPendingInputEvents();
+                focused.setPressed(false);
+            }
+            resetConfirmKeyState();
+            return true;
         }
         if (mHost.superDispatchKeyEvent(event)) return true;
         if (isConfirmKey(keyCode)
@@ -92,7 +130,7 @@ final class CollectionInputRouter {
     boolean onKeyLongPress(final int keyCode, final KeyEvent event) {
         if (!mHost.mPassive && isConfirmKey(keyCode) && mConfirmKeyCode == keyCode) {
             final View row = resolveLiveConfirmRow();
-            clearConfirmPressedState();
+            if (mConfirmTargetRow != null) mConfirmTargetRow.setPressed(false);
             final ItemGestures gestures = mHost.mItemGestures;
             if (row != null
                     && ((gestures != null && gestures.pickUpFromKeyboard(row))
@@ -168,7 +206,10 @@ final class CollectionInputRouter {
     }
 
     boolean navigateFromJoystick(final int keyCode, final boolean repeating) {
-        if (mHost.mPassive || !mHost.isEnabled()) return false;
+        return !mHost.mPassive && mHost.isEnabled() && move(keyCode, repeating);
+    }
+
+    private boolean move(final int keyCode, final boolean repeating) {
         final CollectionNavigation navigation = mHost.mNavigation;
         if (navigation.move(keyCode, repeating)) {
             return true;
@@ -195,6 +236,9 @@ final class CollectionInputRouter {
         final Adapter adapter = mHost.getAdapter();
         if (layoutManager == null || adapter == null || !isRowViewEnabled(view)) return;
 
+        final ChildTouchGestureListener gesture =
+                mHost.mAdapterViewInitializer.getChildTouchListener();
+        final long command = gesture.currentItemCommand();
         final int position = mHost.getPositionForView(view);
         if (!isPositionEnabled(position)) return;
         final long id = adapter.getItemId(position);
@@ -205,14 +249,15 @@ final class CollectionInputRouter {
         layoutManager.onItemClick(view, position, id);
         mHost.extensions().dispatchItemClick(position, clickModifiers);
         mHost.performItemClick(view, position, id);
-        if (layoutManager.isTapToSnapEnabled()
-                && !mHost.mAdapterViewInitializer
-                        .getChildTouchListener()
-                        .isDispatchingSingleTapUp()) {
-            final int size = layoutManager.getSizeInsidePadding(mHost);
-            if (layoutManager.getTapSnapDistanceForView(size, view) != 0) {
-                mHost.mAdapterViewInitializer.getChildTouchListener().snapToTapTarget(view);
-            }
+        if (!layoutManager.isTapToSnapEnabled()
+                || gesture.isDispatchingSingleTapUp()
+                || command != gesture.currentItemCommand()) {
+            return;
+        }
+        final int size = layoutManager.getSizeInsidePadding(mHost);
+        final int distance = layoutManager.getTapSnapDistanceForView(size, view);
+        if (distance != 0 && command == gesture.currentItemCommand()) {
+            gesture.snapToTapTarget(view);
         }
     }
 
@@ -298,6 +343,25 @@ final class CollectionInputRouter {
         return boundRow == null || isRowViewEnabled(boundRow);
     }
 
+    void onChildFocusChanged(final View child) {
+        if (!mHost.hasFocus()) {
+            mHost.mGenericScroll.cancelRepeatOnFocusLoss();
+            clearConfirmPressedState();
+        } else if (mConfirmTargetRow != child) {
+            clearConfirmPressedState();
+        }
+    }
+
+    void cancelPendingInput() {
+        mHost.mGenericScroll.reset();
+        resetConfirmKeyState();
+        resetNavRepeatState();
+        final ItemGestures gestures = mHost.mItemGestures;
+        if (gestures != null) gestures.cancelKeyboardMove();
+        final DragRangeSelectController range = mHost.getDragRangeSelectController();
+        if (range != null && range.isActive()) range.cancelSelection();
+    }
+
     void clearConfirmTargetIfMatches(final View view) {
         if (mConfirmTargetRow == view) {
             clearConfirmPressedState();
@@ -311,6 +375,7 @@ final class CollectionInputRouter {
     }
 
     void resetNavRepeatState() {
+        mPairedHatKey = KeyEvent.KEYCODE_UNKNOWN;
         mLastNavRepeatKeyCode = KeyEvent.KEYCODE_UNKNOWN;
         mLastNavRepeatEventTimeMs = -1L;
     }
@@ -339,8 +404,10 @@ final class CollectionInputRouter {
         if (!canHandleConfirmRow(row, position)) return false;
         clearConfirmPressedState();
         mConfirmKeyCode = keyCode;
+        mConfirmDeviceId = event.getDeviceId();
         mConfirmLongPressed = false;
         mConfirmTargetRow = row;
+        mConfirmBinding = mHost.bindGenerationForChild(row);
         row.setPressed(true);
         event.startTracking();
         return true;
@@ -350,6 +417,7 @@ final class CollectionInputRouter {
         if (mHost.mPassive || !mHost.isEnabled() || mHost.getAdapter() == null) return null;
         final View focusedChild = mHost.getFocusedChild();
         if (focusedChild != null) {
+            if (mHost.isMotionCulledChild(focusedChild)) return null;
             final int pos = mHost.getPositionForView(focusedChild);
             if (pos != AdapterView.INVALID_POSITION && isItemEnabled(focusedChild, pos)) {
                 return focusedChild;
@@ -359,7 +427,7 @@ final class CollectionInputRouter {
         final int selected = mHost.getSelectedItemPosition();
         if (selected != AdapterView.INVALID_POSITION && isPositionEnabled(selected)) {
             final View row = mHost.sceneLayout().getViewForPosition(selected);
-            if (row != null && isRowViewEnabled(row)) {
+            if (row != null && !mHost.isMotionCulledChild(row) && isRowViewEnabled(row)) {
                 return row;
             }
         }
@@ -368,13 +436,13 @@ final class CollectionInputRouter {
 
     private View resolveLiveConfirmRow() {
         final View tracked = mConfirmTargetRow;
-        if (tracked != null
-                && tracked.getParent() == mHost
-                && mHost.getPositionForView(tracked) != AdapterView.INVALID_POSITION
-                && isItemEnabled(tracked)) {
-            return tracked;
+        if (tracked == null
+                || tracked.getParent() != mHost
+                || mHost.bindGenerationForChild(tracked) != mConfirmBinding
+                || tracked != resolveConfirmTargetRow()) {
+            return null;
         }
-        return resolveConfirmTargetRow();
+        return tracked;
     }
 
     private boolean canHandleConfirmRow(final View row, final int position) {
@@ -401,7 +469,7 @@ final class CollectionInputRouter {
             return true;
         }
         if (repeating) {
-            if (mHost.isLayoutRequested()) return true;
+            if (mHost.isLayoutRequested()) return mLastNavRepeatKeyCode == keyCode;
             if (mLastNavRepeatKeyCode == keyCode
                     && mLastNavRepeatEventTimeMs >= 0L
                     && eventTime >= mLastNavRepeatEventTimeMs
@@ -409,18 +477,23 @@ final class CollectionInputRouter {
                 return true;
             }
         }
+        if (!move(keyCode, repeating)) {
+            resetNavRepeatState();
+            return false;
+        }
         mLastNavRepeatKeyCode = keyCode;
         mLastNavRepeatEventTimeMs = eventTime;
-        final CollectionNavigation navigation = mHost.mNavigation;
-        if (navigation.move(keyCode, repeating)) {
-            return true;
+        if (!repeating && CollectionNavigation.isDirectionalKey(keyCode)) {
+            recordDpadMove(keyCode, eventTime);
         }
-        if (CollectionNavigation.isDirectionalKey(keyCode)
-                && mHost.isInTouchMode()
-                && mHost.findFocus() == null) {
-            return navigation.enterVisibleFocus(keyCode);
-        }
-        return false;
+        return true;
+    }
+
+    private void recordDpadMove(final int keyCode, final long eventTime) {
+        mHost.mGenericScroll
+                .arbiter()
+                .recordNavigationOutcome(
+                        InputModalityArbiter.SOURCE_DPAD, keyCode, eventTime, true);
     }
 
     private int resolveNavigationSoundEffect(final int direction, final boolean repeating) {

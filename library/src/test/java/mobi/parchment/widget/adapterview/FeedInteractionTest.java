@@ -608,6 +608,30 @@ public final class FeedInteractionTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void disablingReorderDuringDestinationValidationClearsTheMarkerBeforeDrawing() {
+        final HandleActions actions = attachHandles();
+        final View source = mView.getChildAt(0);
+        final int grip = source.getLeft() + 35;
+        down(grip, 40);
+        assertTrue(mView.onLongClick(source));
+        touch(MotionEvent.ACTION_MOVE, grip, 145);
+        drawRows();
+        assertSame(mView.getChildAt(1), actions.mTarget);
+        actions.mTarget = null;
+
+        // Destination eligibility is evaluated on movement, never by the draw pass.
+        mRows.mRemoveAtDestination = mView;
+        touch(MotionEvent.ACTION_MOVE, grip, 245);
+        assertNull(mRows.mRemoveAtDestination);
+        drawRows();
+        assertNull(actions.mTarget);
+        assertEquals(0f, source.getTranslationY(), 0f);
+        touch(MotionEvent.ACTION_UP, grip, 245);
+        assertEquals(0, actions.mCalls);
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void drawingAStationaryMarkerDoesNotAskForDragPermissionAgain() {
         final HandleActions actions = attachHandles();
         final View source = mView.getChildAt(0);
@@ -812,9 +836,15 @@ public final class FeedInteractionTest {
         static final float ALPHA = 0.75f;
         int mCount = 8;
         int mDisabled = -1;
+        private AbstractAdapterView<?, ?> mRemoveAtDestination;
 
         @Override
         public boolean isEnabled(final int position) {
+            if (position == 2 && mRemoveAtDestination != null) {
+                final AbstractAdapterView<?, ?> host = mRemoveAtDestination;
+                mRemoveAtDestination = null;
+                host.setOnItemGestureListener(null);
+            }
             return position != mDisabled;
         }
 

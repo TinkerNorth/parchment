@@ -398,9 +398,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final int direction,
             final int focusableMode) {
         if (!recyclerView.hasFocus() && !recyclerView.isInTouchMode() && mFocusMemory.hasMemory()) {
-            final View target =
-                    mFocusMemory.findTarget(
-                            recyclerView, currentAdapter(), this, mCount, mCallbacks, null);
+            final View target = rememberedFocusTarget(recyclerView);
             if (target != null) {
                 final int before = views.size();
                 target.addFocusables(views, direction, focusableMode);
@@ -408,6 +406,35 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             }
         }
         return super.onAddFocusables(recyclerView, views, direction, focusableMode);
+    }
+
+    private View rememberedFocusTarget(final RecyclerView host) {
+        if (host.getDescendantFocusability() == ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                || mLaidOutViewport.isEmpty()) return null;
+        final View heading = pinnedExposureView();
+        final View target =
+                mFocusMemory.findTarget(
+                        host,
+                        currentAdapter(),
+                        this,
+                        mCount,
+                        mCallbacks,
+                        heading == null ? mLaidOutViewport : null);
+        if (target == null || heading == null) return target;
+
+        // A pinned heading may completely cover the part of a body control inside the viewport.
+        // In that case let normal focus search offer other visible controls.
+        final Rect visible = new Rect();
+        target.getDrawingRect(visible);
+        host.offsetDescendantRectToMyCoords(target, visible);
+        if (!visible.intersect(mLaidOutViewport)) return null;
+        if (findContainingItemView(target) == heading) return target;
+        return heading.getLeft() <= visible.left
+                        && heading.getTop() <= visible.top
+                        && heading.getRight() >= visible.right
+                        && heading.getBottom() >= visible.bottom
+                ? null
+                : target;
     }
 
     @Override
@@ -694,12 +721,10 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             clearPolicyAnchor();
             mFocusMemory.setRestorePending(false);
             policy.restoreFocus(host, this, mLaidOutViewport, ownedKeyboard, policyPosition);
-        } else if (mFocusMemory.isRestorePending() && host != null) {
+        } else if (mFocusMemory.isRestorePending() && host != null && !mLaidOutViewport.isEmpty()) {
             mFocusMemory.setRestorePending(false);
             if (ownedKeyboard || host.hasFocus() || host.getRootView().findFocus() == null) {
-                final View target =
-                        mFocusMemory.findTarget(
-                                host, currentAdapter(), this, mCount, mCallbacks, mLaidOutViewport);
+                final View target = rememberedFocusTarget(host);
                 if (target != null && !target.isFocused()) target.requestFocus();
             }
         }
@@ -1024,18 +1049,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final LayoutPrefetchRegistry registry) {
         final int distance = mVertical ? dy : dx;
         final PatternViewportEngine engine = currentEngine();
-        if (distance == 0
-                || mCount == 0
-                || engine == null
-                || state.isPreLayout()
-                || state.getItemCount() != mCount
-                || !mSectionCache.isCommittedVersionCurrent()
-                || (mSectionCache.hasLookup()
-                        && mSectionCache.isSectionDataPending(
-                                isAttachedToWindow(), mHost.get(), currentAdapter()))
-                || mPendingPosition != RecyclerView.NO_POSITION) {
-            return;
-        }
+        if (distance == 0 || engine == null || !canUseAdjacentGeometry(state)) return;
         PatternPrefetchPlanner.collectAdjacent(
                 this,
                 engine,
@@ -1046,6 +1060,17 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 mContent,
                 viewport(),
                 registry);
+    }
+
+    private boolean canUseAdjacentGeometry(final RecyclerView.State state) {
+        return mCount > 0
+                && !state.isPreLayout()
+                && state.getItemCount() == mCount
+                && mSectionCache.isCommittedVersionCurrent()
+                && (!mSectionCache.hasLookup()
+                        || !mSectionCache.isSectionDataPending(
+                                isAttachedToWindow(), mHost.get(), currentAdapter()))
+                && mPendingPosition == RecyclerView.NO_POSITION;
     }
 
     boolean mediaPositions(
@@ -1428,7 +1453,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final int direction,
             final RecyclerView.Recycler recycler,
             final RecyclerView.State state) {
-        if (currentEngine() == null) return null;
+        if (currentEngine() == null || !canUseAdjacentGeometry(state)) return null;
         return PatternFocusNavigator.findNextOffscreenFocus(
                 this,
                 mCallbacks,

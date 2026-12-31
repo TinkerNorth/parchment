@@ -137,6 +137,7 @@ final class CollectionFocusCoordinator {
     }
 
     void requestChildFocus(final View child, final View focused) {
+        mHost.mInputRouter.onChildFocusChanged(child);
         if (mTabReveal != null) mTabReveal.focused(focused);
         mHost.superRequestChildFocus(child, focused);
         if (mHost.detachedHost().isFinishingDetachedViews()) {
@@ -184,6 +185,8 @@ final class CollectionFocusCoordinator {
     }
 
     void clearChildFocus(final View child) {
+        mHost.mInputRouter.clearConfirmTargetIfMatches(child);
+        mHost.mGenericScroll.cancelRepeatOnFocusLoss();
         mHost.superClearChildFocus(child);
         if (mHost.detachedHost().isFinishingDetachedViews()) {
             return;
@@ -275,11 +278,15 @@ final class CollectionFocusCoordinator {
     }
 
     boolean requestFocus(final int direction, final Rect previous) {
-        if (mHost.shelfBinding() != null
-                && mHost.getDescendantFocusability() != ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                && mHost.sceneLayout()
-                        .requestShelfFocus(direction, previous, tabFocus(direction))) {
-            return true;
+        if (mHost.shelfBinding() != null) {
+            if (mHost.mPassive || !mHost.isEnabled() || mHost.getVisibility() != View.VISIBLE) {
+                return false;
+            }
+            if (mHost.getDescendantFocusability() != ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    && mHost.sceneLayout()
+                            .requestShelfFocus(direction, previous, tabFocus(direction))) {
+                return true;
+            }
         }
         return mHost.superRequestFocus(direction, previous);
     }
@@ -291,17 +298,17 @@ final class CollectionFocusCoordinator {
             if (current != null
                     && current != mHost
                     && current.isShown()
-                    && !mHost.mMotionHost.mHitTestRouter.isMotionCulledChild(current)
+                    && !mHost.isMotionCulledChild(mHost.getFocusedChild())
                     && (mHost.mCardDeckController != null
                             || (mHost.isInLayout() && inFocusedKeylineShelf(current)))
                     && current.requestFocus()) {
                 return true;
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            return mHost.superRestoreDefaultFocus();
-        }
-        return mHost.requestFocus();
+        if (!mHost.superRestoreDefaultFocus()) return false;
+        // A platform default or a remembered shelf control can bypass the filtered child search.
+        return !mHost.isMotionCulledChild(mHost.getFocusedChild())
+                || mHost.superRequestFocus(View.FOCUS_DOWN, null);
     }
 
     boolean requestChildRectangleOnScreen(final View child, final Rect rectangle) {
@@ -387,11 +394,16 @@ final class CollectionFocusCoordinator {
         final LayoutManager<?> layout = mHost.mAdapterViewInitializer.getLayoutManager();
         layout.cancelReveal();
         final View outgoingFocus = mHost.findFocus();
-        final boolean hasOutgoingRect =
+        boolean hasOutgoingRect =
                 outgoingFocus != null
                         && outgoingFocus != mHost
                         && FocusKeylineController.computeUntransformedBounds(
                                 mHost, outgoingFocus, mFocusRectScratch);
+        // A scroll callback may start another focus move using the same scratch rectangle.
+        final int left = mFocusRectScratch.left;
+        final int top = mFocusRectScratch.top;
+        final int right = mFocusRectScratch.right;
+        final int bottom = mFocusRectScratch.bottom;
         layout.selectPosition(target);
         int appliedTotal = 0;
         boolean scrolled = false;
@@ -409,6 +421,7 @@ final class CollectionFocusCoordinator {
                 admitted = layout.isPositionDrawn(target);
             }
             if (!admitted) {
+                hasOutgoingRect = false;
                 layout.bringCellIntoLayout(target);
                 appliedTotal += mHost.scrollForInput(0, false, repeating);
                 scrolled = true;
@@ -441,44 +454,19 @@ final class CollectionFocusCoordinator {
         final View targetChild = liveChild != null ? liveChild : child;
         boolean focused = false;
         if (hasOutgoingRect) {
-            if (appliedTotal != 0) {
-                if (layout.isVerticalScroll()) {
-                    mFocusRectScratch.offset(0, appliedTotal);
-                } else {
-                    mFocusRectScratch.offset(appliedTotal, 0);
+            final int dx = (layout.isVerticalScroll() ? 0 : appliedTotal) - targetChild.getLeft();
+            final int dy = (layout.isVerticalScroll() ? appliedTotal : 0) - targetChild.getTop();
+            mFocusRectScratch.set(left + dx, top + dy, right + dx, bottom + dy);
+            if (targetChild instanceof ViewGroup) {
+                final ViewGroup row = (ViewGroup) targetChild;
+                final View destination = focusDestination(row, direction);
+                if (destination != null && destination != row) {
+                    row.offsetRectIntoDescendantCoords(destination, mFocusRectScratch);
+                    focused = destination.requestFocus(direction, mFocusRectScratch);
+                    mFocusRectScratch.set(left + dx, top + dy, right + dx, bottom + dy);
                 }
             }
-            mFocusRectScratch.offset(-targetChild.getLeft(), -targetChild.getTop());
-            AbstractAdapterView<?, ?> nestedShelf = null;
-            final AbstractAdapterView<?, ?> targetAdapterView =
-                    AbstractAdapterView.asAdapterViewFromView(targetChild);
-            if (targetAdapterView != null && targetAdapterView.shelfBinding() != null) {
-                nestedShelf = targetAdapterView;
-            } else if (targetChild instanceof ViewGroup) {
-                final ViewGroup group = (ViewGroup) targetChild;
-                for (int i = 0, count = group.getChildCount(); i < count; i++) {
-                    final AbstractAdapterView<?, ?> candidate =
-                            AbstractAdapterView.asAdapterViewFromView(group.getChildAt(i));
-                    if (candidate != null && candidate.shelfBinding() != null) {
-                        nestedShelf = candidate;
-                        break;
-                    }
-                }
-            }
-            if (nestedShelf != null) {
-                focused = nestedShelf.requestFocus(direction, mFocusRectScratch);
-            } else if (targetChild instanceof ViewGroup) {
-                final View spatial =
-                        FocusFinder.getInstance()
-                                .findNextFocusFromRect(
-                                        (ViewGroup) targetChild, mFocusRectScratch, direction);
-                if (spatial != null) {
-                    focused = spatial.requestFocus(direction, mFocusRectScratch);
-                }
-            }
-            if (!focused) {
-                focused = targetChild.requestFocus(direction, mFocusRectScratch);
-            }
+            if (!focused) focused = targetChild.requestFocus(direction, mFocusRectScratch);
         } else {
             focused = targetChild.requestFocus(direction);
         }
@@ -488,6 +476,24 @@ final class CollectionFocusCoordinator {
         if (!focused && !mHost.requestFocus() && mHost.isInTouchMode()) {
             mHost.requestFocusFromTouch();
         }
+    }
+
+    private View focusDestination(final ViewGroup row, final int direction) {
+        final AbstractAdapterView<?, ?> direct = AbstractAdapterView.asAdapterViewFromView(row);
+        if (direct != null && direct.shelfBinding() != null) return row;
+        final View candidate =
+                FocusFinder.getInstance().findNextFocusFromRect(row, mFocusRectScratch, direction);
+        if (candidate == null) return null;
+        // Route entry through the shelf that owns the spatial candidate, preserving its card
+        // memory.
+        for (ViewParent parent = candidate.getParent();
+                parent != null && parent != row;
+                parent = parent.getParent()) {
+            final AbstractAdapterView<?, ?> shelf =
+                    AbstractAdapterView.asAdapterViewFromParent(parent);
+            if (shelf != null && shelf.shelfBinding() != null) return shelf;
+        }
+        return candidate;
     }
 
     void anchorFocusAfterChildDetach(final View detached) {
@@ -501,6 +507,10 @@ final class CollectionFocusCoordinator {
             return;
         }
         if (mHost.getDescendantFocusability() != ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
+            // Removal invalidates the per-child culling indices before the frame completes.
+            if (mHost.mMotionHost.mSpatialHost.hasSpatialMotionPolicy()) {
+                mHost.mMotionHost.mSpatialHost.applyItemMotionPolicyIfNeeded();
+            }
             final LayoutManager<?> layout = mHost.sceneLayout();
             final ScrollDirectionManager axis = layout.getScrollDirectionManager();
             final int start = layout.getStartSizePadding();

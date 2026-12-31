@@ -253,6 +253,38 @@ public final class ImeResizeAndEditTextBringIntoViewTest {
     }
 
     @Test
+    public void readingHistoryInATailStartedFeedKeepsTheClippedRowDuringKeyboardResize() {
+        final int clipped = 17;
+        final int history = 45;
+        for (final boolean reverse : new boolean[] {false, true}) {
+            final ListView<LabelAdapter> chat = new ListView<>(mActivity);
+            chat.setPadding(0, 11, 0, 9);
+            chat.setStackFromEnd(true);
+            chat.setReverseLayout(reverse);
+            chat.setFollowTailThreshold(32);
+            chat.setAdapter(new LabelAdapter(mActivity, 180, ROW_HEIGHT));
+            mRoot.addView(chat, new FrameLayout.LayoutParams(WIDTH, FULL_HEIGHT));
+            layoutExact(chat, WIDTH, FULL_HEIGHT);
+            assertThat(chat.getLastVisiblePosition()).isEqualTo(179);
+
+            final int available = FULL_HEIGHT - chat.getPaddingTop() - chat.getPaddingBottom();
+            chat.scrollToPositionWithOffset(
+                    history, reverse ? available - ROW_HEIGHT + clipped : -clipped);
+            for (final int height : new int[] {FULL_HEIGHT, IME_HEIGHT, FULL_HEIGHT}) {
+                layoutExact(chat, WIDTH, height);
+                final View message = chat.sceneLayout().getViewForPosition(history);
+                assertThat(message).isNotNull();
+                final int edge =
+                        reverse
+                                ? height - chat.getPaddingBottom() - message.getBottom()
+                                : message.getTop() - chat.getPaddingTop();
+                assertThat(edge).isEqualTo(-clipped);
+                assertThat(chat.getFirstVisiblePosition()).isEqualTo(history);
+            }
+        }
+    }
+
+    @Test
     public void notifyDataSetChangedResortDoesNotSpuriouslyFireOnPrependAnchorListener() {
         final ListView<StableListAdapter> list = new ListView<>(mActivity);
         final List<Long> ids = new ArrayList<>();
