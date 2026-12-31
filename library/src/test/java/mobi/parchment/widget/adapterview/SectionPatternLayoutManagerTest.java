@@ -4,13 +4,16 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo.CollectionInfo;
 import android.widget.Adapter;
 import android.widget.FrameLayout;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -208,6 +211,37 @@ public final class SectionPatternLayoutManagerTest {
     }
 
     @Test
+    public void repeatedEditsResolveWithoutAnotherExternalLayout() {
+        mGrid.setLayoutParams(new FrameLayout.LayoutParams(120, 540));
+        mGrid.setAdapter(mGallery);
+        final Duration settle = Duration.ofMillis(150);
+        shadowOf(Looper.getMainLooper()).idleFor(settle);
+        tile(2, 0, 60, 60, 60);
+
+        final RefreshingLayouts lookup = new RefreshingLayouts(mGallery, 2);
+        mGrid.setSectionLayoutLookup(lookup);
+        // A forced layout here would hide a missing retry.
+        shadowOf(Looper.getMainLooper()).idleFor(settle);
+        assertThat(lookup.mRemaining).isZero();
+        tile(4, 0, 120, 60, 60);
+    }
+
+    @Test
+    public void fillingAnEmptySectionAsThePreviousOneResolvesKeepsEveryTile() {
+        mGrid.setSectionLayoutLookup(new FillingEmpty(mEmpty, mLayouts));
+        layout(120, 540);
+        tile(0, 0, 0, 120, 120);
+        tile(1, 0, 120, 120, 120);
+        tile(2, 0, 240, 60, 60);
+        tile(3, 60, 240, 60, 60);
+        tile(4, 0, 300, 60, 60);
+        tile(5, 0, 360, 60, 60);
+        tile(6, 60, 420, 60, 60);
+        final CollectionInfo collection = mGrid.createAccessibilityNodeInfo().getCollectionInfo();
+        assertThat(collection.getRowCount()).isEqualTo(6);
+    }
+
+    @Test
     public void removingAnEmptyChildDuringLookupDoesNotChangeLaterChildren() {
         mGrid.setSectionLayoutLookup(new RemovingEmpty(mSections, mLayouts));
         layout(120, 540);
@@ -293,6 +327,26 @@ public final class SectionPatternLayoutManagerTest {
             if (child == mLead) return SectionLayout.rows();
             if (child == mGallery) return SectionLayout.grid(mLanes);
             return null;
+        }
+    }
+
+    private static final class FillingEmpty implements SectionLayoutLookup<Adapter> {
+        private final Photos mEmpty;
+        private final Layouts mLayouts;
+
+        FillingEmpty(final Photos empty, final Layouts layouts) {
+            mEmpty = empty;
+            mLayouts = layouts;
+        }
+
+        @Override
+        public SectionLayout layoutFor(final Adapter child) {
+            if (child == mLayouts.mLead && mEmpty.mCount == 0) {
+                mEmpty.mCount = 1;
+                mEmpty.notifyItemRangeInserted(0, 1);
+            }
+            if (child == mEmpty) return SectionLayout.rows();
+            return mLayouts.layoutFor(child);
         }
     }
 
