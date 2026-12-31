@@ -102,11 +102,30 @@ internal class ScrollWindow(
         firstAt: (Long) -> Int,
         measure: (Int, Boolean) -> Boolean,
     ): Int {
-        val start = adjacentStart(engine, previous)
-        if (start >= 0L) return backfill(engine, previous, start, measure)
-        var first = firstAt(engine.offset - leading)
+        val start = backwardStart(engine, previous)
+        if (start >= 0L && start - engine.offset <= inner + trailing + surface.spacingPx) {
+            return backfill(engine, previous, start, previous, measure)
+        }
+        val first = firstAt(engine.offset - leading)
+        return prepareLanding(engine, previous, first, measure)
+    }
+
+    private inline fun prepareLanding(
+        engine: SpatialScrollEngine,
+        previous: Int,
+        landing: Int,
+        measure: (Int, Boolean) -> Boolean,
+    ): Int {
+        var first = landing
         val before = prefixOrigin(previous)
-        var target = measureForward(first, engine.offset, measure)
+        val start = backwardStart(engine, previous, landing)
+        val end = if (start >= 0L) previous else surface.itemCount
+        var target = measureForward(first, engine.offset, end, measure)
+        // An estimated jump past a whole viewport can still uncover the old
+        // leading row. Keep that row fixed and reuse the strip already measured.
+        if (start >= 0L && surface.startOf(previous) < target + inner + trailing) {
+            return backfill(engine, previous, start, first, measure)
+        }
         var maximum = surface.totalContentExtent() - inner
         // When the requested row is too close to the end, fill back to the
         // measured edge even if an unavailable sum changes the origin.
@@ -133,6 +152,7 @@ internal class ScrollWindow(
     private inline fun measureForward(
         first: Int,
         offset: Long,
+        end: Int,
         measure: (Int, Boolean) -> Boolean,
     ): Long {
         var target = offset
@@ -151,7 +171,7 @@ internal class ScrollWindow(
             if (cursor - first == MAX_SKIPPED_ROWS && next < target - leading) {
                 target = next + leading
             }
-        } while (cursor < surface.itemCount && next < target + inner + trailing)
+        } while (cursor < end && next < target + inner + trailing)
         return target
     }
 
@@ -182,33 +202,50 @@ internal class ScrollWindow(
 
     // A partially hidden row, leading overscan or spacing can connect the
     // windows even when the scroll covers the entire inner viewport.
-    private fun adjacentStart(
+    private fun backwardStart(
         engine: SpatialScrollEngine,
         previous: Int,
-    ): Long {
-        if (engine.lastConsumedPixels >= 0L || previous !in 1 until surface.itemCount) return -1L
-        val start = surface.startOf(previous)
-        return if (start - engine.offset <= inner + trailing + surface.spacingPx) start else -1L
-    }
+        landing: Int = 0,
+    ): Long =
+        if (engine.lastConsumedPixels < 0L && previous > landing && previous < surface.itemCount) {
+            surface.startOf(previous)
+        } else {
+            -1L
+        }
 
     // Keep the previous leading row fixed while measuring the newly exposed strip.
     private inline fun backfill(
         engine: SpatialScrollEngine,
         previous: Int,
         start: Long,
+        prepared: Int,
         measure: (Int, Boolean) -> Boolean,
     ): Int {
-        val needed = start - engine.offset + leading
-        var first = previous
-        var available = 0L
+        val distance = start - engine.offset + leading
+        var needed = distance
+        var first = prepared
+        var available = if (prepared == previous) 0L else surface.startOf(previous) - surface.startOf(prepared)
         while (first > 0 && available < needed) {
             first--
             if (!measure(first, true)) break
             available += surface.extentOf(first).toLong() + surface.spacingPx
+            // Bound the extra work if a giant estimate collapses to one pixel.
+            // Report only the covered distance and fill the visible strip.
+            if (prepared - first == MAX_SKIPPED_ROWS) {
+                needed = minOf(needed, available + leading + inner + trailing)
+            }
         }
+        val unused = distance - needed
         silentShift = surface.startOf(previous) - start
-        if (silentShift != 0L) {
-            engine.rebaseScroll(silentShift, surface.totalContentExtent() - inner)
+        if (unused != 0L) {
+            // Only whole pixels were skipped. The fraction still belongs to this input.
+            engine.pendingMotion?.let {
+                it.limit((engine.lastConsumedPixels + unused).coerceAtMost(0L))
+                it.amount += engine.fraction.toFloat()
+            }
+        }
+        if (silentShift != 0L || unused != 0L) {
+            engine.rebaseScroll(silentShift + unused, surface.totalContentExtent() - inner)
         }
         return first
     }

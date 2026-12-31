@@ -186,6 +186,43 @@ public class ColdForwardMeasureTest {
     }
 
     @Test
+    public fun aColdBackwardStepBeyondTheViewportCannotMoveTheSameRowsForward() {
+        val rows = TestRowHeights(24, count = 500, first = 0)
+        for (kind in ForwardKind.entries) {
+            ForwardHost(kind, rows, count = 500).use { host ->
+                host.resize(120)
+                for ((index, distance) in listOf(119, 120, 121, 211).withIndex()) {
+                    val start = (index + 1) * 100
+                    val row = start - distance / 24
+                    host.jump(start, 0)
+                    host.move(-distance)
+                    host.assertRowAt(row, distance % 24)
+                    host.assertMeasuredOnce()
+                    host.assertStable()
+                    host.move(1)
+                    host.assertRowAt(row, distance % 24 - 1)
+                }
+            }
+        }
+    }
+
+    @Test
+    public fun aCollapsedEstimateCannotPullABackwardDragPastItsStartingRow() {
+        val rows = TestRowHeights(1, count = 50_000, first = 0)
+        ForwardHost(ForwardKind.COLUMN, rows, count = 50_000, estimate = 50_000).use { host ->
+            host.jump(48_000, 0)
+            val consumed = host.dispatch(-45_000.25f)
+            assertTrue(consumed in -45_000f..-64f)
+            assertEquals(48_000 + consumed.toInt(), host.state.firstVisibleItemIndex)
+            assertEquals(-0.25, host.state.scrollEngine.fraction, 0.0)
+            assertEquals(host.state.scrollEngine.lastConsumedPixels - 0.25f, consumed, 0f)
+            assertTrue(host.measuredCount <= 2 * (96 + 64))
+            host.assertMeasuredOnce()
+            host.assertStable()
+        }
+    }
+
+    @Test
     public fun disjointBackwardScrollUsesTheLandingRowInsteadOfTheOldOffscreenAnchor() {
         for (kind in ForwardKind.entries) {
             ForwardHost(kind, TestRowHeights(1, count = 16)).use { host ->

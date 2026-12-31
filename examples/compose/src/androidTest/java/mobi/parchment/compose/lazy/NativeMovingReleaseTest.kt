@@ -76,6 +76,31 @@ class NativeMovingReleaseTest {
     fun aMovingReleaseCentersTheMeasuredShelfItemAfterLosingAnExactSum() = snapAndDrag(Surface.SHELF, 24, 24)
 
     @Test
+    fun backwardListStepsKeepTheirDirectionAcrossTheViewportBoundary() = checkBackwardWindow(Surface.LIST)
+
+    @Test
+    fun backwardShelfStepsKeepTheirDirectionAcrossTheViewportBoundary() = checkBackwardWindow(Surface.SHELF)
+
+    private fun checkBackwardWindow(surface: Surface) {
+        showRows(surface, 500) { _, _ -> 96 }
+        // Use a cold landing on every run. The rows are a quarter of the estimated size.
+        for ((index, distance) in listOf(119, 120, 121).withIndex()) {
+            val start = (index + 1) * 100
+            compose.runOnIdle {
+                runBlocking { state.scrollToItem(start) }
+                assertEquals(0, coordinate(surface, start))
+                assertEquals(-distance.toFloat(), state.dispatchRawDelta(-distance.toFloat()), 0f)
+                assertEquals(start * 24 - distance, position(surface))
+            }
+            compose.runOnIdle {
+                assertEquals(distance - 120, coordinate(surface, start - 5))
+                assertEquals(1f, state.dispatchRawDelta(1f), 0f)
+            }
+            compose.runOnIdle { assertEquals(start * 24 - distance + 1, position(surface)) }
+        }
+    }
+
+    @Test
     fun reducedMotionReachesTheMeasuredTailAndAcceptsTheNextDrag() {
         showRows(Surface.LIST, 50) { _, _ -> 16 }
         val snap = ParchmentSnapFlingBehavior(state, maxCellsPerFling = 6)
