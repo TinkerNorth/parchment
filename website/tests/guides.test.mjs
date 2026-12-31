@@ -336,6 +336,8 @@ for (const [prefix, ref, setup] of [
         const sample = pages.find((page) => page.path === `${prefix}samples/compose-shelves/`);
         assert.ok(sample.source.startsWith(`${repo}/blob/${ref}/`));
         assert.ok(compose.includes(`href="${sample.source}"`));
+        const shelfTest = "src/androidTest/java/mobi/parchment/compose/StatefulShelfTest.kt";
+        assert.ok(compose.includes(`href="${repo}/blob/${ref}/examples/compose/${shelfTest}"`));
         const text = compose.replace(/<[^>]*>/g, "");
         assert.ok(text.includes(`Parchment ${stable} has no published Compose artifact`));
         if (prefix) {

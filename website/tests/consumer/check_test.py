@@ -238,7 +238,7 @@ class ConsumerGeneratorTest(unittest.TestCase):
                 (clean_root / "app/build.gradle.kts").read_text(encoding="utf-8"),
             )
 
-    def assert_kotlin_fixtures(self, root, *, preview):
+    def assert_recipe_and_consumer_fixtures(self, root, *, preview):
         recipes = check.HERE.parents[1] / "recipes"
         kotlin = recipes / "com/example/coast"
         pairs = {
@@ -262,6 +262,7 @@ class ConsumerGeneratorTest(unittest.TestCase):
         app_package = check.HERE / "app" / package
         app = {
             app_package / "GuideTest.kt",
+            app_package / "JavaViewportReader.java",
             app_package / "MotionTest.kt",
             app_package / "PreviewMotionTest.kt",
         }
@@ -270,7 +271,7 @@ class ConsumerGeneratorTest(unittest.TestCase):
         next_app = app_package / "NextGridTest.kt"
         next_bridge = bridge_package / "NextBridgeTest.kt"
         sources = app | bridge | {next_app, next_bridge}
-        self.assertEqual(sources, set(check.HERE.rglob("*.kt")))
+        self.assertEqual(sources, set(check.HERE.rglob("*.kt")) | set(check.HERE.rglob("*.java")))
         if preview:
             app.add(next_app)
             bridge.add(next_bridge)
@@ -279,7 +280,7 @@ class ConsumerGeneratorTest(unittest.TestCase):
             destination = root / module / package
             paths = {destination / source.name for source in originals}
             with self.subTest(module=module, preview=preview):
-                self.assertEqual(paths, set(tests.rglob("*.kt")))
+                self.assertEqual(paths, set(tests.rglob("*.kt")) | set(tests.rglob("*.java")))
                 for source in sorted(originals):
                     self.assertEqual(source.read_bytes(), (destination / source.name).read_bytes(), source.name)
 
@@ -290,7 +291,7 @@ class ConsumerGeneratorTest(unittest.TestCase):
             check.project(stable_root)
             check.examples(stable_root)
             check.motion_examples(stable_root, preview=False)
-            self.assert_kotlin_fixtures(stable_root, preview=False)
+            self.assert_recipe_and_consumer_fixtures(stable_root, preview=False)
             stable_pkg = stable_root / "app/src/main/java/com/example/coast"
             stable_layouts = stable_root / "app/src/main/res/layout"
             self.assertTrue((stable_pkg / "DepthActivity.kt").is_file())
@@ -313,7 +314,7 @@ class ConsumerGeneratorTest(unittest.TestCase):
             check.project(preview_root, repository=repo, preview=True)
             check.examples(preview_root, preview=True)
             check.motion_examples(preview_root, preview=True)
-            self.assert_kotlin_fixtures(preview_root, preview=True)
+            self.assert_recipe_and_consumer_fixtures(preview_root, preview=True)
             snippets = check.HERE.parents[1] / "src/data/lab-snippets"
             for pattern, target in (
                 ("java/*.java", "app/src/main/java/com/example/labs"),

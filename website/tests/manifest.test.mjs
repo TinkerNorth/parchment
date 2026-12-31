@@ -340,25 +340,33 @@ test("the APK checker searches the configured Android SDK", function checkSdkPat
     }
 });
 
-for (const step of [
-    "scripts/verify_compose_consumer.py",
-    ":showcase:assembleDebug",
-    "scripts/check_showcase_apk.py",
+for (const [step, argument] of [
+    ["archiving the pinned source", "archive"],
+    ["extracting the archive", "-xf"],
+    ["staging the preview libraries", ":library:publishToMavenLocal"],
+    ["checking the guides", "website/tests/consumer/check.py"],
+    ["checking the Compose companion", "scripts/verify_compose_consumer.py"],
+    ["building the showcase", ":showcase:assembleDebug"],
+    ["checking the showcase APK", "scripts/check_showcase_apk.py"],
 ]) {
-    test(`preview stops and removes the archive when ${step} fails`, function stopOnFailure() {
-        let failedIn;
-        function failStep(_, args, { cwd }) {
-            assert.equal(failedIn, undefined);
-            if (args.includes(step)) {
-                failedIn = cwd;
-                throw Error("verification failed");
+    test(`preview stops and removes temporary files when ${step} fails`, function stopOnFailure() {
+        const failure = Error("verification failed");
+        let directory;
+        let failed = false;
+        function failStep(_, args) {
+            assert.equal(failed, false, "A later step ran after the failure");
+            if (args[0] === "archive") directory = dirname(args[args.indexOf("--output") + 1]);
+            if (args.includes(argument)) {
+                assert.ok(existsSync(directory));
+                failed = true;
+                throw failure;
             }
         }
         function verify() {
             runPreview(["--verify-companions"], failStep);
         }
-        assert.throws(verify, /verification failed/);
-        assert.equal(existsSync(dirname(failedIn)), false);
+        assert.throws(verify, (error) => error === failure);
+        assert.equal(existsSync(directory), false);
     });
 }
 

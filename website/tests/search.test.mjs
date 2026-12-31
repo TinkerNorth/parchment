@@ -761,6 +761,51 @@ test("type names, constructors, qualified overloads and camel-case prefixes reso
     }
 });
 
+test("Preview XML attributes, values and declarations return only Next results from either track", () => {
+    const indicator = "next/api/CarouselIndicatorView/";
+    const style = indicator + "#attr-parchment_indicatorStyle";
+    const preset = "next/api/MaskedCarouselView/#attr-parchment_carouselPreset";
+    for (const version of ["stable", "next"]) {
+        function expectPreview(query, path) {
+            const groups = results(query, version);
+            const message = `${query} (${version})`;
+            assert.deepEqual(
+                groups.map((group) => group.version),
+                ["next"],
+                message,
+            );
+            assert.equal(groups[0].items[0].path, path, message);
+        }
+        for (const name of [
+            "indicatorStyle",
+            "indicatorActiveColor",
+            "indicatorInactiveColor",
+            "indicatorDotSize",
+            "indicatorDotSpacing",
+            "indicatorPillWidthMultiplier",
+            "indicatorMaxVisibleDots",
+            "indicatorCircular",
+        ]) {
+            const path = indicator + "#attr-parchment_" + name;
+            for (const query of [name, "parchment_" + name, "app:parchment_" + name]) {
+                expectPreview(query, path);
+            }
+        }
+        for (const value of ["expandingPill", "scrollingDots", "segmentedBar"]) {
+            expectPreview(value, style);
+        }
+        for (const value of ["centeredHero", "fullScreen"]) {
+            expectPreview(value, preset);
+        }
+        expectPreview("CarouselIndicatorView", indicator);
+        expectPreview("CarouselIndicatorView.Style", "next/api/CarouselIndicatorView.Style/");
+        expectPreview(
+            "AbstractAdapterView.setFoldHingeBounds(FoldHingeBounds)",
+            "next/api/AbstractAdapterView/#member-setFoldHingeBounds-FoldHingeBounds",
+        );
+    }
+});
+
 test("XML attributes and newly reachable contracts are indexed on both tracks with active-version preference", () => {
     for (const [version, prefix] of [
         ["stable", ""],
