@@ -66,9 +66,10 @@ public class GridJumpMeasureTest {
         expected: IntRange,
         inset: Int = 0,
     ) {
-        val step = height + 21
-        val maximum = 3_334L * step - 21 - (2400 - 2 * inset)
-        val scroll = minOf(target / 3L * step + offset, maximum).toInt()
+        val step = height + 21L
+        val inner = 2_400L - 2L * inset
+        val maximum = 3_334L * step - 21L - inner
+        val scroll = minOf(target / 3L * step + offset, maximum)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val state = ParchmentState()
         val tiles = PatternItemProvider.collect { items(10_000, key = { it.toLong() }) { _ -> } }
@@ -102,7 +103,8 @@ public class GridJumpMeasureTest {
                 assertEquals(expected.toList(), measured.sorted())
                 assertEquals(expected.toList(), items.map { it.index })
                 for (item in items) {
-                    assertEquals(inset + item.index / 3 * step - scroll, item.offset.y)
+                    val start = item.index / 3L * step + inset
+                    assertEquals(start - scroll, item.offset.y.toLong())
                     assertTrue(item.offset.y < 2400 && item.offset.y + item.size.height > 0)
                 }
                 if (attempt > 0) assertEquals(previous, state.layoutInfo)
