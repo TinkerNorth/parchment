@@ -44,7 +44,8 @@ public final class TouchTrialTest {
     }
 
     @Test
-    public void activityRecordsMatchedNestedMotionForBothEngines() throws JSONException {
+    public void activityRecordsMatchedNestedMotionForBothEngines()
+            throws JSONException, InterruptedException {
         for (final String engine : new String[] {"parchment", "recycler"}) {
             final JSONObject result = runActivity(engine, "nestedTouchReverse", true);
             assertThat(result.getInt("start_px")).isEqualTo((Cards.COUNT - 3) * Cards.UNIT);
@@ -57,7 +58,8 @@ public final class TouchTrialTest {
     }
 
     @Test
-    public void activityRecordsForwardAndReversingListDragsForBothEngines() throws JSONException {
+    public void activityRecordsForwardAndReversingListDragsForBothEngines()
+            throws JSONException, InterruptedException {
         for (final String engine : new String[] {"parchment", "recycler"}) {
             for (final String workload : new String[] {"touchDrag", "touchReverse"}) {
                 final JSONObject result = runActivity(engine, workload, false);
@@ -74,7 +76,7 @@ public final class TouchTrialTest {
 
     private JSONObject runActivity(
             final String engine, final String workload, final boolean pattern)
-            throws JSONException {
+            throws JSONException, InterruptedException {
         final Intent intent =
                 new Intent(RuntimeEnvironment.getApplication(), BenchmarkActivity.class);
         intent.putExtra("engine", engine);
@@ -82,8 +84,7 @@ public final class TouchTrialTest {
         intent.putExtra("pattern", pattern);
         intent.putExtra("token", engine);
         ShadowLog.clear();
-        Robolectric.buildActivity(BenchmarkActivity.class, intent).setup().visible();
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5));
+        BenchmarkActivityDriver.run(intent);
         final String prefix = "RESULT " + engine + " ";
         for (final ShadowLog.LogItem log : ShadowLog.getLogsForTag("ParchmentBench")) {
             if (log.msg.startsWith(prefix))

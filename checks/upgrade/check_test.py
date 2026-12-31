@@ -64,10 +64,57 @@ class InputTest(unittest.TestCase):
         self.client_only_records = "\n".join(client_only_records)
 
     def test_complete_graph(self):
-        check.verify_inputs(self.records, self.library, self.clients)
+        archive = check.verify_inputs(self.records, self.library, self.clients)
+        self.assertEqual(archive, self.library[2] / "parchment.aar")
 
     def test_complete_graph_without_frozen_clients(self):
         check.verify_inputs(self.client_only_records, self.library, clients=None)
+
+    def test_benchmark_controls_require_fresh_complete_reports_for_the_selected_track(self):
+        activity = "mobi.parchment.benchmark.BenchmarkActivityDrainTest"
+        cache = "mobi.parchment.benchmark.BenchmarkCacheReportTest"
+
+        def report(name):
+            methods = check.EXPECTED_BENCHMARK_SUITES[name]
+            cases = "".join(f'<testcase classname="{name}" name="{case}"/>' for case in methods)
+            return (
+                f'<testsuite name="{name}" tests="{len(methods)}" skipped="0" errors="0" failures="0">'
+                f'{cases}</testsuite>'
+            )
+
+        for version in check.BASELINE_BY_VERSION:
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as scratch:
+                root = Path(scratch)
+                core = root / f"parchment-{version}.aar"
+                track = f"baseline-{version}"
+                directory = root / "benchmark/build/upgrade" / track / "test-results/testDebugUnitTest"
+                directory.mkdir(parents=True)
+                outputs = {directory / f"TEST-{name}.xml": report(name) for name in (activity, cache)}
+
+                def write_reports(*args):
+                    for xml, text in outputs.items():
+                        xml.write_text(text, encoding="utf-8")
+
+                with patch("check.ROOT", root), patch("check.gradle") as gradle:
+                    write_reports()
+                    with self.assertRaisesRegex(ValueError, track):
+                        check.verify_benchmark(version, core, True)
+                    gradle.assert_called_once_with(
+                        root, True, "-PbenchmarkUpgrade", f"-PbenchmarkTrack={track}", f"-PbenchmarkAar={core}",
+                        ":benchmark:testDebugUnitTest", "--rerun", "--tests", activity, "--tests", cache,
+                    )
+                    gradle.side_effect = write_reports
+                    with patch("sys.stdout", io.StringIO()):
+                        check.verify_benchmark(version, core, True)
+                    for xml, valid in list(outputs.items()):
+                        for bad in (valid.replace("testsuite", "other"), valid.replace('skipped="0"', 'skipped="1"')):
+                            outputs[xml] = bad
+                            with self.assertRaisesRegex(ValueError, track):
+                                check.verify_benchmark(version, core, True)
+                        outputs[xml] = valid
+                    outputs[directory / "TEST-extra.xml"] = report(cache)
+                    with self.assertRaisesRegex(ValueError, track):
+                        check.verify_benchmark(version, core, True)
 
     def test_adpf_surface_requires_exact_adpf_and_transitive_core_on_all_classpaths(self):
         version, hashes, folder = self.library
@@ -121,10 +168,15 @@ class InputTest(unittest.TestCase):
 
                 with (
                     patch("check.gradle", side_effect=record_inputs),
-                    patch("check.verify_inputs"),
+                    patch("check.verify_inputs", return_value=root / "published.aar"),
+                    patch("check.verify_benchmark") as benchmark,
                     patch("sys.stdout", io.StringIO()),
                 ):
                     check.project(work, "app", ("trial", {}, repo), True, clients)
+                if phase.startswith("control-"):
+                    benchmark.assert_called_once_with("trial", root / "published.aar", True)
+                else:
+                    benchmark.assert_not_called()
                 properties = (work / "gradle.properties").read_text(encoding="utf-8").splitlines()
                 self.assertEqual("withAdpf=true" in properties, "adpf" in apps)
                 self.assertEqual("probeGpu=true" in properties, phase in ("binary-3.1.0", "source"))
@@ -1779,6 +1831,7 @@ class ShardedUpgradeTest(unittest.TestCase):
         for snippet in (
             "workflow_call:",
             '"adpf/**"', '"layout-compiler/**"', '"compose/**"', '"compose-native/**"',
+            '"benchmark/src/**"', '"benchmark/build.gradle.kts"', '"benchmark/gradle.lockfile"',
             '"coroutines/**"', '"bom/**"', '"examples/compose/**"', '"build-logic/**"',
             "  stage:\n",
             "python3 -B -m unittest discover -s checks/upgrade -p '*_test.py'",

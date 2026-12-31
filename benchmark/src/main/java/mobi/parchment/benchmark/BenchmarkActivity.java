@@ -7,8 +7,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.HandlerThread;
 import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.util.Log;
@@ -19,6 +17,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import mobi.parchment.widget.adapterview.AdapterViewInitializer;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.ChildTouchGestureListener;
@@ -35,10 +34,8 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     private static final int MOVE_FRAMES = 48;
     private static final int SETTLE_LIMIT = 180;
     private static final int MAX_SUITE_FRAMES = 4096;
-    private static final long SUITE_REPORT_DELAY_MS = 160L;
+    private static final long REPORT_DELAY_MS = 160L;
     private final FrameSamples mFrames = new FrameSamples();
-    private final HandlerThread mMetricsThread = new HandlerThread("BenchmarkFrameMetrics");
-    private boolean mMetricsRegistered;
     private SuiteSession mSuiteSession;
     private ReleaseSuiteConfig mSuiteConfig;
     private SuiteCounters mSuiteCounters;
@@ -82,6 +79,11 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     private int mChanges;
 
     private boolean mReported;
+    private boolean mInputSucceeded;
+
+    boolean awaitInputResult(final long timeout, final TimeUnit unit) throws InterruptedException {
+        return mInputDone.await(timeout, unit) && mInputSucceeded;
+    }
 
     @Override
     protected void onCreate(final Bundle saved) {
@@ -165,11 +167,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                             width, Cards.BREADTH + Cards.UNIT / 2, Gravity.CENTER));
         }
         setContentView(container);
-        mMetricsThread.start();
-        getWindow()
-                .addOnFrameMetricsAvailableListener(
-                        mFrames, new Handler(mMetricsThread.getLooper()));
-        mMetricsRegistered = true;
+        mFrames.attach(getWindow());
         Choreographer.getInstance().postFrameCallback(this);
     }
 
@@ -203,11 +201,9 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     @Override
     protected void onDestroy() {
         Choreographer.getInstance().removeFrameCallback(this);
-        if (mMetricsRegistered) {
-            getWindow().removeOnFrameMetricsAvailableListener(mFrames);
-            mMetricsRegistered = false;
-        }
-        mMetricsThread.quitSafely();
+        mReported = true;
+        mFrames.detach();
+        mInputDone.countDown();
         super.onDestroy();
     }
 
@@ -388,12 +384,10 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
             throw new IllegalStateException("Steady scroll lost movement");
         if (mSurface.mCards.mPattern && offset % Cards.PAGE != 0)
             throw new IllegalStateException("Carousel did not snap to a page");
-        mSurface.view().postDelayed(new Reporter(this), 160);
+        afterFrameReports(this::report);
     }
 
     private void report() {
-        if (mReported) return;
-        mReported = true;
         final JSONObject result = new JSONObject();
         try {
             mFrames.report(result, mStart, mEnd);
@@ -452,11 +446,10 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
             result.put("elapsed_ms", (mEnd - mStart) / 1000000.0);
             result.put("updates", mChanges);
             Log.i(TAG, "RESULT " + mTrialId + " " + result);
+            mInputSucceeded = true;
         } catch (final JSONException | RuntimeException failure) {
             TrialLog.failed(mTrialId, TrialLog.Stage.REPORT);
         }
-        mInputDone.countDown();
-        finish();
     }
 
     private void recordPaired(final JSONObject result) throws JSONException {
@@ -485,7 +478,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         final JSONObject cache = new JSONObject();
         final BenchList list = (BenchList) surface.view();
         try {
-            BenchmarkAdapter.recordCache(list.mRecycler, cache);
+            PageControlSnapshot.recordCache(list.mRecycler, cache);
         } catch (final ReflectiveOperationException failure) {
             throw new IllegalStateException(
                     "Cannot inspect the paired benchmark recycler", failure);
@@ -566,11 +559,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                 ReleaseSuiteRunner.createSession(
                         themedContext, mSuiteContainer, mSuiteConfig, mSuiteCounters);
         mSuiteSession.prepare();
-        mMetricsThread.start();
-        getWindow()
-                .addOnFrameMetricsAvailableListener(
-                        mFrames, new Handler(mMetricsThread.getLooper()));
-        mMetricsRegistered = true;
+        mFrames.attach(getWindow());
         Choreographer.getInstance().postFrameCallback(this);
     }
 
@@ -611,9 +600,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
                             : 0.0;
             final SuiteFixtures.WorkloadOutcome outcome = mSuiteSession.finish();
             mSuiteSession = null;
-            mSuiteContainer.postDelayed(
-                    new SuiteModeReporter(this, outcome, allocatedAfter, elapsedMs),
-                    SUITE_REPORT_DELAY_MS);
+            afterFrameReports(() -> reportSuiteMode(outcome, allocatedAfter, elapsedMs));
         } catch (final RuntimeException failure) {
             mSuiteSession = null;
             TrialLog.failed(mTrialId, TrialLog.Stage.FRAME);
@@ -625,10 +612,6 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
             final SuiteFixtures.WorkloadOutcome outcome,
             final Long allocatedAfter,
             final double elapsedMs) {
-        if (mReported) {
-            return;
-        }
-        mReported = true;
         try {
             final Long allocatedDelta =
                     BenchmarkTelemetry.allocatedBytesDelta(mSuiteAllocatedBefore, allocatedAfter);
@@ -649,44 +632,22 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         } catch (final JSONException | RuntimeException failure) {
             TrialLog.failed(mTrialId, TrialLog.Stage.REPORT);
         }
-        mInputDone.countDown();
-        finish();
     }
 
-    private static final class SuiteModeReporter implements Runnable {
-        private final BenchmarkActivity mActivity;
-        private final SuiteFixtures.WorkloadOutcome mOutcome;
-        private final Long mAllocatedAfter;
-        private final double mElapsedMs;
-
-        SuiteModeReporter(
-                final BenchmarkActivity activity,
-                final SuiteFixtures.WorkloadOutcome outcome,
-                final Long allocatedAfter,
-                final double elapsedMs) {
-            mActivity = activity;
-            mOutcome = outcome;
-            mAllocatedAfter = allocatedAfter;
-            mElapsedMs = elapsedMs;
-        }
-
-        @Override
-        public void run() {
-            mActivity.reportSuiteMode(mOutcome, mAllocatedAfter, mElapsedMs);
-        }
-    }
-
-    private static final class Reporter implements Runnable {
-        private final BenchmarkActivity mActivity;
-
-        Reporter(final BenchmarkActivity activity) {
-            mActivity = activity;
-        }
-
-        @Override
-        public void run() {
-            mActivity.report();
-        }
+    private void afterFrameReports(final Runnable publish) {
+        mFrames.drainAfter(
+                REPORT_DELAY_MS,
+                success -> {
+                    if (mReported) return;
+                    mReported = true;
+                    if (success && !isFinishing()) {
+                        publish.run();
+                    } else {
+                        TrialLog.failed(mTrialId, TrialLog.Stage.REPORT);
+                    }
+                    mInputDone.countDown();
+                    finish();
+                });
     }
 
     public static final class BenchList extends ListView<Cards.PlatformAdapter> {

@@ -97,6 +97,22 @@ EXPECTED_HOST_SUITES = {
         "wakesBlockedWaiterFastWhenRecreatedWithNullSavedState",
     ),
 }
+EXPECTED_BENCHMARK_SUITES = {
+    "mobi.parchment.benchmark.BenchmarkActivityDrainTest": (
+        "aValidFrameCannotHideAnInvalidDeadlineInsideTheWindow",
+        "destroyingTheActivityCancelsLatePublication",
+        "inputWaiterReceivesSuccessAfterPublication",
+        "inputWaiterRejectsACompletedDrainWhoseReportFailed",
+        "pairedReportIncludesTheLastQueuedLoss",
+        "releaseSuiteWaitsForTheLastQueuedCallback",
+        "stalledReleaseSuiteDoesNotPublish",
+    ),
+    "mobi.parchment.benchmark.BenchmarkCacheReportTest": (
+        "countingEveryScrapPoolLeavesBothTypesAvailableForReuse",
+        "eachLayerReportsItsOwnRetainedCardsAfterScrolling",
+        "nativeAndRecyclerPagesReportCachesInCards",
+    ),
+}
 MAX_GRADLE_ATTEMPTS = 5
 RETRY_BASE_DELAY_SECONDS = 30
 MAX_RETRY_DELAY_SECONDS = 60
@@ -332,12 +348,16 @@ def verify_inputs(records, library, clients=None):
                     expected[(name, module, version)] = hashes[module]
                 if clients is not None:
                     expected[(name, "frozen", surface)] = clients[surface]
+    core = None
     for line in records.splitlines():
         name, module, selected, file = line.split("\t")
         if digest(Path(file)) != expected.pop((name, module, selected), None):
             raise ValueError(f"Unexpected artifact in {name}: {module} {selected} at {file}")
+        if (name, module) == ("coreDebugRuntimeClasspath", "parchment"):
+            core = Path(file)
     if expected:
         raise ValueError(f"Missing inputs: {sorted(expected)}")
+    return core
 
 
 def project(work, module, library, offline, clients=None, api_level=None):
@@ -377,7 +397,9 @@ def project(work, module, library, offline, clients=None, api_level=None):
         args.extend(f":app:test{surface.capitalize()}DebugUnitTest" for surface in clients)
     gradle(work, offline, *args)
     build = target / "build"
-    verify_inputs((build / "inputs.tsv").read_text(encoding="utf-8"), library, frozen)
+    core = verify_inputs((build / "inputs.tsv").read_text(encoding="utf-8"), library, frozen)
+    if module == "app" and repo is None:
+        verify_benchmark(version, core, offline)
     print(f"{work.name} verified {version} artifacts {hashes}", flush=True)
     return build
 
@@ -451,21 +473,44 @@ def verify_adpf_payload(apk, records, key):
                 raise ValueError(f"Unexpected ADPF native library {name} in {apk}")
 
 
-def verify_host_suite(path, suite_name):
+def verify_suite(path, classname, expected, label):
     suite = ET.parse(path).getroot()
     cases = suite.findall("testcase")
-    classname = f"test.parchment.runner.{suite_name}"
-    # Robolectric omits the suffix for the last configured SDK (37).
-    expected = sorted(method + sdk for method in EXPECTED_HOST_SUITES[suite_name] for sdk in ("[24]", "[35]", ""))
     if (
-        suite.get("name") != classname
+        suite.tag != "testsuite"
+        or suite.get("name") != classname
         or suite.get("tests") != str(len(expected))
         or any(suite.get(key) != "0" for key in ("skipped", "errors", "failures"))
-        or sorted(case.get("name", "") for case in cases) != expected
+        or sorted(case.get("name", "") for case in cases) != sorted(expected)
         or any(case.get("classname") != classname for case in cases)
         or any(case.find(tag) is not None for case in cases for tag in ("skipped", "error", "failure"))
     ):
-        raise ValueError(f"Incomplete API 24, 35, 37 suite in {path}")
+        raise ValueError(f"Incomplete {label} suite in {path}")
+
+
+def verify_host_suite(path, suite_name):
+    # Robolectric omits the suffix for the last configured SDK (37).
+    expected = [method + sdk for method in EXPECTED_HOST_SUITES[suite_name] for sdk in ("[24]", "[35]", "")]
+    verify_suite(path, f"test.parchment.runner.{suite_name}", expected, "API 24, 35, 37")
+
+
+def verify_benchmark(version, core, offline):
+    track = f"baseline-{version}"
+    reports = ROOT / "benchmark/build/upgrade" / track / "test-results/testDebugUnitTest"
+    suites = {reports / f"TEST-{name}.xml": name for name in EXPECTED_BENCHMARK_SUITES}
+    filters = []
+    for xml, name in suites.items():
+        # A skipped Gradle task never runs its normal report cleanup.
+        xml.unlink(missing_ok=True)
+        filters.extend(("--tests", name))
+    gradle(ROOT, offline, "-PbenchmarkUpgrade", f"-PbenchmarkTrack={track}", f"-PbenchmarkAar={core}",
+           ":benchmark:testDebugUnitTest", "--rerun", *filters)
+    if set(reports.rglob("*.xml")) != set(suites):
+        raise ValueError(f"Unexpected or missing benchmark reports for {track}")
+    for xml, name in suites.items():
+        verify_suite(xml, name, EXPECTED_BENCHMARK_SUITES[name], track)
+    count = sum(map(len, EXPECTED_BENCHMARK_SUITES.values()))
+    print(f"Verified {count} benchmark tests for {track}", flush=True)
 
 
 def run_apps(work, library, clients, args):

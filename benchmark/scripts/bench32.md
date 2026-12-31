@@ -141,6 +141,32 @@ violated workload invariant stops the run with exit 2. The runner requires
 positive PSS, frame count and median frame duration. A measured allocation
 delta of zero is valid.
 
+Both drivers wait 180 ms for late frame reports after the measured work.
+They then unregister the listener and let its thread finish queued callbacks
+before reading the frame window or any stage. The UI thread stays responsive.
+A two-second timer rejects a stalled listener without publishing partial
+measurements. A busy UI thread can delay timer delivery. Cancelling a trial
+also prevents a late result. This covers work already queued on the listener.
+Android can still lose reports before delivery.
+
+The Compose activity accepts each launch once. Closing the activity
+before its effect starts reports a setup failure. Cancelling the effect
+during a gesture or while waiting for reports identifies the interrupted
+stage. Recreating the composition cannot run the same trial twice.
+
+The Compose workload has a separate 45-second deadline. If the deadline
+expires during warmup, the activity reports a frame failure. After
+`BENCH32_ACTIVE`, a timeout invalidates the measurement. If reporting
+finishes, the result preserves the first validation error or records
+`Timed out`. Both paths stop the run. The [activity tests](../../examples/compose/benchmark-compose/src/test/java/mobi/parchment/benchmark/compose/BenchmarkSceneTest.kt)
+exercise both timeout paths and recreate the composition during reporting.
+
+The [Views session tests](../src/phase14Test/java/mobi/parchment/benchmark/Phase14ReportDrainTest.java)
+and [Compose telemetry tests](../../examples/compose/benchmark-compose/src/test/java/mobi/parchment/benchmark/TelemetryDrainTest.kt)
+hold the last callback until reporting starts. A late callback must affect
+both frame counts, including the count for its stage. A dropped report
+invalidates the trial even when the gesture finished successfully.
+
 Keep the original precision of the JSONL measurements. The runner and
 comparator check `missedDeadlineFraction` against `overrunCount / frameCount`
 and allocation ratios against the byte count. The collector excludes

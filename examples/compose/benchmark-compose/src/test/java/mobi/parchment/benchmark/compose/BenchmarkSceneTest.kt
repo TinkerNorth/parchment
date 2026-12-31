@@ -260,7 +260,91 @@ class BenchmarkSceneTest {
             assertTrue(messages().toString(), messages().contains("BENCH32_ACTIVE trial-grid"))
         }
         main.idleFor(Duration.ofSeconds(2))
-        assertTrue(messages().none { it.startsWith("BENCH32_RESULT") })
+        assertEquals(listOf("BENCH32_ACTIVE trial-grid", "FAILED trial-grid frame"), messages())
+    }
+
+    @Test
+    fun closingBeforeTheEffectStartsReportsSetupFailureOnce() {
+        ShadowLog.clear()
+        val intent = request(Workload.DECK, "deck")
+        Robolectric.buildActivity(BenchmarkComposeActivity::class.java, intent).create().use {
+            assertFalse(it.get().isFinishing)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("FAILED trial-deck setup"), messages())
+    }
+
+    @Test
+    fun timeoutDuringWarmupReportsOnlyFrameFailure() {
+        stallDeck(duringWarmup = true)
+        assertEquals(listOf("FAILED trial-deck frame"), messages())
+    }
+
+    @Test
+    fun timeoutAfterActivePublishesOneInvalidResult() {
+        stallDeck()
+        val events = messages()
+        assertEquals(2, events.size)
+        assertEquals("BENCH32_ACTIVE trial-deck", events.first())
+        val prefix = "BENCH32_RESULT trial-deck "
+        assertTrue(events.last().startsWith(prefix))
+        val result = JSONObject(events.last().removePrefix(prefix))
+        assertFalse(result.getBoolean("scenarioValid"))
+        assertEquals("Timed out", result.getString("validationDetail"))
+    }
+
+    @Test
+    fun cancellingDuringReportGraceLogsOnlyOneFailure() {
+        val main = shadowOf(Looper.getMainLooper())
+        stallDeck { view ->
+            assertEquals(listOf("BENCH32_ACTIVE trial-deck"), messages())
+            view.disposeComposition()
+            view.createComposition()
+            main.idle()
+        }
+        assertEquals(listOf("BENCH32_ACTIVE trial-deck", "FAILED trial-deck report"), messages())
+    }
+
+    private fun stallDeck(
+        duringWarmup: Boolean = false,
+        atDeadline: (ComposeView) -> Unit = {},
+    ) {
+        ShadowLog.clear()
+        val main = shadowOf(Looper.getMainLooper())
+        val intent = request(Workload.DECK, "deck")
+        Robolectric.buildActivity(BenchmarkComposeActivity::class.java, intent).create().use { controller ->
+            val clock = BroadcastFrameClock()
+            val scope = CoroutineScope(Dispatchers.Main + clock)
+            val recomposer = Recomposer(scope.coroutineContext)
+            val content = controller.get().findViewById<ViewGroup>(android.R.id.content)
+            val view = content.getChildAt(0) as ComposeView
+            view.setParentCompositionContext(recomposer)
+            scope.launch { recomposer.runRecomposeAndApplyChanges() }
+            try {
+                controller
+                    .start()
+                    .resume()
+                    .visible()
+                    .windowFocusChanged(true)
+                val start = SystemClock.uptimeMillis()
+                val frames = if (duringWarmup) 1 else Workload.DECK.warmupFrames + 5
+                repeat(frames) { frame ->
+                    clock.sendFrame((start + frame * 16L) * 1_000_000L)
+                    main.idle()
+                }
+                assertEquals(if (duringWarmup) emptyList() else listOf("BENCH32_ACTIVE trial-deck"), messages())
+                // The 45 s deadline starts report grace only if measurements have begun.
+                main.idleFor(Duration.ofMillis(start + 45_000L - SystemClock.uptimeMillis()))
+                atDeadline(view)
+                main.idleFor(Duration.ofSeconds(3))
+                if (duringWarmup) assertTrue(controller.get().isFinishing)
+            } finally {
+                view.disposeComposition()
+                recomposer.cancel()
+                scope.cancel()
+            }
+        }
+        main.idleFor(Duration.ofSeconds(3))
     }
 
     @Test
@@ -321,6 +405,7 @@ class BenchmarkSceneTest {
             }
         }
         val events = messages()
+        assertEquals(events.toString(), 2, events.size)
         assertEquals(events.toString(), 1, events.count { it == "BENCH32_ACTIVE trial-$arm" })
         assertEquals(events.toString(), 1, events.count { it.startsWith(prefix) })
         val result = JSONObject(events.single { it.startsWith(prefix) }.removePrefix(prefix))

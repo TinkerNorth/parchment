@@ -184,7 +184,7 @@ final class ReleaseSuiteRunner {
         return builder.build();
     }
 
-    private static void attachAndroidFrameMetrics(
+    static void attachAndroidFrameMetrics(
             final BenchmarkRecord.Builder builder,
             final FrameSamples frameSamples,
             final long frameStartNs,
@@ -196,6 +196,9 @@ final class ReleaseSuiteRunner {
         try {
             final JSONObject snapshot = new JSONObject();
             frameSamples.report(snapshot, frameStartNs, frameEndNs);
+            if (snapshot.getInt("invalid_reports") != 0) {
+                throw new IllegalStateException("Android FrameMetrics reported an invalid frame");
+            }
             final int frames = snapshot.optInt("frames", 0);
             if (frames <= 0) {
                 throw new IllegalStateException(

@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import mobi.parchment.benchmark.Telemetry
 import mobi.parchment.benchmark.TrialLog
@@ -20,6 +21,7 @@ private const val TIMEOUT_MS = 45_000L
 
 class BenchmarkComposeActivity : ComponentActivity() {
     private var interrupted = false
+    private var pendingTrialId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,12 +36,16 @@ class BenchmarkComposeActivity : ComponentActivity() {
             finish()
             return
         }
+        pendingTrialId = trial.trialId
         val telemetry = Telemetry(this, trial)
         val scene = Scene(trial)
         setContent {
             BenchmarkScene(scene)
             val host = LocalView.current
             LaunchedEffect(scene) {
+                // Claim this request once, even if the view recreates its composition.
+                if (pendingTrialId == null) return@LaunchedEffect
+                pendingTrialId = null
                 runTrial(driver(scene, host), telemetry)
                 finish()
             }
@@ -51,11 +57,24 @@ class BenchmarkComposeActivity : ComponentActivity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        pendingTrialId?.let { TrialLog.failed(it, TrialLog.Stage.SETUP) }
+        pendingTrialId = null
+        super.onDestroy()
+    }
+
     private suspend fun runTrial(
         driver: TrialDriver,
         telemetry: Telemetry,
     ) {
-        telemetry.attach()
+        try {
+            telemetry.attach()
+        } catch (_: RuntimeException) {
+            TrialLog.failed(driver.scene.trial.trialId, TrialLog.Stage.SETUP)
+            return
+        }
+        var active = false
+        var stage = TrialLog.Stage.FRAME
         try {
             val end =
                 withTimeoutOrNull(TIMEOUT_MS) {
@@ -63,12 +82,21 @@ class BenchmarkComposeActivity : ComponentActivity() {
                     repeat(driver.scene.trial.workload.warmupFrames) { nextFrame() }
                     driver.prepare()
                     telemetry.start(nextFrame(), driver)
+                    active = true
                     driver.exercise()
                     nextFrame()
                 }
+            if (!active) {
+                TrialLog.failed(driver.scene.trial.trialId, TrialLog.Stage.FRAME)
+                return
+            }
             driver.expect(end != null, "Timed out")
             driver.expect(!interrupted && hasWindowFocus(), "Lost foreground")
+            stage = TrialLog.Stage.REPORT
             telemetry.finish(end ?: System.nanoTime(), driver)
+        } catch (cancelled: CancellationException) {
+            TrialLog.failed(driver.scene.trial.trialId, stage)
+            throw cancelled
         } finally {
             telemetry.detach()
         }

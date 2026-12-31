@@ -3,20 +3,15 @@
 
 package mobi.parchment.benchmark;
 
-import android.os.Handler;
-import android.os.HandlerThread;
 import android.view.FrameMetrics;
 import android.view.Window;
 import java.util.Arrays;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListener {
+final class Phase14FrameCollector extends FrameMetricsListener {
     private static final int INITIAL_CAPACITY = 4096;
     private static final double NANOS_PER_MS = 1_000_000.0;
-
-    private final HandlerThread mThread = new HandlerThread("Phase14FrameMetrics");
-    private boolean mAttached;
 
     private long[] mIntendedVsync = new long[INITIAL_CAPACITY];
     private long[] mTotal = new long[INITIAL_CAPACITY];
@@ -32,26 +27,8 @@ final class Phase14FrameCollector implements Window.OnFrameMetricsAvailableListe
     private boolean[] mFirstDraw = new boolean[INITIAL_CAPACITY];
     private int mCount;
 
-    void attach(final Window window) {
-        if (mAttached || window == null) {
-            return;
-        }
-        mThread.start();
-        window.addOnFrameMetricsAvailableListener(this, new Handler(mThread.getLooper()));
-        mAttached = true;
-    }
-
-    void detach(final Window window) {
-        if (mAttached) {
-            mAttached = false;
-            try {
-                if (window != null) {
-                    window.removeOnFrameMetricsAvailableListener(this);
-                }
-            } finally {
-                mThread.quitSafely();
-            }
-        }
+    Phase14FrameCollector() {
+        super("Phase14FrameMetrics");
     }
 
     @Override

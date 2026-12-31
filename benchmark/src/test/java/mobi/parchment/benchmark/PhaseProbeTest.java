@@ -6,18 +6,14 @@ package mobi.parchment.benchmark;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import android.content.Intent;
-import android.os.Looper;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
-import org.robolectric.Shadows;
 import org.robolectric.shadows.ShadowLog;
 
 @RunWith(RobolectricTestRunner.class)
@@ -90,8 +86,7 @@ public final class PhaseProbeTest {
                 .putExtra("token", "test");
         if (capacity >= 0) intent.putExtra("layout_cache", capacity);
         ShadowLog.clear();
-        Robolectric.buildActivity(BenchmarkActivity.class, intent).setup().visible();
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5));
+        BenchmarkActivityDriver.run(intent);
         for (final ShadowLog.LogItem item : ShadowLog.getLogsForTag("ParchmentBench")) {
             final String marker = "PHASE test ordinal ";
             if (item.msg.startsWith(marker))

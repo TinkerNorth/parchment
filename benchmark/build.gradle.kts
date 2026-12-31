@@ -25,6 +25,11 @@ require(!archive.isPresent || file(archive.get()).isFile) {
 val useLegacyBaselineSources = baseline || track == "baseline-2.4.0"
 val isCandidateTrack = track == "candidate" && !archive.isPresent
 
+// A filtered upgrade run must leave the full candidate reports intact.
+if (providers.gradleProperty("benchmarkUpgrade").isPresent) {
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/upgrade/$track"))
+}
+
 android {
     namespace = "mobi.parchment.benchmark"
     compileSdk = libs.versions.compileSdk.get().toInt()

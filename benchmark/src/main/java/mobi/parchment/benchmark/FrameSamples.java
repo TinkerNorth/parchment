@@ -9,7 +9,7 @@ import java.util.Arrays;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-final class FrameSamples implements Window.OnFrameMetricsAvailableListener {
+final class FrameSamples extends FrameMetricsListener {
     private final long[] mDurations = new long[2048];
     private final long[] mDeadlines = new long[2048];
     private final long[] mVsync = new long[2048];
@@ -17,6 +17,12 @@ final class FrameSamples implements Window.OnFrameMetricsAvailableListener {
     private long[][] mPhases;
     private long[] mGpu;
     private long[] mLayoutDraw;
+
+    private final int[] mDropped = new int[2048];
+
+    FrameSamples() {
+        super("BenchmarkFrameMetrics");
+    }
 
     synchronized void enablePairedMetrics() {
         mGpu = new long[mVsync.length];
@@ -33,8 +39,6 @@ final class FrameSamples implements Window.OnFrameMetricsAvailableListener {
                 PhaseProbe.log(trialId, "frame", mPhases[i]);
         }
     }
-
-    private final int[] mDropped = new int[2048];
 
     @Override
     public synchronized void onFrameMetricsAvailable(
