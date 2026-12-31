@@ -187,6 +187,9 @@ across two active layouts throws `IllegalStateException`), and persists both its
   to its caller. A large overestimate can also cause a step to stop early
   to bound the number of offscreen rows measured in one frame. Use an
   index-based jump when the destination is a particular item.
+  A backward drag can reuse the previous leading row even when the
+  windows touch only at the spacing between rows. A longer step that
+  skips unseen rows still depends on their estimated sizes.
 - **Jumping through a million rows.** Pass a `ParchmentItemExtentProvider` to
   `LazyParchmentList` or `LazyParchmentShelf` via `extentProvider`. Provide the
   main-axis size in pixels in `getItemExtent(position, vertical)`. For fast
@@ -195,8 +198,10 @@ across two active layouts throws `IllegalStateException`), and persists both its
   rows, use `count.toLong() * rowHeightPx` to avoid integer overflow.
   With complete prefixes, a seek reads only logarithmically many sums.
   If a requested sum is unavailable, the engine indexes per-item estimates
-  once for the current surface. If an offscreen pin or nested header
-  triggers this switch, the visible rows keep their positions.
+  once for the current surface. This may read an estimate for every item.
+  A drag, snap, offscreen pin or nested header can trigger the switch.
+  The visible rows keep their positions and the switch itself contributes
+  no scroll distance.
   Both paths retain measured sizes by key and
   avoid composing intermediate rows. [`ParchmentItemExtentProvider`](src/main/java/mobi/parchment/compose/lazy/ParchmentItemExtentProvider.kt)
   takes no viewport argument. When migrating from the View interface

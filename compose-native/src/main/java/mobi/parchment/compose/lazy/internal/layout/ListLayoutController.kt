@@ -52,6 +52,15 @@ internal class ListLayoutController(
     private var lastMeasureCommandGeneration: Int = 0
     private var lastFirstMeasured: Int = -1
 
+    // The last position and the end used to decide whether to follow an append
+    // must both use the same estimates.
+    internal var lastMeasuredOffset: Long?
+        get() = lastScrollOffset
+        set(value) {
+            lastScrollOffset = value
+            tail.previousMaxScroll = state.scrollEngine.maximum
+        }
+
     internal val currentExtentSurface: ListExtentSurface?
         get() = extentCache.current
 
@@ -303,8 +312,8 @@ internal class ListLayoutController(
         val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
         val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
         lastMeasureCommandGeneration = jumpGeneration
-        if (!programmaticJump && state.needsScrollWindow(lastScrollOffset)) {
-            pass.prepareScrollWindow(this, state, clipToPadding, restoredAnchorPos)
+        if (!programmaticJump && state.needsScrollWindow(lastMeasuredOffset)) {
+            pass.prepareScrollWindow(this, state, clipToPadding, restoredAnchorPos, lastFirstMeasured)
         }
         pass.configureUpwardHeal(state, restoredAnchorPos, programmaticJump, initialOffset)
 
@@ -321,10 +330,9 @@ internal class ListLayoutController(
         pass.rebaseAfterOverlays(state, offsetAfterRows)
 
         val finalOffset = state.scrollEngine.offset
-        tail.previousMaxScroll = state.scrollEngine.maximum
-        val isInitialBind = lastScrollOffset == null || programmaticJump
-        val scrollDelta = (lastScrollOffset?.let { finalOffset - it } ?: 0L) - pass.silentOffsetShift
-        lastScrollOffset = finalOffset
+        val isInitialBind = lastMeasuredOffset == null || programmaticJump
+        val scrollDelta = (lastMeasuredOffset?.let { finalOffset - it } ?: 0L) - pass.silentOffsetShift
+        lastMeasuredOffset = finalOffset
         val shift = pass.scrollShift(layoutDirection, scrollDelta)
         animator.frame.prepare(animator, shift)
         recordListState(state, pass)
@@ -371,8 +379,28 @@ private fun ListMeasurePass.rebaseAfterOverlays(
     if (prefixOrigin < 0L || surface.usesPrefix) return
     val span = surface.totalContentExtent() + padding.beforePx + padding.afterPx
     val shift = surface.startOf(firstMeasured) - prefixOrigin
-    state.scrollEngine.rebaseBackwardScroll(shift, span - viewportMain)
+    state.scrollEngine.rebaseScroll(shift, span - viewportMain)
     silentOffsetShift += state.scrollEngine.offset - previousOffset
+}
+
+// An offscreen lookup can switch estimates between two measurements. Keep
+// the last measured edge and any movement accepted since that measurement.
+private fun ListLayoutController.rebaseAfterLookup(surface: ListExtentSurface) {
+    val state = scrollHostState
+    val info = state.layoutInfo
+    val span = surface.totalContentExtent() + info.beforeContentPadding + info.afterContentPadding
+    val maximum = span - viewportExtent
+    val previous = lastMeasuredOffset
+    val anchor = state.anchor
+    lastMeasuredOffset =
+        if (previous == null || anchor == null) {
+            state.scrollEngine.updateBounds(maximum)
+            previous
+        } else {
+            val current = surface.startOf(anchor.position) - anchor.edgeFromPadding
+            state.scrollEngine.rebaseScroll(current - previous, maximum)
+            current
+        }
 }
 
 /** A seek or snap can discover a missing prefix between measure passes. */
@@ -383,14 +411,12 @@ private inline fun <T> ListLayoutController.readWithCurrentBounds(
     val wasPrefix = surface.usesPrefix
     val value = surface.read()
     if (wasPrefix && !surface.usesPrefix) {
-        val maximum =
-            if (isCircular) {
-                CircularVirtualSpace.circularVirtualMaxScroll(surface.startOf(surface.itemCount))
-            } else {
-                val info = scrollHostState.layoutInfo
-                surface.totalContentExtent() + info.beforeContentPadding + info.afterContentPadding - viewportExtent
-            }
-        scrollHostState.scrollEngine.updateBounds(maximum)
+        if (isCircular) {
+            val maximum = CircularVirtualSpace.circularVirtualMaxScroll(surface.startOf(surface.itemCount))
+            scrollHostState.scrollEngine.updateBounds(maximum)
+        } else {
+            rebaseAfterLookup(surface)
+        }
     }
     return value
 }
@@ -398,7 +424,8 @@ private inline fun <T> ListLayoutController.readWithCurrentBounds(
 private class ListTailHistory {
     private var previousCount: Int = 0
     private var previousContentViewport: Int = 0
-    var previousMaxScroll: Long = 0L
+
+    @JvmField var previousMaxScroll: Long = 0L
 
     fun reset() {
         record(0, 0, 0L)

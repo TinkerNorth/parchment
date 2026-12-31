@@ -55,6 +55,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Native Compose lists and shelves keep the visible row and the remaining drag distance when a missing prefix sum changes size estimates during scrolling or snapping. Backward drags also fill both edges of a list, shelf or grid when the previous window touches the new one across a gap.
 - Native Compose layouts preserve accepted drag distance when a jump waits for layout, including when the app saves and restores the pending request. Lists, shelves and grids apply the drag from the measured edge and discard fractional motion that went beyond it.
 - Native Compose lists that follow new items fill the window on the first layout after a batch append. A missing extent prefix for a pinned row or nested sticky header no longer moves the visible rows on the next layout.
 - Native Compose lists, shelves and grids now land on the requested row on the first jump near the end of a collection. When the last rows are too short to fill the viewport, earlier rows fill the space immediately. Grids also skip fully hidden tiles when choosing the first visible item across a gap.

@@ -476,13 +476,14 @@ internal fun LazyLayoutMeasureScope.measureFiniteListWindow(
     queryStart: Long,
     queryEnd: Long,
 ) {
+    val previousOffset = state.scrollEngine.offset
+    var cursor = pass.firstFiniteIndex(state, queryStart)
     var currentOffset = state.scrollEngine.offset
-    var effectiveEnd = queryEnd
-    var cursor = pass.surface.firstIndexAt(queryStart)
+    var effectiveEnd = queryEnd + (currentOffset - previousOffset)
     var consecutiveZeroProgress = 0
     val count = pass.provider.itemCount
     while (cursor < count && consecutiveZeroProgress < MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS) {
-        val start = pass.surface.startOf(cursor)
+        var start = pass.surface.startOf(cursor)
         if (start >= effectiveEnd && pass.rows.isNotEmpty()) break
         val measured = pass.measureTile(this, cursor)
         val measuredMain = if (pass.vertical) measured.height else measured.width
@@ -493,7 +494,14 @@ internal fun LazyLayoutMeasureScope.measureFiniteListWindow(
         } else {
             consecutiveZeroProgress = 0
         }
+        val wasPrefix = pass.surface.usesPrefix
         val healedShift = observeFiniteHeal(state, pass, cursor, start, measuredMain)
+        if (wasPrefix && !pass.surface.usesPrefix) {
+            val shiftedStart = pass.surface.startOf(cursor)
+            effectiveEnd += shiftedStart - start
+            currentOffset += shiftedStart - start
+            start = shiftedStart
+        }
         if (healedShift != 0L) {
             pass.shiftRecorded(pass.scrollShift(layoutDirection, healedShift))
             effectiveEnd += healedShift
@@ -521,8 +529,10 @@ internal fun observeFiniteHeal(
     start: Long,
     measuredMain: Int,
 ): Long {
+    val wasPrefix = pass.surface.usesPrefix
     val prevExtent = if (measuredMain > 0) pass.surface.extentOf(cursor) else measuredMain
     val healed = measuredMain > 0 && pass.surface.observeMeasured(cursor, measuredMain)
+    val shift = if (wasPrefix && !pass.surface.usesPrefix) pass.rebasePrefix(state, cursor, start) else 0L
     if (!healed) return 0L
     val previousOffset = state.scrollEngine.offset
     val totalSpan = pass.surface.totalContentExtent() + pass.padding.beforePx + pass.padding.afterPx
@@ -530,7 +540,7 @@ internal fun observeFiniteHeal(
     state.scrollEngine.updateBounds(updatedMax)
     val diff = measuredMain.toLong() - prevExtent.toLong()
     val anchor = pass.upwardAnchorPosition
-    val aboveLead = if (anchor >= 0) cursor < anchor else start < previousOffset
+    val aboveLead = if (anchor >= 0) cursor < anchor else start + shift < previousOffset
     val compensateUpward = !pass.pinToTail && diff != 0L && aboveLead
     if (pass.pinToTail) {
         state.scrollEngine.setOffsetSilently(state.scrollEngine.maximum)

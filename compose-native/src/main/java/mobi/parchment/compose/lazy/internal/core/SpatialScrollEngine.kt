@@ -604,9 +604,9 @@ internal class SpatialScrollEngine(
         publishThenMeasure(host) { lastConsumedPixels = delta }
     }
 
-    // An overlapping scroll stays on the same anchor when earlier rows change size.
+    // Keep the same visible anchor when preceding rows or their estimates change.
     // Keep the fractional gesture unless the corrected start cuts the movement short.
-    fun rebaseBackwardScroll(
+    fun rebaseScroll(
         shift: Long,
         nextMaximum: Long,
     ) {

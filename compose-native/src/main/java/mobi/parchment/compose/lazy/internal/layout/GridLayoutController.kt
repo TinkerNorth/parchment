@@ -48,6 +48,7 @@ internal class GridLayoutController(
     private val surfaceCache = GridSurfaceCache()
     private var lastMeasureCommandGeneration: Int = 0
     private var extraFocusBand: Int = -1
+    private var lastFirstBand: Int = -1
 
     internal val currentBandExtents: ListExtentSurface?
         get() = bandExtents
@@ -155,6 +156,7 @@ internal class GridLayoutController(
                 flags.reverseLayout,
             )
         if (!prepareMeasure(provider, viewportSize, padding, flags.animationsDisabled, boundedChildMain = false)) {
+            lastFirstBand = -1
             if (provider.itemCount == 0) {
                 lineCount = 0
                 spanEngine = null
@@ -212,11 +214,12 @@ internal class GridLayoutController(
         val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
         lastMeasureCommandGeneration = jumpGeneration
         if (!programmaticJump && state.needsScrollWindow(lastScrollOffset)) {
-            pass.prepareScrollWindow(this, state, flags.clipToPadding)
+            pass.prepareScrollWindow(this, state, flags.clipToPadding, lastFirstBand)
         }
         pass.configureUpwardHeal(state, programmaticJump, initialOffset)
 
         val visibleBands = measureGridWindow(state, pass, flags.clipToPadding, extraFocusBand)
+        lastFirstBand = visibleBands.first
         val pinned = FocusNav.collectPinnedIndices(state, this@GridLayoutController)
         if (pinned.isNotEmpty()) {
             val measuredExtra = if (extraFocusBand !in visibleBands) extraFocusBand else -1
@@ -275,7 +278,9 @@ private class GridSurfaceCache {
     private var lookup: GridSpanSizeLookup? = null
     private var boundary: SnapshotBoundaryMeta = PrependAnchorCore.EMPTY_BOUNDARY
     private var snapshot: ParchmentSnapshot? = null
-    val measurements = GridBandMeasurements()
+
+    @JvmField val measurements = GridBandMeasurements()
+
     var repacked = false
         private set
 

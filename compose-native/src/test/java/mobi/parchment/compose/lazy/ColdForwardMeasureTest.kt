@@ -153,6 +153,44 @@ public class ColdForwardMeasureTest {
     }
 
     @Test
+    public fun aBackwardViewportFromAGapFillsBothEdges() {
+        checkAdjacent(-3, -120)
+    }
+
+    @Test
+    public fun aBackwardStepShorterThanTheViewportCanStartInsideAGap() {
+        checkAdjacent(-3, -119)
+    }
+
+    @Test
+    public fun aLongerBackwardStepCanStillShowPartOfThePreviousRow() {
+        checkAdjacent(8, -121)
+    }
+
+    private fun checkAdjacent(
+        offset: Int,
+        delta: Int,
+    ) {
+        val rows = TestRowHeights(24, count = 500, first = 0, spacing = 6)
+        for (kind in ForwardKind.entries) {
+            ForwardHost(kind, rows, count = 500).use { host ->
+                host.resize(120)
+                host.jump(200, offset)
+                host.assertRowAt(200, -offset)
+                host.move(delta)
+                // The viewport reaches back four 30 px steps from the original row.
+                val top = -offset - delta
+                host.assertRowAt(196, top - 120)
+                host.assertRowAt(199, top - 30)
+                if (top < 120) host.assertRowAt(200, top)
+                host.assertMeasuredOnce()
+                assertTrue(host.measuredCount <= 6 * kind.lanes)
+                host.assertStable()
+            }
+        }
+    }
+
+    @Test
     public fun disjointBackwardScrollUsesTheLandingRowInsteadOfTheOldOffscreenAnchor() {
         for (kind in ForwardKind.entries) {
             ForwardHost(kind, TestRowHeights(1, count = 16)).use { host ->
@@ -483,6 +521,7 @@ private class TestRowHeights(
     private val count: Int = 1,
     private val first: Int = 3,
     private val tailHeight: Int = 96,
+    val spacing: Int = 0,
 ) {
     fun heightOf(row: Int): Int =
         when {
@@ -514,11 +553,12 @@ private class ForwardHost(
         if (kind.lanes > 1) {
             val tiles = PatternItemProvider.collect { items(count * kind.lanes, key = { it.toLong() }) { _ -> } }
             val lookup = if (kind == ForwardKind.CUSTOM_GRID) GridSpanSizeLookup { _, _ -> 1 } else null
-            val config = GridLayoutConfig(kind.lanes, 0, 0, 0, lookup, PaddingValues())
+            val config = GridLayoutConfig(kind.lanes, 0, 0, rows.spacing, lookup, PaddingValues())
             GridLayoutController(state, mutableStateOf(tiles), scope, null).apply {
                 sync(config, GridLayoutFlags(animationsDisabled = true))
             }
         } else {
+            val spacing = rows.spacing
             val tracker = StickyPinTracker()
             val rows =
                 ListItemProvider.collect(tracker) {
@@ -532,7 +572,7 @@ private class ForwardHost(
                 }
             val orientation = if (vertical) Orientation.Vertical else Orientation.Horizontal
             val provider = estimate?.let { ParchmentItemExtentProvider { _, _ -> it } }
-            val config = ListLayoutConfig(orientation, 0, provider, 0, PaddingValues(), ListLayoutFlags(false))
+            val config = ListLayoutConfig(orientation, spacing, provider, 0, PaddingValues(), ListLayoutFlags(false))
             ListLayoutController(state, mutableStateOf(rows), tracker, scope, null).apply {
                 sync(config, false, false, true)
             }
