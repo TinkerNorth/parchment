@@ -522,12 +522,18 @@ public final class SectionAdapter extends IncrementalAdapter
     }
 
     private long liveRowCountBefore(final SectionAdapterEntry target) {
-        long offset = 0;
-        for (final SectionAdapterEntry section : mSections) {
-            if (section == target) break;
-            offset += section.liveVisibleRowCount();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            final Topology topology = mTopology;
+            long offset = 0;
+            for (int i = 0; i < mSections.size(); i++) {
+                final SectionAdapterEntry section = mSections.get(i);
+                if (section == target) break;
+                offset += section.liveVisibleRowCount();
+                if (!topology.isCurrent()) break;
+            }
+            if (topology.isCurrent()) return offset;
         }
-        return offset;
+        throw new IllegalStateException("Section tree changed repeatedly during counting");
     }
 
     private long indexedRowCountBefore(final SectionAdapterEntry target) {
@@ -750,9 +756,10 @@ public final class SectionAdapter extends IncrementalAdapter
         return SectionAdapterStaging.preparationInput(this, position, width, height, mTopology);
     }
 
-    static final class Topology {
+    static final class Topology extends AdapterBindingStrategy.LookupGuard {
         private volatile boolean mCurrent = true;
 
+        @Override
         boolean isCurrent() {
             return mCurrent;
         }
@@ -897,29 +904,40 @@ public final class SectionAdapter extends IncrementalAdapter
     }
 
     private int sharedPosition(final long id) {
-        final int indexed = searchSections(id, true);
-        if (indexed != LayoutManager.INVALID_POSITION) return indexed;
-        return searchSections(id, false);
+        final Topology topology = mTopology;
+        final int indexed = searchSections(id, true, topology);
+        if (indexed != LayoutManager.INVALID_POSITION || !topology.isCurrent()) return indexed;
+        return searchSections(id, false, topology);
     }
 
-    private int searchSections(final long id, final boolean indexed) {
-        for (final SectionAdapterEntry section : mSections) {
+    private int searchSections(final long id, final boolean indexed, final Topology topology) {
+        for (int i = 0; i < mSections.size(); i++) {
+            final SectionAdapterEntry section = mSections.get(i);
             if ((section.mAdapter instanceof StableIdLookup) != indexed) continue;
             final int position = positionInSection(section, id);
-            if (position != LayoutManager.INVALID_POSITION) return position;
+            if (position != LayoutManager.INVALID_POSITION || !topology.isCurrent())
+                return position;
         }
         return LayoutManager.INVALID_POSITION;
     }
 
     private int positionInSection(final SectionAdapterEntry section, final long childId) {
+        final Topology topology = mTopology;
+        final SectionAdapterEntry live = mObservers == 0 ? section : null;
+        final int revision = live == null ? 0 : live.lookupRevision();
+        if (!topology.isCurrent()) return LayoutManager.INVALID_POSITION;
         final int visibleCount = section.liveVisibleCount();
-        if (visibleCount <= 0) return LayoutManager.INVALID_POSITION;
-        final Adapter adapter = section.mAdapter;
-        final int local = AdapterViewManager.findStableId(adapter, childId, visibleCount);
-        if (local == LayoutManager.INVALID_POSITION || local >= visibleCount) {
+        if (!AdapterBindingStrategy.stillCurrent(topology, live, revision) || visibleCount <= 0) {
             return LayoutManager.INVALID_POSITION;
         }
-        return checkedOffset(rowCountBefore(section) + local);
+        final int local =
+                AdapterBindingStrategy.findStableId(
+                        section, childId, visibleCount, topology, live, revision);
+        if (local == LayoutManager.INVALID_POSITION) return local;
+        final long offset = rowCountBefore(section);
+        return AdapterBindingStrategy.stillCurrent(topology, live, revision)
+                ? checkedOffset(offset + local)
+                : LayoutManager.INVALID_POSITION;
     }
 
     @Override

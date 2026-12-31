@@ -42,7 +42,7 @@ final class PreparedRowPipeline {
             final int widthSpec,
             final int heightSpec) {
         if (mCache.mPrefetchCount == 0 || strategy.mAdapter == null || position < 0) return false;
-        final AdapterViewManager.BindingGeneration generation = mCache.mBindings;
+        final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
         final int swapGeneration = mCache.adapterSwapGeneration();
         if (position >= strategy.count() || !mCache.canRetainPrefetch(generation)) return false;
         final int type = strategy.itemViewType(position);
@@ -126,7 +126,7 @@ final class PreparedRowPipeline {
         final PreparedJobPool jobs = mJobs;
         final BoundAndUpdateCache cache = mCache;
         if (cache.mPrefetchCount == 0 || strategy.mAdapter == null) return false;
-        final AdapterViewManager.BindingGeneration generation = cache.mBindings;
+        final AdapterViewManager.BindingGeneration generation = mEnv.bindingToken();
         final int swapGeneration = cache.adapterSwapGeneration();
         boolean didWork = false;
 
@@ -571,7 +571,7 @@ final class PreparedRowPipeline {
                         parent,
                         position);
         boundEntry.mMeasured = false;
-        cache.recordStableId(strategy, boundEntry, swapGeneration);
+        cache.recordStableId(strategy, boundEntry, generation, swapGeneration);
         if (!canPrefetch(generation, swapGeneration) || boundView.hasTransientState()) {
             cache.releaseBound(boundView);
             PreparedJobPool.resetJobIfMatching(job, jobSeq, generation, swapGeneration);

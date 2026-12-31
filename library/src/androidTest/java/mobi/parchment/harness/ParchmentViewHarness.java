@@ -6,6 +6,7 @@ package mobi.parchment.harness;
 import android.app.Instrumentation;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.os.Build;
 import android.os.ConditionVariable;
 import android.os.SystemClock;
 import android.view.LayoutInflater;
@@ -138,6 +139,17 @@ public final class ParchmentViewHarness<VIEW extends AbstractAdapterView<BaseAda
         final ReadSelectedPosition<VIEW> readSelectedPosition = new ReadSelectedPosition<>(mView);
         InstrumentationRegistry.getInstrumentation().runOnMainSync(readSelectedPosition);
         return readSelectedPosition.selectedPosition();
+    }
+
+    /**
+     * Keeps Android's default focus tint out of exact colour checks without changing focusability.
+     * Call on the main thread before the host or row can gain focus. Android installs the highlight
+     * on focus gain, so changing the flag in {@link #paint()} would be too late.
+     */
+    public static void excludeDefaultFocusHighlight(final View view) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            view.setDefaultFocusHighlightEnabled(false);
+        }
     }
 
     /**

@@ -36,7 +36,7 @@ final class CollectionProgrammaticScrollDriver {
         mTelemetry.discardFlingLayers(false);
         final int generation = layout.bindingGeneration();
         final long before =
-                measurePixels
+                measurePixels && !movesDrawnWindow(layout, displacement)
                         ? layout.exactScrollOffset()
                         : AbstractAdapterView.UNKNOWN_SCROLL_OFFSET;
         if (measurePixels
@@ -119,6 +119,20 @@ final class CollectionProgrammaticScrollDriver {
         mHost.mMotionHost.mSpatialHost.applyItemMotionPolicyIfNeeded();
         mPipeline.invalidateAfterLayoutFrame(false, moved);
         return applied;
+    }
+
+    private boolean movesDrawnWindow(final LayoutManager<?> layout, final int displacement) {
+        if (mHost.isLayoutRequested() || !layout.hasContiguousWindow()) return false;
+        final int count = layout.getDrawnCellCount();
+        if (count == 0) return false;
+        // An overlapping window reports the clamped frame displacement directly. Computing
+        // absolute offsets here could index every unvisited row before the viewport.
+        final long delta = layout.axisDelta(displacement);
+        if (delta < 0L) {
+            return layout.getDrawnCellEnd(count - 1) + delta >= 0L;
+        }
+        final int end = layout.getScrollDirectionManager().getViewGroupLaidOutSize(mHost);
+        return layout.getDrawnCellStart(0) + delta <= end;
     }
 
     void stopScroll() {

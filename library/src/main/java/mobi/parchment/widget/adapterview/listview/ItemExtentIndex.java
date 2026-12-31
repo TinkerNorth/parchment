@@ -93,10 +93,15 @@ final class ItemExtentIndex {
 
     void build() {
         final Mutation mutation = mMutation;
-        mGeneration = mProvider.getItemExtentGeneration(mViewport, mVertical);
-        if (!mutation.mCurrent || mCount <= 0) {
-            return;
+        final long generation = mProvider.getItemExtentGeneration(mViewport, mVertical);
+        if (mutation.mCurrent && mCount > 0) {
+            buildForGeneration(generation);
         }
+    }
+
+    private void buildForGeneration(final long generation) {
+        mGeneration = generation;
+        final Mutation mutation = mMutation;
         final long total = mProvider.getItemExtentPrefix(mCount, mViewport, mVertical);
         if (!mutation.mCurrent) {
             return;
@@ -308,6 +313,10 @@ final class ItemExtentIndex {
         }
     }
 
+    boolean coversCount(final int count) {
+        return mCount == count;
+    }
+
     boolean onItemsPrepended(final int insertedCount) {
         if (mRetired
                 || mMode == Mode.NONE
@@ -315,70 +324,42 @@ final class ItemExtentIndex {
                 || insertedCount > Integer.MAX_VALUE - mCount) {
             return false;
         }
-        final int newCount = mCount + insertedCount;
         final Mutation mutation = advanceMutation();
-        if (mMode == Mode.PREFIX) {
-            if (mDeltas != null) {
-                mDeltas.shiftPositions(insertedCount);
-            }
-            mCount = newCount;
-            mTotalStale = true;
-            final long nextGeneration = mProvider.getItemExtentGeneration(mViewport, mVertical);
-            if (mutation.mCurrent) {
-                mGeneration = nextGeneration;
-            }
+        final long generation = mProvider.getItemExtentGeneration(mViewport, mVertical);
+        if (!mutation.mCurrent) {
             return true;
         }
         final ExtentSumEngine tree = mTree;
-        if (tree == null || (mCircular && newCount > MAX_MATERIALIZED_ROWS)) {
-            return false;
-        }
-        final int materialized = tree.rowCount();
-        if (materialized > 0) {
-            if (insertedCount > MAX_MATERIALIZED_ROWS - materialized) {
-                return false;
-            }
-            final ExtentSumEngine prefix = new ExtentSumEngine();
-            for (int position = 0; position < insertedCount; position++) {
-                final int extent = mProvider.getItemExtent(position, mViewport, mVertical);
-                if (!mutation.mCurrent) {
-                    return true;
-                }
-                if (extent <= 0) {
-                    return false;
-                }
-                final long step = (long) extent + mSpacing;
-                if (step <= 0L || !prefix.appendRun(1, step)) {
-                    return false;
-                }
-            }
-            if (!mutation.mCurrent) {
+        final int materialized = tree == null ? 0 : tree.rowCount();
+        mCount += insertedCount;
+        if (generation != mGeneration) {
+            clearKnownExtents();
+            buildForGeneration(generation);
+            if (!mutation.mCurrent || mMode != Mode.SCALAR) {
                 return true;
             }
-            if (!tree.splicePrepend(prefix)) {
+        } else if (mMode == Mode.PREFIX) {
+            if (mDeltas != null) {
+                mDeltas.shiftPositions(insertedCount);
+            }
+            mTotalStale = true;
+            return true;
+        } else {
+            if (tree == null || (mCircular && mCount > MAX_MATERIALIZED_ROWS)) {
                 return false;
             }
+            // Stable item IDs do not guarantee stable dimensions at the new positions.
+            tree.clear();
+            mPendingCount = 0;
         }
-        shiftPendingScalarPatches(insertedCount);
-        mCount = newCount;
-        final long nextGeneration = mProvider.getItemExtentGeneration(mViewport, mVertical);
-        if (mutation.mCurrent) {
-            mGeneration = nextGeneration;
+        if (materialized == 0) {
+            return true;
         }
-        return true;
-    }
-
-    private void shiftPendingScalarPatches(final int delta) {
-        int write = 0;
-        for (int index = 0; index < mPendingCount; index++) {
-            final int position = mPendingPositions[index];
-            if (position <= Integer.MAX_VALUE - delta) {
-                mPendingPositions[write] = position + delta;
-                mPendingSteps[write] = mPendingSteps[index];
-                write++;
-            }
+        if (insertedCount > MAX_MATERIALIZED_ROWS - materialized) {
+            return false;
         }
-        mPendingCount = write;
+        final boolean ready = ensurePosition(insertedCount);
+        return ready || !mutation.mCurrent;
     }
 
     void observeDrawn(final int position, final int extent) {
@@ -475,7 +456,8 @@ final class ItemExtentIndex {
         }
         final long diff = (long) actualExtent - expected;
         mPatchCountInFrame++;
-        if (mPatchCountInFrame > MAX_PATCHES_PER_FRAME) {
+        if (mPatchCountInFrame > MAX_PATCHES_PER_FRAME
+                || repeatsCorrection(position, actualExtent - rawExpected)) {
             failPrefixIndex();
             recordMeasured(position, actualExtent);
             return;
@@ -497,6 +479,53 @@ final class ItemExtentIndex {
             return;
         }
         notePatchedDuringSeek(position);
+    }
+
+    boolean hasPrefixCorrections() {
+        return mDeltas != null;
+    }
+
+    boolean seekForward() {
+        return mSeekSource < mSeekDestination;
+    }
+
+    // A stale boundary changes neighboring steps in opposite directions. If
+    // only one side has been measured, the other can still shift a disjoint jump.
+    int uncheckedNeighbor(final int position, final boolean before, final boolean checkInner) {
+        final long correction = mDeltas.deltaAt(position);
+        if (correction == 0L && !checkInner) {
+            return NO_POSITION;
+        }
+        final int neighbor = before ? position - 1 : position + 1;
+        if (neighbor < 0 || neighbor >= mCount || mDeltas.deltaAt(neighbor) != 0L) {
+            return NO_POSITION;
+        }
+        final int drawn = before ? position + 1 : position - 1;
+        if (drawn >= 0 && mDeltas.deltaAt(drawn) == -correction) {
+            return NO_POSITION;
+        }
+        return neighbor;
+    }
+
+    private boolean repeatsCorrection(final int position, final long correction) {
+        if (mDeltas == null || correction == 0L) {
+            return false;
+        }
+        final long before = position == 0 ? 0L : mDeltas.deltaAt(position - 1);
+        final long after = mDeltas.deltaAt(position + 1);
+        if (sameSign(correction, before) || sameSign(correction, after)) {
+            return true;
+        }
+        // A mixed layout may drift on every other step. Require the same correction
+        // twice and leave adjacent compensating pairs alone.
+        if (before == 0L && position >= 2 && mDeltas.deltaAt(position - 2) == correction) {
+            return true;
+        }
+        return after == 0L && position < mCount - 2 && mDeltas.deltaAt(position + 2) == correction;
+    }
+
+    private static boolean sameSign(final long first, final long second) {
+        return (first > 0L && second > 0L) || (first < 0L && second < 0L);
     }
 
     private void observeScalar(final int position, final int actualExtent) {
@@ -787,6 +816,10 @@ final class ItemExtentIndex {
 
     private void invalidateKnownExtents() {
         advanceMutation();
+        clearKnownExtents();
+    }
+
+    private void clearKnownExtents() {
         mMode = Mode.NONE;
         mTotal = NO_TOTAL;
         mTotalStale = false;

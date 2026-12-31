@@ -55,6 +55,13 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- `AsyncListAdapter` keeps the latest list and reports each outcome when an executor submits another list before returning. Clearing an empty adapter also reuses its queued worker.
+- A long jump in a Views list now checks conflicting row sizes on both sides of the gap. Short and tall viewports land on the same row when the index disagrees with measured sizes.
+
+- Views lists now refresh position-dependent row sizes after a prepend and recognize changes in the availability of an exact prefix index. Short scrolls over the same rows no longer require a full prefix scan.
+
+- Section adapters now discard stale ID lookups when a child is removed, collapsed or moved during the search. Nested sections stop at the first invalidated read.
+
 - Native Compose lists now report the first visible row when only the gap after its predecessor remains on screen.
 
 - Native Compose lists, shelves and grids fill the viewport when a scroll reveals shorter rows than expected. Animated jumps keep their requested offset when the destination is taller than estimated.
@@ -82,6 +89,7 @@ All notable changes to Parchment, newest first. The format follows
 - Native Compose grids now reduce oversized lane gaps to keep tiles within the available width. They also honor left and right hinge policies in both layout directions and refresh prefetch sizes after the split changes. Grid searches respect shorter item counts after a longer layout. Masonry restores an empty viewport from the nearest tile across all columns.
 - Large lists now shift cached size adjustments after an insertion in logarithmic time. A shift that keeps all positions in range reuses the existing index without allocating.
 
+- Views keep the latest adapter, its rows and its data observers together when a callback replaces the adapter during a swap.
 - Native Compose lists and shelves keep measured sizes with their items when positional estimates shift. An unavailable prefix falls back to individual estimates. Prepend policies and callbacks also apply across simultaneous changes to layout width or the extent provider.
 - Compose now updates readers when you change a host controller setting or replace the haptic controller on a native item gesture state. Previously, a reader could show the old value until another change triggered recomposition.
 - Native Compose playback and viewability trackers now evaluate the same layout they record, so a timer or focus change between two equal layouts cannot hide the return to the first layout. Scrolling also allocates less memory when tracking visible items.

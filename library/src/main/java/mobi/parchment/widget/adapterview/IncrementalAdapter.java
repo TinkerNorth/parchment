@@ -124,7 +124,14 @@ public abstract class IncrementalAdapter extends BaseAdapter {
         mUpdates.dispatch(update, false);
     }
 
+    // An unobserved section can still receive a synchronous edit inside a child ID lookup.
+    final int updateRevision() {
+        return mUpdates.mRevision;
+    }
+
     private static final class Updates extends DataSetObservable {
+        private int mRevision;
+
         private void dispatchFull(final boolean invalidated) {
             dispatch(null, invalidated);
         }
@@ -144,6 +151,7 @@ public abstract class IncrementalAdapter extends BaseAdapter {
         private void dispatch(final AdapterUpdate update, final boolean invalidated) {
             final DataSetObserver[] snapshot;
             synchronized (mObservers) {
+                mRevision++;
                 if (mObservers.isEmpty()) return;
                 snapshot = mObservers.toArray(new DataSetObserver[mObservers.size()]);
             }

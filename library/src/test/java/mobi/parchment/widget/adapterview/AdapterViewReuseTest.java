@@ -5,15 +5,21 @@ package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import android.app.Activity;
 import android.content.Context;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Adapter;
+import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
+import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 
 @RunWith(RobolectricTestRunner.class)
@@ -32,6 +38,96 @@ public final class AdapterViewReuseTest {
     private View obtain(final int position, final int size) {
         final int spec = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY);
         return mRecycler.getView(mParent, position, spec, spec);
+    }
+
+    @Test
+    public void twoFullRefreshesThenAnAppendKeepOneCurrentBindingAndClickPerStableId() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final View inflated = View.inflate(activity, R.layout.surface_vertical_list_view, null);
+        final ListView<BaseAdapter> list = inflated.findViewById(R.id.surface_vertical_list_view);
+        final Revisions rows = new Revisions();
+        list.setItemAnimationsEnabled(false);
+        list.setAdapter(rows);
+        list.setOnItemClickListener(rows);
+        activity.setContentView(list);
+        verifyRevision(list, rows, 0, 41);
+        verifyRevision(list, rows, 1, 41);
+        verifyRevision(list, rows, 2, 41);
+        verifyRevision(list, rows, 3, 41, 42);
+        verifyRevision(list, rows, 4, 42, 41);
+        verifyRevision(list, rows, 5, 42);
+    }
+
+    private static void verifyRevision(
+            final ListView<BaseAdapter> list,
+            final Revisions rows,
+            final int revision,
+            final int... ids) {
+        rows.mIds = ids;
+        rows.mRevision = revision;
+        if (revision > 0) rows.notifyDataSetChanged();
+        final int spec = View.MeasureSpec.makeMeasureSpec(2 * SIZE, View.MeasureSpec.EXACTLY);
+        list.measure(spec, spec);
+        list.layout(0, 0, 2 * SIZE, 2 * SIZE);
+        assertThat(list.getChildCount()).isEqualTo(ids.length);
+        if (ids.length == 2) assertThat(list.getChildAt(0)).isNotSameAs(list.getChildAt(1));
+        for (int position = 0; position < ids.length; position++) {
+            final TextView child = (TextView) list.getChildAt(position);
+            assertThat(child.getParent()).isSameAs(list);
+            assertThat(list.getPositionForView(child)).isEqualTo(position);
+            assertThat(child.getText().toString()).isEqualTo(ids[position] + "/" + revision);
+            final int before = rows.mClicks;
+            list.onClick(child);
+            assertThat(rows.mClicks).isEqualTo(before + 1);
+            assertThat(rows.mClickedId).isEqualTo(ids[position]);
+            assertThat(rows.mClickedPosition).isEqualTo(position);
+        }
+    }
+
+    private static final class Revisions extends BaseAdapter
+            implements AdapterView.OnItemClickListener {
+        private int[] mIds = {41};
+        private int mRevision;
+        private int mClicks;
+        private int mClickedPosition;
+        private long mClickedId;
+
+        @Override
+        public int getCount() {
+            return mIds.length;
+        }
+
+        @Override
+        public Integer getItem(final int position) {
+            return mIds[position];
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return mIds[position];
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public View getView(final int position, final View reusable, final ViewGroup parent) {
+            final TextView row =
+                    reusable == null ? new TextView(parent.getContext()) : (TextView) reusable;
+            row.setLayoutParams(new ViewGroup.LayoutParams(2 * SIZE, SIZE));
+            row.setText(getItemId(position) + "/" + mRevision);
+            return row;
+        }
+
+        @Override
+        public void onItemClick(
+                final AdapterView<?> parent, final View row, final int position, final long id) {
+            mClicks++;
+            mClickedPosition = position;
+            mClickedId = id;
+        }
     }
 
     @Test

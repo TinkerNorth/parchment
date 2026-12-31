@@ -56,6 +56,12 @@ final class SectionAdapterEntry extends ItemUpdateObserver {
         return mCollapseMode == SectionAdapter.CollapseMode.KEEP_FIRST_ROW_HEADER ? 1L : 0L;
     }
 
+    int lookupRevision() {
+        return mAdapter instanceof IncrementalAdapter
+                ? ((IncrementalAdapter) mAdapter).updateRevision()
+                : liveVisibleCount();
+    }
+
     int liveVisibleCount() {
         return visibleCountFor(mAdapter.getCount());
     }
@@ -156,6 +162,7 @@ final class SectionAdapterEntry extends ItemUpdateObserver {
         }
         final int previous = mPreviousCount;
         reconcileCount();
+        if (previous == mPreviousCount && update.changesStructure()) mParent.invalidateIndex();
         if ((update.changesStructure() || mParent.needsFullRefresh())
                 && mParent.consumePendingRefresh()) {
             mParent.notifyDataSetChanged();

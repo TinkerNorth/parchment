@@ -38,6 +38,8 @@ public final class ConsumerCompilationTest {
     private static final int BUFFER_SIZE = 4096;
     private static final String PARALLAX_PROJECTION =
             "mobi.parchment.widget.adapterview.ParallaxOptions.Projection";
+    private static final String LINEAR_BRIDGE =
+            "mobi.parchment.widget.adapterview.LinearExtentBridge";
     private static final String PATTERN_BRIDGE =
             "mobi.parchment.widget.adapterview.PatternTileBridge";
     private static final Set<String> RESTRICTED_BRIDGE_TYPES =
@@ -47,6 +49,7 @@ public final class ConsumerCompilationTest {
                                     "mobi.parchment.widget.adapterview.FocusKeylineController",
                                     "mobi.parchment.widget.adapterview.MediaForecastBridge",
                                     "mobi.parchment.widget.adapterview.MediaForecastBridge.Source",
+                                    LINEAR_BRIDGE,
                                     PARALLAX_PROJECTION,
                                     PATTERN_BRIDGE,
                                     "mobi.parchment.widget.adapterview.TileExposureBridge",
@@ -62,6 +65,8 @@ public final class ConsumerCompilationTest {
                 + "import android.view.View;\n"
                 + "import android.view.ViewGroup;\n"
                 + "import android.widget.BaseAdapter;\n"
+                + "import java.util.Collections;\n"
+                + "import java.util.concurrent.Executor;\n"
                 + "import mobi.parchment.widget.adapterview.AbstractAdapterView;\n"
                 + "import mobi.parchment.widget.adapterview.AdapterViewInitializer;\n"
                 + "import mobi.parchment.widget.adapterview.AsyncListAdapter;\n"
@@ -192,7 +197,13 @@ public final class ConsumerCompilationTest {
                 + "        warmer.cancel();\n"
                 + "        warmer.close();\n"
                 + "        final CustomView custom = new CustomView(context);\n"
-                + "        final Class<?> async = AsyncListAdapter.class;\n"
+                + "        final Rows rows = new Rows(Runnable::run);\n"
+                + "        list.setAdapter(rows);\n"
+                + "        rows.submitList(Collections.singletonList(42L), outcome -> {\n"
+                + "            if (outcome == AsyncListAdapter.SubmitOutcome.COMMITTED) {\n"
+                + "                list.setSelection(rows.positionForStableId(42L));\n"
+                + "            }\n"
+                + "        });\n"
                 + "        final Class<?> incremental = IncrementalAdapter.class;\n"
                 + "        final Class<?> section = SectionAdapter.class;\n"
                 + "        final Class<?> content = ItemContentAdapter.class;\n"
@@ -228,13 +239,29 @@ public final class ConsumerCompilationTest {
                 + "                && pool == null\n"
                 + "                && store == null\n"
                 + "                && custom == null\n"
-                + "                && async == null\n"
                 + "                && incremental == null\n"
                 + "                && section == null\n"
                 + "                && content == null\n"
                 + "                && checkedState == null\n"
                 + "                && staged == null) {\n"
                 + "            throw new IllegalStateException();\n"
+                + "        }\n"
+                + "    }\n"
+                + "\n"
+                + "    private static final class Rows extends AsyncListAdapter<Long> {\n"
+                + "        Rows(final Executor worker) { super(worker); }\n"
+                + "        @Override protected long getStableId(final Long row) { return row; }\n"
+                + "        @Override protected boolean areContentsTheSame(\n"
+                + "                final Long before, final Long after) {\n"
+                + "            return before.equals(after);\n"
+                + "        }\n"
+                + "        @Override public View getView(\n"
+                + "                final int position, final View recycled, final ViewGroup parent)"
+                + " {\n"
+                + "            final View row = recycled == null ? new View(parent.getContext()) :"
+                + " recycled;\n"
+                + "            row.setTag(getItem(position));\n"
+                + "            return row;\n"
                 + "        }\n"
                 + "    }\n"
                 + "\n"
@@ -424,19 +451,20 @@ public final class ConsumerCompilationTest {
             assertThat(projection.mExitCode).isNotZero();
             assertThat(projection.mOutput).contains("Scope.LIBRARY_GROUP");
 
-            final CompileResult patternBridge =
-                    compile(
-                            javac,
-                            classpath,
-                            workDir,
-                            outDir,
-                            "AllPublicTypesConsumer.java",
-                            buildExhaustiveConsumerSource(
-                                    Collections.singletonList(PATTERN_BRIDGE)));
-            assertThat(patternBridge.mExitCode).isNotZero();
-            assertThat(patternBridge.mOutput)
-                    .contains("Scope.LIBRARY")
-                    .doesNotContain("Scope.LIBRARY_GROUP");
+            for (final String bridge : Arrays.asList(PATTERN_BRIDGE, LINEAR_BRIDGE)) {
+                final CompileResult restrictedBridge =
+                        compile(
+                                javac,
+                                classpath,
+                                workDir,
+                                outDir,
+                                "AllPublicTypesConsumer.java",
+                                buildExhaustiveConsumerSource(Collections.singletonList(bridge)));
+                assertThat(restrictedBridge.mExitCode).isNotZero();
+                assertThat(restrictedBridge.mOutput)
+                        .contains("Scope.LIBRARY")
+                        .doesNotContain("Scope.LIBRARY_GROUP");
+            }
 
             final CompileResult consumer =
                     compile(

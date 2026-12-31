@@ -169,13 +169,33 @@ final class AdapterBindingStrategy {
 
     int findStableId(
             final long id, final int count, final AdapterViewManager.BindingGeneration generation) {
-        return findStableId(mAdapter, mStableIdLookup, id, count, generation);
+        return findStableId(mAdapter, mStableIdLookup, id, count, generation, null, 0);
     }
 
-    static int findStableId(final Adapter adapter, final long id, final int count) {
+    /** A row lookup is valid only while the binding or section tree that supplied it is current. */
+    abstract static class LookupGuard {
+        abstract boolean isCurrent();
+    }
+
+    static int findStableId(
+            final SectionAdapterEntry section,
+            final long id,
+            final int count,
+            final LookupGuard generation,
+            final SectionAdapterEntry live,
+            final int revision) {
+        final Adapter adapter = section.mAdapter;
         final StableIdLookup lookup =
                 adapter instanceof StableIdLookup ? (StableIdLookup) adapter : null;
-        return findStableId(adapter, lookup, id, count, null);
+        return findStableId(adapter, lookup, id, count, generation, live, revision);
+    }
+
+    static boolean stillCurrent(
+            final LookupGuard generation, final SectionAdapterEntry live, final int revision) {
+        if (!generation.isCurrent()) return false;
+        if (live == null) return true;
+        if (live.lookupRevision() != revision) live.mParent.invalidateIndex();
+        return generation.isCurrent();
     }
 
     private static int findStableId(
@@ -183,16 +203,18 @@ final class AdapterBindingStrategy {
             final StableIdLookup lookup,
             final long id,
             final int count,
-            final AdapterViewManager.BindingGeneration generation) {
+            final LookupGuard generation,
+            final SectionAdapterEntry live,
+            final int revision) {
         if (lookup != null) {
             final int indexed = lookup.positionForStableId(id);
-            if (generation != null && !generation.isCurrent()) {
+            if (!stillCurrent(generation, live, revision)) {
                 return LayoutManager.INVALID_POSITION;
             }
             if (indexed == LayoutManager.INVALID_POSITION) return indexed;
             if (indexed >= 0 && indexed < count) {
                 final long current = adapter.getItemId(indexed);
-                if (generation != null && !generation.isCurrent()) {
+                if (!stillCurrent(generation, live, revision)) {
                     return LayoutManager.INVALID_POSITION;
                 }
                 if (current == id) return indexed;
@@ -200,7 +222,7 @@ final class AdapterBindingStrategy {
         }
         for (int position = 0; position < count; position++) {
             final long current = adapter.getItemId(position);
-            if (generation != null && !generation.isCurrent()) {
+            if (!stillCurrent(generation, live, revision)) {
                 return LayoutManager.INVALID_POSITION;
             }
             if (current == id) return position;

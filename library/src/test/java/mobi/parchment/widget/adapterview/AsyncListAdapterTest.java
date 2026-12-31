@@ -21,6 +21,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
@@ -38,6 +39,106 @@ public class AsyncListAdapterTest {
     private final Tasks mTasks = new Tasks();
     private final Labels mLabels = new Labels(mTasks);
     private final Changes mChanges = new Changes();
+
+    @Test
+    public void nestedListUsesItsOwnSnapshotAndReceivesOneOutcomeOnMain() {
+        final AtomicReference<Runnable> next = new AtomicReference<>();
+        final Labels labels =
+                new Labels(task -> {
+                    mTasks.execute(task);
+                    final Runnable callback = next.getAndSet(null);
+                    if (callback != null) callback.run();
+                });
+        final List<String> events = new ArrayList<>();
+        final List<String> nested = new ArrayList<>(Collections.singletonList("banana"));
+        next.set(() -> {
+            labels.submitList(
+                    nested,
+                    result -> {
+                        assertThat(Looper.myLooper()).isSameAs(Looper.getMainLooper());
+                        events.add("nested " + result);
+                    });
+            nested.clear();
+        });
+        labels.submitList(
+                Collections.singletonList("apple"), result -> events.add("first " + result));
+        assertThat(mTasks.mPending).hasSize(1);
+        mTasks.run(0);
+        idle();
+        assertThat(events).containsExactly("first SUPERSEDED", "nested COMMITTED");
+        assertThat(labels.getItem(0)).isEqualTo("banana");
+        assertThat(labels.getCount()).isEqualTo(1);
+    }
+
+    @Test
+    public void nestedBurstsCompareBoundedSnapshotsAndClearTheOnlyPublishedList() {
+        for (final boolean inline : new boolean[] {false, true}) {
+            for (final boolean callbacks : new boolean[] {false, true}) {
+                checkNestedBurst(inline, callbacks);
+            }
+        }
+    }
+
+    private void checkNestedBurst(final boolean inline, final boolean callbacks) {
+        final AtomicReference<Runnable> nested = new AtomicReference<>();
+        final Labels labels =
+                new Labels(task -> {
+                    if (inline) task.run();
+                    else mTasks.execute(task);
+                    final Runnable submit = nested.getAndSet(null);
+                    if (submit != null) submit.run();
+                });
+        final Changes changes = new Changes();
+        labels.registerDataSetObserver(changes);
+        final int count = 10_000;
+        final int[] deliveries = new int[count];
+        final List<AsyncListAdapter.SubmitOutcome> first = new ArrayList<>();
+        nested.set(() -> {
+            for (int i = 0; i < count; i++) {
+                final int index = i;
+                final List<String> snapshot = Collections.singletonList("row " + i);
+                if (callbacks) {
+                    labels.submitList(
+                            snapshot,
+                            outcome -> {
+                                final AsyncListAdapter.SubmitOutcome expected =
+                                        index == count - 1
+                                                ? AsyncListAdapter.SubmitOutcome.COMMITTED
+                                                : AsyncListAdapter.SubmitOutcome.SUPERSEDED;
+                                assertThat(outcome).isEqualTo(expected);
+                                deliveries[index]++;
+                            });
+                } else {
+                    labels.submitList(snapshot);
+                }
+            }
+        });
+        labels.submitList(Collections.singletonList("initial"), first::add);
+        assertThat(mTasks.mPending).hasSize(inline ? 0 : 1);
+        if (!inline) mTasks.run(0);
+        assertThat(labels.getCount()).isZero();
+        idle();
+        assertThat(first).containsExactly(AsyncListAdapter.SubmitOutcome.SUPERSEDED);
+        assertThat(deliveries).containsOnly(callbacks ? 1 : 0);
+        // An inline worker can claim the original task and one extra attempt before coalescing.
+        assertThat(labels.mIds).hasSizeLessThanOrEqualTo(inline ? 3 : 1);
+        assertThat(changes.mCount).isOne();
+        assertThat(labels.getCount()).isOne();
+        assertThat(labels.getItem(0)).isEqualTo("row 9999");
+        assertThat(labels.positionForStableId('r')).isZero();
+        assertThat(labels.positionForStableId('i')).isEqualTo(-1);
+
+        final List<AsyncListAdapter.SubmitOutcome> clear = new ArrayList<>();
+        labels.submitList(null, clear::add);
+        if (!inline) mTasks.run(0);
+        idle();
+        assertThat(clear).containsExactly(AsyncListAdapter.SubmitOutcome.COMMITTED);
+        assertThat(changes.mCount).isEqualTo(2);
+        assertThat(labels.getCount()).isZero();
+        assertThat(labels.positionForStableId('r')).isEqualTo(-1);
+        assertThat(labels.mIds).hasSizeLessThanOrEqualTo(inline ? 3 : 1);
+        assertThat(mTasks.mPending).isEmpty();
+    }
 
     @Test
     public void submittedList_isCopiedAndBecomesVisibleOnlyOnMainThreadCommit() {

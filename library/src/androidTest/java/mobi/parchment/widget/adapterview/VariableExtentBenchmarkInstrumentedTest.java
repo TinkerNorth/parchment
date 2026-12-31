@@ -19,7 +19,11 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import mobi.parchment.harness.AttachScrollListener;
 import mobi.parchment.harness.HarnessActivity;
+import mobi.parchment.harness.LaidOutChildren;
+import mobi.parchment.harness.ParchmentViewHarness;
+import mobi.parchment.harness.RecordingScrollListener;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ListView;
@@ -98,6 +102,126 @@ public final class VariableExtentBenchmarkInstrumentedTest {
                         .getScenario()
                         .onActivity(new Run(modes[(round + index) % modes.length], round));
             }
+        }
+    }
+
+    @Test
+    public void repeatedPrefixDriftCannotChangeThePublicJumpOrSubsequentDrag() {
+        for (final int height : new int[] {128, 1_000}) {
+            for (final boolean drift : new boolean[] {false, true}) {
+                assertJumpAndDrag(height, drift);
+            }
+        }
+    }
+
+    private void assertJumpAndDrag(final int height, final boolean drift) {
+        final Counters reads = new Counters();
+        final ParchmentViewHarness<ListView<BaseAdapter>> indexed =
+                alternatingWindow(height, new AlternatingPrefix(reads, drift));
+        final LaidOutChildren origin = indexed.children();
+        reads.reset();
+        indexed.apply(VariableExtentBenchmarkInstrumentedTest::jumpForward);
+        final LaidOutChildren destination = indexed.children();
+        assertEquals(1_200, destination.adapterPosition(0));
+        assertEquals(-13, destination.top(0));
+        assertTrue(reads.mPrefixes > 0);
+        if (drift) {
+            assertTrue(reads.mBinds > 900);
+        } else {
+            assertTrue(reads.mBinds <= destination.count() + 4);
+        }
+        indexed.apply(VariableExtentBenchmarkInstrumentedTest::jumpBack);
+        assertTrue(origin.sameGeometryAs(indexed.children()));
+
+        final RecordingScrollListener scroll = new RecordingScrollListener();
+        indexed.apply(new AttachScrollListener<>(scroll));
+        indexed.dragAndReleaseInDrawnSteps(24, height - 8, 24, 8, 6);
+        final LaidOutChildren dragged = indexed.settle();
+        final int consumed = -scroll.displacementSum();
+        assertTrue("The drag should move the list", consumed > 0);
+
+        final ParchmentViewHarness<ListView<BaseAdapter>> measured =
+                alternatingWindow(height, new AlternatingRows(new Counters()));
+        measured.apply(new MeasuredJump(JUMP));
+        assertTrue(destination.sameGeometryAs(measured.children()));
+        measured.apply(new MeasuredJump(-JUMP));
+        assertTrue(origin.sameGeometryAs(measured.children()));
+        measured.apply(new MeasuredJump(consumed));
+        assertTrue(dragged.sameGeometryAs(measured.children()));
+    }
+
+    private ParchmentViewHarness<ListView<BaseAdapter>> alternatingWindow(
+            final int height, final BaseAdapter rows) {
+        final ParchmentViewHarness<ListView<BaseAdapter>> host =
+                ParchmentViewHarness.attach(
+                        mActivity.getScenario(), R.layout.instrumented_surface_list, 48, height);
+        host.setAdapter(rows);
+        return host;
+    }
+
+    private static void jumpForward(final ListView<BaseAdapter> list) {
+        assertEquals(JUMP, list.scrollByPixels(JUMP));
+    }
+
+    private static void jumpBack(final ListView<BaseAdapter> list) {
+        assertEquals(-JUMP, list.scrollByPixels(-JUMP));
+    }
+
+    private static final class MeasuredJump
+            implements ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        private final int mDistance;
+
+        MeasuredJump(final int distance) {
+            mDistance = distance;
+        }
+
+        @Override
+        public void setUp(final ListView<BaseAdapter> list) {
+            final AbstractAdapterView<?, ?> view = list;
+            assertEquals(mDistance, -view.scrollForInput(-mDistance));
+        }
+    }
+
+    private static class AlternatingRows extends Rows {
+        AlternatingRows(final Counters counts) {
+            super(counts);
+        }
+
+        @Override
+        public int getCount() {
+            return LARGE_COUNT;
+        }
+
+        @Override
+        public View getView(final int position, final View reusable, final ViewGroup parent) {
+            mCounts.mBinds++;
+            final View row = reusable == null ? new View(parent.getContext()) : reusable;
+            row.setLayoutParams(new ViewGroup.LayoutParams(48, position % 2 == 0 ? 32 : 48));
+            return row;
+        }
+    }
+
+    private static final class AlternatingPrefix extends AlternatingRows
+            implements ItemExtentProvider {
+        private final boolean mDrift;
+
+        AlternatingPrefix(final Counters counts, final boolean drift) {
+            super(counts);
+            mDrift = drift;
+        }
+
+        @Override
+        public int getItemExtent(
+                final int position, final ViewGroup viewport, final boolean vertical) {
+            return position % 2 == 0 ? 32 : 48;
+        }
+
+        @Override
+        public long getItemExtentPrefix(
+                final int end, final ViewGroup viewport, final boolean vertical) {
+            mCounts.mPrefixes++;
+            final long exact = (end / 2L) * 80L + (end % 2) * 32L;
+            return exact + (mDrift ? 10L * end : 0L);
         }
     }
 

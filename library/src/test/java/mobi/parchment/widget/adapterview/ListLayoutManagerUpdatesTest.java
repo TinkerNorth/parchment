@@ -11,6 +11,7 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.database.DataSetObserver;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -1202,6 +1203,106 @@ public class ListLayoutManagerUpdatesTest {
         assertThat(mList.getChildAt(2)).isSameAs(survivor);
         assertThat(mList.getChildAt(1).getTag()).isEqualTo(88);
         assertThat(mRows.mBinds).containsExactly(1);
+    }
+
+    @Test
+    public void hierarchyRestoresThePartialRowAndBothCheckedKeysAfterResizeAndInsertion() {
+        restoreEditedHierarchy(true, R.id.surface_vertical_list_view);
+        assertFirstRow(4, 42, -5);
+        assertThat(mList.getCheckedItemIds()).containsExactly(41, 42);
+        for (int position = 0; position < mList.getCount(); position++) {
+            assertThat(mList.isItemChecked(position)).isEqualTo(position == 2 || position == 4);
+        }
+        assertThat(mList.getChildAt(0).isActivated()).isTrue();
+    }
+
+    @Test
+    public void hierarchyRestoresThePositionWhenAdapterIdsAreUnstable() {
+        restoreEditedHierarchy(false, R.id.surface_vertical_list_view);
+        assertFirstRow(3, 90, -5);
+    }
+
+    @Test
+    public void hierarchyWithoutAViewIdRestoresNeitherTheAnchorNorTheChecks() {
+        restoreEditedHierarchy(true, View.NO_ID);
+        assertFirstRow(0, 39, 0);
+        assertThat(mList.getCheckedItemIds()).isEmpty();
+        assertThat(mList.isMultiSelectEnabled()).isFalse();
+    }
+
+    private void restoreEditedHierarchy(final boolean stable, final int viewId) {
+        ReflectionHelpers.callInstanceMethod(
+                mContent.getRootView().getParent(),
+                "ensureTouchModeLocally",
+                ReflectionHelpers.ClassParameter.from(boolean.class, true));
+        recreate();
+        mList.setId(viewId);
+        mList.setAdapter(editedRows(stable, false));
+        layout();
+        assertThat(mList.scrollByPixels(105)).isEqualTo(105);
+        if (stable) {
+            mList.setMultiSelectEnabled(true);
+            mList.setItemChecked(2, true);
+            mList.setItemChecked(3, true);
+            assertThat(mList.getCheckedItemIds()).containsExactly(41, 42);
+        }
+        assertThat(mList.isInTouchMode()).isTrue();
+        assertFirstRow(3, 42, -5);
+        final SparseArray<Parcelable> hierarchy = new SparseArray<>();
+        mContent.saveHierarchyState(hierarchy);
+        assertThat(hierarchy.size()).isEqualTo(viewId == View.NO_ID ? 0 : 1);
+        final Bundle state = new Bundle();
+        state.putSparseParcelableArray("rows", hierarchy);
+        final Bundle restored = (Bundle) parcelRoundTrip(state);
+        restored.setClassLoader(LayoutManagerState.class.getClassLoader());
+
+        recreate();
+        mList.setId(viewId);
+        mList.setAdapter(editedRows(stable, true));
+        mContent.restoreHierarchyState(restored.getSparseParcelableArray("rows", Parcelable.class));
+        layout();
+    }
+
+    private static Rows editedRows(final boolean stable, final boolean edited) {
+        final Rows rows = new VariableRows(edited);
+        rows.mStable = stable;
+        rows.mIds.clear();
+        rows.mIds.addAll(Arrays.asList(39, 40, 41, 42, 43, 44, 45, 46, 47, 48));
+        if (edited) rows.mIds.add(3, 90);
+        return rows;
+    }
+
+    private static final class VariableRows extends Rows {
+        private final boolean mEdited;
+
+        VariableRows(final boolean edited) {
+            mEdited = edited;
+        }
+
+        @Override
+        public View getView(final int position, final View recycled, final ViewGroup parent) {
+            final View row = recycled == null ? new View(parent.getContext()) : recycled;
+            final int id = getItem(position);
+            final int height =
+                    switch (id) {
+                        case 39 -> mEdited ? 40 : 30;
+                        case 40 -> 50;
+                        case 41 -> 20;
+                        case 90 -> 35;
+                        default -> 60;
+                    };
+            row.setTag(id);
+            row.setLayoutParams(new ViewGroup.LayoutParams(SIZE, height));
+            return row;
+        }
+    }
+
+    private void assertFirstRow(final int position, final int id, final int top) {
+        final View first = mList.getChildAt(0);
+        assertThat(mList.getFirstVisiblePosition()).isEqualTo(position);
+        assertThat(mList.getPositionForView(first)).isEqualTo(position);
+        assertThat(first.getTag()).isEqualTo(id);
+        assertThat(first.getTop()).isEqualTo(top);
     }
 
     @Test

@@ -239,6 +239,47 @@ final class LayoutRequestCoordinator<Cell> {
         mLayout.mSelectedPositionManager.setSelectNothing();
     }
 
+    boolean restoreAfterAdapterSwap(final int pendingPosition, final int swap) {
+        final AdapterViewManager manager = mLayout.mAdapterViewManager;
+        final int selected = mLayout.getSelectedPosition();
+        selectPosition(selected);
+        if (!manager.isAdapterSwapCurrent(swap)) return false;
+        final boolean empty = manager.isEmpty();
+        if (!manager.isAdapterSwapCurrent(swap)) return false;
+        final SnapAndReadingLineEngine<Cell> snap = mLayout.snapEngine();
+        final WindowLayoutDriver<Cell> window = mLayout.windowDriver();
+        if (empty) {
+            snap.clearAlignmentTarget();
+            window.resetWindowOrigin();
+            if (selected != LayoutManager.INVALID_POSITION)
+                mLayout.mSelectedPositionManager.setSelectNothing();
+            return manager.isAdapterSwapCurrent(swap);
+        }
+        final int last = mLayout.getAdapterCount() - 1;
+        if (!manager.isAdapterSwapCurrent(swap)) return false;
+        if (selected > last) selectPosition(last);
+        if (!manager.isAdapterSwapCurrent(swap)) return false;
+        if (pendingPosition == LayoutManager.INVALID_POSITION) return true;
+        final int clamped = mLayout.clampToAdapter(pendingPosition);
+        if (!manager.isAdapterSwapCurrent(swap)) return false;
+        final int cell = mLayout.getCellPosition(clamped);
+        if (!manager.isAdapterSwapCurrent(swap)) return false;
+        window.setStartCellPosition(cell);
+        window.setOffset(mLayout.getStartSizePadding());
+        if (snap.hasExplicitReadingLine()) snap.setAlignmentTarget(clamped);
+        if (mLayout.savesItemPositionAnchor()) {
+            final Long id = mLayout.stableIdAt(clamped);
+            if (!manager.isAdapterSwapCurrent(swap)) return false;
+            mLayout.updateCoordinator().setUpdateAnchor(new UpdateTarget(clamped, id));
+        }
+        if (!window.isStackFromEnd()
+                && !snap.hasExplicitReadingLine()
+                && snap.needsIncomingViewForRedrawOffset()) {
+            window.setFirstLayout(true);
+        }
+        return true;
+    }
+
     boolean selectPosition(final int position) {
         return selectPosition(position, ++mSelectionRequest);
     }

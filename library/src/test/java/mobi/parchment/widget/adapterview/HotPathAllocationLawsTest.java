@@ -6,6 +6,10 @@ package mobi.parchment.widget.adapterview;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.database.DataSetObserver;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Adapter;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
@@ -115,7 +119,7 @@ public final class HotPathAllocationLawsTest {
         return minBytes;
     }
 
-    private static void assertZeroBytesAllocated(final String label, final Runnable workload) {
+    static void assertZeroBytesAllocated(final String label, final Runnable workload) {
         for (int i = 0; i < WARMUP_RUNS; i++) {
             workload.run();
         }
@@ -418,6 +422,90 @@ public final class HotPathAllocationLawsTest {
                     }
                     sSink ^= acc;
                 });
+    }
+
+    @Test
+    public void reusingARowForStableIdsAndBothPreparationEstimatesAllocatesZeroBytes() {
+        final ScrapPoolRegistry scrap = new ScrapPoolRegistry();
+        final AdapterViewManager recycler = new AdapterViewManager();
+        final BoundAndUpdateCache cache = new BoundAndUpdateCache(recycler, scrap);
+        final PreparedJobPool jobs = new PreparedJobPool(recycler, cache, null, scrap);
+        final AdapterBindingStrategy rows = AdapterBindingStrategy.forAdapter(new StableRows());
+        final AdapterViewManager.Entry reusable = new AdapterViewManager.Entry(null, 0);
+        scrap.takeAllForSwap(1);
+        // A legacy adapter without a donor or worker needs its entire estimate on the UI thread.
+        final long cost = jobs.estimateUiPrepNanos(rows, 0);
+        assertTrue(cost > 0L);
+        assertEquals(cost, jobs.estimateRemainingPrepNanos(rows, 0));
+        assertZeroBytesAllocated(
+                "Stable row metadata and preparation estimates without a donor",
+                () -> {
+                    long sum = 0L;
+                    for (int position = 0; position < rows.count(); position++) {
+                        final AdapterViewManager.Entry entry =
+                                cache.populateFreshEntry(reusable, null, 0, null, null, position);
+                        cache.recordStableId(
+                                rows,
+                                entry,
+                                recycler.bindingToken(),
+                                cache.adapterSwapGeneration());
+                        sum += entry.mId;
+                        sum += jobs.estimateRemainingPrepNanos(rows, position);
+                        sum += jobs.estimateUiPrepNanos(rows, position);
+                    }
+                    sSink = sum;
+                });
+        final long count = rows.count();
+        assertEquals(count * (count - 1) / 2 + count * 2 * cost, sSink);
+    }
+
+    // Implement Adapter directly so the host JVM never constructs an Android BaseAdapter.
+    private static final class StableRows implements Adapter {
+        @Override
+        public void registerDataSetObserver(final DataSetObserver observer) {}
+
+        @Override
+        public void unregisterDataSetObserver(final DataSetObserver observer) {}
+
+        @Override
+        public int getCount() {
+            return 256;
+        }
+
+        @Override
+        public boolean isEmpty() {
+            return false;
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return position;
+        }
+
+        @Override
+        public int getItemViewType(final int position) {
+            return 0;
+        }
+
+        @Override
+        public int getViewTypeCount() {
+            return 1;
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            throw new AssertionError("Estimating work must not fetch a model");
+        }
+
+        @Override
+        public View getView(final int position, final View convertView, final ViewGroup parent) {
+            throw new AssertionError("Estimating work must not bind a view");
+        }
     }
 
     @Test

@@ -26,6 +26,12 @@ share one observer. A callback that replaces the adapter can remove
 that registration safely. The attached view still receives changes when
 a custom layout overrides `onChanged()` or `onInvalidated()`.
 
+If an adapter changes during a stable ID query or a bind, the collection
+discards the stale result. A row retired during measurement stays with
+its owner until the outermost measurement finishes. Keep metadata
+queries stable. Repeatedly invalidating every bind can exhaust the retry
+limit and throw `IllegalStateException`.
+
 If you previously paused and resumed the layout by calling the adapter
 directly, move both calls to the layout's `AdapterViewManager`.
 Calling `adapter.unregisterDataSetObserver(layout)` can now throw
@@ -40,6 +46,10 @@ initializer returned by `super.getAdapterViewInitializer(context, attrs)`.
 A null payload runs the usual `getView(position, convertView, parent)` bind for the affected, drawn rows. Override `getView(position, view, parent, payload)` to update one field for a non-null payload. Returning the existing view without requesting layout preserves the row's geometry and avoids a layout pass. Requests for new dimensions use the next measure/layout pass. A different view type or replacement view uses the regular layout path. Always implement the normal full bind for newly visible rows.
 
 When a structural edit preserves every drawn row, its view type and the window’s cell geometry, Parchment can keep the attached views in place. A typical prepend above a list or append beyond its viewport needs no binds or layouts. A finite built-in list or regular grid can reuse unchanged, compatible rows during the next layout even when their order or group changes. Removed, retyped, transient and content-changed rows follow the ordinary recycling and binding paths. Parchment remaps the selected row, focused row and first drawn cell through each edit. Give a focusable descendant a view ID to restore focus to that control. Viewport bounds and grid cell grouping constrain the final scroll offset. For a full `notifyDataSetChanged()`, adapters declaring `hasStableIds()` can preserve these identities by returning a unique, persistent `long` from `getItemId(position)`. If the selected item disappears, selection falls back to its previous index clamped to the new list. An empty list clears selection.
+
+When row sizes depend on their current positions, a prepend can change the dimensions of existing rows. Send a range change for shifted rows that need a new bind. An insertion alone leaves their attached views intact.
+
+A native list discards cached per-position extents after a prepend. On the built-in linear list the host receives the insertion before a new extent query can trigger another update. A prepend listener can read the new offset synchronously. Short scrolls can use the overlap between the old and new windows. The first exact offset request deep in the list can still query every preceding row. For large lists, supply `ItemExtentProvider.getItemExtentPrefix` from a cumulative index and change the extent generation when the index changes, including when it becomes available or unavailable.
 
 In a regular grid with a span lookup, a content edit can also change which items share a row or column. For example, when an ordinary card becomes full-width, send a change notification for that card. The grid can reuse the indexed spans before the earliest affected position. If a change influences spans at earlier positions too, include them in the notification or use `notifyDataSetChanged()`. [Per-item grid spans](USAGE.md#xml-attributes)
 
@@ -93,6 +103,10 @@ The list uses the visible keyboard-focused row, then the first row fully inside 
 Extend `mobi.parchment.widget.adapterview.AsyncListAdapter<T>` and supply an application-owned worker `Executor` to its constructor. Implement `getStableId(item)`, `areContentsTheSame(previous, next)` and the usual full row binder. Optionally override `getChangePayload(previous, next)` and the payload binder. IDs must be unique within each list; submitting a snapshot with duplicate stable IDs throws `IllegalArgumentException` on the main thread without replacing the published list. Each published snapshot retains its worker-built ID index for restoration and the next comparison. Its memory use is proportional to the number of rows.
 
 Call `submitList(items)` on the UI thread. The adapter takes a shallow copy, so the caller can reuse the list container. Keep each item's identity and content immutable across comparisons. The worker compares stable IDs and contents against the last published snapshot. Multiple pending submissions share one worker task. A newer submission supersedes a pending or in-progress comparison. Only the latest submission can publish, and publication runs on the main thread. A content-only snapshot binds changed visible rows. Submitting equal content replaces the snapshot without notifying observers. Structural changes publish as a single update. With item animations enabled, a visible item can move and show its content change in the same transition while other items enter or leave. The application controls the worker executor's lifetime.
+
+If the executor calls `submitList` again before returning from `execute`, the adapter copies the nested list immediately. Once the executor returns, the adapter reuses a queued task or tries to start a new one if the worker has already taken the first task. A burst of nested calls keeps at most one snapshot for that new attempt and one pending replacement. Clearing an already empty adapter releases the pending snapshot and leaves its queued worker available for reuse.
+
+Supply a listener to receive one outcome per request on the main thread. A nested list replaced before comparison reports `SUPERSEDED`. If the executor rejects a nested request, its listener receives `REJECTED` and the adapter can still process later lists. A listener may call `submitList` again. The adapter finishes delivering the current outcome before calling another listener.
 
 ## Preparing expensive row content
 
@@ -178,3 +192,9 @@ share the exact same view type count and compatible view hierarchies, call
 recycled nested shelves with compatible adapters, pass `true` to the four-argument
 `ShelfStateStore.bind(key, shelf, adapter, true)` overload to preserve detached inner
 views without re-inflating them.
+
+An adapter callback can call `setAdapter` or `swapAdapter` again. The most recent
+replacement wins, even when it restores the original adapter. If a callback changes
+the observer list, Parchment finishes the current registration or removal first,
+then moves the requested observers to the active adapter. This keeps the rendered
+rows and subsequent data notifications on the same adapter.

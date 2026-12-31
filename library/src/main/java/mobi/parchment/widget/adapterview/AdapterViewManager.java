@@ -28,6 +28,8 @@ public class AdapterViewManager {
     private DataSetObserver mSharedObserverTarget;
     private SharedDataSetObserverHost mSharedObserverHost;
     private int mSceneBindingDepth;
+    private int mBindingGeneration;
+    private BindingGeneration mBindings = new BindingGeneration();
 
     /** Creates a view recycler using standard child layout-parameter measurement. */
     public AdapterViewManager() {
@@ -74,18 +76,10 @@ public class AdapterViewManager {
         mCache.setDeferredMeasurementHook(hook);
     }
 
-    static final class BindingGeneration {
-        private final int mNumber;
+    static final class BindingGeneration extends AdapterBindingStrategy.LookupGuard {
         private boolean mCurrent = true;
 
-        BindingGeneration(final int number) {
-            mNumber = number;
-        }
-
-        int number() {
-            return mNumber;
-        }
-
+        @Override
         boolean isCurrent() {
             return mCurrent;
         }
@@ -108,7 +102,7 @@ public class AdapterViewManager {
         boolean mHasId;
         boolean mMeasured;
         boolean mMeasuredRtl;
-        boolean mMeasuringRow;
+        byte mMeasurementDepth;
         boolean mRetireAfterMeasurement;
         long mDeferredLegacyNanos;
         boolean mDeferredReuse;
@@ -132,6 +126,13 @@ public class AdapterViewManager {
         Entry(final View view, final int type) {
             mView = view;
             mType = type;
+        }
+
+        void beginMeasurement() {
+            if (mMeasurementDepth == Byte.MAX_VALUE) {
+                throw new IllegalStateException("Too many nested row measurements");
+            }
+            mMeasurementDepth++;
         }
 
         @Override
@@ -454,11 +455,12 @@ public class AdapterViewManager {
     }
 
     boolean hasStableIdAt(final int position) {
-        final int swap = adapterSwapGeneration();
+        final BindingGeneration generation = mBindings;
         return hasStableIds()
+                && generation.isCurrent()
                 && position >= 0
                 && position < getAdapterCount()
-                && isAdapterSwapCurrent(swap);
+                && generation.isCurrent();
     }
 
     long stableIdValueAt(final int position) {
@@ -466,7 +468,10 @@ public class AdapterViewManager {
     }
 
     Long stableIdAt(final int position) {
-        return hasStableIdAt(position) ? mStrategy.itemId(position) : null;
+        if (!hasStableIdAt(position)) return null;
+        final BindingGeneration generation = mBindings;
+        final long id = mStrategy.itemId(position);
+        return generation.isCurrent() ? id : null;
     }
 
     int boundPosition(final View view) {
@@ -499,10 +504,6 @@ public class AdapterViewManager {
 
     int findStableIdPrimitive(final long id, final int previous) {
         return mCache.findStableIdPrimitive(mStrategy, id, previous);
-    }
-
-    static int findStableId(final Adapter adapter, final long id, final int count) {
-        return AdapterBindingStrategy.findStableId(adapter, id, count);
     }
 
     boolean hasCompatibleType(final View view, final int position) {
@@ -659,7 +660,19 @@ public class AdapterViewManager {
     }
 
     int bindingGeneration() {
-        return mCache.bindingGeneration();
+        return mBindingGeneration;
+    }
+
+    final BindingGeneration bindingToken() {
+        return mBindings;
+    }
+
+    final BindingGeneration advanceBindingGeneration() {
+        mBindings.invalidate();
+        final BindingGeneration next = new BindingGeneration();
+        mBindingGeneration++;
+        mBindings = next;
+        return next;
     }
 
     int configGeneration() {
@@ -690,7 +703,7 @@ public class AdapterViewManager {
 
     void scrapForUpdate(final View view, final AdapterUpdate update) {
         final Entry entry = mCache.detachEntry(view);
-        if (entry != null) mCache.keepForUpdate(entry, update, mCache.mBindings, mStrategy);
+        if (entry != null) mCache.keepForUpdate(entry, update, mBindings, mStrategy);
     }
 
     void finishUpdateLayout() {
@@ -784,24 +797,19 @@ public class AdapterViewManager {
             final int widthMeasureSpec,
             final int heightMeasureSpec,
             final boolean measureOnAttach) {
-        final BindingGeneration generation = mCache.mBindings;
-        View view =
-                mObtain.obtainView(
-                        mStrategy,
-                        viewGroup,
-                        position,
-                        widthMeasureSpec,
-                        heightMeasureSpec,
-                        measureOnAttach,
-                        mCache.mBindings,
-                        mStrategy.itemViewType(position));
-        while (view == null) {
-            if (mSceneBindingDepth != 0 && !generation.isCurrent()) throw new StaleSceneBinding();
-            if (position < 0 || position >= getAdapterCount()) {
-                throw new IllegalStateException(
-                        "Adapter removed position " + position + " during binding");
+        for (int attempt = 0; attempt < 8; attempt++) {
+            final BindingGeneration generation = mBindings;
+            if (attempt > 0) {
+                // A replacement can itself be replaced while reporting its size.
+                final int count = getAdapterCount();
+                if (!generation.isCurrent()) continue;
+                if (position < 0 || position >= count) {
+                    throw new IllegalStateException(
+                            "Adapter removed position " + position + " during binding");
+                }
             }
-            view =
+            final int swap = mCache.adapterSwapGeneration();
+            final View view =
                     mObtain.obtainView(
                             mStrategy,
                             viewGroup,
@@ -809,26 +817,31 @@ public class AdapterViewManager {
                             widthMeasureSpec,
                             heightMeasureSpec,
                             measureOnAttach,
-                            mCache.mBindings,
+                            generation,
                             mStrategy.itemViewType(position));
+            if (view != null) {
+                if (generation.isCurrent()) return view;
+                // A swap retires the previous entries itself. A release callback can already
+                // have rebound the same view in the new adapter.
+                if (mCache.isAdapterSwapCurrent(swap)) discard(view);
+            }
+            if (mSceneBindingDepth != 0 && !generation.isCurrent()) throw new StaleSceneBinding();
         }
-        if (mSceneBindingDepth != 0 && !generation.isCurrent()) {
-            discard(view);
-            throw new StaleSceneBinding();
-        }
-        return view;
+        throw new IllegalStateException("Adapter changed repeatedly during binding");
     }
 
     Entry beginRowMeasurement(final View row) {
         final Entry entry = mCache.mAttached.get(row);
         if (entry == null) throw new StaleSceneBinding();
-        entry.mMeasuringRow = true;
+        entry.beginMeasurement();
         return entry;
     }
 
     void endRowMeasurement(final Entry entry) {
-        entry.mMeasuringRow = false;
-        if (entry.mRetireAfterMeasurement) mCache.retireBoundEntry(entry);
+        if (--entry.mMeasurementDepth == 0 && entry.mRetireAfterMeasurement) {
+            entry.mRetireAfterMeasurement = false;
+            mCache.retireBoundEntry(entry);
+        }
     }
 
     void measureAfterAttachment(final View view, final int width, final int height) {
@@ -954,10 +967,6 @@ public class AdapterViewManager {
 
     SparseArray<Entry> updateScrapSpareForTest() {
         return mCache.mUpdateScrapSpare;
-    }
-
-    BindingGeneration bindingGenerationTokenForTest() {
-        return mCache.mBindings;
     }
 
     int attachedCountForTest() {
