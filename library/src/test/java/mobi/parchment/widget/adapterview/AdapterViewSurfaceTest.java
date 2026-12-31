@@ -806,6 +806,32 @@ public class AdapterViewSurfaceTest {
     }
 
     @Test
+    public void clearingAnAlignedPageKeepsItsFirstItemWhenThePatternIsRebuilt() {
+        final ResizableAdapter adapter = new ResizableAdapter(mActivity, 36);
+        final SurfaceGridPatternView view = gridPatternView(adapter);
+        view.scrollToPosition(16);
+        layOut(view);
+        assertThat(view.getFirstVisiblePosition()).isEqualTo(16);
+        assertThat(childStart(view, 0)).isZero();
+
+        view.clear();
+        layOut(view);
+        assertThat(view.getFirstVisiblePosition()).isEqualTo(16);
+        assertThat(view.getPositionForView(view.getChildAt(0))).isEqualTo(16);
+        assertThat(childStart(view, 0)).isZero();
+        assertThat(childEnd(view, 0)).isEqualTo(VIEW_SIZE);
+
+        adapter.setCount(0);
+        layOut(view);
+        assertThat(view.getChildCount()).isZero();
+        adapter.setCount(36);
+        layOut(view);
+        assertThat(view.getFirstVisiblePosition()).isZero();
+        assertThat(childStart(view, 0)).isZero();
+        assertThat(childEnd(view, 0)).isEqualTo(VIEW_SIZE);
+    }
+
+    @Test
     public void clearingALaidOutPatternRebindsEveryChildToTheFallback() {
         final ResizableAdapter adapter = new ResizableAdapter(mActivity, 20);
         final SurfaceGridPatternView view = gridPatternView(adapter);

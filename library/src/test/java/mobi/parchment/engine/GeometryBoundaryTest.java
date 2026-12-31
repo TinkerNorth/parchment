@@ -6,7 +6,11 @@ package mobi.parchment.engine;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Collections;
 import java.util.Random;
+import mobi.parchment.engine.PatternViewportEngine.GroupSpec;
+import mobi.parchment.engine.PatternViewportEngine.Template;
+import mobi.parchment.engine.PatternViewportEngine.TileSpec;
 import org.junit.Test;
 
 /** Checks the same geometry with full, prefix and lazily populated engine caches. */
@@ -50,6 +54,33 @@ public final class GeometryBoundaryTest {
         assertEquals(22, narrow.laneLeft(1) - narrow.spanWidth(0, 1));
         final GridSpanEngine normal = GridSpanEngine.fixed(1080, 24, 3, null);
         assertEquals(24, normal.laneLeft(1) - normal.spanWidth(0, 1));
+    }
+
+    @Test
+    public void finitePatternWindowsKeepExactTileEdgesBeyondTheIntegerPixelRange() {
+        final int count = Integer.MAX_VALUE;
+        final int size = 1080;
+        final int extent = 1919;
+        final long end = (long) count * size;
+        final TileSpec tile = new TileSpec(0, 0, 1, 1);
+        final GroupSpec group = GroupSpec.of(true, Collections.singletonList(tile));
+        final Template template = Template.of(true, Collections.singletonList(group));
+        final PatternViewportEngine engine =
+                PatternViewportEngine.forChapters(template, null, count, size, 0, 1f);
+        assertEquals(end, engine.totalLength());
+        for (final long origin : new long[] {0L, 1L << 31, 1L << 32, end}) {
+            for (final int delta : new int[] {-extent, -size, -1, 0, 1, size, extent}) {
+                final long start = origin + delta;
+                final long first = Math.min(count, Math.max(0L, start) / size);
+                final long limit = Math.min(count, (start + extent + size - 1) / size);
+                assertEquals(limit - first, engine.queryVisible(start, extent));
+                for (int slot = 0; slot < limit - first; slot++) {
+                    final long position = first + slot;
+                    assertEquals(position, engine.visiblePosition(slot));
+                    assertEquals(position * size - start, engine.visibleMainEdge(slot));
+                }
+            }
+        }
     }
 
     @Test

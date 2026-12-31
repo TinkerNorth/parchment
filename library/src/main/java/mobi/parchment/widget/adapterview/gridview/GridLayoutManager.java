@@ -712,12 +712,14 @@ public class GridLayoutManager extends LayoutManager<Group> {
             final int breadth,
             final int cellSpacing) {
         final int size = cellEnd - cellStart;
+        // Wrapping to the last occupied slot must not repartition the lanes during layout.
+        final int gridBreadth = reservesHingeSlots(group) ? currentMeasureHostWidth() : breadth;
         if (mSpans == null) {
             layoutUniformGroup(
-                    group, cellStart, size, firstAdapterPositionInCell, breadth, cellSpacing);
+                    group, cellStart, size, firstAdapterPositionInCell, gridBreadth, cellSpacing);
         } else {
             layoutSpanningGroup(
-                    group, cellStart, size, firstAdapterPositionInCell, breadth, cellSpacing);
+                    group, cellStart, size, firstAdapterPositionInCell, gridBreadth, cellSpacing);
         }
     }
 
@@ -936,25 +938,26 @@ public class GridLayoutManager extends LayoutManager<Group> {
         return group.getMeasuredHeight();
     }
 
+    // Uniform rows entirely on the left wrap to the children and spacing alone.
+    private boolean reservesHingeSlots(final Group group) {
+        return mHingeLeftLanes > 0
+                && (mSpans != null || group.getNumberOfItems() > mHingeLeftLanes);
+    }
+
     @Override
     public int getCellBreadth(final Group group) {
-        if (mSpans != null && !group.isEmpty()) return spanningGroupBreadth(group);
-        final int cellSpacing = getCellSpacing();
-        if (!group.isEmpty()
-                && View.MeasureSpec.getMode(breadthSpec()) != View.MeasureSpec.UNSPECIFIED) {
+        if (group.isEmpty()) return 0;
+        if (mSpans != null) return spanningGroupBreadth(group);
+        if (reservesHingeSlots(group)) {
             final int hostWidth = currentMeasureHostWidth();
             final FoldHingeBounds hinge = activeVerticalHinge(hostWidth, mLaneCount);
             if (hinge != null) {
-                final int leftLanes = hinge.computeLeftLaneCount(hostWidth, mLaneCount);
-                final int count = group.getNumberOfItems();
-                if (count > leftLanes) {
-                    final int endLane = Math.min(mLaneCount - 1, count - 1);
-                    return Math.max(
-                            0, hingeSlotEnd(hinge, endLane, hostWidth) - getStartBreadthPadding());
-                }
+                final int endLane = Math.min(mLaneCount - 1, group.getNumberOfItems() - 1);
+                return Math.max(
+                        0, hingeSlotEnd(hinge, endLane, hostWidth) - getStartBreadthPadding());
             }
         }
-        return group.getBreadth(cellSpacing);
+        return group.getBreadth(getCellSpacing());
     }
 
     private int spanningGroupBreadth(final Group group) {

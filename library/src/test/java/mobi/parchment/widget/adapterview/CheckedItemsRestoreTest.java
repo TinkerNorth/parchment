@@ -1033,6 +1033,47 @@ public final class CheckedItemsRestoreTest {
     }
 
     @Test
+    public void restoringASecondListKeepsTheFirstListsOutstandingRequest() {
+        final Rows sparse = selectAllRows(OVER_DIRECT_LIMIT, SPARSE_STEP);
+        final SparseArray<Parcelable> firstState = saveStateWithinBudget();
+        final Rows contiguous = selectAllRows(5_000, 1);
+        final SparseArray<Parcelable> secondState = saveStateWithinBudget();
+
+        restoreStateOntoNewList(sparse, firstState);
+        final ListView<BaseAdapter> first = mList;
+        assertThat(first.isCheckedItemRestoreRequired()).isTrue();
+        attach(contiguous);
+        mList.restoreHierarchyState(secondState);
+        assertThat(mList.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(mList.getCheckedItemIds()).hasSize(5_000);
+        assertThat(first.isCheckedItemRestoreRequired()).isTrue();
+
+        first.restoreCheckedItemIds(new long[] {1L + SPARSE_STEP});
+        assertThat(first.isCheckedItemRestoreRequired()).isFalse();
+        assertThat(first.getCheckedItemIds()).containsExactly(1L + SPARSE_STEP);
+        assertThat(mList.getCheckedItemIds()).hasSize(5_000);
+    }
+
+    @Test
+    public void checkedIdsAndASignedLayoutOffsetSurviveTheSameParcel() {
+        final StableLayoutManagerState layout =
+                new StableLayoutManagerState(
+                        View.BaseSavedState.EMPTY_STATE,
+                        -36,
+                        17,
+                        new UpdateTarget(17, 198L),
+                        null,
+                        null,
+                        View.NO_ID);
+        final CheckedItemsState result =
+                roundTripState(new CheckedItemsState(layout, checkedIdsOf(1_001L, 5_017L)));
+        assertThat(result.ids()).containsExactly(1_001L, 5_017L);
+        final StableLayoutManagerState restored = (StableLayoutManagerState) result.getSuperState();
+        assertThat(restored.getOffset()).isEqualTo(-36);
+        assertThat(restored.anchor().getId()).isEqualTo(198L);
+    }
+
+    @Test
     public void checkedItemsStateNormalizesNullIdsToExternalAndSupportsCreatorMethods() {
         final CheckedItemsState fromNull =
                 new CheckedItemsState(View.BaseSavedState.EMPTY_STATE, null);

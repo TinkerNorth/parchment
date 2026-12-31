@@ -137,18 +137,22 @@ final class MasonryKernel extends SpatialKernel {
         if (mColumns == 0) {
             return;
         }
-        while (mCount < itemCount && nextTop() < end) {
-            append();
+        while (mCount < itemCount) {
+            final long top = nextTop();
+            if (top >= end) {
+                return;
+            }
+            append(top, mCount);
         }
     }
 
     @Override
     int collectVisible(final long start, final long end, final int itemCount) {
-        mCrossingCount = 0;
         if (end <= start || end <= 0L || itemCount == 0 || mColumns == 0) {
             return 0;
         }
         ensureThrough(end, itemCount);
+        mCrossingCount = 0;
         final int limit = Math.min(itemCount, mCount);
         mFirstStart = firstStartAtOrAfter(start, limit);
         final int stop = firstStartAtOrAfter(end, limit);
@@ -238,7 +242,8 @@ final class MasonryKernel extends SpatialKernel {
         }
         ensurePosition(lane);
         while (mLaneSizes[lane] <= row && mCount < itemCount) {
-            append();
+            final long top = nextTop();
+            append(top, mCount);
         }
         if (row >= mLaneSizes[lane]) {
             return -1;
@@ -286,6 +291,7 @@ final class MasonryKernel extends SpatialKernel {
 
     @Override
     void invalidateFrom(final int position) {
+        invalidateLookupFrom(position);
         final int clamped = Math.max(0, position);
         if (mSavedCount > 0) {
             abandonPendingSuffix();
@@ -331,6 +337,7 @@ final class MasonryKernel extends SpatialKernel {
         if (endPosition <= start) {
             return;
         }
+        invalidateLookupFrom(start);
         if (mSavedCount > 0) {
             if (start >= mSavedCount) {
                 return;
@@ -551,7 +558,8 @@ final class MasonryKernel extends SpatialKernel {
             throw new IllegalArgumentException("Unavailable masonry position " + position);
         }
         while (mCount <= position) {
-            append();
+            final long top = nextTop();
+            append(top, position);
         }
     }
 
@@ -563,19 +571,20 @@ final class MasonryKernel extends SpatialKernel {
         return packedBottom(packedPosition(lane, mLaneSizes[lane] - 1));
     }
 
-    private int readHeight(final int position, final int lane) {
-        final float ratio = aspectRatio(position);
+    private int heightFor(final float ratio, final int lane) {
         final long pixels = Math.round(laneWidth(lane) / (double) ratio);
         final int limit = lane < mWideColumns ? mMaxWideHeight : mMaxHeight;
         return (int) Math.max(1L, Math.min(limit, pixels));
     }
 
-    private void append() {
+    private void append(final long top, final int target) {
+        checkCanPack();
         final int position = mCount;
+        final float ratio = aspectRatioForPacking(position, 0);
+        if (ratio == 0f) return;
         final boolean firstInLane = mOccupied < mColumns;
         final int lane = firstInLane ? mOccupied : mShortest[0];
-        final long top = nextTop();
-        final long bottom = top + readHeight(position, lane);
+        final long bottom = top + heightFor(ratio, lane);
 
         final int block = position >>> CHECKPOINT_SHIFT;
         if ((position & CHECKPOINT_MASK) == 0) {
@@ -590,7 +599,7 @@ final class MasonryKernel extends SpatialKernel {
         }
 
         if (position == mBottoms.length) {
-            growItems();
+            growItems(target);
         }
         if (firstInLane) {
             if (lane == mLaneSizes.length) {
@@ -617,7 +626,7 @@ final class MasonryKernel extends SpatialKernel {
         mHeight = Math.max(mHeight, bottom);
         mRowCount = Math.max(mRowCount, row + 1);
         if (!firstInLane) {
-            siftDown(0);
+            siftDown(0, bottom);
         } else if (mOccupied == mColumns) {
             buildHeap();
         }
@@ -767,36 +776,53 @@ final class MasonryKernel extends SpatialKernel {
 
     private void buildHeap() {
         for (int i = mOccupied / 2 - 1; i >= 0; i--) {
-            siftDown(i);
+            final int lane = mShortest[i];
+            final long end = lastBottom(lane);
+            siftDown(i, end);
         }
     }
 
-    private void siftDown(final int root) {
+    // The root lane travels down the heap. Its end stays fixed, and each child needs
+    // only one lookup through the lane positions and any pending block deltas.
+    private void siftDown(final int root, final long end) {
         final int lane = mShortest[root];
         int slot = root;
         while (slot < mOccupied / 2) {
             int child = slot * 2 + 1;
             final int right = child + 1;
-            if (right < mOccupied && shorter(mShortest[right], mShortest[child])) {
-                child = right;
+            int childLane = mShortest[child];
+            long childEnd = lastBottom(childLane);
+            if (right < mOccupied) {
+                final int rightLane = mShortest[right];
+                final long rightEnd = lastBottom(rightLane);
+                if (shorter(rightEnd, rightLane, childEnd, childLane)) {
+                    child = right;
+                    childLane = rightLane;
+                    childEnd = rightEnd;
+                }
             }
-            if (!shorter(mShortest[child], lane)) {
+            if (!shorter(childEnd, childLane, end, lane)) {
                 break;
             }
-            mShortest[slot] = mShortest[child];
+            mShortest[slot] = childLane;
             slot = child;
         }
         mShortest[slot] = lane;
     }
 
-    private boolean shorter(final int a, final int b) {
-        final long endA = lastBottom(a);
-        final long endB = lastBottom(b);
+    private static boolean shorter(final long endA, final int a, final long endB, final int b) {
         return endA < endB || (endA == endB && a < b);
     }
 
-    private void growItems() {
-        final int capacity = MasonryCheckpoints.nextCapacity(mCount);
+    private void growItems(final int target) {
+        // A known target can skip intermediate copies. Look no further than one
+        // checkpoint ahead so a distant request cannot force a large allocation.
+        final long lastInBlock = (long) mBottoms.length + CHECKPOINT_MASK;
+        final int limit = (int) Math.min(target, lastInBlock);
+        int capacity = MasonryCheckpoints.nextCapacity(mBottoms.length);
+        while (capacity <= limit) {
+            capacity = MasonryCheckpoints.nextCapacity(capacity);
+        }
         mTops = Arrays.copyOf(mTops, capacity);
         mBottoms = Arrays.copyOf(mBottoms, capacity);
         mLanes = Arrays.copyOf(mLanes, capacity);

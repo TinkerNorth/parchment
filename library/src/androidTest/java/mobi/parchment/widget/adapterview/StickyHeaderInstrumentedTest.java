@@ -237,6 +237,163 @@ public final class StickyHeaderInstrumentedTest {
     }
 
     @Test
+    public void nativeChapterPlacementReplacesAnAcceptedSeek()
+            throws java.util.concurrent.TimeoutException {
+        seekThenChapter(false);
+    }
+
+    @Test
+    public void recyclerChapterPlacementReplacesAnAcceptedSeek()
+            throws java.util.concurrent.TimeoutException {
+        seekThenChapter(true);
+    }
+
+    private void seekThenChapter(final boolean recycler)
+            throws java.util.concurrent.TimeoutException {
+        final Instrumentation device = InstrumentationRegistry.getInstrumentation();
+        final UiAutomation service = device.getUiAutomation();
+        final Gallery gallery = openWithNextHeading(device, recycler);
+        final SeekThenChapter replacement = new SeekThenChapter(gallery);
+        service.executeAndWaitForEvent(
+                replacement::startOnMain, new HeadingReached("Winter"), 6000);
+        device.waitForIdleSync();
+        device.runOnMainSync(replacement::verify);
+    }
+
+    private Gallery openWithNextHeading(final Instrumentation device, final boolean recycler) {
+        AccessibilitySyncRule.awaitAccessibilityEnabled(
+                device.getTargetContext(), AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
+        final Gallery gallery = new Gallery(recycler, true);
+        gallery.mChapterActions = true;
+        gallery.mExposeNext = true;
+        mRule.getScenario().onActivity(gallery);
+        device.waitForIdleSync();
+        return gallery;
+    }
+
+    private static final class SeekThenChapter implements Runnable, ScrollCompletion {
+        private final Gallery mGallery;
+        private Outcome mOutcome;
+        private int mCalls;
+
+        SeekThenChapter(final Gallery gallery) {
+            mGallery = gallery;
+        }
+
+        void startOnMain() {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(this);
+        }
+
+        @Override
+        public void run() {
+            if (mGallery.mBridge) {
+                final PatternLayoutManager manager =
+                        (PatternLayoutManager) mGallery.mRecycler.getLayoutManager();
+                assertTrue(manager.smoothScrollToPosition(12, this));
+            } else {
+                assertTrue(mGallery.mNative.smoothScrollToPosition(12, this));
+            }
+            assertTrue(
+                    mGallery.mHost.performAccessibilityAction(
+                            mobi.parchment.R.id.parchment_next_chapter, null));
+        }
+
+        @Override
+        public void onFinished(final Outcome outcome) {
+            mCalls++;
+            mOutcome = outcome;
+        }
+
+        void verify() {
+            assertEquals(1, mCalls);
+            assertEquals(Outcome.REPLACED, mOutcome);
+            final Rect heading = mGallery.bounds(5);
+            assertNotNull(heading);
+            assertEquals(mGallery.mHost.getPaddingTop(), heading.top);
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 34)
+    public void recyclerSmoothScrollReplacesThePendingChapterBeforeItCanAnnounce()
+            throws InterruptedException {
+        final Instrumentation device = InstrumentationRegistry.getInstrumentation();
+        device.getUiAutomation();
+        final Gallery gallery = openWithNextHeading(device, true);
+        final ChapterThenSeek replacement = new ChapterThenSeek(gallery);
+        device.runOnMainSync(replacement::start);
+        assertTrue("The replacement seek finishes", replacement.mLanded.await(7, TimeUnit.SECONDS));
+        device.waitForIdleSync();
+        device.runOnMainSync(replacement::verify);
+    }
+
+    private static final class ChapterThenSeek extends RecyclerView.OnScrollListener {
+        private final Gallery mGallery;
+        private final TargetEvents mEvents = new TargetEvents();
+        private final CountDownLatch mLanded = new CountDownLatch(1);
+
+        ChapterThenSeek(final Gallery gallery) {
+            mGallery = gallery;
+        }
+
+        void start() {
+            final RecyclerView host = mGallery.mRecycler;
+            final PatternLayoutManager manager = (PatternLayoutManager) host.getLayoutManager();
+            final long before = manager.getScrollOffsetPixels();
+            final View heading = mGallery.at(5);
+            assertNotNull(heading);
+            assertTrue(heading.getTop() > host.getPaddingTop());
+            heading.setAccessibilityDelegate(mEvents);
+            assertTrue(
+                    host.performAccessibilityAction(
+                            mobi.parchment.R.id.parchment_next_chapter, null));
+            host.addOnScrollListener(this);
+            host.smoothScrollToPosition(12);
+            assertTrue(manager.isSmoothScrolling());
+
+            // Commit the pending layout before the smooth scroller has advanced a single frame.
+            host.forceLayout();
+            host.measure(
+                    View.MeasureSpec.makeMeasureSpec(host.getWidth(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(host.getHeight(), View.MeasureSpec.EXACTLY));
+            host.layout(host.getLeft(), host.getTop(), host.getRight(), host.getBottom());
+            assertEquals(before, manager.getScrollOffsetPixels());
+            assertEquals(0, mEvents.mAnnouncements);
+        }
+
+        @Override
+        public void onScrollStateChanged(final RecyclerView host, final int state) {
+            if (state == RecyclerView.SCROLL_STATE_IDLE && mGallery.at(12) != null) {
+                host.removeOnScrollListener(this);
+                mLanded.countDown();
+            }
+        }
+
+        void verify() {
+            final RecyclerView host = mGallery.mRecycler;
+            assertEquals(RecyclerView.SCROLL_STATE_IDLE, host.getScrollState());
+            final View tile = mGallery.at(12);
+            assertNotNull(tile);
+            assertTrue(tile.getTop() < host.getHeight() - host.getPaddingBottom());
+            assertTrue(tile.getBottom() > host.getPaddingTop());
+            assertEquals(0, mEvents.mAnnouncements);
+        }
+    }
+
+    private static final class TargetEvents extends View.AccessibilityDelegate {
+        private int mAnnouncements;
+
+        @Override
+        public void sendAccessibilityEvent(final View host, final int type) {
+            if (android.os.Build.VERSION.SDK_INT >= 34
+                    && type == AccessibilityEvent.TYPE_VIEW_TARGETED_BY_SCROLL) {
+                mAnnouncements++;
+            }
+            super.sendAccessibilityEvent(host, type);
+        }
+    }
+
+    @Test
     public void serviceJumpsBetweenTheNativeRealHeadings()
             throws java.util.concurrent.TimeoutException {
         chapterActions(false);

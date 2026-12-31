@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import mobi.parchment.compose.lazy.internal.core.CarouselPageSource
 import mobi.parchment.compose.lazy.internal.core.PendingScrollTarget
 import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
@@ -398,6 +399,13 @@ internal fun ParchmentState.inputJump(
     index: Int,
 ): Boolean {
     if (targetResolver !== owner || !scrollMutations.interruptible) return false
+    return owner.deferredJumps?.defer(index, 0) ?: resolveInputJump(owner, index)
+}
+
+private fun ParchmentState.resolveInputJump(
+    owner: ScrollTargetResolver,
+    index: Int,
+): Boolean {
     val generation = scrollCommandGeneration
     val interruption = scrollMutations.interruption
     val stale = owner.needsRemeasure
@@ -433,6 +441,12 @@ private suspend fun ParchmentState.requestScroll(
     animate: Boolean,
 ) {
     require(index >= 0) { "Target index must be nonnegative." }
+    currentCoroutineContext().ensureActive()
+    val deferred = targetResolver?.deferredJumps
+    if (!animate && deferred != null && scrollMutations.interruptible) {
+        deferred.defer(index, scrollOffset)
+        return
+    }
     scrollCommandGeneration++
     val caller = currentCoroutineContext()[Job]
     scroll {
@@ -440,6 +454,7 @@ private suspend fun ParchmentState.requestScroll(
         val available = resolver?.takeIf { it.itemCount > 0 && it.viewportExtent > 0 }
         val stale = !animate && available?.needsRemeasure == true
         val target = available?.takeUnless { stale }?.scrollOffsetForItem(index, scrollOffset)
+        currentCoroutineContext().ensureActive()
         applyScrollRequest(index, scrollOffset, target, animate)
         if (stale) scrollEngine.host?.forceRemeasure()
         if (animate && target != null) {

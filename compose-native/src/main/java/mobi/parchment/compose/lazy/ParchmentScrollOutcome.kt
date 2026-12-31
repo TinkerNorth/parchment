@@ -48,6 +48,7 @@ public suspend fun ParchmentState.revealItem(
         when {
             initialIndex < 0 -> ParchmentScrollOutcome.TARGET_REMOVED
             targetResolver?.needsRemeasure != true && isItemCompletelyVisible(key) -> ParchmentScrollOutcome.COMPLETED
+            scrollMutations.inProgress && targetResolver?.deferredJumps != null -> ParchmentScrollOutcome.INTERRUPTED
             else -> null
         }
     return earlyOutcome ?: executeRevealScroll(key, animate, generation)

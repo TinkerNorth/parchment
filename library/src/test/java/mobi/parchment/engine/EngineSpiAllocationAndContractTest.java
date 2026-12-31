@@ -7,6 +7,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import java.lang.invoke.MethodHandle;
@@ -152,6 +153,350 @@ public final class EngineSpiAllocationAndContractTest {
                             sSink ^= local;
                         });
         assertTrue("Expected > 0 B with -XX:-DoEscapeAnalysis, got " + allocated, allocated > 0L);
+    }
+
+    private static final class ColdMasonryAnchor implements Runnable {
+        private static final int COUNT = 96;
+        private static final int MAX_BYTES = 10 * 1024;
+
+        @Override
+        public void run() {
+            final SpatialIndexEngine engine = SpatialIndexEngine.masonry(null, 1080, 3, 21, 21);
+            engine.ensurePosition(COUNT - 1, COUNT);
+            sSink ^= engine.totalExtent();
+        }
+    }
+
+    @Test
+    public void masonryColdAnchorLimitsTransientCopies() {
+        final Runnable restore = new ColdMasonryAnchor();
+        restore.run();
+        final long bytes = fewestAllocatedBytes(MEASUREMENT_TRIALS, restore);
+        // Include all four position arrays, lane indexes and headers, allowing for VM alignment.
+        assertTrue(
+                "Cold anchor allocated " + bytes + " bytes", bytes <= ColdMasonryAnchor.MAX_BYTES);
+    }
+
+    @Test
+    public void masonryHeapPreservesTiesAndExclusiveEdgesAcrossPrefixRebuilds() {
+        final int columns = 6;
+        final int count = 384;
+        final int pitch = 103;
+        final SpatialIndexEngine engine = SpatialIndexEngine.masonry(null, 600, columns, 0, 3);
+        engine.ensurePosition(71, count);
+        assertEquals(72, engine.packedCount());
+        engine.ensureThrough(24L * pitch, count);
+        assertEquals(24 * columns, engine.packedCount());
+        final int inLane = engine.positionInLane(4, 30, count);
+        assertEquals(30 * columns + 4, inLane);
+        engine.ensurePosition(count - 1, count);
+        engine.invalidateRange(63, 65, false);
+        engine.ensureThrough(Long.MAX_VALUE, count);
+        engine.invalidateFrom(128);
+        engine.ensurePosition(count - 1, count);
+        for (int index = 0; index < count; index++) {
+            final int row = index / columns;
+            assertEquals(index % columns, engine.itemLane(index));
+            assertEquals(row, engine.itemRow(index));
+            assertEquals((long) row * pitch, engine.itemStart(index));
+        }
+    }
+
+    private static final class InterruptedRatios implements SpatialIndexEngine.AspectRatioLookup {
+        private int mNext;
+
+        @Override
+        public float getItemAspectRatio(final int position) {
+            assertEquals(mNext, position);
+            if (position == 9) {
+                return Float.NaN;
+            }
+            mNext++;
+            return 1f;
+        }
+    }
+
+    @Test
+    public void masonryDistantAnchorCannotForceAllocationPastAnEarlyFailure() {
+        final InterruptedRatios lookup = new InterruptedRatios();
+        final SpatialIndexEngine engine = SpatialIndexEngine.masonry(lookup, 1080, 3, 0, 0);
+        try {
+            engine.ensurePosition(Integer.MAX_VALUE - 1, Integer.MAX_VALUE);
+            throw new AssertionError("Invalid ratio was accepted");
+        } catch (final IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("position 9"));
+        }
+        assertEquals(9, engine.packedCount());
+        assertEquals(1080L, engine.totalExtent());
+        assertEquals(8, engine.positionInLane(2, 2, 9));
+    }
+
+    private enum LookupAction {
+        RESET,
+        SHRINK,
+        PACK,
+        PACK_AGAIN,
+        QUERY,
+        HOST_FAILURE,
+        DROP_LOOKAHEAD,
+        REWIND_HORIZON,
+        PACK_CACHED_TAIL
+    }
+
+    private static final class ReentrantRatios implements SpatialIndexEngine.AspectRatioLookup {
+        private final IllegalStateException mStale = new IllegalStateException();
+        private SpatialIndexEngine mEngine;
+        private int mTrigger;
+        private LookupAction mAction;
+
+        void arm(final SpatialIndexEngine engine, final int trigger, final LookupAction action) {
+            mEngine = engine;
+            mTrigger = trigger;
+            mAction = action;
+        }
+
+        void expectAbort(
+                final SpatialIndexEngine engine, final int trigger, final LookupAction action) {
+            arm(engine, trigger, action);
+            try {
+                engine.ensurePosition(11, 12);
+                throw new AssertionError("Accepted " + action + " during ratio lookup");
+            } catch (final IllegalStateException expected) {
+                assertNull(mAction);
+                if (action == LookupAction.HOST_FAILURE) {
+                    assertSame(mStale, expected);
+                }
+            }
+        }
+
+        @Override
+        public float getItemAspectRatio(final int position) {
+            if (position != mTrigger || mAction == null) {
+                return 1f;
+            }
+            final LookupAction action = mAction;
+            mAction = null;
+            switch (action) {
+                case RESET:
+                    mEngine.invalidateFrom(0);
+                    break;
+                case SHRINK:
+                    assertEquals(960L, mEngine.itemEnd(7));
+                    mEngine.invalidateFrom(3);
+                    break;
+                case PACK:
+                    // The first nested request is allowed. Reject further recursion.
+                    mAction = LookupAction.PACK_AGAIN;
+                    mEngine.ensurePosition(position, 12);
+                    break;
+                case PACK_AGAIN:
+                    mEngine.ensurePosition(position, 12);
+                    break;
+                case QUERY:
+                    assertEquals(2, mEngine.queryVisible(361L, 479L, 12));
+                    assertEquals(6, mEngine.visiblePosition(0));
+                    assertEquals(7, mEngine.visiblePosition(1));
+                    break;
+                case HOST_FAILURE:
+                    mEngine.invalidateRange(3, 5, false);
+                    throw mStale;
+                case DROP_LOOKAHEAD:
+                    mEngine.invalidateFrom(2);
+                    break;
+                case REWIND_HORIZON:
+                    mEngine.invalidateFrom(7);
+                    break;
+                case PACK_CACHED_TAIL:
+                    mEngine.ensurePosition(3, 4);
+                    break;
+            }
+            return 1f;
+        }
+    }
+
+    @Test
+    public void masonryLookupCanReadThePrefixButCannotCommitAfterInvalidation() {
+        final ReentrantRatios ratios = new ReentrantRatios();
+        final SpatialIndexEngine engine = SpatialIndexEngine.masonry(ratios, 120, 1, 0, 0);
+        // Reset before the first growth, then shrink to a nonzero prefix during growth.
+        ratios.expectAbort(engine, 7, LookupAction.RESET);
+        assertEquals(0, engine.packedCount());
+        ratios.expectAbort(engine, 8, LookupAction.SHRINK);
+        assertEquals(3, engine.packedCount());
+        engine.ensurePosition(11, 12);
+        assertEquals(12, engine.knownRowCount());
+        assertEquals(1440L, engine.totalExtent());
+    }
+
+    @Test
+    public void masonryLookupRejectsRecursivePackingAndPreservesHostExceptions() {
+        final ReentrantRatios ratios = new ReentrantRatios();
+        final SpatialIndexEngine engine = SpatialIndexEngine.masonry(ratios, 120, 1, 0, 0);
+        ratios.expectAbort(engine, 8, LookupAction.PACK);
+        assertEquals(8, engine.packedCount());
+        ratios.expectAbort(engine, 8, LookupAction.HOST_FAILURE);
+        assertEquals(3, engine.packedCount());
+        engine.ensurePosition(11, 12);
+        assertEquals(1440L, engine.totalExtent());
+    }
+
+    @Test
+    public void justifiedLookupRejectsStaleAndRecursivePackingEvenWithCachedRatios() {
+        final ReentrantRatios ratios = new ReentrantRatios();
+        final SpatialIndexEngine engine = SpatialIndexEngine.justified(ratios, 300, 100, 0);
+        ratios.expectAbort(engine, 4, LookupAction.DROP_LOOKAHEAD);
+        assertEquals(0, engine.packedCount());
+        engine.ensurePosition(0, 12);
+        assertEquals(3, engine.packedCount());
+        // The next six ratios are cached. A nested one-item tail needs no further lookup.
+        ratios.expectAbort(engine, 9, LookupAction.PACK_CACHED_TAIL);
+        assertEquals(3, engine.packedCount());
+        engine.ensurePosition(11, 12);
+        assertEquals(4, engine.knownRowCount());
+        assertEquals(400L, engine.totalExtent());
+    }
+
+    @Test
+    public void justifiedFutureEditCanRewindAnEarlierRowDuringLookup() {
+        final ReentrantRatios ratios = new ReentrantRatios();
+        final SpatialIndexEngine engine = SpatialIndexEngine.justified(ratios, 300, 100, 0);
+        engine.ensurePosition(11, 12);
+        // Retain the first row with horizon 9 but clear its cached lookahead.
+        engine.invalidateFrom(10);
+        assertEquals(3, engine.packedCount());
+        // Reading position 3 triggers an edit at 7 that rewinds even that retained row.
+        ratios.expectAbort(engine, 3, LookupAction.REWIND_HORIZON);
+        assertEquals(0, engine.packedCount());
+        engine.ensurePosition(11, 12);
+        assertEquals(4, engine.knownRowCount());
+        assertEquals(400L, engine.totalExtent());
+    }
+
+    private enum LimitAction {
+        PACK,
+        DROP_HORIZON,
+        RESET,
+        HOST_FAILURE
+    }
+
+    private static final class ReentrantLimit implements TileExtentLimit {
+        private final IllegalStateException mStale = new IllegalStateException();
+        private SpatialIndexEngine mEngine;
+        private LimitAction mAction;
+
+        void expectAbort(final SpatialIndexEngine engine, final LimitAction action) {
+            mEngine = engine;
+            mAction = action;
+            try {
+                engine.ensurePosition(11, 12);
+                throw new AssertionError("Accepted " + action + " during tile limit lookup");
+            } catch (final IllegalStateException expected) {
+                assertNull(mAction);
+                if (action == LimitAction.HOST_FAILURE) {
+                    assertSame(mStale, expected);
+                }
+            }
+        }
+
+        @Override
+        public int maxExtentPx(final int breadthPx) {
+            if (mEngine.packedCount() != 2 || mAction == null) {
+                return 1000;
+            }
+            final LimitAction action = mAction;
+            mAction = null;
+            assertEquals(200L, mEngine.itemEnd(1));
+            switch (action) {
+                case PACK:
+                    mEngine.ensurePosition(7, 12);
+                    break;
+                case DROP_HORIZON:
+                    // The third row reads through position 4. Only this row reaches the boundary.
+                    mEngine.invalidateFrom(5);
+                    break;
+                case RESET:
+                    mEngine.invalidateFrom(0);
+                    break;
+                case HOST_FAILURE:
+                    mEngine.invalidateFrom(0);
+                    throw mStale;
+            }
+            return 1000;
+        }
+    }
+
+    @Test
+    public void justifiedLimitCannotReenterPackingOrCommitAnInvalidatedRow() {
+        final ReentrantLimit limit = new ReentrantLimit();
+        final SpatialIndexEngine engine = SpatialIndexEngine.justified(null, 100, 100, 0, limit);
+        limit.expectAbort(engine, LimitAction.PACK);
+        assertEquals(2, engine.packedCount());
+        limit.expectAbort(engine, LimitAction.DROP_HORIZON);
+        assertEquals(2, engine.packedCount());
+        limit.expectAbort(engine, LimitAction.RESET);
+        assertEquals(0, engine.packedCount());
+        limit.expectAbort(engine, LimitAction.HOST_FAILURE);
+        assertEquals(0, engine.packedCount());
+        engine.ensurePosition(11, 12);
+        assertEquals(12, engine.knownRowCount());
+        assertEquals(1200L, engine.totalExtent());
+    }
+
+    private static final class MasonryWidthLimit implements TileExtentLimit {
+        private int mCalls;
+
+        @Override
+        public int maxExtentPx(final int breadthPx) {
+            mCalls++;
+            return 112 - breadthPx;
+        }
+    }
+
+    @Test
+    public void masonryCapturesBothWidthLimitsBeforePacking() {
+        final MasonryWidthLimit limit = new MasonryWidthLimit();
+        final SpatialIndexEngine engine = SpatialIndexEngine.masonry(null, 201, 2, 0, 0, limit);
+        assertEquals(2, limit.mCalls);
+        engine.ensurePosition(11, 12);
+        assertEquals(11, engine.itemMainSize(0));
+        assertEquals(12, engine.itemMainSize(1));
+        engine.invalidateFrom(0);
+        engine.ensurePosition(11, 12);
+        assertEquals(2, limit.mCalls);
+    }
+
+    @Test
+    public void nestedMasonryQueryCannotOverwriteTheNewLaneOrLeakItsCrossings() {
+        final ReentrantRatios ratios = new ReentrantRatios();
+        final SpatialIndexEngine engine = SpatialIndexEngine.masonry(ratios, 240, 2, 0, 0);
+        ratios.arm(engine, 4, LookupAction.QUERY);
+        assertEquals(6, engine.queryVisible(0, 360, 12));
+        for (int slot = 0; slot < 6; slot++) {
+            assertEquals(slot, engine.visiblePosition(slot));
+        }
+        assertEquals(8, engine.packedCount());
+        engine.ensurePosition(11, 12);
+        for (int i = 0; i < 12; i++) {
+            assertEquals(i / 2, engine.itemRow(i));
+            assertEquals(i % 2, engine.itemLane(i));
+            assertEquals(i / 2 * 120L, engine.itemStart(i));
+        }
+    }
+
+    @Test
+    public void nestedJustifiedQueryDoesNotOverwriteTheShiftedLookahead() {
+        final ReentrantRatios ratios = new ReentrantRatios();
+        final SpatialIndexEngine engine = SpatialIndexEngine.justified(ratios, 240, 120, 0);
+        ratios.arm(engine, 8, LookupAction.QUERY);
+        assertEquals(6, engine.queryVisible(0, 360, 12));
+        assertEquals(8, engine.packedCount());
+        engine.ensurePosition(11, 12);
+        assertEquals(6, engine.knownRowCount());
+        for (int i = 0; i < 12; i++) {
+            assertEquals(i / 2, engine.itemRow(i));
+            assertEquals(i % 2, engine.itemLane(i));
+            assertEquals(i / 2 * 120L, engine.itemStart(i));
+        }
     }
 
     @Test

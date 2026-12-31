@@ -6,12 +6,15 @@ package mobi.parchment.widget.adapterview;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.graphics.Rect;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo.CollectionInfo;
 import android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo;
 import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
+import androidx.annotation.NonNull;
 import androidx.test.annotation.UiThreadTest;
 import androidx.test.core.app.ActivityScenario.ActivityAction;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
@@ -123,6 +126,47 @@ public final class GridSpanInstrumentedTest implements ActivityAction<HarnessAct
 
     @UiThreadTest
     @Test
+    public void wrappedGridKeepsPaneBoundsAndDpadTargetsWhenTheOfferShrinks() {
+        final FrameLayout host = new FrameLayout(mActivity);
+        mActivity.content().addView(host);
+        final GridView<BaseAdapter> grid =
+                new GridView<>(mActivity, Orientation.vertical, SnapPosition.start);
+        grid.setFixedLaneCount(4);
+        grid.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        grid.setFoldHingeBounds(
+                new FoldHingeBounds(new Rect(480, 0, 520, VIEWPORT_LENGTH), true, true));
+        final PaneItems items = new PaneItems();
+        grid.setSpanSizeLookup(items);
+        grid.setAdapter(items);
+        host.addView(
+                grid, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
+
+        measure(host, 1000, VIEWPORT_LENGTH);
+        assertPanePair(grid, 2);
+        assertTrue(item(grid, 0).requestFocus());
+        press(grid, KeyEvent.KEYCODE_DPAD_RIGHT, 1);
+
+        measure(host, 760, VIEWPORT_LENGTH);
+        assertPanePair(grid, 3);
+        assertTrue(item(grid, 1).hasFocus());
+        press(grid, KeyEvent.KEYCODE_DPAD_LEFT, 0);
+    }
+
+    private static void assertPanePair(final GridView<BaseAdapter> grid, final int leftLanes) {
+        assertEquals(760, grid.getWidth());
+        final View left = item(grid, 0);
+        final View right = item(grid, 1);
+        assertEquals(0, left.getLeft());
+        assertEquals(480, left.getRight());
+        assertEquals(520, right.getLeft());
+        assertEquals(grid.getWidth(), right.getRight());
+        assertEquals(left.getTop(), right.getTop());
+        assertNode(left, 0, 0, 1, leftLanes);
+        assertNode(right, 0, leftLanes, 1, 1);
+    }
+
+    @UiThreadTest
+    @Test
     public void pairedBackgroundResolvesNewBandKeysAfterASameCountSpanChange() {
         final GridView<BaseAdapter> back = inflateGrid(true);
         back.setFixedLaneCount(3);
@@ -209,7 +253,19 @@ public final class GridSpanInstrumentedTest implements ActivityAction<HarnessAct
         assertEquals(target, grid.getPositionForView(grid.findFocus()));
     }
 
-    private static final class Items extends BaseAdapter implements GridSpanSizeLookup {
+    private static final class PaneItems extends Items {
+        PaneItems() {
+            super(true, FULL_BAND, 1);
+        }
+
+        @NonNull
+        @Override
+        public HingeSpanPolicy getHingeSpanPolicy(final int position, final int laneCount) {
+            return position == 0 ? HingeSpanPolicy.LEFT_PANE_ONLY : HingeSpanPolicy.RIGHT_PANE_ONLY;
+        }
+    }
+
+    private static class Items extends BaseAdapter implements GridSpanSizeLookup {
         private final boolean mVertical;
         private final int[] mSpans;
 

@@ -562,6 +562,47 @@ public final class MasonryLayoutManagerTest {
     }
 
     @Test
+    public void changingAdaptersDuringTheFirstRatioReadDiscardsOldGeometryAndBindings() {
+        final Photos next = new Photos();
+        next.mCount = 2;
+        final ReplacingRatios old = new ReplacingRatios(mView, next);
+        mView.setAdapter(old);
+        resize(120, 120);
+        assertThat(mView.getAdapter()).isSameAs(next);
+        assertThat(mView.getCount()).isEqualTo(2);
+        assertThat(old.mReads).isOne();
+        assertThat(old.mBinds).isEmpty();
+        assertThat(next.mBinds).containsExactly(0, 1);
+        bounds(0, 8, 6, 50, 200);
+        bounds(1, 58, 6, 50, 50);
+
+        old.notifyDataSetChanged();
+        next.mLeadingRatio = 0.5f;
+        next.notifyDataSetChanged();
+        resize(120, 120);
+        bounds(0, 8, 6, 50, 100);
+        assertThat(row(0).getTag()).isSameAs(next);
+        assertThat(old.mReads).isOne();
+    }
+
+    private static final class ReplacingRatios extends Rows implements MasonryItemAspectRatios {
+        private final MasonryGridView<Rows> mHost;
+        private final Rows mNext;
+        private int mReads;
+
+        ReplacingRatios(final MasonryGridView<Rows> host, final Rows next) {
+            mHost = host;
+            mNext = next;
+        }
+
+        @Override
+        public float getItemAspectRatio(final int position) {
+            if (++mReads == 1) mHost.setAdapter(mNext);
+            return 1f;
+        }
+    }
+
+    @Test
     public void changingAdaptersDuringTheFirstBindDrawsOnlyTheReplacement() {
         final Rows replacement = new Rows();
         mView.setAdapter(new ReplacingRows(mView, replacement));

@@ -243,6 +243,59 @@ public final class DividerGeometryTest {
     }
 
     @Test
+    public void lateOverlapAndNextDisjointLayoutMatchTheOracleWithTheSameBuffers() {
+        final int[][] tiles = new int[51][4];
+        for (int i = 0; i < 50; i++) {
+            final int y = 20 * i;
+            tiles[i] = new int[] {0, y, 100, y + 10};
+        }
+        final DividerGeometry geometry = new DividerGeometry();
+        final DividerGeometry.Rectangles actual = new DividerGeometry.Rectangles();
+        final DividerGeometry.Rectangles expected = new DividerGeometry.Rectangles();
+        for (final int y : new int[] {1000, 985, 1000}) {
+            tiles[50] = new int[] {50, y, 150, y + 10};
+            populate(geometry, tiles);
+            geometry.edges(tiles.length, DEFAULT_THICKNESS, actual);
+            oracleEdges(tiles, tiles.length, DEFAULT_THICKNESS, expected);
+            assertRectanglesEqual(actual, expected, "last tile top=" + y);
+        }
+    }
+
+    @Test
+    public void oppositeInsertionOrdersReuseTheSameDividerStorageOnBothAxes() {
+        final DividerGeometry geometry = new DividerGeometry();
+        final DividerGeometry.Rectangles actual = new DividerGeometry.Rectangles();
+        final int count = 600;
+        for (final boolean horizontal : new boolean[] {true, false}) {
+            for (final boolean reverse : new boolean[] {false, true}) {
+                geometry.clear();
+                for (int i = 0; i < count; i++) {
+                    final int ordinal = reverse ? count - 1 - i : i;
+                    final int x = horizontal ? 20 * ordinal : 0;
+                    final int y = horizontal ? 0 : 20 * ordinal;
+                    geometry.add(x, y, x + 10, y + 10);
+                }
+                geometry.edges(count, DEFAULT_THICKNESS, actual);
+                assertThat(actual.size()).isEqualTo(count - 1);
+            }
+        }
+    }
+
+    @Test
+    public void interleavedTileRunsMatchEveryOracleSegmentInOrder() {
+        final int[][] tiles = new int[80][4];
+        for (int i = 0; i < tiles.length; i++) {
+            final int ordinal = i < 40 ? i * 2 : 2 * (tiles.length - i) - 1;
+            final int x = 20 * ordinal;
+            final int y = i % 5;
+            tiles[i] = new int[] {x, y, x + 10, y + 10};
+        }
+        final DividerGeometry.Rectangles result =
+                assertMatchesOracle(tiles, tiles.length, DEFAULT_THICKNESS);
+        assertThat(result.size()).isPositive();
+    }
+
+    @Test
     public void fuzzTwoThousandFourHundredRandomizedLayouts_matchOracleExactly() {
         final Random random = new Random(0x5EED_131L);
         final DividerGeometry geometry = new DividerGeometry();

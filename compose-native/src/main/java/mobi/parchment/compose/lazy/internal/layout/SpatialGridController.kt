@@ -11,6 +11,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsContext
@@ -22,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.PatternItemProvider
+import mobi.parchment.compose.lazy.internal.core.DeferredJumps
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
 import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
@@ -38,7 +40,7 @@ internal class SpatialGridController(
 ) : BaseParchmentLayoutController(state, scope, graphicsContext) {
     private var config: SpatialGridConfig? = null
     private var flags: SpatialGridFlags = SpatialGridFlags(PaddingValues(), false, false, false, false)
-    private var engine: SpatialIndexEngine? by mutableStateOf(null)
+    private var engine: SpatialIndexEngine? by mutableStateOf(null, neverEqualPolicy())
     private var surfaceCache: SpatialSurfaceCache? = null
     private var pendingSilentShift: Long = 0L
     private var resetPrefetch: Boolean = false
@@ -46,6 +48,11 @@ internal class SpatialGridController(
     private var lastMeasureCommandGeneration: Int = 0
     private var extraFocusStart: Int = -1
     private var extraFocusEndExclusive: Int = -1
+
+    private val jumps = DeferredJumps(state)
+
+    override val deferredJumps: DeferredJumps?
+        get() = jumps.takeIf { it.resolving }
 
     internal val currentSpatialEngine: SpatialIndexEngine?
         get() = engine
@@ -99,18 +106,18 @@ internal class SpatialGridController(
     override fun scrollOffsetForItem(
         index: Int,
         edgeFromPadding: Int,
-    ): Long? {
-        val current = engine
-        val count = currentProvider.itemCount
-        return when {
-            current == null -> null
-            count <= 0 -> 0L
-            else -> {
-                val bounded = index.coerceIn(0, count - 1)
+    ): Long? =
+        jumps.resolve(index, edgeFromPadding) { position, edge ->
+            val current = engine ?: return@resolve null
+            val count = currentProvider.itemCount
+            if (count <= 0) {
+                0L
+            } else {
+                val bounded = position.coerceIn(0, count - 1)
                 val owner = state.targetResolver
                 val generation = state.scrollCommandGeneration
                 val top = current.topOf(bounded, count)
-                val target = (top + edgeFromPadding.toLong()).coerceAtLeast(0L)
+                val target = (top + edge.toLong()).coerceAtLeast(0L)
                 current.ensureThrough(target + measuredViewportExtent.toLong(), count)
                 val contentSpan = current.totalExtent() + lastPaddingTotalPx.toLong()
                 val rawMax = (contentSpan - measuredViewportExtent.toLong()).coerceAtLeast(0L)
@@ -121,12 +128,11 @@ internal class SpatialGridController(
                         rawMax
                     }
                 // ItemAspectRatios can synchronously replace the command or the attached layout.
-                if (state.targetResolver !== owner || generation != state.scrollCommandGeneration) return null
+                if (state.targetResolver !== owner || generation != state.scrollCommandGeneration) return@resolve null
                 state.scrollEngine.updateBounds(bound)
                 target.coerceIn(0L, state.scrollEngine.maximum)
             }
         }
-    }
 
     override fun canScrollToIndex(position: Int): Boolean = super.canScrollToIndex(position) && engine != null
 
@@ -186,7 +192,7 @@ internal class SpatialGridController(
             if (provider.itemCount == 0) {
                 lineCount = 0
                 breadthUnits = 1
-                engine = null
+                if (surfaceCache != null) engine = null
                 surfaceCache = null
             }
             return layout(viewportSize.width, viewportSize.height) {}
@@ -236,15 +242,17 @@ internal class SpatialGridController(
             } else if (cached != null && isSameSpatialGeometry(cached, currentConfig, breadth)) {
                 val packed = cached.engine.packedCount()
                 resolveResult = updateCachedSpatialEngine(cached, provider)
-                resetPrefetch = !resolveResult.isReusable || cached.engine.packedCount() < packed
-                val nextBoundary = PrependAnchorCore.capture(provider)
+                val repacked = cached.engine.packedCount() < packed
+                resetPrefetch = !resolveResult.isReusable || repacked
+                // Same engine, new rows and lanes. Notify tiles still observing the previous cells.
+                if (repacked) engine = cached.engine
                 surfaceCache =
                     SpatialSurfaceCache(
                         engine = cached.engine,
                         config = currentConfig,
                         itemCount = provider.itemCount,
                         snapshot = provider.snapshot,
-                        boundary = nextBoundary,
+                        boundary = PrependAnchorCore.capture(provider),
                         ratios = cached.ratios,
                     )
                 cached.engine
@@ -309,6 +317,13 @@ internal class SpatialGridController(
         val offset = state.scrollEngine.offset
         val focusRange = if (extraFocusStart >= 0) extraFocusStart until extraFocusEndExclusive else IntRange.EMPTY
         val pinned = FocusNav.collectPinnedIndices(state, this@SpatialGridController)
+        // Subcomposing a visible tile can refresh semantics for all retained items. Pack
+        // distant pins first so their collection cells resolve against the new geometry.
+        for (index in pinned) {
+            if (index in indexEngine.packedCount() until frame.provider.itemCount) {
+                indexEngine.ensurePosition(index, frame.provider.itemCount)
+            }
+        }
         with(frame) {
             measureVisibleSpatialTiles(indexEngine, visibleCount, queryOffset)
             placeExtrasAndPinned(focusRange, pinned, indexEngine, queryOffset)

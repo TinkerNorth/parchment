@@ -7,6 +7,10 @@
             android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <activity
+            android:name="mobi.parchment.widget.adapterview.FollowTailInstrumentedTest$LoadingFeed"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity
             android:name="mobi.parchment.widget.adapterview.ShelfHistoryInstrumentedTest$Screen"
             android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
