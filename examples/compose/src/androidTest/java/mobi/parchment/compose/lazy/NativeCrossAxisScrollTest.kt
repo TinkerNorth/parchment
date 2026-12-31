@@ -155,7 +155,7 @@ class NativeCrossAxisScrollTest {
         val count = if (shrinkRows) 122 else 240
         val tile =
             when {
-                shrinkRows -> shrinkingTile(surface)
+                shrinkRows -> Modifier.shrinkingTile(surface)
                 horizontal -> Modifier.fillMaxHeight().width(24.dp)
                 else -> Modifier.fillMaxWidth().height(24.dp)
             }
@@ -189,8 +189,8 @@ class NativeCrossAxisScrollTest {
         }
     }
 
-    private fun shrinkingTile(surface: Surface): Modifier =
-        Modifier.layout { measurable, constraints ->
+    private fun Modifier.shrinkingTile(surface: Surface): Modifier =
+        layout { measurable, constraints ->
             val shelf = surface == Surface.SHELF
             val cross = if (shelf) constraints.maxHeight else constraints.maxWidth
             val extent = if (cross * surface.lanes == 168) 12 else 24
