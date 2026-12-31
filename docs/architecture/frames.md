@@ -77,6 +77,20 @@ answer because recycling advances the first cell. A reset after the whole window
 disappears counts as a jump. Any subsequent correction that moves
 children still counts. A selection jump or data change alone has no scroll delta.
 
+Nested scrolling also needs the distance the gesture used to reach an endpoint.
+Suppose a late frame offers 1,235 px and the list has 202 px left. Even if every
+visible row gets replaced, the parent can take at most 1,033 px. The layout
+captures both distances before a scene callback can lay out the list again.
+[`AnimationFrameSchedulingTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/AnimationFrameSchedulingTest.java)
+checks the handoff in both directions.
+
+If a frame arrives after a spline fling has finished, the animator reports zero
+speed at rest. The edge may have been reached earlier. For that final step the
+collection estimates impact speed from the spline and the distance consumed
+by the list and parent. A parent taking the entire remainder leaves no impact.
+[`FlingTimingInstrumentedTest`](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/FlingTimingInstrumentedTest.java)
+delivers Android frames just before, at and after the end of the fling.
+
 [`ScrollListenerDispatcher`](../../library/src/main/java/mobi/parchment/widget/adapterview/ScrollListenerDispatcher.java) reports nonzero displacement with `onScrolled`, then the
 state during movement, then the end state. Each registration skips repeats of
 its last reported state. A one-frame animation can emit `settling` then `idle`.

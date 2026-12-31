@@ -63,17 +63,18 @@ final class CollectionProgrammaticScrollDriver {
         mTelemetry.clearPendingProgrammaticJumpVote();
         mPipeline.setDragPredictionOffset(0f);
         final int frame =
-                mPipeline.layOutCells(
-                        layout,
-                        animation,
-                        animation.getDisplacement(),
-                        mHost.getLeft(),
-                        mHost.getTop(),
-                        mHost.getRight(),
-                        mHost.getBottom(),
-                        !mHost.isLayoutRequested(),
-                        false,
-                        0f);
+                (int)
+                        mPipeline.layOutCells(
+                                layout,
+                                animation,
+                                animation.getDisplacement(),
+                                mHost.getLeft(),
+                                mHost.getTop(),
+                                mHost.getRight(),
+                                mHost.getBottom(),
+                                !mHost.isLayoutRequested(),
+                                false,
+                                0f);
         layout.clearSettlingLandingZone();
         layout.clearPlannedCandidates();
         final int adapterDir;

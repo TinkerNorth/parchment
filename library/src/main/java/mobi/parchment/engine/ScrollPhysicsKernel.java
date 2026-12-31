@@ -170,52 +170,47 @@ final class ScrollPhysicsKernel {
     }
 
     void startDecelerate(final double distance, final long durationNanos, final long startNanos) {
-        if (!Double.isFinite(distance)) {
-            finishImmediately(ScrollPhysicsEngine.MODE_DECELERATE, 0.0, startNanos);
-            return;
-        }
-        final double clampedDistance = normalizeZero(clampToIntRange(distance));
-        if (durationNanos <= 0L || clampedDistance == 0.0) {
-            finishImmediately(ScrollPhysicsEngine.MODE_DECELERATE, clampedDistance, startNanos);
-            return;
-        }
-        mMode = ScrollPhysicsEngine.MODE_DECELERATE;
-        mFinished = false;
-        mStartNanos = startNanos;
-        mMaxElapsedNanos = 0L;
-        mDurationNanos = Math.min(durationNanos, MAX_DURATION_NANOS);
-        mStartOffset = 0.0;
-        mTargetOffset = clampedDistance;
-        mTotalDistance = clampedDistance;
-        mCurrentOffset = 0.0;
-        mInitialVelocity = 2.0 * clampedDistance / (mDurationNanos * SECONDS_PER_NANO);
-        mCurrentVelocity = mInitialVelocity;
-        mSpringOmega = 0.0;
-        mSpringA = 0.0;
-        mSpringB = 0.0;
+        startTimedScroll(ScrollPhysicsEngine.MODE_DECELERATE, distance, durationNanos, startNanos);
     }
 
     void startLinear(final double distance, final long durationNanos, final long startNanos) {
-        if (!Double.isFinite(distance)) {
-            finishImmediately(ScrollPhysicsEngine.MODE_LINEAR, 0.0, startNanos);
+        startTimedScroll(ScrollPhysicsEngine.MODE_LINEAR, distance, durationNanos, startNanos);
+    }
+
+    private void startTimedScroll(
+            final int mode,
+            final double distance,
+            final long durationNanos,
+            final long startNanos) {
+        final double target = normalizeZero(clampToIntRange(distance));
+        if (durationNanos <= 0L || target == 0.0) {
+            finishImmediately(mode, target, startNanos);
             return;
         }
-        final double clampedDistance = normalizeZero(clampToIntRange(distance));
-        if (durationNanos <= 0L || clampedDistance == 0.0) {
-            finishImmediately(ScrollPhysicsEngine.MODE_LINEAR, clampedDistance, startNanos);
-            return;
-        }
-        mMode = ScrollPhysicsEngine.MODE_LINEAR;
+        final long duration = Math.min(durationNanos, MAX_DURATION_NANOS);
+        final double velocity =
+                (mode == ScrollPhysicsEngine.MODE_LINEAR ? target : 2.0 * target)
+                        / (duration * SECONDS_PER_NANO);
+        startFromZero(mode, target, duration, startNanos, velocity);
+        mCurrentVelocity = velocity;
+    }
+
+    private void startFromZero(
+            final int mode,
+            final double target,
+            final long durationNanos,
+            final long startNanos,
+            final double initialVelocity) {
+        mMode = mode;
         mFinished = false;
         mStartNanos = startNanos;
         mMaxElapsedNanos = 0L;
-        mDurationNanos = Math.min(durationNanos, MAX_DURATION_NANOS);
+        mDurationNanos = durationNanos;
         mStartOffset = 0.0;
-        mTargetOffset = clampedDistance;
-        mTotalDistance = clampedDistance;
+        mTargetOffset = target;
+        mTotalDistance = target;
         mCurrentOffset = 0.0;
-        mInitialVelocity = clampedDistance / (mDurationNanos * SECONDS_PER_NANO);
-        mCurrentVelocity = mInitialVelocity;
+        mInitialVelocity = initialVelocity;
         mSpringOmega = 0.0;
         mSpringA = 0.0;
         mSpringB = 0.0;
@@ -278,19 +273,12 @@ final class ScrollPhysicsKernel {
             return;
         }
 
-        mMode = ScrollPhysicsEngine.MODE_SPLINE_FLING;
-        mFinished = false;
-        mStartNanos = startNanos;
-        mMaxElapsedNanos = 0L;
-        mDurationNanos = durationNanos;
-        mStartOffset = 0.0;
-        mTargetOffset = normalizedDistance;
-        mTotalDistance = normalizedDistance;
-        mCurrentOffset = 0.0;
-        mInitialVelocity = initialVelocityPxPerSec;
-        mSpringOmega = 0.0;
-        mSpringA = 0.0;
-        mSpringB = 0.0;
+        startFromZero(
+                ScrollPhysicsEngine.MODE_SPLINE_FLING,
+                normalizedDistance,
+                durationNanos,
+                startNanos,
+                initialVelocityPxPerSec);
         mCurrentVelocity = velocityAtNanos(startNanos);
     }
 
@@ -305,9 +293,7 @@ final class ScrollPhysicsKernel {
                 || !Double.isFinite(initialVelocityPxPerSec)
                 || !Double.isFinite(angularFrequencyRadPerSec)
                 || !(angularFrequencyRadPerSec > 0.0)) {
-            final double fallbackTarget =
-                    Double.isFinite(targetOffset) ? clampToIntRange(targetOffset) : 0.0;
-            finishImmediately(ScrollPhysicsEngine.MODE_CRITICAL_SPRING, fallbackTarget, startNanos);
+            finishImmediately(ScrollPhysicsEngine.MODE_CRITICAL_SPRING, targetOffset, startNanos);
             return;
         }
 
@@ -333,10 +319,8 @@ final class ScrollPhysicsKernel {
         mSpringB = b;
 
         if (isSpringSettled(a, initialVelocityPxPerSec)) {
-            mFinished = true;
             mDurationNanos = 0L;
-            mCurrentOffset = clampedTarget;
-            mCurrentVelocity = 0.0;
+            completeAtTarget();
             return;
         }
 
@@ -354,13 +338,11 @@ final class ScrollPhysicsKernel {
         mTargetOffset = clamped;
         mTotalDistance = clamped - mStartOffset;
         if (mMode == ScrollPhysicsEngine.MODE_IDLE) {
-            mCurrentOffset = clamped;
-            mCurrentVelocity = 0.0;
-            mFinished = true;
+            completeAtTarget();
             return;
         }
         if (mMode == ScrollPhysicsEngine.MODE_CRITICAL_SPRING) {
-            final double a = mTargetOffset - mStartOffset;
+            final double a = mTotalDistance;
             final double b = mSpringOmega * a - mInitialVelocity;
             final double omegaB = mSpringOmega * b;
             if (!isFiniteSpringCoefficients(b, omegaB, mInitialVelocity)) {
@@ -384,9 +366,7 @@ final class ScrollPhysicsKernel {
         if (mDurationNanos > 0L) {
             mFinished = false;
         } else {
-            mCurrentOffset = clamped;
-            mCurrentVelocity = 0.0;
-            mFinished = true;
+            completeAtTarget();
         }
     }
 
@@ -467,36 +447,22 @@ final class ScrollPhysicsKernel {
     }
 
     double positionAtNanos(final long timeNanos) {
+        if (mMode == ScrollPhysicsEngine.MODE_IDLE) {
+            return mCurrentOffset;
+        }
+        final long elapsedNanos = clampElapsedNanos(timeNanos, mStartNanos);
+        if (elapsedNanos >= mDurationNanos) {
+            return mTargetOffset;
+        }
         switch (mMode) {
             case ScrollPhysicsEngine.MODE_DECELERATE:
-                if (mDurationNanos <= 0L) {
-                    return mTargetOffset;
-                }
-                final long decelElapsed = clampElapsedNanos(timeNanos, mStartNanos);
-                if (decelElapsed >= mDurationNanos) {
-                    return mTargetOffset;
-                }
-                final double decelOneMinusU = 1.0 - (double) decelElapsed / (double) mDurationNanos;
+                final double decelOneMinusU = 1.0 - (double) elapsedNanos / (double) mDurationNanos;
                 return mStartOffset + mTotalDistance * (1.0 - decelOneMinusU * decelOneMinusU);
             case ScrollPhysicsEngine.MODE_LINEAR:
-                if (mDurationNanos <= 0L) {
-                    return mTargetOffset;
-                }
-                final long linearElapsed = clampElapsedNanos(timeNanos, mStartNanos);
-                if (linearElapsed >= mDurationNanos) {
-                    return mTargetOffset;
-                }
                 return mStartOffset
-                        + mTotalDistance * ((double) linearElapsed / (double) mDurationNanos);
+                        + mTotalDistance * ((double) elapsedNanos / (double) mDurationNanos);
             case ScrollPhysicsEngine.MODE_SPLINE_FLING:
-                if (mDurationNanos <= 0L) {
-                    return mTargetOffset;
-                }
-                final long flingElapsed = clampElapsedNanos(timeNanos, mStartNanos);
-                if (flingElapsed >= mDurationNanos) {
-                    return mTargetOffset;
-                }
-                final double u = (double) flingElapsed / (double) mDurationNanos;
+                final double u = (double) elapsedNanos / (double) mDurationNanos;
                 final int index = (int) (u * NB_SAMPLES);
                 if (index >= NB_SAMPLES) {
                     return mTargetOffset;
@@ -508,56 +474,37 @@ final class ScrollPhysicsKernel {
                 final double distanceCoef = dInf + (u - tInf) * velocityCoef;
                 return mStartOffset + mTotalDistance * distanceCoef;
             case ScrollPhysicsEngine.MODE_CRITICAL_SPRING:
-                if (mDurationNanos <= 0L || !(mSpringOmega > 0.0)) {
+                if (!(mSpringOmega > 0.0)) {
                     return mTargetOffset;
                 }
-                final long springElapsed = clampElapsedNanos(timeNanos, mStartNanos);
-                if (springElapsed >= mDurationNanos) {
-                    return mTargetOffset;
-                }
-                if (springElapsed == 0L) {
+                if (elapsedNanos == 0L) {
                     return mStartOffset;
                 }
-                final double t = springElapsed * SECONDS_PER_NANO;
+                final double t = elapsedNanos * SECONDS_PER_NANO;
                 final double exp = Math.exp(-mSpringOmega * t);
                 final double remaining = (mSpringA + mSpringB * t) * exp;
                 return clampToIntRange(mTargetOffset - remaining);
-            case ScrollPhysicsEngine.MODE_IDLE:
             default:
                 return mCurrentOffset;
         }
     }
 
     double velocityAtNanos(final long timeNanos) {
+        if (mMode == ScrollPhysicsEngine.MODE_IDLE) {
+            return 0.0;
+        }
+        final long elapsedNanos = clampElapsedNanos(timeNanos, mStartNanos);
+        if (elapsedNanos >= mDurationNanos) {
+            return 0.0;
+        }
         switch (mMode) {
             case ScrollPhysicsEngine.MODE_DECELERATE:
-                if (mDurationNanos <= 0L) {
-                    return 0.0;
-                }
-                final long decelElapsed = clampElapsedNanos(timeNanos, mStartNanos);
-                if (decelElapsed >= mDurationNanos) {
-                    return 0.0;
-                }
-                final double oneMinusU = 1.0 - (double) decelElapsed / (double) mDurationNanos;
+                final double oneMinusU = 1.0 - (double) elapsedNanos / (double) mDurationNanos;
                 return 2.0 * mTotalDistance * oneMinusU / (mDurationNanos * SECONDS_PER_NANO);
             case ScrollPhysicsEngine.MODE_LINEAR:
-                if (mDurationNanos <= 0L) {
-                    return 0.0;
-                }
-                final long linearElapsed = clampElapsedNanos(timeNanos, mStartNanos);
-                if (linearElapsed >= mDurationNanos) {
-                    return 0.0;
-                }
                 return mTotalDistance / (mDurationNanos * SECONDS_PER_NANO);
             case ScrollPhysicsEngine.MODE_SPLINE_FLING:
-                if (mDurationNanos <= 0L) {
-                    return 0.0;
-                }
-                final long flingElapsed = clampElapsedNanos(timeNanos, mStartNanos);
-                if (flingElapsed >= mDurationNanos) {
-                    return 0.0;
-                }
-                final double u = (double) flingElapsed / (double) mDurationNanos;
+                final double u = (double) elapsedNanos / (double) mDurationNanos;
                 final int index = (int) (u * NB_SAMPLES);
                 if (index >= NB_SAMPLES) {
                     return 0.0;
@@ -566,20 +513,15 @@ final class ScrollPhysicsKernel {
                         (SPLINE_POSITION[index + 1] - (double) SPLINE_POSITION[index]) * NB_SAMPLES;
                 return velocityCoef * mTotalDistance / (mDurationNanos * SECONDS_PER_NANO);
             case ScrollPhysicsEngine.MODE_CRITICAL_SPRING:
-                if (mDurationNanos <= 0L || !(mSpringOmega > 0.0)) {
+                if (!(mSpringOmega > 0.0)) {
                     return 0.0;
                 }
-                final long springElapsed = clampElapsedNanos(timeNanos, mStartNanos);
-                if (springElapsed >= mDurationNanos) {
-                    return 0.0;
-                }
-                if (springElapsed == 0L) {
+                if (elapsedNanos == 0L) {
                     return mInitialVelocity;
                 }
-                final double t = springElapsed * SECONDS_PER_NANO;
+                final double t = elapsedNanos * SECONDS_PER_NANO;
                 final double exp = Math.exp(-mSpringOmega * t);
                 return (mInitialVelocity + mSpringOmega * mSpringB * t) * exp;
-            case ScrollPhysicsEngine.MODE_IDLE:
             default:
                 return 0.0;
         }
@@ -620,20 +562,8 @@ final class ScrollPhysicsKernel {
 
     private void finishImmediately(final int mode, final double target, final long startNanos) {
         final double normalizedTarget = normalizeZero(clampToIntRange(target));
-        mMode = mode;
-        mFinished = true;
-        mStartNanos = startNanos;
-        mMaxElapsedNanos = 0L;
-        mDurationNanos = 0L;
-        mStartOffset = 0.0;
-        mTargetOffset = normalizedTarget;
-        mTotalDistance = normalizedTarget;
-        mCurrentOffset = normalizedTarget;
-        mCurrentVelocity = 0.0;
-        mInitialVelocity = 0.0;
-        mSpringOmega = 0.0;
-        mSpringA = 0.0;
-        mSpringB = 0.0;
+        startFromZero(mode, normalizedTarget, 0L, startNanos, 0.0);
+        completeAtTarget();
     }
 
     private void completeAtTarget() {

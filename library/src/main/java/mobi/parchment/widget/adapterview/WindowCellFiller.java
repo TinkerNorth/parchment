@@ -200,8 +200,7 @@ final class WindowCellFiller<Cell> {
         mLayout.beginIndexedSeek(sourceCell, destination, safeEndpointClamp);
         mDriver.setStartCellPosition(destination);
         final int clampedOffset = (int) Math.max(-MAX, Math.min(MAX, offset));
-        mDriver.setOffset(clampedOffset);
-        mDriver.setNextCellOffset(clampedOffset);
+        mDriver.setSeekOffset(offset, clampedOffset);
         mLayout.mLayoutSize = 0;
         return true;
     }

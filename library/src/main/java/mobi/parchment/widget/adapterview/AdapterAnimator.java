@@ -485,7 +485,12 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
                 mState == State.seekingTo ? mSeek.clampSeekDisplacement(step) : step;
         if (!mSeek.isCurrentCommand(command)) return;
         mComputedOffsetReady = true;
-        mAnimation.setDisplacement(displacement);
+        // A fling step is also offered to a nested parent as a signed scroll delta.
+        // Keep the one value whose negation overflows out of that conversion.
+        mAnimation.setDisplacement(
+                mState == State.flinging && displacement == Integer.MIN_VALUE
+                        ? -Integer.MAX_VALUE
+                        : displacement);
         mPreviousDisplacement = currentOffset;
     }
 

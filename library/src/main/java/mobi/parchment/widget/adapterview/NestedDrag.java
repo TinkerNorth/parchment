@@ -5,6 +5,7 @@ package mobi.parchment.widget.adapterview;
 
 import android.view.MotionEvent;
 import android.view.View;
+import mobi.parchment.engine.ScrollPhysicsEngine;
 
 final class NestedDrag {
     static final int FLING_CONSUMED_BY_PARENT = 0;
@@ -252,10 +253,15 @@ final class NestedDrag {
         }
     }
 
-    void beforeFlingLayout(final Animation animation, final AdapterAnimator.State state) {
-        if (mFling == null || !mFling.mAccepted) return;
-        if (state == AdapterAnimator.State.flinging) mFling.beforeLayout(animation);
-        else completeFling();
+    Fling beforeFlingLayout(final Animation animation, final boolean flinging) {
+        final Fling fling = mFling;
+        if (fling == null || !fling.mAccepted) return null;
+        if (flinging) {
+            fling.beforeLayout(animation);
+            return fling;
+        }
+        completeFling();
+        return null;
     }
 
     boolean deferFlingStop() {
@@ -264,14 +270,34 @@ final class NestedDrag {
         return true;
     }
 
-    boolean afterFlingLayout(final int offered, final int applied, final int velocity) {
-        if (mFling != null && mFling.mFrame) {
-            return mFling.afterLayout(applied, mView.edges(), velocity);
+    boolean afterFlingLayout(
+            final Fling fling,
+            final int offered,
+            final int applied,
+            final double velocity,
+            final double splineTarget) {
+        if (fling != mFling) return false;
+        final int residual;
+        if (fling != null) {
+            if (!fling.afterLayout(applied)) return false;
+            residual = fling.mRemaining;
+        } else {
+            residual = offered - clampConsumption(offered, -applied);
         }
-        if (velocity > 0) {
-            mView.edges().absorb(offered - clampConsumption(offered, -applied), velocity);
+        if (residual != 0 && velocity != 0.0) {
+            // Scroll deltas oppose physical motion. Remove only the distance that neither
+            // the child nor the parent consumed, including any earlier frames in the trip.
+            final double speed =
+                    splineTarget == 0.0
+                            ? velocity
+                            : ScrollPhysicsEngine.splineImpactVelocity(
+                                    velocity,
+                                    Math.abs(Math.round(splineTarget) + residual),
+                                    Math.abs(splineTarget));
+            mView.edges().absorb(residual, Math.round((float) Math.abs(speed)));
         }
-        return false;
+        // A custom edge effect may have started a new motion in onAbsorb.
+        return fling != null && !fling.mStopped;
     }
 
     int prepareFling(final float velocityX, final float velocityY) {
@@ -314,7 +340,7 @@ final class NestedDrag {
     }
 
     /** Keeps an accepting parent's start, frame distances and eventual stop in the same session. */
-    private static final class Fling {
+    static final class Fling {
         final NestedFlingConnection mParent;
         boolean mAccepted;
         boolean mStopped;
@@ -364,19 +390,15 @@ final class NestedDrag {
             animation.setDisplacement(-mRemaining);
         }
 
-        boolean afterLayout(final int applied, final CollectionEdges edges, final int velocity) {
+        boolean afterLayout(final int applied) {
             if (!mFrame) return false;
             mFrame = false;
             final int consumed = clampConsumption(mRemaining, -applied);
             final int remainder = mRemaining - consumed;
             final int taken = mParent.scroll(consumed, remainder);
             if (mStopped) return false;
-            final int residual = remainder - clampConsumption(remainder, taken);
-            if (residual != 0) {
-                edges.absorb(residual, velocity);
-                return true;
-            }
-            return mChildStopped && mOffered == consumed;
+            mRemaining = remainder - clampConsumption(remainder, taken);
+            return mRemaining != 0 || (mChildStopped && mOffered == consumed);
         }
     }
 }

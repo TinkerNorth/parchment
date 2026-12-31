@@ -455,6 +455,117 @@ public class AnimationFrameSchedulingTest {
     }
 
     @Test
+    public void aFlingPastTheWholeWindowOffersOnlyTravelBeyondTheEndpointToTheParent() {
+        final SettlingParent parent = new SettlingParent();
+        parent.mConsumeBefore = false;
+        mListView.setNestedFlingConnection(parent);
+        mListView.mGestureListener.onFling(down(), moveTo(100f), -12_000f, 0f);
+        mListView.mGestureListener.onUp();
+        ShadowSystemClock.advanceBy(Duration.ofMillis(A_LATE_FRAME));
+        idleMainLooper();
+
+        assertThat(parent.mChild).isEqualTo((ADAPTER_SIZE - 1) * CELL_SIZE);
+        assertThat(parent.mRemainderFrames).isOne();
+        assertThat(parent.mRemainders).isEqualTo(parent.mDistances - parent.mChild);
+        assertThat(parent.mStops).isOne();
+    }
+
+    @Test
+    public void aSaturatedNegativeFlingStillOffersPositiveScrollToTheParent() {
+        final SettlingParent parent = new SettlingParent();
+        parent.mConsumeBefore = false;
+        mListView.setNestedFlingConnection(parent);
+        fling();
+        mListView.mGestureListener.scrollAnimator().setFinalOffset(Integer.MIN_VALUE);
+        ShadowSystemClock.advanceBy(Duration.ofMillis(A_LATE_FRAME));
+        idleMainLooper();
+
+        assertThat(parent.mDistances).isEqualTo(Integer.MAX_VALUE);
+        assertThat(parent.mChild).isEqualTo((ADAPTER_SIZE - 1) * CELL_SIZE);
+        assertThat(parent.mRemainders).isEqualTo(Integer.MAX_VALUE - parent.mChild);
+        assertThat(parent.mStops).isOne();
+    }
+
+    @Test
+    public void aDragPastBothEndpointsConsumesTravelWithoutReportingJumpsAsScrolls() {
+        final TouchParent parent = attachTouchParent();
+        final RecordingScrollListener listener = new RecordingScrollListener();
+        mListView.setOnScrollListener(listener);
+        touch(mListView, MotionEvent.ACTION_DOWN, 200, 150);
+        touch(mListView, MotionEvent.ACTION_MOVE, -1800, 150);
+        touch(mListView, MotionEvent.ACTION_MOVE, 200, 150);
+
+        final int travel = (ADAPTER_SIZE - 1) * CELL_SIZE;
+        assertThat(parent.mChild).containsExactly(travel, -travel);
+        assertThat(parent.mRemainders).containsExactly(2000 - 7 - travel, -2000 + 7 + travel);
+        assertThat(listener.mDisplacements).isEmpty();
+        touch(mListView, MotionEvent.ACTION_CANCEL, 200, 150);
+    }
+
+    @Test
+    public void offscreenPointerCoordinatesKeepNestedScrollTravelInTheRightDirection() {
+        final TouchParent parent = attachTouchParent();
+        touch(mListView, MotionEvent.ACTION_DOWN, 200, 150);
+        touch(mListView, MotionEvent.ACTION_MOVE, 150, 150);
+        touch(mListView, MotionEvent.ACTION_MOVE, Integer.MIN_VALUE, 150);
+        assertThat(mListView.getLastVisiblePosition()).isEqualTo(LAST_CELL);
+        touch(mListView, MotionEvent.ACTION_MOVE, Integer.MAX_VALUE, 150);
+        assertThat(mListView.getFirstVisiblePosition()).isEqualTo(FIRST_CELL);
+
+        final int travel = (ADAPTER_SIZE - 1) * CELL_SIZE;
+        assertThat(parent.mChild).containsExactly(43, travel - 43, -travel);
+        assertThat(parent.mRemainders.get(1)).isPositive();
+        assertThat(parent.mRemainders.get(2)).isNegative();
+        touch(mListView, MotionEvent.ACTION_CANCEL, 200, 150);
+    }
+
+    @Test
+    public void offscreenPointerCoordinatesKeepTheStandaloneViewportPopulated() {
+        mListView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        touch(mListView, MotionEvent.ACTION_DOWN, 200, 150);
+        touch(mListView, MotionEvent.ACTION_MOVE, 150, 150);
+        touch(mListView, MotionEvent.ACTION_MOVE, Integer.MIN_VALUE, 150);
+        assertThat(mListView.getLastVisiblePosition()).isEqualTo(LAST_CELL);
+        touch(mListView, MotionEvent.ACTION_MOVE, Integer.MAX_VALUE, 150);
+        assertThat(mListView.getFirstVisiblePosition()).isEqualTo(FIRST_CELL);
+        assertThat(firstChild().getLeft()).isEqualTo(CENTRED_CELL_START);
+        touch(mListView, MotionEvent.ACTION_CANCEL, 200, 150);
+    }
+
+    @Test
+    public void aPixelScrollFromFlingPreScrollIsAppliedOnlyOnce() {
+        final SettlingParent parent = new SettlingParent();
+        parent.mBefore = () -> assertThat(mListView.scrollByPixels(10)).isEqualTo(10);
+        mListView.setNestedFlingConnection(parent);
+        final RecordingScrollListener listener = new RecordingScrollListener();
+        mListView.setOnScrollListener(listener);
+        fling();
+        ShadowSystemClock.advanceBy(Duration.ofMillis(A_LATE_FRAME));
+        idleMainLooper();
+
+        assertThat(parent.mStops).isOne();
+        assertThat(listener.mDisplacements).containsExactly(-10);
+        assertThat(firstChild().getLeft()).isEqualTo(CENTRED_CELL_START - 10);
+    }
+
+    @Test
+    public void aNewTouchFromFlingPreScrollCancelsTheOldStep() {
+        final SettlingParent parent = new SettlingParent();
+        parent.mBefore = () -> touch(mListView, MotionEvent.ACTION_DOWN, 200, 150);
+        mListView.setNestedFlingConnection(parent);
+        final RecordingScrollListener listener = new RecordingScrollListener();
+        mListView.setOnScrollListener(listener);
+        fling();
+        ShadowSystemClock.advanceBy(Duration.ofMillis(A_LATE_FRAME));
+        idleMainLooper();
+
+        assertThat(parent.mStops).isOne();
+        assertThat(listener.mDisplacements).isEmpty();
+        assertThat(firstChild().getLeft()).isEqualTo(CENTRED_CELL_START);
+        touch(mListView, MotionEvent.ACTION_CANCEL, 200, 150);
+    }
+
+    @Test
     public void publicStopEndsTheNonTouchParentOnceAndPreventsFurtherMotion() {
         final SettlingParent parent = new SettlingParent();
         mListView.setNestedFlingConnection(parent);
@@ -575,7 +686,8 @@ public class AnimationFrameSchedulingTest {
         assertThat(drag.startFling()).isTrue();
         final Animation frame = new Animation();
         frame.setDisplacement(-17);
-        drag.beforeFlingLayout(frame, AdapterAnimator.State.flinging);
+        final NestedDrag.Fling session = drag.beforeFlingLayout(frame, true);
+        assertThat(drag.afterFlingLayout(session, 17, -5, 600, -17.0)).isFalse();
         assertThat(frame.getDisplacement()).isEqualTo(-17);
         assertThat(drag.deferFlingStop()).isFalse();
         assertThat(parent.mStops).isOne();
@@ -589,8 +701,8 @@ public class AnimationFrameSchedulingTest {
         assertThat(drag.startFling()).isTrue();
         final Animation frame = new Animation();
         frame.setDisplacement(-17);
-        drag.beforeFlingLayout(frame, AdapterAnimator.State.flinging);
-        assertThat(drag.afterFlingLayout(17, -5, 600)).isFalse();
+        final NestedDrag.Fling session = drag.beforeFlingLayout(frame, true);
+        assertThat(drag.afterFlingLayout(session, 17, -5, 600, -17.0)).isFalse();
         assertThat(parent.mStops).isOne();
     }
 
@@ -640,6 +752,7 @@ public class AnimationFrameSchedulingTest {
         private int mRemainders;
         private int mRemainderFrames;
         private boolean mConsumeBefore = true;
+        private Runnable mBefore;
         private boolean mAccept = true;
 
         @Override
@@ -656,6 +769,7 @@ public class AnimationFrameSchedulingTest {
         @Override
         public int preScroll(final int distance) {
             mDistances += distance;
+            if (mBefore != null) mBefore.run();
             return mConsumeBefore ? distance : 0;
         }
 
