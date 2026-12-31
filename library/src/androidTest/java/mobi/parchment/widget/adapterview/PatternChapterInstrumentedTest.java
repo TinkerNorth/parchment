@@ -120,6 +120,88 @@ public final class PatternChapterInstrumentedTest {
         verifyReplacement(true);
     }
 
+    @Test
+    public void twoRefreshesDuringLookupSettleWithoutAnotherLayoutRequest()
+            throws InterruptedException {
+        verifySectionEdit(false);
+    }
+
+    @Test
+    public void anEmptySectionGrowsWhileThePreviousChildResolves() throws InterruptedException {
+        verifySectionEdit(true);
+    }
+
+    private void verifySectionEdit(final boolean initiallyEmpty) throws InterruptedException {
+        final EditDuringLookup edit = new EditDuringLookup(initiallyEmpty);
+        mActivity.getScenario().onActivity(edit::mount);
+        assertTrue("Initial sections laid out", edit.mReady.await(5, TimeUnit.SECONDS));
+        mActivity.getScenario().onActivity(edit::start);
+        assertTrue("Edited grid laid out", edit.mPair.mLaidOut.await(5, TimeUnit.SECONDS));
+        mActivity.getScenario().onActivity(edit::verify);
+    }
+
+    private static final class EditDuringLookup
+            implements SectionLayoutLookup<Object>, ViewTreeObserver.OnGlobalLayoutListener {
+        private final EditSections mFixture = new EditSections(false, true);
+        private final CountDownLatch mReady = new CountDownLatch(1);
+        private final PairAfterTraversal mPair = new PairAfterTraversal();
+        private final boolean mInitiallyEmpty;
+
+        EditDuringLookup(final boolean initiallyEmpty) {
+            mInitiallyEmpty = initiallyEmpty;
+        }
+
+        void mount(final HarnessActivity activity) {
+            if (mInitiallyEmpty) mFixture.mGridIds.clear();
+            mFixture.mount(activity);
+            mPair.mHost = mFixture.mHost;
+            mPair.mHost.getLayoutParams().width = 128;
+            mPair.mHost.getLayoutParams().height = 540;
+            mPair.mHost.getViewTreeObserver().addOnGlobalLayoutListener(this);
+        }
+
+        @Override
+        public void onGlobalLayout() {
+            mPair.mHost.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+            mReady.countDown();
+        }
+
+        void start(final HarnessActivity activity) {
+            // A pending traversal from mounting could otherwise hide a missed retry.
+            if (mInitiallyEmpty) mFixture.assertHero(1, 132, 84, 1);
+            else mFixture.assertHero(4, 264, 84, 3);
+            ((GridPatternView<?>) mFixture.mHost).setSectionLayoutLookup(this);
+        }
+
+        @Override
+        public SectionLayout layoutFor(final Object child) {
+            final List<Integer> ids = mFixture.mGridIds;
+            if (child == mFixture.mOpening && ids.isEmpty()) {
+                ids.add(20);
+                mFixture.mNativeGrid.notifyItemRangeInserted(0, 1);
+            }
+            if (child != mFixture.mNativeGrid) return mFixture.mNativeLayouts.layoutFor(child);
+            if (!mInitiallyEmpty && ids.size() < 5) {
+                ids.add(20 + ids.size());
+                mFixture.mNativeGrid.notifyDataSetChanged();
+                return SectionLayout.rows();
+            }
+            return mPair.layoutFor(child);
+        }
+
+        void verify(final HarnessActivity activity) {
+            mFixture.assertTile(0, 10, 0, 0, 128, 128);
+            mFixture.assertTile(1, 20, 132, 0, 62, 62);
+            if (mInitiallyEmpty) {
+                mFixture.assertHero(2, 198, 84, 2);
+            } else {
+                mFixture.assertTile(4, 23, 198, 66, 62, 62);
+                mFixture.assertTile(5, 24, 264, 0, 62, 62);
+                mFixture.assertHero(6, 330, 84, 4);
+            }
+        }
+    }
+
     private void verifyReplacement(final boolean recycler) throws InterruptedException {
         final ReplaceLookup replacement = new ReplaceLookup(recycler);
         mActivity.getScenario().onActivity(replacement);
@@ -215,6 +297,7 @@ public final class PatternChapterInstrumentedTest {
         private final List<Integer> mGridIds = new ArrayList<>(Arrays.asList(20, 21, 22));
         private final Prints mNativeGrid = new Prints(mGridIds);
         private final Photos mRecyclerGrid = new Photos(mGridIds);
+        private Layouts<Object> mNativeLayouts;
         private ViewGroup mHost;
         private Object mOpening;
 
@@ -268,7 +351,8 @@ public final class PatternChapterInstrumentedTest {
                 sections.insertSection(1, mNativeGrid);
                 sections.insertSection(2, highlights);
                 host.setAdapter(sections);
-                host.setSectionLayoutLookup(new Layouts<>(mNativeGrid, highlights, mVertical));
+                mNativeLayouts = new Layouts<>(mNativeGrid, highlights, mVertical);
+                host.setSectionLayoutLookup(mNativeLayouts);
                 mHost = host;
             }
             activity.content().addView(mHost);

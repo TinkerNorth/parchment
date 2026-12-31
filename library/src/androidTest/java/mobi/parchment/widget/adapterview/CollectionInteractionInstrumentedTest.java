@@ -437,6 +437,157 @@ public final class CollectionInteractionInstrumentedTest
         assertSame(list.findFocus(), activated.mLast);
     }
 
+    @UiThreadTest
+    @Test
+    public void pairedHatAndDpadExtendTheCheckedRangeOnceInEitherOrder() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                inflate(R.layout.instrumented_surface_list);
+        list.setAdapter(new StableCards());
+        measure();
+        focus(list.getChildAt(0));
+        try (DragRangeSelectController range = DragRangeSelectController.attach(list, null)) {
+            range.startSelection(0);
+            // Keep each pair 10 ms apart in event time regardless of how long dispatch takes.
+            final long first = SystemClock.uptimeMillis() - 120;
+            assertTrue(joystick(MotionEvent.ACTION_MOVE, MotionEvent.AXIS_HAT_Y, 1f, first));
+            assertEquals(1, range.getCurrentPosition());
+            pressDown(first + 10);
+            assertEquals(1, list.getPositionForView(mActivity.getCurrentFocus()));
+            assertArrayEquals(new long[] {41, 42}, list.getCheckedItemIds());
+
+            joystick(MotionEvent.ACTION_MOVE, MotionEvent.AXIS_HAT_Y, 0f, first + 20);
+            pressDown(first + 100);
+            assertEquals(2, range.getCurrentPosition());
+            assertTrue(joystick(MotionEvent.ACTION_MOVE, MotionEvent.AXIS_HAT_Y, 1f, first + 110));
+            assertEquals(2, list.getPositionForView(mActivity.getCurrentFocus()));
+            assertArrayEquals(new long[] {41, 42, 43}, list.getCheckedItemIds());
+        }
+    }
+
+    private static final class StableCards extends Items {
+        StableCards() {
+            super(6, true);
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return 41L + position;
+        }
+    }
+
+    private void pressDown(final long time) {
+        final KeyEvent down =
+                new KeyEvent(
+                        time,
+                        time,
+                        KeyEvent.ACTION_DOWN,
+                        KeyEvent.KEYCODE_DPAD_DOWN,
+                        0,
+                        0,
+                        17,
+                        0,
+                        0,
+                        InputDevice.SOURCE_DPAD);
+        assertTrue(mActivity.dispatchKeyEvent(down));
+        assertTrue(mActivity.dispatchKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP)));
+    }
+
+    @Test
+    public void cancellingTheStickStopsRepeatsUntilAFreshTilt() throws InterruptedException {
+        final ActivityScenario<HarnessActivity> scenario = mRule.getScenario();
+        final StickRepeat sequence = new StickRepeat();
+        scenario.onActivity(sequence::tiltAndCancel);
+        assertTrue(
+                "Missing callback after cancellation",
+                sequence.mAfterCancel.await(5, TimeUnit.SECONDS));
+        scenario.onActivity(sequence::tiltAgain);
+        assertTrue(
+                "Missing callback after fresh tilt",
+                sequence.mAfterRepeat.await(5, TimeUnit.SECONDS));
+        scenario.onActivity(sequence::verifyRepeat);
+    }
+
+    private final class StickRepeat {
+        private final CountDownLatch mAfterCancel = new CountDownLatch(1);
+        private final CountDownLatch mAfterRepeat = new CountDownLatch(1);
+        private AbstractAdapterView<BaseAdapter, ?> mList;
+
+        void tiltAndCancel(final HarnessActivity activity) {
+            // Bound the list so further repeats cannot overshoot the expected last card.
+            mList = attach(R.layout.instrumented_surface_list, 4, true);
+            focus(mList.getChildAt(0));
+            tiltTo(1);
+            joystick(MotionEvent.ACTION_CANCEL, MotionEvent.AXIS_Y, 1f, SystemClock.uptimeMillis());
+            afterFirstRepeat(mAfterCancel);
+        }
+
+        void tiltAgain(final HarnessActivity activity) {
+            assertPosition(1);
+            tiltTo(2);
+            afterFirstRepeat(mAfterRepeat);
+        }
+
+        void verifyRepeat(final HarnessActivity activity) {
+            assertPosition(3);
+            joystick(MotionEvent.ACTION_MOVE, MotionEvent.AXIS_Y, 0f, SystemClock.uptimeMillis());
+        }
+
+        private void tiltTo(final int position) {
+            assertTrue(
+                    joystick(
+                            MotionEvent.ACTION_MOVE,
+                            MotionEvent.AXIS_Y,
+                            1f,
+                            SystemClock.uptimeMillis()));
+            assertPosition(position);
+        }
+
+        private void assertPosition(final int position) {
+            assertEquals(position, mList.getPositionForView(mActivity.getCurrentFocus()));
+            assertEquals(position, mList.getSelectedItemPosition());
+        }
+
+        private void afterFirstRepeat(final CountDownLatch latch) {
+            final long delay =
+                    InputModalityArbiter.STICK_REPEAT_INITIAL_MS
+                            + InputModalityArbiter.STICK_REPEAT_STEADY_MS;
+            assertTrue(mList.postDelayed(latch::countDown, delay));
+        }
+    }
+
+    private boolean joystick(final int action, final int axis, final float value, final long time) {
+        final MotionEvent.PointerProperties pointer = new MotionEvent.PointerProperties();
+        pointer.id = 0;
+        final MotionEvent.PointerCoords coords = new MotionEvent.PointerCoords();
+        coords.setAxisValue(axis, value);
+        final MotionEvent motion =
+                MotionEvent.obtain(
+                        time,
+                        time,
+                        action,
+                        1,
+                        new MotionEvent.PointerProperties[] {pointer},
+                        new MotionEvent.PointerCoords[] {coords},
+                        0,
+                        0,
+                        1f,
+                        1f,
+                        17,
+                        0,
+                        InputDevice.SOURCE_JOYSTICK,
+                        0);
+        try {
+            return mActivity.dispatchGenericMotionEvent(motion);
+        } finally {
+            motion.recycle();
+        }
+    }
+
     @Test
     public void onlyTheControllerThatPressedTheCurrentCardCanReleaseIt()
             throws InterruptedException {
@@ -943,7 +1094,7 @@ public final class CollectionInteractionInstrumentedTest
         }
     }
 
-    private static final class Items extends BaseAdapter {
+    private static class Items extends BaseAdapter {
         private final int mCount;
         private final boolean mFocusable;
         private int mDisabled = -1;
