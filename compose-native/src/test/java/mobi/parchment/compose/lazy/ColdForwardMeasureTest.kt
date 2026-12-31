@@ -411,6 +411,22 @@ public class ColdForwardMeasureTest {
     }
 
     @Test
+    public fun aLocalForwardJumpCanCrossTwoViewportsOfOnePixelRows() {
+        val rows = TestRowHeights(1, count = 1_500, first = 0)
+        for (kind in ForwardKind.entries) {
+            ForwardHost(kind, rows, count = 1_500, estimate = 1).use { host ->
+                host.resize(120)
+                host.jump(300, 240)
+                host.assertRowAt(540, 0)
+                host.assertRowAt(659, 119)
+                host.assertMeasuredOnce()
+                assertTrue(host.measuredCount <= 360 * kind.lanes)
+                host.assertStable()
+            }
+        }
+    }
+
+    @Test
     public fun aFarJumpIntoAnOverestimateLimitsSkippedRowsBeforePlacingTheWindow() {
         val rows = TestRowHeights(1, count = 50_000, first = 0)
         ForwardHost(ForwardKind.COLUMN, rows, count = 50_000, estimate = 50_000).use { host ->

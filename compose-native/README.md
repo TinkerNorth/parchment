@@ -164,6 +164,18 @@ across two active layouts throws `IllegalStateException`), and persists both its
   it. If the offset spans many unseen rows, the layout uses estimates
   and limits the number of skipped rows it measures. A later jump can
   refine the result as more of those rows become known.
+- **Restoring a jump.** If a parent temporarily skips measurement,
+  `rememberParchmentState` saves the requested position and any whole
+  pixels the layout accepted from a subsequent drag. On recreation
+  the drag starts from the position the layout can actually reach.
+  If a jump stops at the end and the reader moves back five pixels,
+  the restored screen stays five pixels from the end.
+- **Following new rows.** Set a positive `followTailThreshold` to keep
+  the end in view on append while the reader is within that distance
+  of the end. Appending six 48 px rows to a 256 px viewport leaves
+  the first new row 32 px above the top and the last flush with the
+  bottom when there is no spacing or padding. Scroll farther from the
+  end to keep the reading position while new rows arrive.
 - **Deterministic programmatic reveals:** Use `scrollToItem(index, scrollOffset = 0)`,
   `animateScrollToItem(index, scrollOffset = 0)`, or
   `revealItem(key: Long, animate: Boolean = true): ParchmentScrollOutcome` which
@@ -183,7 +195,9 @@ across two active layouts throws `IllegalStateException`), and persists both its
   rows, use `count.toLong() * rowHeightPx` to avoid integer overflow.
   With complete prefixes, a seek reads only logarithmically many sums.
   If a requested sum is unavailable, the engine indexes per-item estimates
-  once for the current surface. Both paths retain measured sizes by key and
+  once for the current surface. If an offscreen pin or nested header
+  triggers this switch, the visible rows keep their positions.
+  Both paths retain measured sizes by key and
   avoid composing intermediate rows. [`ParchmentItemExtentProvider`](src/main/java/mobi/parchment/compose/lazy/ParchmentItemExtentProvider.kt)
   takes no viewport argument. When migrating from the View interface
   `ItemExtentProvider`, move the density conversion into composition. Change

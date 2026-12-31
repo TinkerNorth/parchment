@@ -23,6 +23,7 @@ import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
 import mobi.parchment.compose.lazy.internal.core.SnapshotBoundaryMeta
+import mobi.parchment.compose.lazy.internal.core.setJumpOffset
 import mobi.parchment.engine.PatternViewportEngine
 
 internal class PatternVisibleTile(
@@ -277,7 +278,7 @@ internal fun restorePatternOffset(
     when {
         pending != null -> {
             state.pendingTarget = null
-            state.scrollEngine.setOffsetSilently(window.tileStart(pending.index) + pending.scrollOffset.toLong())
+            state.scrollEngine.setJumpOffset(window.tileStart(pending.index) + pending.scrollOffset.toLong())
         }
         provider.itemCount == 0 -> {
             state.scrollEngine.setOffsetSilently(0L)

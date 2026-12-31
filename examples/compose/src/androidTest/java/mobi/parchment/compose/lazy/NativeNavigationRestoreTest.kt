@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -274,6 +275,61 @@ class NativeNavigationRestoreTest {
     }
 
     @Test
+    fun missingPrefixAtAnOffscreenFocusedRowKeepsTheJumpAndNextDrag() {
+        val state = ParchmentState().apply { prefetchConfig = ParchmentPrefetchConfig.Disabled }
+        val focus = FocusRequester()
+        var rows by mutableStateOf((100L until 1_600L).toList())
+        val estimates = missingPrefixEstimates(40)
+        compose.setContent {
+            Viewport {
+                LazyParchmentList(state = state, extentProvider = estimates, overscrollEffect = null) {
+                    items(rows, key = { it }) { key ->
+                        val target = if (key == 100L) Modifier.focusRequester(focus).focusable() else Modifier
+                        Tile(key, target.height(128.dp))
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { assertTrue(focus.requestFocus()) }
+        assertTile(100)
+        compose.runOnIdle {
+            // Move the focused key offscreen and jump before the next layout.
+            rows = rows.toMutableList().apply { add(40, removeAt(0)) }
+            runBlocking { state.scrollToItem(1_200, 20) }
+            assertEquals(1_200, state.firstVisibleItemIndex)
+            assertEquals(20, state.firstVisibleItemScrollOffset)
+        }
+        assertTile(1_300, y = -20)
+        compose.onNodeWithTag("tile-100", useUnmergedTree = true).assertIsFocused()
+        compose.runOnIdle { assertEquals(5f, state.dispatchRawDelta(5f), 0f) }
+        assertTile(1_300, y = -25)
+    }
+
+    @Test
+    fun jumpingPastANestedHeaderWithAMissingPrefixKeepsTheRequestedEdge() {
+        val state = ParchmentState().apply { prefetchConfig = ParchmentPrefetchConfig.Disabled }
+        val estimates = missingPrefixEstimates(41)
+        compose.setContent {
+            Viewport {
+                LazyParchmentList(state = state, extentProvider = estimates, overscrollEffect = null) {
+                    items(40, key = { it.toLong() }) { Tile(it.toLong(), Modifier.height(144.dp)) }
+                    stickyHeader(40L) { Tile(40, Modifier.height(24.dp)) }
+                    nestedStickyHeader(41L) { Tile(41, Modifier.height(16.dp)) }
+                    items(1_458, key = { 42L + it }) { Tile(42L + it, Modifier.height(144.dp)) }
+                }
+            }
+        }
+        compose.runOnIdle {
+            runBlocking { state.scrollToItem(1_200, 20) }
+            assertEquals(1_200, state.firstVisibleItemIndex)
+            assertEquals(20, state.firstVisibleItemScrollOffset)
+        }
+        assertTile(40)
+        assertTile(41, y = 24)
+        assertTile(1_200, y = -20)
+    }
+
+    @Test
     fun appendAndPrependJumpsUseTheEditedIndicesWhileTheOldRowIsStillVisible() {
         val state = ParchmentState(4, 7)
         var rows by mutableStateOf(keys)
@@ -418,6 +474,19 @@ class NativeNavigationRestoreTest {
         assertTile(103, x = -50)
         assertTile(102, x = 150)
     }
+
+    private fun missingPrefixEstimates(missing: Int): ParchmentItemExtentProvider =
+        object : ParchmentItemExtentProvider {
+            override fun getItemExtent(
+                position: Int,
+                vertical: Boolean,
+            ): Int = 32
+
+            override fun getItemExtentPrefix(
+                count: Int,
+                vertical: Boolean,
+            ): Long = if (count == missing) -1L else 96L * count
+        }
 
     private fun mountList(
         state: ParchmentState,

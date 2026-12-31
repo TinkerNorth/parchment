@@ -67,8 +67,8 @@ public class GridJumpMeasureTest {
         inset: Int = 0,
     ) {
         val step = height + 21
-        val maximum = 3_334 * step - 21 - (2400 - 2 * inset)
-        val scroll = minOf(target / 3 * step + offset.toLong(), maximum.toLong()).toInt()
+        val maximum = 3_334L * step - 21 - (2400 - 2 * inset)
+        val scroll = minOf(target / 3L * step + offset, maximum).toInt()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val state = ParchmentState()
         val tiles = PatternItemProvider.collect { items(10_000, key = { it.toLong() }) { _ -> } }

@@ -30,6 +30,7 @@ import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
 import mobi.parchment.compose.lazy.internal.core.SafeMeasuredContent
+import mobi.parchment.compose.lazy.internal.core.setJumpOffset
 import mobi.parchment.compose.lazy.internal.focus.CircularFocusWrapTracker
 
 internal const val MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS: Int = 64
@@ -144,6 +145,8 @@ internal class ListMeasurePass(
     @JvmField var silentOffsetShift: Long = 0L
 
     @JvmField var preparedWindow: ScrollWindow? = null
+
+    @JvmField var prefixOrigin: Long = -1L
 
     fun itemOffset(
         layoutDirection: LayoutDirection,
@@ -285,7 +288,7 @@ internal class ListMeasurePass(
                 if (circular) {
                     if (forward) viewportMain else -measuredMain
                 } else {
-                    val rawMain = surface.startOf(focusIndex) - offset + padding.beforePx.toLong()
+                    val rawMain = overlayStart(focusIndex) - offset + padding.beforePx.toLong()
                     val clamped = rawMain.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
                     if (forward) maxOf(clamped, viewportMain) else minOf(clamped, -measuredMain)
                 }
@@ -374,17 +377,23 @@ internal fun restoreCircularListOffset(
         } else {
             period
         }
-    state.scrollEngine.setOffsetSilently(CircularVirtualSpace.circularCenterOffset(effectivePeriod) + localOffset)
+    val center = CircularVirtualSpace.circularCenterOffset(effectivePeriod)
+    if (pending != null) {
+        val wrapped = CircularVirtualSpace.wrapCircularPosition(localOffset, effectivePeriod)
+        state.scrollEngine.setJumpOffset(center + wrapped)
+    } else {
+        state.scrollEngine.setOffsetSilently(center + localOffset)
+    }
     return true
 }
 
 internal class ListOffsetRestoreContext(
-    val resolveResult: ExtentResolveResult,
-    val previousOffset: Long,
-    val previousAnchor: ParchmentAnchor?,
-    val wasNearTail: Boolean,
+    @JvmField val resolveResult: ExtentResolveResult,
+    @JvmField val previousOffset: Long,
+    @JvmField val previousAnchor: ParchmentAnchor?,
+    @JvmField val wasNearTail: Boolean,
     private val contentViewport: Int,
-    val prependOptions: PrependAnchorOptions,
+    @JvmField val prependOptions: PrependAnchorOptions,
 ) {
     @JvmField var silentShift: Long = 0L
 
@@ -856,7 +865,7 @@ private fun LazyLayoutMeasureScope.placeUnmeasuredPinnedRow(
                 preferred,
             )
         } else {
-            val rawMain = pass.surface.startOf(pos) - offset + pass.padding.beforePx.toLong()
+            val rawMain = pass.overlayStart(pos) - offset + pass.padding.beforePx.toLong()
             rawMain.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         }
     val posOffset = pass.itemOffset(layoutDirection, mainCoord, measured.width, measured.height)

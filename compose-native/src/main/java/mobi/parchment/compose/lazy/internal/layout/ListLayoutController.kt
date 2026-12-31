@@ -225,6 +225,9 @@ internal class ListLayoutController(
         if (jump >= 0 && !isCircular) {
             val offset = pending?.scrollOffset ?: state.pendingJumpScrollOffset
             pass.prepareJump(this, state, clipToPadding, jump.coerceAtMost(provider.itemCount - 1), offset.toLong())
+        } else if (pinToTailOnHeal) {
+            // Measure back from the end before short appended rows can leave a gap above them.
+            pass.prepareJump(this, state, clipToPadding, provider.itemCount - 1, Int.MAX_VALUE.toLong())
         } else if (pendingAnchorPos >= 0) {
             // The saved key can move. Only its resolved position and signed edge survive a rebuild.
             val edge = state.anchor?.edgeFromPadding ?: 0
@@ -315,6 +318,7 @@ internal class ListLayoutController(
         }
         placePinnedListRows(pass, pinned, extraFocusIndex, offsetAfterRows, wrapTracker)
         applyNestedStickyHeaders(pass, stickyTracker, offsetAfterRows)
+        pass.rebaseAfterOverlays(state, offsetAfterRows)
 
         val finalOffset = state.scrollEngine.offset
         tail.previousMaxScroll = state.scrollEngine.maximum
@@ -343,6 +347,32 @@ internal class ListLayoutController(
             placeListRows(pass.rows, animator)
         }
     }
+}
+
+// Looking up an offscreen row can switch the surface from prefix sums to individual
+// estimates. Keep each overlay relative to the rows already placed in this pass.
+internal fun ListMeasurePass.overlayStart(position: Int): Long {
+    if (prefixOrigin < 0L && surface.usesPrefix && firstMeasured >= 0) {
+        prefixOrigin = surface.startOf(firstMeasured)
+    }
+    val start = surface.startOf(position)
+    return if (prefixOrigin >= 0L && !surface.usesPrefix) {
+        start - surface.startOf(firstMeasured) + prefixOrigin
+    } else {
+        start
+    }
+}
+
+// Move the absolute offset into the new coordinate system without animating a scroll.
+private fun ListMeasurePass.rebaseAfterOverlays(
+    state: ParchmentState,
+    previousOffset: Long,
+) {
+    if (prefixOrigin < 0L || surface.usesPrefix) return
+    val span = surface.totalContentExtent() + padding.beforePx + padding.afterPx
+    val shift = surface.startOf(firstMeasured) - prefixOrigin
+    state.scrollEngine.rebaseBackwardScroll(shift, span - viewportMain)
+    silentOffsetShift += state.scrollEngine.offset - previousOffset
 }
 
 /** A seek or snap can discover a missing prefix between measure passes. */

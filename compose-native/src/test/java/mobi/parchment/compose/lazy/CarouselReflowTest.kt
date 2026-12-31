@@ -248,6 +248,29 @@ internal class CarouselReflowTest {
     }
 
     @Test
+    fun aDeferredJumpKeepsTheDragAcrossResizeAndSaving() {
+        for (options in listOf(ParchmentCarouselOptions.Default, ring)) {
+            val preset = ParchmentCarouselPreset.CENTERED_HERO
+            CarouselHost(10, preset, options).use { host ->
+                host.measure(400)
+                host.defer = true
+                host.jump(3, 7)
+                assertEquals(5.25f, host.state.dispatchRawDelta(5.25f), 0f)
+                val saved = roundTrip(host.state)
+                val expected = ParchmentAnchor(3L, 3, -12)
+                host.defer = false
+                host.measure(288)
+                assertEquals(expected, host.state.anchor)
+                assertEquals(0.25, host.state.scrollEngine.fraction, 0.0)
+                CarouselHost(10, preset, options, state = roundTrip(saved)).use { restored ->
+                    restored.measure(288)
+                    assertEquals(expected, restored.state.anchor)
+                }
+            }
+        }
+    }
+
+    @Test
     fun queuedPixelCommandsWinOverResizeAndReorder() {
         CarouselHost(10).use { host ->
             host.measure(1080)

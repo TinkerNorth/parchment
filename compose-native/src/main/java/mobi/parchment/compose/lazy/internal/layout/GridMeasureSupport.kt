@@ -151,9 +151,11 @@ internal class GridMeasurePass(
         upwardAnchorBand = band
         val inner = viewportSize.height - padding.beforePx - padding.afterPx
         // A band always occupies at least one pixel, even when all its tiles are empty.
-        val minimumTail = (bands.itemCount - band) * (1L + bands.spacingPx) - bands.spacingPx
+        val minimumSpan = (bands.itemCount - band) * (1L + bands.spacingPx)
+        val minimumTail = minimumSpan - bands.spacingPx
         val aligned = offset == 0L && (clip || padding.beforePx == 0) && minimumTail >= inner
-        if (aligned || (band == 0 && offset <= 0L)) {
+        val atStart = band == 0 && offset <= 0L
+        if ((aligned || atStart) && state.scrollEngine.postJumpPixels == 0L) {
             state.scrollEngine.setOffsetSilently(bands.startOf(band) + offset)
         } else {
             prepareJump(scope, state, clip, band, offset)

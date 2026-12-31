@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,6 +41,30 @@ import org.junit.runner.RunWith
 class NativeScrollWindowTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun aJumpAcrossTwoViewportsOfOnePixelRowsKeepsTheNextDrag() {
+        val state = coldState()
+        val estimates = ParchmentItemExtentProvider { _, _ -> 1 }
+        setWindow(height = 120) {
+            LazyParchmentList(state = state, extentProvider = estimates, overscrollEffect = null) {
+                items(1_500) { index -> RowTile(index, 1) }
+            }
+        }
+        compose.runOnIdle {
+            runBlocking { state.scrollToItem(300, scrollOffset = 240) }
+            assertEquals(540, state.firstVisibleItemIndex)
+        }
+        assertTileAt(540, 0)
+        assertTileAt(659, 119)
+        compose.runOnIdle {
+            assertEquals(5.25f, state.dispatchRawDelta(5.25f), 0f)
+            assertEquals(0.75f, state.dispatchRawDelta(0.75f), 0f)
+            assertEquals(546, state.firstVisibleItemIndex)
+        }
+        assertTileAt(546, 0)
+        assertTileAt(665, 119)
+    }
 
     @Test
     fun scrollingAcrossAShortRowAndBackKeepsTheSameEdges() {
@@ -260,6 +285,28 @@ class NativeScrollWindowTest {
             assertTileAt(9_998, -7)
             assertTileAt(9_999, 145)
         }
+    }
+
+    @Test
+    fun followingABatchOfShortRowsFillsTheWindowAboveTheNewTail() {
+        val count = mutableIntStateOf(1_500)
+        val state = coldState(first = 1_499)
+        setWindow(height = 256) {
+            LazyParchmentList(state = state, followTailThreshold = 48.dp, overscrollEffect = null) {
+                items(count.intValue, key = { it.toLong() }) { index -> RowTile(index, 48) }
+            }
+        }
+        assertTileAt(1_499, 208)
+        compose.runOnIdle {
+            count.intValue += 6
+            // Stay inside the follow threshold and force placement before another frame can fill a gap.
+            assertEquals(-1f, state.dispatchRawDelta(-1f), 0f)
+            assertEquals(1_500, state.firstVisibleItemIndex)
+            assertEquals(32, state.firstVisibleItemScrollOffset)
+            assertFalse(state.canScrollForward)
+        }
+        assertTileAt(1_500, -32)
+        assertTileAt(1_505, 208)
     }
 
     @Test

@@ -55,6 +55,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Native Compose layouts preserve accepted drag distance when a jump waits for layout, including when the app saves and restores the pending request.
+- Native Compose lists that follow new items fill the window on the first layout after a batch append. A missing extent prefix for a pinned row or nested sticky header no longer moves the visible rows on the next layout.
 - Native Compose lists, shelves and grids now land on the requested row on the first jump near the end of a collection. When the last rows are too short to fill the viewport, earlier rows fill the space immediately. Grids also skip fully hidden tiles when choosing the first visible item across a gap.
 - Right-to-left lists now apply padding changes when a row returns from the cache or first appears after a jump. Labels move into place without another scroll.
 - Android lists and grids now preserve edge feedback when a late frame crosses the end of a fling. A nested parent receives only the distance left after the child reaches its boundary, even when every visible row changes. A new touch or scroll started from a callback takes precedence over the old fling.

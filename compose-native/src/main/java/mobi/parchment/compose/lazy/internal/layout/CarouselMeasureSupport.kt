@@ -57,6 +57,7 @@ import mobi.parchment.compose.lazy.chainZIndexParentData
 import mobi.parchment.compose.lazy.computeCarouselContentShiftPx
 import mobi.parchment.compose.lazy.extractItemAnimationSpec
 import mobi.parchment.compose.lazy.extractZIndexProvider
+import mobi.parchment.compose.lazy.internal.core.setJumpOffset
 import mobi.parchment.compose.lazy.internal.focus.parchmentItemFocusAndSemantics
 import mobi.parchment.engine.CarouselEngine
 import kotlin.math.abs
@@ -409,7 +410,7 @@ internal fun restoreCarouselScrollOffset(
         pending != null && provider.itemCount > 0 -> {
             state.pendingTarget = null
             val bounded = pending.index.coerceIn(0, provider.itemCount - 1)
-            state.scrollEngine.setOffsetSilently(geometry.focalScroll(bounded) + pending.scrollOffset.toLong())
+            state.scrollEngine.setJumpOffset(geometry.focalScroll(bounded) + pending.scrollOffset.toLong())
         }
         reusable -> Unit
         provider.itemCount == 0 -> {
@@ -418,7 +419,7 @@ internal fun restoreCarouselScrollOffset(
         }
         state.pendingJumpIndex >= 0 -> {
             val bounded = state.pendingJumpIndex.coerceAtMost(provider.itemCount - 1)
-            state.scrollEngine.setOffsetSilently(geometry.focalScroll(bounded) + state.pendingJumpScrollOffset)
+            state.scrollEngine.setJumpOffset(geometry.focalScroll(bounded) + state.pendingJumpScrollOffset)
         }
         else -> restoreCarouselAnchor(state, provider, geometry)
     }

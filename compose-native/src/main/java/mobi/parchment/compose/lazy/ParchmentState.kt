@@ -92,6 +92,7 @@ public class ParchmentState(
     internal var pendingJumpIndex: Int = -1
         private set
 
+    // Keep the signed request separate. A later drag can carry it beyond the Int range.
     internal var pendingJumpScrollOffset: Int = 0
         private set
 
@@ -191,6 +192,8 @@ public class ParchmentState(
         target: Long?,
         animate: Boolean,
     ) {
+        scrollEngine.postJumpPixels = 0L
+        scrollEngine.postJumpFraction = 0.0
         pendingRestore = null
         pendingJumpIndex = -1
         pendingTarget = null
@@ -267,6 +270,8 @@ public class ParchmentState(
         pendingRestore = null
         pendingTarget = null
         pendingJumpIndex = -1
+        scrollEngine.postJumpPixels = 0L
+        scrollEngine.postJumpFraction = 0.0
         focusMemory.updateInsets(info)
         layoutInfo = info
         detachedLayout.value = false
@@ -280,6 +285,7 @@ public class ParchmentState(
     public companion object {
         private const val KEY_INDEX = "index"
         private const val KEY_OFFSET = "offset"
+        private const val KEY_AFTER_JUMP = "after_jump"
         private const val KEY_SCROLL_PIXELS = "scroll_pixels"
         private const val KEY_HAS_ANCHOR = "has_anchor"
         private const val KEY_ANCHOR_ID = "anchor_id"
@@ -302,6 +308,10 @@ public class ParchmentState(
                     val offset = restore?.firstOffset ?: target?.scrollOffset ?: value.firstVisibleItemScrollOffset
                     bundle.putInt(KEY_INDEX, index)
                     bundle.putInt(KEY_OFFSET, offset)
+                    // Keep the drag separate so it starts at the measured end if the jump clamps.
+                    if (target != null && value.scrollEngine.postJumpPixels != 0L) {
+                        bundle.putLong(KEY_AFTER_JUMP, value.scrollEngine.postJumpPixels)
+                    }
                     bundle.putLong(KEY_SCROLL_PIXELS, restore?.pixels ?: pixels)
                     bundle.putBoolean(KEY_HAS_ANCHOR, savedAnchor != null)
                     if (savedAnchor != null) {
@@ -320,6 +330,11 @@ public class ParchmentState(
                             initialFirstVisibleItemScrollOffset = value.getInt(KEY_OFFSET),
                         )
                     state.scrollEngine.restoreSavedOffset(value.getLong(KEY_SCROLL_PIXELS))
+                    state.scrollEngine.postJumpPixels = value.getLong(KEY_AFTER_JUMP)
+                    // (0, 0) normally needs no pending target, unless a drag followed that jump.
+                    if (state.scrollEngine.postJumpPixels != 0L && state.pendingTarget == null) {
+                        state.pendingTarget = PendingScrollTarget(0, 0)
+                    }
                     if (value.getBoolean(KEY_HAS_ANCHOR)) {
                         state.anchor =
                             ParchmentAnchor(

@@ -15,8 +15,9 @@ internal fun GridMeasurePass.prepareJump(
     state: ParchmentState,
     clip: Boolean,
     band: Int,
-    offset: Long,
+    requestedOffset: Long,
 ) {
+    val offset = requestedOffset + state.scrollEngine.postJumpPixels
     val window = padding.window(bands, viewportSize.height, clip)
     preparedWindow = window
     val nearby = 2L * window.inner
@@ -42,17 +43,20 @@ internal fun ListMeasurePass.prepareJump(
     state: ParchmentState,
     clip: Boolean,
     position: Int,
-    offset: Long,
+    requestedOffset: Long,
 ) {
+    val offset = requestedOffset + state.scrollEngine.postJumpPixels
     val inner = viewportMain - padding.beforePx - padding.afterPx
     val leading = state.candidateOverscanPx.toLong() + if (clip) 0 else padding.beforePx
-    val minimumTail = (surface.itemCount - position) * (1L + surface.spacingPx) - surface.spacingPx
+    val minimumSpan = (surface.itemCount - position) * (1L + surface.spacingPx)
+    val minimumTail = minimumSpan - surface.spacingPx
     val safeTail = leading == 0L && minimumTail >= inner && !surface.usesPrefix
-    if (offset == 0L && (position == 0 || safeTail)) return
+    val aligned = offset == 0L && (position == 0 || safeTail)
+    if (aligned && state.scrollEngine.postJumpPixels == 0L) return
     val window = padding.window(surface, viewportMain, clip, state.candidateOverscanPx.toLong())
     preparedWindow = window
     val nearby = 2L * inner
-    if (offset > nearby) {
+    if (offset > nearby && position < surface.itemCount - 1) {
         // A tall row can contain the offset. Keep the probe even if only focus or a header needs it.
         val tile = measureTile(scope, position)
         surface.observeMeasured(position, if (vertical) tile.height else tile.width)
@@ -72,14 +76,18 @@ internal fun ListMeasurePass.prepareJump(
 private fun ScrollWindow.landing(
     position: Int,
     offset: Long,
-): Int {
-    if (offset < 0L && surface.startOf(position) + offset > 0L) {
-        val end = offset + inner + trailing
-        return surface.jumpAnchor(position, end - 1L) + 1
+    drag: Long,
+): Int =
+    when {
+        drag > 0L && surface.startOf(position) + offset <= drag ->
+            surface.jumpAnchor(0, (drag - leading).coerceAtLeast(0L))
+        offset < 0L && surface.startOf(position) + offset > 0L ->
+            surface.jumpAnchor(position, offset + inner + trailing - 1L) + 1
+        else -> {
+            val start = if (offset > 0L) (offset - leading).coerceAtLeast(0L) else offset
+            surface.jumpAnchor(position, start)
+        }
     }
-    val start = if (offset > 0L) (offset - leading).coerceAtLeast(0L) else offset
-    return surface.jumpAnchor(position, start)
-}
 
 private fun ListExtentSurface.jumpAnchor(
     position: Int,
@@ -90,6 +98,20 @@ private fun ListExtentSurface.jumpAnchor(
     return if (wasPrefix && !usesPrefix) firstIndexAt(startOf(position) + offset) else index
 }
 
+// For a distant drag off the end, estimate the new window before walking
+// backwards. A nearby drag waits for the actual tail measurements below.
+private fun ScrollWindow.afterDrag(
+    position: Int,
+    offset: Long,
+    drag: Long,
+    backward: Long,
+): Long =
+    when {
+        drag > 0L -> maxOf(offset, drag - surface.startOf(position))
+        drag < -backward -> minOf(offset, surface.totalContentExtent() - inner - surface.startOf(position) + drag)
+        else -> offset
+    }
+
 private inline fun ScrollWindow.jump(
     engine: SpatialScrollEngine,
     position: Int,
@@ -99,18 +121,23 @@ private inline fun ScrollWindow.jump(
     // Keep the actual row for nearby offsets and any negative offset that can
     // leave it visible through padding. Estimate across disjoint windows.
     val backward = maxOf(2L * inner, inner + trailing)
-    val local = offset in -backward..2L * inner
-    val anchor = if (local) position else landing(position, offset)
+    val drag = engine.postJumpPixels
+    val adjusted = if (drag == 0L) offset else afterDrag(position, offset, drag, backward)
+    val local = adjusted in -backward..2L * inner
+    val anchor = if (local) position else landing(position, adjusted, drag)
     // Missing prefix estimates can change every absolute start while measuring a row.
     val within =
         if (anchor == position) {
-            offset
+            adjusted
         } else {
-            (surface.startOf(position) + offset).coerceAtLeast(0L) - surface.startOf(anchor)
+            (surface.startOf(position) + adjusted).coerceAtLeast(0L) - surface.startOf(anchor)
         }
     var target = measureJumpForward(anchor, within, local, measure)
     val tail = surface.totalContentExtent() - surface.startOf(anchor)
-    var needed = maxOf(-target, inner - tail) + leading
+    // A drag away from the end starts after the jump clamps, even if the last
+    // unmeasured rows are shorter than estimated. Backfill that strip too.
+    target = minOf(target, tail - inner + minOf(0L, drag))
+    var needed = leading - target
     var first = anchor
     var available = 0L
     while (first > 0 && available < needed) {
@@ -119,7 +146,7 @@ private inline fun ScrollWindow.jump(
         available += surface.extentOf(first).toLong() + surface.spacingPx
         // A tall estimated predecessor can collapse to a few pixels. Keep the
         // landing before the request while limiting how many hidden rows we visit.
-        if (!local && anchor - first == maxOf(inner, MAX_SKIPPED_ROWS) && available < -target - inner - trailing) {
+        if (anchor - first == maxOf(inner, MAX_SKIPPED_ROWS) && available < -target - inner - trailing) {
             target = -available - inner - trailing
             needed = -target + leading
         }
@@ -136,7 +163,7 @@ private inline fun ScrollWindow.jump(
         surface.firstIndexAt(query)
     }
     engine.updateBounds(surface.totalContentExtent() - inner)
-    engine.setOffsetSilently(surface.startOf(anchor) + target)
+    engine.setOffsetSilently(maxOf(drag, surface.startOf(anchor) + target))
     return first
 }
 
@@ -147,7 +174,6 @@ private inline fun ScrollWindow.measureJumpForward(
     measure: (Int, Boolean) -> Boolean,
 ): Long {
     var target = offset
-    val margin = if (local) 0L else leading
     var next = 0L
     var cursor = anchor
     // A distant backward jump starts immediately after the exposed window. Measuring
@@ -159,7 +185,10 @@ private inline fun ScrollWindow.measureJumpForward(
         cursor++
         // A distant estimate can collapse into one-pixel rows. Limit skipped work
         // before computing the final query so placement cannot repeat an unbounded walk.
-        if (cursor - anchor == maxOf(inner, MAX_SKIPPED_ROWS) && next < target - margin) target = next + margin
+        // Nearby requests are already bounded by two viewports, even with one-pixel rows.
+        if (!local && cursor - anchor == maxOf(inner, MAX_SKIPPED_ROWS) && next < target - leading) {
+            target = next + leading
+        }
         needsRow = next < target + inner + trailing
     }
     return target

@@ -231,6 +231,26 @@ internal fun ParchmentState.refreshForInput(): Boolean {
     return measured && active && targetResolver === resolver && scrollCommandGeneration == generation
 }
 
+// The host may now be ready to measure a shorter end before we report any movement.
+// An observer reentering during publication already has a measurement queued.
+private fun ParchmentState.resolvePendingTarget(attached: Remeasurement): Boolean {
+    val deferred = pendingJumpIndex >= 0 && scrollEngine.awaitingMeasure == null
+    if (pendingTarget == null && !deferred) return true
+    val generation = scrollCommandGeneration
+    attached.forceRemeasure()
+    val ready = pendingTarget == null && scrollEngine.host === attached && scrollEngine.viewportAvailable
+    return ready && generation == scrollCommandGeneration
+}
+
+// The requested edge can be outside the scrolling range. An accepted drag starts
+// at the reachable edge, including when a saved jump waits for its first layout.
+internal fun SpatialScrollEngine.setJumpOffset(target: Long) {
+    val start = target.coerceIn(0L, maximum)
+    val movement = postJumpPixels.coerceIn(-start, maximum - start)
+    if (movement != postJumpPixels) postJumpFraction = 0.0
+    setOffsetSilently(start + movement)
+}
+
 internal fun interface ScrollDeltaObserver {
     fun onScroll(delta: Long)
 }
@@ -375,7 +395,7 @@ internal class SpatialScrollEngine(
 
         // Retain subpixel motion without forcing layout. At a bound a data edit can reopen travel.
         private fun staysWithinPixel(delta: Float): Boolean {
-            if (pageStep) return false
+            if (pageStep || state.pendingTarget != null) return false
             val movement = engine.fraction + delta
             val blocked = if (movement > 0.0) engine.offset == engine.maximum else engine.offset == 0L
             return blocked || movement.roundToLong() == 0L
@@ -395,7 +415,8 @@ internal class SpatialScrollEngine(
         private fun applyMovement(): Long {
             val resolver = state.targetResolver
             val owner = host != null && host === engine.host && resolver?.pageInput === this
-            if (!owner || generation != state.scrollCommandGeneration || request == 0f) return 0L
+            val ready = request != 0f && state.pendingTarget == null
+            if (!owner || generation != state.scrollCommandGeneration || !ready) return 0L
             // A layout modifier can resize a page during this very measurement.
             val delta = if (pageStep) resolver.viewportExtent.toFloat().withSign(request) else request
             request = 0f
@@ -420,11 +441,17 @@ internal class SpatialScrollEngine(
             }
             val movement = applyMovement()
             if (consumed == 0f) return
-            val continuing = engine.deferredPageInput === this
-            deferredPixels = if (continuing) deferredPixels + movement else movement
-            deferredFraction = engine.fraction
-            engine.deferredPageInput = this
-            engine.pageOriginChanged = false
+            if (state.pendingJumpIndex >= 0) {
+                // Reapplying the jump replaces the old page anchor. Keep the movement with the jump only.
+                engine.postJumpPixels += movement
+                engine.postJumpFraction = engine.fraction
+            } else {
+                val continuing = engine.deferredPageInput === this
+                deferredPixels = if (continuing) deferredPixels + movement else movement
+                deferredFraction = engine.fraction
+                engine.deferredPageInput = this
+                engine.pageOriginChanged = false
+            }
         }
 
         // A request can be rejected before it moves anything. An accepted jump
@@ -460,6 +487,10 @@ internal class SpatialScrollEngine(
     @JvmField internal var forwardThreshold: Long = Long.MAX_VALUE
 
     @JvmField internal var backwardThreshold: Long = Long.MIN_VALUE
+
+    @JvmField internal var postJumpPixels = 0L
+
+    @JvmField internal var postJumpFraction = 0.0
 
     @JvmField internal var pendingMotion: PendingMotion? = null
 
@@ -526,13 +557,19 @@ internal class SpatialScrollEngine(
     ): Float {
         val attached = if (viewportAvailable && delta.isFinite()) host else null
         val input = if (delta == 0f) null else state?.targetResolver?.pageInput
-        if (attached == null || input != null) return input?.measure(attached, delta, byPage) ?: 0f
+        if (attached == null || input != null || state?.resolvePendingTarget(attached) == false) {
+            return input?.measure(attached, delta, byPage) ?: 0f
+        }
         // A layout callback can enter another scroll before this one returns.
         measurePublishedMotion()
         finishMotion { lastConsumedPixels = it }
         return resolveMovement(delta) { nextOffset, actualPixels, remainder, consumedPx ->
             val previousFraction = fraction
             fraction = remainder
+            if (state != null && state.pendingJumpIndex >= 0) {
+                postJumpPixels += actualPixels
+                postJumpFraction = remainder
+            }
             if (actualPixels == 0L) {
                 lastConsumedPixels = 0L
                 if (consumedPx == 0f) velocityTracker.clear() else velocityTracker.record(consumedPx)
@@ -588,7 +625,7 @@ internal class SpatialScrollEngine(
         pendingMotion?.shifted = true
         if (deferredPageInput != null) pageOriginChanged = true
         offset = target.coerceIn(0L, maximum)
-        fraction = 0.0
+        fraction = postJumpFraction.coerceIn(-offset.toDouble(), (maximum - offset).toDouble())
         velocityTracker.clear()
     }
 

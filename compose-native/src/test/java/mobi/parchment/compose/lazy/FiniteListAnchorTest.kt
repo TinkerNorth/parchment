@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
+import mobi.parchment.compose.lazy.internal.focus.ItemElement
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutFlags
 import org.junit.Assert.assertEquals
@@ -167,38 +168,95 @@ internal class FiniteListAnchorTest {
 
     @Test
     fun anUnavailablePrefixAtTheTargetOrSearchPivotKeepsTheRequestedRow() {
-        for (missing in listOf(750, 1_201)) {
-            val estimates =
-                object : ParchmentItemExtentProvider {
-                    override fun getItemExtent(
-                        position: Int,
-                        vertical: Boolean,
-                    ): Int = 32
+        checkUnavailablePrefix(750)
+        checkUnavailablePrefix(1_201)
+    }
 
-                    override fun getItemExtentPrefix(
-                        count: Int,
-                        vertical: Boolean,
-                    ): Long = if (count == missing) -1L else 96L * count
-                }
-            val spec = CircularListHarnessSpec(1_500, Orientation.Vertical, false, extentProvider = estimates)
-            val host = createCircularListHarness(spec)
-            val measured = mutableListOf<Int>()
-            val scope =
-                createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = true) {
-                    measured.add(it)
-                    144
-                }
-            val bounds = Constraints.fixed(192, 120)
-            try {
-                host.measure(scope, bounds)
-                measured.clear()
-                runBlocking { host.state.scrollToItem(1_200, 20) }
-                host.measure(scope, bounds)
-                assertEquals(listOf(1_200), measured)
-                assertEquals(ParchmentAnchor(1_300L, 1_200, -20), host.state.anchor)
-            } finally {
-                host.close()
+    @Test
+    fun aMissingPrefixAtAnOffscreenPinKeepsTheVisibleRowAndOffset() {
+        checkUnavailablePrefix(40, pinned = true)
+    }
+
+    @Test
+    fun missingNestedHeaderPrefixKeepsTheJumpAndTheActiveChild() {
+        val estimates = missingPrefixEstimates(41)
+        val spec = CircularListHarnessSpec(1_500, Orientation.Vertical, false, extentProvider = estimates)
+        val host = createCircularListHarness(spec)
+        val scope =
+            createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = true) {
+                if (it == 40 || it == 41) 24 else 144
             }
+        val bounds = Constraints.fixed(192, 120)
+        try {
+            host.providerState.value =
+                ListItemProvider.collect(host.tracker) {
+                    items(40, key = { it.toLong() }) {}
+                    stickyHeader(40L) {}
+                    nestedStickyHeader(41L) {}
+                    items(1_457, key = { 42L + it }) {}
+                    nestedStickyHeader(1_499L) {}
+                }
+            host.measure(scope, bounds)
+            runBlocking { host.state.scrollToItem(1_200, 20) }
+            // The child lookup switches to individual estimates after the target has been placed.
+            repeat(2) {
+                host.measure(scope, bounds)
+                assertEquals(ParchmentAnchor(1_200L, 1_200, -20), host.state.anchor)
+                val visible = host.state.layoutInfo.visibleItemsInfo
+                assertEquals(listOf(40, 41, 1_200), visible.map { it.index })
+            }
+        } finally {
+            host.close()
+        }
+    }
+
+    private fun missingPrefixEstimates(missing: Int): ParchmentItemExtentProvider =
+        object : ParchmentItemExtentProvider {
+            override fun getItemExtent(
+                position: Int,
+                vertical: Boolean,
+            ): Int = 32
+
+            override fun getItemExtentPrefix(
+                count: Int,
+                vertical: Boolean,
+            ): Long = if (count == missing) -1L else 96L * count
+        }
+
+    private fun checkUnavailablePrefix(
+        missing: Int,
+        pinned: Boolean = false,
+    ) {
+        val estimates = missingPrefixEstimates(missing)
+        val spec = CircularListHarnessSpec(1_500, Orientation.Vertical, false, extentProvider = estimates)
+        val host = createCircularListHarness(spec)
+        val measured = mutableListOf<Int>()
+        val scope =
+            createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = true) {
+                measured.add(it)
+                144
+            }
+        val bounds = Constraints.fixed(192, 120)
+        try {
+            host.measure(scope, bounds)
+            if (pinned) {
+                // The retained offscreen row first needs its prefix after the viewport is measured.
+                val node = ItemElement(host.controller, 140L, 40, null).create()
+                host.state.focusMemory.setRestorationEnabled(true)
+                host.state.focusMemory.onFocusChanged(140L, node, true)
+                host.state.focusMemory.onFocusChanged(140L, node, false)
+            }
+            runBlocking { host.state.scrollToItem(1_200, 20) }
+            repeat(2) {
+                measured.clear()
+                host.measure(scope, bounds)
+                assertEquals(if (pinned) listOf(1_200, 40) else listOf(1_200), measured)
+                assertEquals(ParchmentAnchor(1_300L, 1_200, -20), host.state.anchor)
+                val visible = host.state.layoutInfo.visibleItemsInfo
+                assertEquals(-20, visible.single().offset.y)
+            }
+        } finally {
+            host.close()
         }
     }
 

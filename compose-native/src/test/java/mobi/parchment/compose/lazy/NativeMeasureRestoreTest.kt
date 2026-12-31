@@ -405,6 +405,28 @@ internal class NativeMeasureRestoreTest {
     }
 
     @Test
+    fun followingShortAppendsFillsTheFirstWindowWithoutMeasuringAnyRowTwice() {
+        val rows = List(1_500) { it.toLong() }
+        val appended = rows + (1_500L until 1_506L)
+        val state = ParchmentState(rows.lastIndex)
+        RestoreHost(Surface.LIST, state, followTail = 48, itemExtent = 48).use { host ->
+            host.measure(rows, height = 256)
+            repeat(2) {
+                host.measure(appended, height = 256)
+                assertEquals((1_500..1_505).toList(), state.layoutInfo.visibleItemsInfo.map { it.index })
+                assertEquals(32, state.firstVisibleItemScrollOffset)
+                assertEquals(6, host.measured.size)
+                assertFalse(state.canScrollForward)
+            }
+            runBlocking { state.scrollToItem(1_494) }
+            host.measure(appended, height = 256)
+            host.measure(appended + 1_506L, height = 256)
+            assertEquals(1_494, state.firstVisibleItemIndex)
+            assertEquals(0, state.firstVisibleItemScrollOffset)
+        }
+    }
+
+    @Test
     fun idleListNearTailFollowsImeResizeAndPaddingAcrossCollapsedFrame() {
         val state = ParchmentState()
         RestoreHost(Surface.LIST, state, followTail = 24).use { host ->
@@ -542,7 +564,12 @@ private class RestoreHost(
     private val list = mutableStateOf(ListItemProvider.collect(tracker) {})
     private val patterns = mutableStateOf(PatternItemProvider.collect {})
     private val carousel = mutableStateOf(MaskedCarouselItemProvider(patterns.value, RectangleShape))
-    private val measureScope = createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = true) { itemExtent }
+    val measured = mutableListOf<Int>()
+    private val measureScope =
+        createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = true) {
+            measured.add(it)
+            itemExtent
+        }
     private val pattern = parchmentPattern(Orientation.Vertical) { group(GridPatternItemDefinition(0, 0, 1, 1)) }
     private val ratios = ItemAspectRatios { 1f }
     private val controller: BaseParchmentLayoutController =
@@ -601,6 +628,7 @@ private class RestoreHost(
                 controller.sync(config.withOptions(options))
             }
         }
+        measured.clear()
         with(controller) { measureScope.measure(Constraints.fixed(width, height)) }.placeChildren()
     }
 

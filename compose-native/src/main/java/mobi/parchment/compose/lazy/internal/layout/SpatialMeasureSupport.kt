@@ -28,6 +28,7 @@ import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
 import mobi.parchment.compose.lazy.internal.core.ResolvedPrependTarget
 import mobi.parchment.compose.lazy.internal.core.SnapshotBoundaryMeta
+import mobi.parchment.compose.lazy.internal.core.setJumpOffset
 import mobi.parchment.engine.SpatialIndexEngine
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 
@@ -245,14 +246,17 @@ internal fun restoreSpatialOffset(
         }
     val targetOffset = frame.resolveSpatialTargetOffset(state, built, resolveResult, prependTarget, geometryOnly)
     val viewportHeight = frame.viewportSize.height
-    val probeOffset = targetOffset ?: previousOffset
+    // Resolve the original destination, plus any forward travel accepted before layout.
+    // A backward drag may start at the end, which still needs to be discovered.
+    val forward = state.scrollEngine.postJumpPixels.coerceAtLeast(0L)
+    val probeOffset = targetOffset?.let { it.coerceAtLeast(0L) + forward } ?: previousOffset
     built.ensureThrough(probeOffset + viewportHeight.toLong(), count)
     val contentSpan = built.totalExtent() + frame.padding.beforePx + frame.padding.afterPx
     val rawMax = (contentSpan - viewportHeight).coerceAtLeast(0L)
     val bound = if (built.packedCount() < count) maxOf(rawMax, probeOffset + viewportHeight) else rawMax
     state.scrollEngine.updateBounds(bound)
     if (targetOffset != null) {
-        state.scrollEngine.setOffsetSilently(targetOffset)
+        state.scrollEngine.setJumpOffset(targetOffset)
     }
     val event = prependTarget?.event
     if (prependTarget != null && event != null) {
