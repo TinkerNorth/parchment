@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
@@ -34,10 +35,12 @@ import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -56,6 +59,7 @@ import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import androidx.compose.ui.platform.ViewConfiguration as ComposeViewConfiguration
 
 private const val CHAOS_W = 360
 private const val CHAOS_H = 520
@@ -211,6 +215,21 @@ class NativeChaosAndPostureInstrumentedTest {
                 assertFalse(state.canUndo)
             }
         }
+    }
+
+    @Test
+    fun fontScaleChangeAtFixedDensityCancelsHeldDeckSwipe() {
+        verifyDeckPointerReset(changeFontScale = true)
+    }
+
+    @Test
+    fun touchSlopChangeCancelsHeldDeckSwipe() {
+        verifyDeckPointerReset(changeFontScale = false)
+    }
+
+    private fun verifyDeckPointerReset(changeFontScale: Boolean) {
+        val swipe = HeldCardSwipe(changeFontScale)
+        withChaosRecomposer(CHAOS_W, 440, content = { swipe.Content() }, block = swipe::verify)
     }
 
     @Test
@@ -642,6 +661,80 @@ class NativeChaosAndPostureInstrumentedTest {
                 recomposerJob.cancel()
             }
         }
+    }
+}
+
+private class HeldCardSwipe(
+    private val changeFontScale: Boolean,
+) {
+    private val state = ParchmentCardDeckState()
+    private val dismissed = mutableListOf<Triple<Int, Long, ParchmentCardSwipeDirection>>()
+    private val changed = mutableStateOf(false)
+    private var applied = false
+
+    @Composable
+    fun Content() {
+        val updated = changed.value
+        val scale = if (updated && changeFontScale) 1.25f else 1f
+        val density = remember(scale) { Density(2.625f, scale) }
+        val base = LocalViewConfiguration.current
+        val slop = if (updated && !changeFontScale) 28f else 21f
+        val config =
+            remember(base, slop) {
+                object : ComposeViewConfiguration by base {
+                    override val touchSlop: Float = slop
+                }
+            }
+        CompositionLocalProvider(LocalDensity provides density, LocalViewConfiguration provides config) {
+            LazyParchmentCardDeck(
+                modifier = Modifier.fillMaxSize(),
+                state = state,
+                dismissThresholdFraction = 0.35f,
+                onCardDismissed = { index, key, direction -> dismissed.add(Triple(index, key, direction)) },
+            ) {
+                items(6, key = { it.toLong() + 1L }) { Box(Modifier.fillMaxSize()) }
+            }
+            SideEffect { applied = updated }
+        }
+    }
+
+    fun verify(host: ComposeView) {
+        awaitFrames(3)
+        val start = Offset(72f, 220f)
+        val end = Offset(270f, 220f)
+        val down = SystemClock.uptimeMillis() - 8L
+        runOnMain {
+            sendSingleTouch(host, down, down, MotionEvent.ACTION_DOWN, start)
+            sendSingleTouch(host, down, down + 8L, MotionEvent.ACTION_MOVE, end)
+            assertTrue(state.isDragging)
+            assertEquals(0.55f, state.swipeProgressX, 0.001f)
+            changed.value = true
+            Snapshot.sendApplyNotifications()
+        }
+        awaitCondition("Configuration applied with pointer still down") { applied }
+        runOnMain {
+            assertSwipeCancelled()
+            sendSingleTouch(host, down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, end)
+            Snapshot.sendApplyNotifications()
+        }
+        awaitFrames(2)
+        runOnMain { assertSwipeCancelled() }
+
+        // Reverse direction so a stale right dismissal cannot pass as the new swipe.
+        dispatchSwipe(host, end, start, steps = 8, stepMs = 16L)
+        awaitCondition("Fresh swipe settles") { !state.isDragging }
+        assertEquals(listOf(Triple(0, 1L, ParchmentCardSwipeDirection.LEFT)), dismissed)
+        assertEquals(1, state.topIndex)
+        assertEquals(1, state.dismissedCount)
+    }
+
+    private fun assertSwipeCancelled() {
+        assertFalse(state.isDragging)
+        assertEquals(0f, state.swipeProgressX, 0f)
+        assertEquals(0f, state.swipeProgressY, 0f)
+        assertEquals(0, state.topIndex)
+        assertFalse(state.canUndo)
+        assertTrue(dismissed.isEmpty())
     }
 }
 

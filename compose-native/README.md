@@ -282,6 +282,9 @@ card first run when it appears.
   back before lifting can cancel a dismissal or throw the card the other
   way. After a pause, distance determines the outcome until movement
   resumes beyond touch slop.
+- If a change to the font scale or touch settings restarts pointer handling
+  while a card is held, the interrupted drag returns to rest. Releasing
+  the old touch leaves the top card and undo history unchanged.
 - Read `swipeProgressX`, `swipeProgressY` and `activeSwipeDirection` in a
   graphics layer to follow a drag. Supply `cardShape` for clipped
   `BlendMode.SrcOver` dimming. Unclipped cards use `BlendMode.SrcAtop` with

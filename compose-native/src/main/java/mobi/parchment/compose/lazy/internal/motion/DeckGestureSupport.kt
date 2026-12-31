@@ -11,6 +11,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import kotlinx.coroutines.CancellationException
 import mobi.parchment.compose.lazy.DeckCardSlotInfo
 import mobi.parchment.compose.lazy.ParchmentCardDeckState
 import mobi.parchment.compose.lazy.ParchmentCardSwipeDirection
@@ -49,7 +50,7 @@ internal object DeckGestureSupport {
         runtime: DeckGestureRuntime,
     ) {
         val down = awaitFirstDown(requireUnconsumed = false)
-        if (down.isConsumed || currentEvent.changes.size > 1) return
+        if (currentEvent.trackedChange(down) == null) return
         val initial = state.generation
         val first = awaitAllowedDragStart(down, runtime.allowedDirections)
         if (first == null || initial != state.generation || slot.cardIndex != state.topIndex) return
@@ -64,7 +65,7 @@ internal object DeckGestureSupport {
         var position = down.position
         tracker.addPosition(lastX, position)
         var move: PointerInputChange? = first
-        while (generation == state.generation && move != null && move.pressed) {
+        while (generation == state.generation && move?.pressed == true) {
             val delta = if (move === first) first.position - down.position else move.positionChange()
             move.consume()
             // Use the same deltas as the drag even when the host moves between events.
@@ -85,7 +86,14 @@ internal object DeckGestureSupport {
             val y = state.dragOffsetY + delta.y
             val next = clampDragOffset(x, y, runtime.allowedDirections)
             state.updateDrag(next.x, next.y, runtime.bounds.widthPx, runtime.bounds.heightPx)
-            move = awaitPointerEvent().trackedChange(down)
+            move =
+                try {
+                    awaitPointerEvent().trackedChange(down)
+                } catch (cancelled: CancellationException) {
+                    // A pointer handler can restart while the same deck and card remain mounted.
+                    if (state.generation == generation) state.cancelActiveInteraction()
+                    throw cancelled
+                }
         }
         if (generation == state.generation) {
             if (move == null) {
@@ -145,7 +153,7 @@ internal object DeckGestureSupport {
     ) {
         val pass = PointerEventPass.Initial
         val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
-        if (down.isConsumed || currentEvent.changes.size > 1) return
+        if (currentEvent.trackedChange(down) == null) return
         val initial = state.generation
         val slop = viewConfiguration.touchSlop
         var change: PointerInputChange? = down
