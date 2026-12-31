@@ -505,20 +505,14 @@ internal fun LazyLayoutMeasureScope.measureFiniteListWindow(
         }
         if (healedShift != 0L) {
             pass.shiftRecorded(pass.scrollShift(layoutDirection, healedShift))
-            effectiveEnd += healedShift
+            if (healedShift < 0L && pass.firstMeasured > 0) {
+                pass.fillExposedRows(this, state)
+                start = pass.surface.startOf(cursor)
+            }
+            effectiveEnd += state.scrollEngine.offset - currentOffset
             currentOffset = state.scrollEngine.offset
         }
-        val primary = measured.primary
-        if (primary != null) {
-            val mainCoord = (start - currentOffset + pass.padding.beforePx.toLong()).toInt()
-            val posOffset = pass.itemOffset(layoutDirection, mainCoord, measured.width, measured.height)
-            val key = pass.provider.idAt(cursor)
-            val size = IntSize(measured.width, measured.height)
-            val animSpec = measured.animationSpec ?: extractItemAnimationSpec(primary.parentData)
-            pass.rows.add(ListMeasuredRow(cursor, key, primary, posOffset, extraPlaceables = measured.extras))
-            pass.infos.add(ParchmentItemInfo(cursor, key, posOffset, size))
-            pass.animations?.record(key, posOffset, size, animSpec)
-        }
+        pass.recordFiniteRow(layoutDirection, cursor, start - currentOffset, measured)
         cursor++
     }
 }
@@ -538,17 +532,20 @@ internal fun observeFiniteHeal(
     val previousOffset = state.scrollEngine.offset
     val totalSpan = pass.surface.totalContentExtent() + pass.padding.beforePx + pass.padding.afterPx
     val updatedMax = (totalSpan - pass.viewportMain).coerceAtLeast(0L)
-    state.scrollEngine.updateBounds(updatedMax)
     val diff = measuredMain.toLong() - prevExtent.toLong()
     val anchor = pass.upwardAnchorPosition
     val aboveLead = if (anchor >= 0) cursor < anchor else start + shift < previousOffset
     val compensateUpward = !pass.pinToTail && diff != 0L && aboveLead
-    if (pass.pinToTail) {
-        state.scrollEngine.setOffsetSilently(state.scrollEngine.maximum)
-    } else if (compensateUpward) {
-        val compensated = (previousOffset + diff).coerceIn(0L, state.scrollEngine.maximum)
-        state.scrollEngine.setOffsetSilently(compensated)
-        pass.silentOffsetShift += compensated - previousOffset
+    if (compensateUpward) {
+        // Keep the trailing edge when it was visible. A giant collapsed
+        // estimate must not uncover more than one viewport of predecessors.
+        val inner = pass.viewportMain - pass.padding.beforePx - pass.padding.afterPx
+        val minimum = start + shift - inner + 1L
+        val target = maxOf(previousOffset + diff, minimum)
+        pass.shiftAfterHeal(state, target, updatedMax)
+    } else {
+        state.scrollEngine.updateBounds(updatedMax)
+        if (pass.pinToTail) state.scrollEngine.setOffsetSilently(state.scrollEngine.maximum)
     }
     return state.scrollEngine.offset - previousOffset
 }
