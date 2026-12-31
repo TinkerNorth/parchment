@@ -112,6 +112,9 @@ internal class ListLayoutController(
             return if (valid) cfg.circularPeriod(surface) else 0L
         }
 
+    override val itemSpacingPx: Int
+        get() = config?.spacingPx ?: 0
+
     override fun estimatedItemExtent(index: Int): Int? {
         val surface = extentCache.current ?: return null
         return if (index in 0 until surface.itemCount) readWithCurrentBounds(surface) { extentOf(index) } else null

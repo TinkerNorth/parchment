@@ -30,6 +30,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -121,6 +122,48 @@ class NativeMovingReleaseTest {
             assertEquals(-1.25f, state.dispatchRawDelta(-1.25f), 0f)
         }
         compose.runOnIdle { assertEquals(49, coordinate(Surface.LIST, 47)) }
+    }
+
+    @Test
+    fun reducedMotionAlignsAnItemAcrossTheTrailingGap() = checkSpacedEnd(start = 40, estimate = 72)
+
+    @Test
+    fun reducedMotionRechecksTheTailAcrossTheTrailingGap() = checkSpacedEnd(start = 44, estimate = 36)
+
+    private fun checkSpacedEnd(
+        start: Int,
+        estimate: Int,
+    ) {
+        val snap = ParchmentSnapFlingBehavior(state, SnapAlignment.END, maxCellsPerFling = 6, densityDpi = 420f)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                LazyParchmentList(
+                    Modifier.requiredSize(360.dp),
+                    state,
+                    spacing = 24.dp,
+                    extentProvider = { _, _ -> estimate },
+                    flingBehavior = snap,
+                ) {
+                    items(50, key = { it.toLong() }) { Box(Modifier.fillMaxWidth().height(72.dp)) }
+                }
+            }
+        }
+        val target = start + 5
+        compose.runOnIdle {
+            runBlocking(ReducedMotion) {
+                state.scrollToItem(start)
+                assertEquals(41.25f, state.dispatchRawDelta(41.25f), 0f)
+                assertEquals(343, coordinate(Surface.LIST, target - 1))
+                state.scroll { with(snap) { assertEquals(0f, performFling(1250f), 0f) } }
+                assertEquals(288, coordinate(Surface.LIST, target))
+            }
+        }
+        compose.runOnIdle {
+            assertEquals(target < 49, state.canScrollForward)
+            assertEquals(288, coordinate(Surface.LIST, target))
+            assertEquals(-1.25f, state.dispatchRawDelta(-1.25f), 0f)
+        }
+        compose.runOnIdle { assertEquals(289, coordinate(Surface.LIST, target)) }
     }
 
     private fun resizeDuringFling(surface: Surface) {

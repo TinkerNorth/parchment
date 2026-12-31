@@ -33,6 +33,8 @@ internal fun interface StateFrameCache {
 }
 
 internal interface IndexedExtentSource {
+    val itemSpacingPx: Int
+
     fun estimatedItemExtent(index: Int): Int?
 }
 

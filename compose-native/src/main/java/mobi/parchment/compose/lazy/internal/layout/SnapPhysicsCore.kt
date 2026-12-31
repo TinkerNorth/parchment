@@ -64,6 +64,9 @@ internal class SnapDeltaOptions(
 
 internal val DEFAULT_SNAP_DELTA_OPTIONS: SnapDeltaOptions = SnapDeltaOptions()
 
+private val ParchmentState.itemSpacingPx: Int
+    get() = (targetResolver as? IndexedExtentSource)?.itemSpacingPx ?: 0
+
 internal class SnapAxisMetrics(
     @JvmField val info: ParchmentLayoutInfo,
     @JvmField val alignment: SnapAlignment,
@@ -85,6 +88,13 @@ internal class SnapAxisMetrics(
         val alignedEdge = CriticalSpringDriver.alignedStart(alignment, paddedExtent, itemMainExtent(item).toLong())
         return startFromPadding(item) - alignedEdge
     }
+
+    // The gap is known even before measuring the next item. At END the first
+    // pixel after the gap is the earliest a nonempty neighbor can align.
+    fun earliestNextDelta(
+        last: ParchmentItemInfo,
+        spacing: Int,
+    ): Double = startFromPadding(last) + itemMainExtent(last) + spacing + edgeFromPadding(1)
 
     fun edgeFromPadding(extent: Int): Int =
         (-CriticalSpringDriver.alignedStart(alignment, paddedExtent, extent.toLong()))
@@ -355,22 +365,22 @@ private class EstimatedSnap(
         return when {
             requested * initialDelta <= 0.0 || info.visibleItemsInfo.isEmpty() -> 0.0
             measured -> requested
-            else -> limitToWindow(info, requested)
+            else -> limitToWindow(info, requested, state.itemSpacingPx)
         }
     }
 
     private fun limitToWindow(
         info: ParchmentLayoutInfo,
         requested: Double,
+        spacing: Int,
     ): Double {
         val metrics = snapMetrics(info, config.alignment, config.layoutDirection)
-        val edge = metrics.edgeFromPadding(1)
         return if (initialDelta > 0.0) {
-            val last = info.visibleItemsInfo.last()
-            val safe = metrics.startFromPadding(last) + metrics.itemMainExtent(last) + edge
+            val safe = metrics.earliestNextDelta(info.visibleItemsInfo.last(), spacing)
             minOf(requested, safe.coerceAtLeast(1.0))
         } else {
-            val safe = metrics.startFromPadding(info.visibleItemsInfo.first()) - 1 + edge
+            val first = info.visibleItemsInfo.first()
+            val safe = metrics.startFromPadding(first) - spacing - 1 + metrics.edgeFromPadding(1)
             maxOf(requested, safe.coerceAtMost(-1.0))
         }
     }
@@ -501,7 +511,11 @@ private class SnapSelection(
             val anchor = metrics.scanVisibleAnchor(info.visibleItemsInfo, delta, limit)
             lastIndex = anchor.index + minOf(limit, info.totalItemsCount - 1 - anchor.index)
         }
-        return minOf(delta, metrics.deltaToAlign(last).coerceAtLeast(1.0))
+        // A provisional end can move as soon as the next row enters the window.
+        // Probe past a known gap in one step so it cannot exhaust the retry budget.
+        val spacing = state.itemSpacingPx
+        val step = if (spacing > 0) metrics.earliestNextDelta(last, spacing) else metrics.deltaToAlign(last)
+        return minOf(delta, step.coerceAtLeast(1.0))
     }
 }
 

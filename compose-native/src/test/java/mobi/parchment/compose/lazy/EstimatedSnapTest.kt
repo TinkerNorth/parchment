@@ -5,6 +5,7 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Constraints
@@ -15,6 +16,7 @@ import mobi.parchment.compose.lazy.NavigationRestoreTest.Host
 import mobi.parchment.compose.lazy.NavigationRestoreTest.Kind
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -115,6 +117,71 @@ internal class EstimatedSnapTest {
             val taken = host.state.fling(562.5f, direction = LayoutDirection.Rtl, alignment = SnapAlignment.END)
             assertEquals(97f, taken, 0.001f)
             host.assertEdge(30, 0)
+        }
+    }
+
+    @Test
+    fun anEndSnapCrossesTheGapWithoutMeasuringEachPixel() {
+        for (interval in listOf(0L, 8_333_333L, 16_666_667L, 1_000_000_000L)) {
+            Host(Kind.LIST).use { host ->
+                host.showSpaced(start = 40, estimate = 72)
+                val taken = host.releaseAcrossGap(interval)
+                assertEquals(151f, taken, 0.001f)
+                host.assertEdge(45, -288)
+                assertTrue(host.state.canScrollForward)
+                assertEquals(0.25, host.state.scrollEngine.fraction, 0.001)
+            }
+        }
+    }
+
+    @Test
+    fun anUnderestimatedTailBeyondTheGapReachesTheEndOfAnRtlShelf() {
+        for (interval in listOf(0L, 16_666_667L, 1_000_000_000L)) {
+            Host(Kind.SHELF, direction = LayoutDirection.Rtl).use { host ->
+                host.showSpaced(start = 44, estimate = 36)
+                // The provisional end is 115 px away. The last item adds another 36 px.
+                assertEquals(115L, host.state.scrollEngine.maximum - host.state.scrollOffsetPixels)
+                assertEquals(150.75f, host.releaseAcrossGap(interval), 0.001f)
+                host.assertEdge(49, 0)
+                assertFalse(host.state.canScrollForward)
+                assertEquals(-1.25f, host.state.dispatchRawDelta(-1.25f), 0f)
+                host.assertEdge(49, 1)
+            }
+        }
+    }
+
+    private fun Host.showSpaced(
+        start: Int,
+        estimate: Int,
+    ) {
+        extent = 72
+        spacing = 24
+        size = 360
+        estimates = Estimates().apply { value = estimate }
+        load(ids)
+        jump(start, 0)
+        assertEquals(41.25f, state.dispatchRawDelta(41.25f), 0f)
+    }
+
+    private fun Host.releaseAcrossGap(interval: Long): Float {
+        val frames = FrameClock(interval)
+        val motion = if (interval == 0L) ZeroMotion else frames
+        return state.fling(840f, motion, direction, SnapAlignment.END) {
+            assertTrue(it > 0f)
+            assertTrue("Too many requests in a frame", ++frames.steps <= 3)
+        }
+    }
+
+    private class FrameClock(
+        private val interval: Long,
+    ) : MonotonicFrameClock {
+        var steps = 0
+        private var now = 0L
+
+        override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+            steps = 0
+            now += interval
+            return onFrame(now)
         }
     }
 
