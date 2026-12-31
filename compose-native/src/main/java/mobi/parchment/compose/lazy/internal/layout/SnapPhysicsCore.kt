@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.ensureActive
 import mobi.parchment.compose.lazy.ParchmentItemInfo
 import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentMagneticSnapPolicy
@@ -23,6 +24,8 @@ import mobi.parchment.widget.adapterview.SnapAlignment
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.nextDown
+import kotlin.math.nextUp
 import kotlin.math.roundToLong
 
 internal const val SNAP_CENTER_FRACTION: Double = 0.5
@@ -32,6 +35,7 @@ private const val STALL_CONSUMPTION_RATIO = 0.5f
 private const val STALL_MIN_INCREMENT_PX = 0.5f
 private const val MAX_CIRCULAR_SEARCH_STEPS = 10_000
 private const val BOUNDARY_TOLERANCE_PX = 1.5f
+private const val MAX_SNAP_STEPS_PER_FRAME = 16
 
 internal class SnapFlingConfig(
     @JvmField val alignment: SnapAlignment = SnapAlignment(SNAP_CENTER_FRACTION, SNAP_CENTER_FRACTION),
@@ -66,14 +70,15 @@ internal class SnapAxisMetrics(
 
     @JvmField var maxVisibleDelta: Double = Double.NEGATIVE_INFINITY
 
+    fun startFromPadding(item: ParchmentItemInfo): Double {
+        val physicalStart = if (info.orientation == Orientation.Vertical) item.offset.y else item.offset.x
+        val logicalMain = if (mirrored) viewportMain - physicalStart - itemMainExtent(item) else physicalStart
+        return logicalMain.toDouble() - info.beforeContentPadding
+    }
+
     fun deltaToAlign(item: ParchmentItemInfo): Double {
-        val vertical = info.orientation == Orientation.Vertical
-        val physicalStart = if (vertical) item.offset.y else item.offset.x
-        val itemExtent = if (vertical) item.size.height else item.size.width
-        val logicalMain = if (mirrored) viewportMain - physicalStart - itemExtent else physicalStart
-        val itemStart = logicalMain - info.beforeContentPadding
-        val alignedEdge = CriticalSpringDriver.alignedStart(alignment, paddedExtent, itemExtent.toLong())
-        return itemStart.toDouble() - alignedEdge.toDouble()
+        val alignedEdge = CriticalSpringDriver.alignedStart(alignment, paddedExtent, itemMainExtent(item).toLong())
+        return startFromPadding(item) - alignedEdge
     }
 
     fun edgeFromPadding(extent: Int): Int =
@@ -170,11 +175,12 @@ private class SnapTarget(
     fun estimate(
         state: ParchmentState,
         config: SnapFlingConfig,
+        coasted: Double,
     ): EstimatedSnap? {
         val resolver = state.targetResolver
         val snapshot = if (index >= 0 && resolver is IndexedExtentSource) resolver.activeSnapshot else null
         return if (snapshot != null && index < snapshot.itemCount) {
-            EstimatedSnap(index, snapshot.idAt(index), config)
+            EstimatedSnap(index, snapshot.idAt(index), config, delta, coasted)
         } else {
             null
         }
@@ -309,51 +315,103 @@ private class OffscreenSnapResolver(
     }
 }
 
-// An estimated snap on a finite list becomes exact when the chosen key is first measured.
+// Before an item enters the measured window its estimated position can be arbitrarily
+// far past the reading line. Advance only to where the smallest possible next cell
+// would align. This also protects a nested parent from receiving a reverse correction.
 private class EstimatedSnap(
     private val index: Int,
     private val key: Long,
     private val config: SnapFlingConfig,
+    private val direction: Double,
+    val coasted: Double,
 ) {
     private var measured = false
-    private var retried = false
 
-    fun refine(
+    fun step(
         state: ParchmentState,
-        finished: Boolean,
-    ): Double? {
-        if (measured) return null
+        requested: Double,
+    ): Double {
         val info = state.layoutInfo
-        val item = findByKey(info.visibleItemsInfo)
         return when {
-            item != null -> {
-                measured = true
-                snapMetrics(info, config.alignment, config.layoutDirection).deltaToAlign(item)
-            }
-            finished && !retried -> retry(state)
-            else -> null
+            requested * direction <= 0.0 || info.visibleItemsInfo.isEmpty() -> 0.0
+            measured -> requested
+            else -> limitToWindow(info, requested)
         }
     }
 
-    private fun findByKey(items: List<ParchmentItemInfo>): ParchmentItemInfo? {
-        for (i in items.indices) if (items[i].key == key) return items[i]
+    private fun limitToWindow(
+        info: ParchmentLayoutInfo,
+        requested: Double,
+    ): Double {
+        val metrics = snapMetrics(info, config.alignment, config.layoutDirection)
+        val edge = metrics.edgeFromPadding(1)
+        return if (direction > 0.0) {
+            val last = info.visibleItemsInfo.last()
+            val safe = metrics.startFromPadding(last) + metrics.itemMainExtent(last) + edge
+            minOf(requested, safe.coerceAtLeast(1.0))
+        } else {
+            val safe = metrics.startFromPadding(info.visibleItemsInfo.first()) - 1 + edge
+            maxOf(requested, safe.coerceAtMost(-1.0))
+        }
+    }
+
+    private fun measuredDelta(state: ParchmentState): Double? {
+        val info = state.layoutInfo
+        val items = info.visibleItemsInfo
+        for (i in items.indices) {
+            if (items[i].key == key) {
+                measured = true
+                return snapMetrics(info, config.alignment, config.layoutDirection).deltaToAlign(items[i])
+            }
+        }
         return null
     }
 
-    // A short estimate can stop before the target enters. A delayed frame can skip it.
-    // Retry once with the intervening measurements, never with a replacement item's size.
-    private fun retry(state: ParchmentState): Double? {
-        retried = true
-        val resolver = state.targetResolver ?: return null
+    // An edit can replace the key at the old ordinal. Never use that replacement
+    // to correct the spring. Stop once the selected key is behind us.
+    fun remaining(
+        state: ParchmentState,
+        delivered: Double,
+        projection: Double,
+    ): Double {
+        val exact = measuredDelta(state) ?: return estimatedDelta(state)
+        val engine = state.scrollEngine
+        val atEnd = if (direction > 0.0) engine.offset == engine.maximum else engine.offset == 0L
+        val coast = projection - coasted - delivered
+        return if (atEnd && exact == 0.0 && direction * coast > 0.0) {
+            -engine.fraction
+        } else {
+            finalRequest(exact, delivered, engine.fraction)
+        }
+    }
+
+    // Keep the release fraction across substeps. A Float request can round to
+    // the wrong side of an exact half pixel, so choose the adjacent value then.
+    private fun finalRequest(
+        pixels: Double,
+        delivered: Double,
+        fraction: Double,
+    ): Double {
+        val step = (pixels - (fraction - delivered).roundToLong() - delivered).toFloat()
+        val actual = (fraction + step).roundToLong()
+        return when {
+            actual < pixels -> step.nextUp()
+            actual > pixels -> step.nextDown()
+            else -> step
+        }.toDouble()
+    }
+
+    private fun estimatedDelta(state: ParchmentState): Double {
+        val resolver = state.targetResolver ?: return 0.0
         val snapshot = resolver.activeSnapshot
         val same = snapshot != null && index < snapshot.itemCount && snapshot.idAt(index) == key
         val extent = if (same && resolver is IndexedExtentSource) resolver.estimatedItemExtent(index) else null
         return if (extent != null) {
             val metrics = snapMetrics(state.layoutInfo, config.alignment, config.layoutDirection)
             val destination = resolver.scrollOffsetForItem(index, metrics.edgeFromPadding(extent))
-            destination?.let { (it - state.scrollOffsetPixels).toDouble() }
+            destination?.let { (it - state.scrollOffsetPixels).toDouble() } ?: 0.0
         } else {
-            null
+            0.0
         }
     }
 
@@ -362,18 +420,17 @@ private class EstimatedSnap(
         physics: ScrollPhysicsEngine,
         delivered: Double,
         frame: Long,
-        stalled: Boolean,
     ) {
-        if (stalled || physics.isFinished) return
-        val remaining = refine(state, finished = false) ?: return
-        // Measured offsets already include the whole pixels of this step. Subtract the current
-        // remainder before rounding, even if an intervening data edit reset the old fraction.
+        val remaining = measuredDelta(state) ?: return
+        // Measured offsets include the whole pixels already delivered. Retain the
+        // fractional carry, including when an edit reset it mid-flight.
         val corrected = remaining - (state.scrollEngine.fraction - delivered).roundToLong()
         if (corrected != physics.targetOffset()) {
             val distance = corrected - delivered
+            val target = if (direction * distance > 0.0) corrected else delivered
             val speed = physics.currentVelocity().takeIf { it * distance > 0 } ?: 0.0
             val omega = ScrollPhysicsEngine.chooseSnapOmega(distance, speed, config.densityDpi)
-            physics.startCriticalSpring(delivered, corrected, speed, omega, frame)
+            physics.startCriticalSpring(delivered, target, speed, omega, frame)
         }
     }
 }
@@ -429,7 +486,7 @@ internal class SnapFlight(
             state.scrollEngine.host?.forceRemeasure()
             snap = selectTarget()
         }
-        estimate = snap.estimate(state, config)
+        estimate = snap.estimate(state, config, delivered)
         return settleToTarget(snap.delta, policy)
     }
 
@@ -446,9 +503,10 @@ internal class SnapFlight(
                 )
         return when {
             !captured && abs(coast) >= SNAP_SETTLE_EPSILON_PX -> coastSpline()
-            !captured || abs(delta) < SNAP_SETTLE_EPSILON_PX -> if (blocked(velocity)) velocity else 0f
+            !captured || abs(delta) < SNAP_SETTLE_EPSILON_PX -> if (state.blocked(velocity)) velocity else 0f
             exceedsBoundary(delta, coast) -> coastSpline()
-            coroutineContext[MotionDurationScale]?.scaleFactor == 0f -> finishSnap(jump(delta))
+            coroutineContext[MotionDurationScale]?.scaleFactor == 0f ->
+                if (estimate == null) jump(delta) else finishSnap(0f)
             else -> finishSnap(animate(springDelta = delta, springTarget = estimate))
         }
     }
@@ -466,31 +524,40 @@ internal class SnapFlight(
         }
     }
 
-    private fun blocked(direction: Float): Boolean =
-        state.scrollEngine.host != null &&
-            ((direction > 0f && !state.canScrollForward) || (direction < 0f && !state.canScrollBackward))
-
     private fun isStalled(
         requested: Float,
         consumed: Float,
     ): Boolean =
         if (state.scrollEngine.host != null) {
-            abs(requested - consumed) > BOUNDARY_TOLERANCE_PX && blocked(requested)
+            abs(requested - consumed) > BOUNDARY_TOLERANCE_PX && state.blocked(requested)
         } else {
             abs(requested) > STALL_MIN_INCREMENT_PX && abs(consumed) < abs(requested) * STALL_CONSUMPTION_RATIO
         }
 
-    // A jump or delayed final frame can reveal the target only at the end.
-    // Finish in that same frame without disturbing a real boundary impact.
-    private fun finishSnap(impact: Float): Float {
+    // A jump or delayed frame may span several measured windows. Stop if the
+    // scope did not advance the child (for example a nested parent took the step).
+    private suspend fun finishSnap(impact: Float): Float {
         val target = estimate ?: return impact
-        var result = impact
-        while (!stalled && !blocked(initialVelocity)) {
-            val correction = target.refine(state, finished = true) ?: 0.0
-            if (correction == 0.0) break
-            result = jump(correction)
+        if (frame == CriticalSpringDriver.NO_FRAME_NANOS) delivered = 0.0
+        var steps = 0
+        while (!stalled && !state.blocked(initialVelocity) && steps++ < MAX_SNAP_STEPS_PER_FRAME) {
+            coroutineContext.ensureActive()
+            val correction = target.remaining(state, delivered, projection)
+            val request = target.step(state, correction).toFloat()
+            if (request == 0f) break
+            val before = state.layoutInfo
+            val consumed = scope.scrollBy(request)
+            check(consumed.isFinite())
+            delivered += consumed
+            stalled = before === state.layoutInfo || isStalled(request, consumed)
         }
-        return result
+        // A previously unknown limit can coincide exactly with the corrected
+        // target. Compute transfer from the whole flight, never the last substep.
+        return if (state.blocked(initialVelocity)) {
+            impactVelocity(initialVelocity, target.coasted + delivered, projection)
+        } else {
+            0f
+        }
     }
 
     private fun jump(delta: Double): Float {
@@ -525,13 +592,7 @@ internal class SnapFlight(
             frame = now
             val previous = physics.currentVelocity()
             physics.step(now)
-            val increment = (physics.currentOffset() - delivered).toFloat()
-            if (increment != 0f) {
-                val consumed = scope.scrollBy(increment)
-                delivered += consumed.toDouble()
-                stalled = isStalled(increment, consumed)
-                springTarget?.retarget(state, physics, delivered, frame, stalled)
-            }
+            advance(springTarget)
             val current = physics.currentVelocity()
             velocity =
                 when {
@@ -541,6 +602,26 @@ internal class SnapFlight(
                 }
         } while (!stalled && !physics.isFinished && abs(physics.targetOffset() - physics.currentOffset()) > stopAt)
         return if (velocity.isFinite() && (stalled || !physics.isFinished)) velocity else 0f
+    }
+
+    // Preserve the original frame distance when the estimate was right. Only
+    // requests crossing an unmeasured frontier need multiple synchronous steps.
+    private suspend fun advance(target: EstimatedSnap?) {
+        if (target != null && physics.isFinished) return
+        var steps = 0
+        do {
+            val motion = physics.currentOffset() - delivered
+            val step = target?.step(state, motion) ?: motion
+            val increment = step.toFloat()
+            if (increment == 0f) return
+            val before = state.layoutInfo
+            val consumed = scope.scrollBy(increment)
+            delivered += consumed
+            stalled = isStalled(increment, consumed)
+            if (!stalled) target?.retarget(state, physics, delivered, frame)
+            val split = step != motion && before !== state.layoutInfo
+            if (split) coroutineContext.ensureActive()
+        } while (split && !stalled && ++steps < MAX_SNAP_STEPS_PER_FRAME)
     }
 
     private fun start(
@@ -563,6 +644,9 @@ internal class SnapFlight(
         }
     }
 }
+
+private fun ParchmentState.blocked(direction: Float): Boolean =
+    scrollEngine.host != null && ((direction > 0f && !canScrollForward) || (direction < 0f && !canScrollBackward))
 
 private fun impactVelocity(
     launch: Float,
