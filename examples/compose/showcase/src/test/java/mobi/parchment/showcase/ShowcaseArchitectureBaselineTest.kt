@@ -92,8 +92,35 @@ internal class ShowcaseArchitectureBaselineTest {
         assertTrue(violations.joinToString("\n"), violations.isEmpty())
     }
 
+    @Test
+    fun productionFilesStayWithinLineBudget() {
+        val violations = mutableListOf<String>()
+        val seen = mutableSetOf<String>()
+        for (file in productionSources()) {
+            seen += file.name
+            val lines = file.readLines().size
+            val limit = legacyLineCaps[file.name] ?: MAX_PRODUCTION_FILE_LINES
+            if (lines > limit) {
+                violations += "${file.name}: $lines lines exceeds ceiling $limit"
+            } else if (file.name in legacyLineCaps && lines <= MAX_PRODUCTION_FILE_LINES) {
+                violations +=
+                    "${file.name}: shrunk to $lines lines (<= $MAX_PRODUCTION_FILE_LINES); remove legacy cap"
+            }
+        }
+        for (name in legacyLineCaps.keys - seen) {
+            violations += "$name: missing from production sources; remove stale legacy cap"
+        }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
     private val root = "mobi.parchment.showcase"
     private val layers = listOf("domain", "data", "ui.theme", "ui.kit", "ui.viewhost", "ui.stages", "ui.shell")
+    private val legacyLineCaps =
+        mapOf(
+            "ShowcaseDatasets.kt" to 556,
+            "ShowcaseTvChrome.kt" to 533,
+            "ShowcaseAppShell.kt" to 506,
+        )
 
     private fun allowsImport(
         owner: String,
@@ -128,5 +155,9 @@ internal class ShowcaseArchitectureBaselineTest {
         assertTrue("Expected showcase Kotlin sources under $sourceDir", kotlinFiles.isNotEmpty())
 
         return kotlinFiles
+    }
+
+    private companion object {
+        const val MAX_PRODUCTION_FILE_LINES: Int = 500
     }
 }
