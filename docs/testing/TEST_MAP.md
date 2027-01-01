@@ -91,6 +91,23 @@ and [SpatialNavigationTest](../../compose-native/src/test/java/mobi/parchment/co
 For a page key received while a child has no measured width, start with
 [NativeNavigationRestoreTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeNavigationRestoreTest.kt).
 
+## Check the first placement after a resize
+
+Open Custom Studio, recreate the activity and return to Home.
+[ShowcaseHomeFrameTest#recreatingHomeRestoresStudioBeforeTheFirstDraw](../../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseHomeFrameTest.kt)
+compares the card's bounds on the first draw and at idle. A parent can
+measure the list twice before placing it, once before the system bars
+take up space and again with the final insets.
+[UnplacedRestoreTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/UnplacedRestoreTest.kt)
+keeps the original key and offset through those early measurements. After
+placement, the clamped edge becomes the starting point for a later resize.
+
+For an already visible list, use
+[LookaheadEditTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/LookaheadEditTest.kt).
+Check prepends, tail following and deferred input when the predicted
+viewport differs from the placed one. A prepend that is undone before
+placement should leave both the reading position and the event count unchanged.
+
 ## Extend the map
 
 - When a regression crosses layers, keep the smallest deterministic failing

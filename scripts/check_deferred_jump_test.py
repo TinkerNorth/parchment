@@ -1,11 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
+from pathlib import Path
 import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
-import check_deferred_jump as probe
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+import check_deferred_jump as probe  # noqa: E402
 
 
 class Restart(unittest.TestCase):
@@ -15,6 +21,7 @@ class Restart(unittest.TestCase):
         self.calls = []
 
     def device(self, command, timeout):
+        self.assertGreater(timeout, 0)
         self.assertEqual(["adb", "-s", "emulator-5554", "shell"], command[:4])
         action = tuple(command[4:])
         self.calls.append(action)
@@ -71,3 +78,7 @@ class Restart(unittest.TestCase):
                     lambda *args: self.device(["adb", "-s", "emulator-5554", "shell", *args], 1),
                     probe.RESTORED, attempts=1,
                 )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,10 +5,16 @@
 
 import argparse
 from functools import partial
+from pathlib import Path
 import re
+import sys
 import time
 
-import verify_process_death as death
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+import verify_process_death as death  # noqa: E402
 
 PACKAGE = "mobi.parchment.compose.test"
 COMPONENT = PACKAGE + "/mobi.parchment.compose.lazy.DeferredJumpActivity"
