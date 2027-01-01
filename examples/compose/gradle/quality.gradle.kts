@@ -173,7 +173,7 @@ if (findProject(":paging-check") != null && findProject(":mosaic-trial") != null
         notCompatibleWithConfigurationCache("Inspects compiler task results and inputs after execution.")
         val variants =
             mapOf(
-                ":" to listOf("Debug", "DebugAndroidTest"),
+                ":" to listOf("Debug", "DebugUnitTest", "DebugAndroidTest"),
                 ":parchment-compose" to listOf("Debug", "DebugUnitTest"),
                 ":parchment-compose-native" to listOf("Debug", "DebugUnitTest"),
                 ":parchment-coroutines" to listOf("Debug", "DebugUnitTest"),

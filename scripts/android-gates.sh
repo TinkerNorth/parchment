@@ -31,6 +31,7 @@ case "${1:-}" in
       -PenableComposeBenchmark=true help ktlintCheck detekt
     scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
       -PenableComposeBenchmark=true checkMosaicInputs lintDebug compileDebugAndroidTestKotlin \
+      :testDebugUnitTest --rerun \
       :parchment-compose:testDebugUnitTest --rerun :parchment-compose:assembleRelease \
       :parchment-compose-native:testDebugUnitTest --rerun :parchment-compose-native:allocBenchmark \
       :benchmark-compose:testDebugUnitTest --rerun :benchmark-compose:lintRelease :benchmark-compose:assembleRelease \

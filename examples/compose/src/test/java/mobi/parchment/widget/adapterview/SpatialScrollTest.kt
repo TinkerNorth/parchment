@@ -5,15 +5,12 @@ package mobi.parchment.widget.adapterview
 
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.layout.Remeasurement
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
 
-@RunWith(AndroidJUnit4::class)
 class SpatialScrollTest : Remeasurement {
     private var maximum = 4_294_967_300L
     private val scroll = SpatialScroll(::constrain)

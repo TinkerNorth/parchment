@@ -240,7 +240,8 @@ class AndroidGatesTest(unittest.TestCase):
             [
                 "--console=plain", "-p", "examples/compose", "-PcheckPaging=true", "-PcheckMosaicTrial=true",
                 "-PenableComposeBenchmark=true", "checkMosaicInputs", "lintDebug",
-                "compileDebugAndroidTestKotlin", ":parchment-compose:testDebugUnitTest", "--rerun",
+                "compileDebugAndroidTestKotlin", ":testDebugUnitTest", "--rerun",
+                ":parchment-compose:testDebugUnitTest", "--rerun",
                 ":parchment-compose:assembleRelease",
                 ":parchment-compose-native:testDebugUnitTest", "--rerun",
                 ":parchment-compose-native:allocBenchmark",
