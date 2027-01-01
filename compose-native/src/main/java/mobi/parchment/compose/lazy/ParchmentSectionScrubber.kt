@@ -224,10 +224,10 @@ private class JumpJobHolder {
 }
 
 private class ScrubberGestureCallbacks(
-    val onTap: (Int) -> Unit,
-    val onDragStart: (Int) -> Unit,
-    val onDragMove: (Int) -> Unit,
-    val onDragFinish: () -> Unit,
+    @JvmField val onTap: (Int) -> Unit,
+    @JvmField val onDragStart: (Int) -> Unit,
+    @JvmField val onDragMove: (Int) -> Unit,
+    @JvmField val onDragFinish: () -> Unit,
 )
 
 /**

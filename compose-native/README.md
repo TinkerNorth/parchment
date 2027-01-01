@@ -613,6 +613,11 @@ internal fun Chapters() {
   `Modifier.parchmentWorkloadHints(state, sink, flingVelocityThresholdPxPerSec = 1_500f)`
   to bridge post-idle touch-downs, fast flings, and programmatic jumps to core's
   zero-native `WorkloadHintSink` SPI (such as [`:parchment-adpf`](../adpf/README.md)).
+  The observer samples scroll speed over at least 16 ms, including movement
+  delivered with the end of a scroll. A drag start after 100 ms of idle time
+  qualifies for `TOUCH_DOWN`. All hints share a 250 ms cooldown. Item commands
+  such as `scrollToItem` and `animateScrollToItem` qualify for `PROGRAMMATIC_JUMP`.
+  Raw deltas and layout corrections alone do not count as item commands.
 
 ## Android TV, Google TV, and 10-foot UI
 

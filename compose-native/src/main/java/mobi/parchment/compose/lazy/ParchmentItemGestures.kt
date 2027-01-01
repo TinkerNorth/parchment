@@ -163,11 +163,11 @@ private fun ParchmentItemGestureNode.buildAccessibilityActions(resources: Resour
 }
 
 internal class ParchmentItemGestureElement(
-    val key: Long,
-    val index: Int,
-    val gestureState: ParchmentItemGestureState,
-    val config: ParchmentItemGestureConfig,
-    val callbacks: ParchmentItemGestureCallbacks,
+    private val key: Long,
+    private val index: Int,
+    private val gestureState: ParchmentItemGestureState,
+    private val config: ParchmentItemGestureConfig,
+    private val callbacks: ParchmentItemGestureCallbacks,
 ) : ModifierNodeElement<ParchmentItemGestureNode>() {
     override fun create(): ParchmentItemGestureNode =
         ParchmentItemGestureNode(

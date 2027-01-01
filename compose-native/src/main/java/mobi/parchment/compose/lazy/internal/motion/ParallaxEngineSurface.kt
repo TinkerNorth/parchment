@@ -14,8 +14,8 @@ import mobi.parchment.widget.adapterview.ParallaxOptions
 private const val HASH_MULTIPLIER = 31
 
 internal class ParallaxSceneEntry(
-    val id: Long,
-    val heightPx: Int,
+    @JvmField val id: Long,
+    @JvmField val heightPx: Int,
 ) {
     init {
         require(heightPx > 0) { "Parallax scene height must be positive." }
@@ -23,17 +23,21 @@ internal class ParallaxSceneEntry(
 }
 
 internal class ParallaxPlaneStrip(
-    val viewportPx: Int,
-    val gapPx: Int,
+    @JvmField val viewportPx: Int,
+    @JvmField val gapPx: Int,
     scenes: List<ParallaxSceneEntry>,
-    val maxSceneHeight: Int = PackedTileLimit.maxExtentPx(0),
+    @JvmField val maxSceneHeight: Int = PackedTileLimit.maxExtentPx(0),
 ) {
-    val entries: List<ParallaxSceneEntry> =
+    @JvmField val entries: List<ParallaxSceneEntry> =
         scenes.map { if (it.heightPx > maxSceneHeight) ParallaxSceneEntry(it.id, maxSceneHeight) else it }
-    internal val enginePlane: ParallaxProjectionEngine.StripPlane
-    val starts: LongArray
-    val totalHeight: Long
-    val maximumScroll: Long
+
+    @JvmField internal val enginePlane: ParallaxProjectionEngine.StripPlane
+
+    @JvmField val starts: LongArray
+
+    @JvmField val totalHeight: Long
+
+    @JvmField val maximumScroll: Long
 
     init {
         val ids = LongArray(entries.size) { entries[it].id }
@@ -46,8 +50,8 @@ internal class ParallaxPlaneStrip(
 }
 
 internal class ParallaxSurface(
-    val foreground: ParallaxPlaneStrip,
-    val background: ParallaxPlaneStrip,
+    @JvmField val foreground: ParallaxPlaneStrip,
+    @JvmField val background: ParallaxPlaneStrip,
     options: ParallaxOptions,
 ) {
     private val engine: ParallaxProjectionEngine = ParallaxProjectionEngine()
@@ -185,9 +189,11 @@ internal class StageSlotKey(
 }
 
 internal class TwoPlaneParallaxCache {
-    val foregroundCache = ParallaxStripCache()
-    val surfaceCache = ParallaxSurfaceCache()
-    val paneClips = HashMap<StageSlotKey, ScenePaneClip>()
+    @JvmField val foregroundCache = ParallaxStripCache()
+
+    @JvmField val surfaceCache = ParallaxSurfaceCache()
+
+    @JvmField val paneClips = HashMap<StageSlotKey, ScenePaneClip>()
     private var lastSource: List<ParallaxSceneEntry>? = null
     private var lastMaxHeight: Int = -1
     private var lastConstrained: List<ParallaxSceneEntry>? = null
@@ -224,7 +230,7 @@ internal class TwoPlaneParallaxCache {
 }
 
 internal class MultiLayerParallaxCache {
-    val foregroundCache: ParallaxStripCache = ParallaxStripCache()
+    @JvmField val foregroundCache: ParallaxStripCache = ParallaxStripCache()
     private val layerCaches = HashMap<Int, ParallaxSurfaceCache>()
 
     val cachedLayerCount: Int

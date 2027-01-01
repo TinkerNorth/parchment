@@ -180,12 +180,12 @@ internal class SpatialMeasureFrame(
 }
 
 internal class SpatialSurfaceCache(
-    val engine: SpatialIndexEngine,
-    val config: SpatialGridConfig,
-    val itemCount: Int,
-    val snapshot: ParchmentSnapshot,
-    val boundary: SnapshotBoundaryMeta,
-    val ratios: SpatialRatioCache = SpatialRatioCache(config.aspectRatios),
+    @JvmField val engine: SpatialIndexEngine,
+    @JvmField val config: SpatialGridConfig,
+    @JvmField val itemCount: Int,
+    private val snapshot: ParchmentSnapshot,
+    @JvmField val boundary: SnapshotBoundaryMeta,
+    @JvmField val ratios: SpatialRatioCache = SpatialRatioCache(config.aspectRatios),
 ) {
     fun matchesData(next: PatternItemProvider): Boolean = itemCount == next.itemCount && snapshot === next.snapshot
 }
