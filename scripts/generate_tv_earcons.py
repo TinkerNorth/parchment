@@ -14,7 +14,7 @@ import math
 import pathlib
 import struct
 import wave
-from typing import Callable, Iterable
+from collections.abc import Callable, Iterable
 
 SAMPLE_RATE = 48_000
 CHANNELS = 1
@@ -72,7 +72,7 @@ def _synthesize(
     return pcm
 
 
-def _focus_tick(t: float, duration: float) -> float:
+def _focus_tick(t: float, _duration: float) -> float:
     """Soft wooden/glass damped tick (~26 ms)."""
     decay = math.exp(-t / 0.0065)
     body = math.sin(TWO_PI * 1080.0 * t)
@@ -121,7 +121,7 @@ def _deck_nope(t: float, duration: float) -> float:
     return (math.sin(phase) + 0.25 * math.sin(2.0 * phase) * math.exp(-t / 0.010)) * decay
 
 
-def _deck_super(t: float, duration: float) -> float:
+def _deck_super(t: float, _duration: float) -> float:
     """Bright ascending triad shimmer (C6 -> E6 -> G6 -> C7, ~105 ms)."""
     notes = (
         (0.000, 1046.50, 1.00),

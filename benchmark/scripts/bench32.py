@@ -15,8 +15,19 @@ import uuid
 import compare_baseline as gate
 import suite
 from benchmark_schema import (
-    CAROUSEL, CORE, COVER, DECK, GALLERY, MIN_BLOCKS, PROFILES, TV,
-    arm_groups, check_outcome, check_tracker_window, expect_fields, trial_metrics,
+    CAROUSEL as CAROUSEL,
+    CORE,
+    COVER as COVER,
+    DECK as DECK,
+    GALLERY as GALLERY,
+    MIN_BLOCKS,
+    PROFILES,
+    TV as TV,
+    arm_groups,
+    check_outcome as check_outcome,
+    check_tracker_window,
+    expect_fields,
+    trial_metrics,
 )
 
 

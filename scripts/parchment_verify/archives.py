@@ -26,10 +26,7 @@ from .gradle_runner import find_apkanalyzer
 def open_verified_zip(source: Path | bytes | io.BytesIO, label: str | None = None) -> ZipFile:
     """Open a ZIP/JAR/AAR/APK after rejecting duplicate entries and CRC corruption."""
     if label is None:
-        if isinstance(source, Path):
-            label = source.name
-        else:
-            label = str(getattr(source, "name", "<zip>"))
+        label = source.name if isinstance(source, Path) else str(getattr(source, "name", "<zip>"))
     try:
         zf = ZipFile(io.BytesIO(source)) if isinstance(source, bytes) else ZipFile(source)
     except BadZipFile as error:
@@ -554,11 +551,7 @@ def check_elf_adpf_binary(
             break
         if d_tag == ELF_DT_NEEDED:
             needed.append(_read_elf_cstr(data, dynstr_off, dynstr_size, d_val, label))
-        elif d_tag == ELF_DT_BIND_NOW:
-            bind_now = True
-        elif d_tag == ELF_DT_FLAGS and (d_val & ELF_DF_BIND_NOW):
-            bind_now = True
-        elif d_tag == ELF_DT_FLAGS_1 and (d_val & ELF_DF_1_NOW):
+        elif d_tag == ELF_DT_BIND_NOW or d_tag == ELF_DT_FLAGS and (d_val & ELF_DF_BIND_NOW) or d_tag == ELF_DT_FLAGS_1 and (d_val & ELF_DF_1_NOW):
             bind_now = True
 
     if not bind_now:

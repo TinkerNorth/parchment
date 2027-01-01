@@ -3,7 +3,7 @@
 See reference.md for artifact names, the public API selection policy and refresh steps.
 """
 import argparse
-from functools import lru_cache
+from functools import cache
 import io
 import json
 import re
@@ -163,10 +163,7 @@ def card(name, fields, source, revision, used):
         prefix, separator, args = signature.partition("(")
         member = prefix.split()[-1]
         exact = member + separator + args
-        if signature.startswith("protected "):
-            key = signature
-        else:
-            key = exact if exact in contracts else member
+        key = signature if signature.startswith("protected ") else exact if exact in contracts else member
         if key not in contracts:
             continue
         if signature in members:
@@ -189,7 +186,7 @@ def card(name, fields, source, revision, used):
     }
 
 
-@lru_cache(maxsize=None)
+@cache
 def pinned_file(revision, path):
     commit = STABLE_COMMIT if revision == STABLE else revision
     return subprocess.check_output(["git", "show", f"{commit}:{path}"], cwd=SITE)
@@ -326,7 +323,7 @@ def catalog(args, revision):
             with ZipFile(f"{root}-sources.jar") as sources:
                 records = inspect_aar(aar, module, references, supertypes, include_preview=False)
 
-                def read_java(path):
+                def read_java(path, module=module):
                     return verify_pinned(sources.read(path), revision, module + "/src/main/java/" + path)
 
                 links = {name: verified_source(name, module, revision, read_java) for name in records}
@@ -334,7 +331,7 @@ def catalog(args, revision):
             aar = next_aars[module]
             records = inspect_aar(aar, module, references, supertypes, include_preview=True)
 
-            def read_java(path):
+            def read_java(path, module=module):
                 filename = module + "/src/main/java/" + path
                 return verify_pinned((args.next_source / filename).read_bytes(), revision, filename)
 

@@ -1,0 +1,17 @@
+target-version = "py312"
+line-length = 120
+extend-exclude = [
+    "planning",
+    "work",
+    "build",
+    "website/node_modules",
+    "website/dist",
+]
+
+[lint]
+select = ["F", "B", "UP", "ARG", "SIM"]
+
+[lint.per-file-ignores]
+# Test doubles and patch stubs frequently accept unused parameters to match the
+# signature of the mocked target, and tests often nest context managers for clarity.
+"*_test.py" = ["ARG001", "ARG002", "ARG005", "SIM117"]

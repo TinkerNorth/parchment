@@ -5,7 +5,7 @@ Android sources supply titles and actions. Additional search keywords live here.
 """
 import argparse
 from collections import Counter
-from functools import lru_cache
+from functools import cache
 import json
 from pathlib import Path
 import re
@@ -168,7 +168,7 @@ def git(*args):
     return result.stdout
 
 
-@lru_cache(maxsize=None)
+@cache
 def read(ref, path):
     return git("show", f"{ref}:{path}")
 
@@ -198,7 +198,7 @@ def source(ref, path):
     return f"{BLOB}/{ref}/{path}"
 
 
-@lru_cache(maxsize=None)
+@cache
 def java_files(ref):
     return git(
         "ls-tree", "-r", "--name-only", ref, "--", f"{APP}/java/mobi/parchment/"
@@ -297,10 +297,7 @@ class Gallery:
 
     def demo(self, topic, key, terms):
         preset = self.presets[key]
-        if key in DEMO_FILES:
-            path = java(self.ref, DEMO_FILES[key])
-        else:
-            path = declaration(self.ref, PRESET, key)
+        path = java(self.ref, DEMO_FILES[key]) if key in DEMO_FILES else declaration(self.ref, PRESET, key)
         self.add(topic, preset.title, self.labels[preset.detail], terms, path)
 
     def walk(self, topic, key, terms):

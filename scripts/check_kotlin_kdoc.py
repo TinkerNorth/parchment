@@ -396,15 +396,7 @@ def _format_tokens(tokens: Sequence[_Token]) -> str:
         if text == "," and idx + 1 < total and tokens[idx + 1].text == ")":
             continue
         if parts:
-            if text in no_space_before or prev_text in no_space_after:
-                pass
-            elif text == "(" and prev_text not in (":", "=", "->", ","):
-                pass
-            elif text == "<" and prev_text not in ("fun", "val", "var", ":", "=", ","):
-                pass
-            elif text == "::" or prev_text == "::":
-                pass
-            elif text == ":" and prev_text not in (")", ">"):
+            if text in no_space_before or prev_text in no_space_after or text == "(" and prev_text not in (":", "=", "->", ",") or text == "<" and prev_text not in ("fun", "val", "var", ":", "=", ",") or text == "::" or prev_text == "::" or text == ":" and prev_text not in (")", ">"):
                 pass
             else:
                 parts.append(" ")
@@ -430,9 +422,12 @@ def _collect_return_type(tokens: Sequence[_Token], idx: int) -> tuple[str, int]:
             # Stop if a new top-level declaration/KDoc starts on a subsequent line
             if tok.kind == "KDOC":
                 break
-            if type_tokens and tok.line > type_tokens[-1].line:
-                if t == "@" or (tok.kind == "IDENT" and t in (_MODIFIERS | _DECL_KEYWORDS)):
-                    break
+            if (
+                type_tokens
+                and tok.line > type_tokens[-1].line
+                and (t == "@" or (tok.kind == "IDENT" and t in (_MODIFIERS | _DECL_KEYWORDS)))
+            ):
+                break
         if t == "(":
             paren += 1
         elif t == ")" and paren > 0:
@@ -845,9 +840,13 @@ def parse_kotlin_file(path: Path, source: str | None = None) -> tuple[PublicDecl
                     paren = angle = 0
                     while j < n:
                         t = tokens[j].text
-                        if paren == angle == 0 and tokens[j].line > eq_line and rhs_tokens:
-                            if tokens[j].kind == "KDOC" or t == "@" or tokens[j].text in (_MODIFIERS | _DECL_KEYWORDS):
-                                break
+                        if (
+                            paren == angle == 0
+                            and tokens[j].line > eq_line
+                            and rhs_tokens
+                            and (tokens[j].kind == "KDOC" or t == "@" or tokens[j].text in (_MODIFIERS | _DECL_KEYWORDS))
+                        ):
+                            break
                         if paren == angle == 0 and t in (";", "}"):
                             break
                         if t == "(":

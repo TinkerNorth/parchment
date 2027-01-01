@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE))
 import phase14_ab  # noqa: E402
 import suite  # noqa: E402
 from benchmark_schema import (  # noqa: E402
-    CORE, GALLERY, MIN_BLOCKS, SCENARIOS, android_configuration, arm_groups, check_tracker_window,
+    CORE, GALLERY, MIN_BLOCKS, SCENARIOS as SCENARIOS, android_configuration, arm_groups, check_tracker_window,
     label, number, parse, read_android, require, trial_metrics,
 )
 
@@ -209,7 +209,7 @@ def probes(data):
             for key, expected in allocation_summary(counts, iters).items():
                 require(row[key] == expected, f"{name} {key} disagrees with allocated_bytes_by_trial")
         indexed[name] = row
-    require(ZERO_MEDIAN_PROBES <= indexed.keys(),
+    require(indexed.keys() >= ZERO_MEDIAN_PROBES,
             f"Missing allocation probes {sorted(ZERO_MEDIAN_PROBES - indexed.keys())}")
     return indexed
 
@@ -399,7 +399,7 @@ def device_budgets(runs, configs):
             control = block_means(runs[bare], "allocatedBytesPerFrame")
             tracked = block_means(trials, "allocatedBytesPerFrame")
             # android_runs has checked that the two arms cover exactly the same block IDs.
-            overhead = median(b - a for a, b in zip(control, tracked))
+            overhead = median(b - a for a, b in zip(control, tracked, strict=True))
             ceiling = 128
             status = limit(overhead, ceiling) if configs[group]["environment"] == "physical-hardware" else "INFO"
             yield group, "trackerOverheadBytesPerFrame", float(overhead), ceiling, status
@@ -449,7 +449,7 @@ def android(before, after):
             dominates = sum((v > u) - (v < u) for v in y for u in x)
             yield delta(subject, metric, old, new, status, blocks=len(x),
                         iqr_overlap=overlaps(left, right), cliffs_delta=dominates / (len(x) * len(y)),
-                        block_mean_delta=float(mean(v - u for u, v in zip(x, y))))
+                        block_mean_delta=float(mean(v - u for u, v in zip(x, y, strict=True))))
 
 
 def compare(before, after, baseline_android=None, candidate_android=None):

@@ -9,17 +9,24 @@ import re
 
 from scroll_phases import attribute, decoder, dense_endpoint, hold_frames, phase_failure
 
-FIELDS = frozenset("""
-apk_sha256 attached binds build cache_size clock_sample_span_ns comparable configured_cache creates
-dropped_reports elapsed_ms end_px engine fingerprint fling_velocity_px_s frames input_dispatch
-invalid_reports iteration layout_cache_builds layout_cache_capacity layout_cache_hits layout_cache_size
-layouts measures missed_deadline missed_deadline_fraction order over_20ms p50_ms p95_ms p99_ms
-parent_travel_px payload_binds positive_overrun_p95_ms positive_overrun_p99_ms prefetch_enabled
-prime_travel_px producer_gap_ms refresh_hz requested_prefetch_count scene sibling_travel_px start_px
-styled text_cpu_ns text_wall_ns travel_px turn_px updates visible_accessible_cards visible_card_pixels_sha256
-visible_latency_ns workload presentations_during_hold after_final_change_during_hold
-collection_status input_measurement requested_changing_moves delivered_changing_moves final_event_present_ns final_dispatch_present_ns
-""".split())
+FIELDS = frozenset(
+    (
+        "apk_sha256", "attached", "binds", "build", "cache_size", "clock_sample_span_ns",
+        "comparable", "configured_cache", "creates", "dropped_reports", "elapsed_ms", "end_px",
+        "engine", "fingerprint", "fling_velocity_px_s", "frames", "input_dispatch",
+        "invalid_reports", "iteration", "layout_cache_builds", "layout_cache_capacity",
+        "layout_cache_hits", "layout_cache_size", "layouts", "measures", "missed_deadline",
+        "missed_deadline_fraction", "order", "over_20ms", "p50_ms", "p95_ms", "p99_ms",
+        "parent_travel_px", "payload_binds", "positive_overrun_p95_ms",
+        "positive_overrun_p99_ms", "prefetch_enabled", "prime_travel_px", "producer_gap_ms",
+        "refresh_hz", "requested_prefetch_count", "scene", "sibling_travel_px", "start_px",
+        "styled", "text_cpu_ns", "text_wall_ns", "travel_px", "turn_px", "updates",
+        "visible_accessible_cards", "visible_card_pixels_sha256", "visible_latency_ns",
+        "workload", "presentations_during_hold", "after_final_change_during_hold",
+        "collection_status", "input_measurement", "requested_changing_moves",
+        "delivered_changing_moves", "final_event_present_ns", "final_dispatch_present_ns",
+    )
+)
 ARM = re.compile(r"(base|candidate|cache[0-9]+)/(recycler|parchment)")
 
 

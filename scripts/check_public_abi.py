@@ -124,9 +124,7 @@ class CompatibilityReport:
     def is_compatible(self, *, strict_exact: bool = False) -> bool:
         if self.breaking:
             return False
-        if strict_exact and self.additions:
-            return False
-        return True
+        return not (strict_exact and self.additions)
 
     def format_report(self, *, strict_exact: bool = False) -> str:
         lines: list[str] = []

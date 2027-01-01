@@ -330,10 +330,7 @@ def build_encode_commands(
         src_dir = staged_source if staged_source is not None else (input_dir / cid)
         input_args = ["-framerate", str(fps), "-i", str(src_dir / "%04d.jpg")]
         trim_end = enc.get("trimEndFrame")
-        if trim_end is not None:
-            vf = f"trim=end_frame={int(trim_end)},format={pix_fmt}"
-        else:
-            vf = f"format={pix_fmt}"
+        vf = f"trim=end_frame={int(trim_end)},format={pix_fmt}" if trim_end is not None else f"format={pix_fmt}"
     elif mode == "live":
         input_args = ["-i", str(input_dir / f"{cid}.mp4")]
         vf = f"crop={clip['crop']},fps={fps}"

@@ -1,0 +1,36 @@
+# Hash-pinned Python static analysis and coverage tools for CI and local verification.
+# Install with:
+#   python3 -m pip install --only-binary :all: --require-hashes -r checks/ci/python-tools.txt
+#
+# Hashes fetched from PyPI release metadata:
+#   https://pypi.org/pypi/ruff/0.17.8/json
+#   https://pypi.org/pypi/coverage/7.18.1/json
+
+ruff==0.17.8 \
+    --hash=sha256:c7bd5ecaa7d7546b337e0219be60a935b1bb9ef390fa337c7879b691bc022824 \
+    --hash=sha256:587f1062e2ad0edcee1531ec91658b4fc2380c3773c7ea94db4a4d9348002efe \
+    --hash=sha256:c868910abb6414d441e2fd2107c26ab535f54989c9801db3779b15a4a35f92df \
+    --hash=sha256:2d0b10cb54b8b27767f1d1e4380be7073e35782706b8558b647f06d81769182b
+
+coverage==7.18.1 \
+    --hash=sha256:10c60b92f842e30261052c2d44e33d36f894cd392cf36dfb25f6dbaf1ff26392 \
+    --hash=sha256:f6591d6f01b21f92365f6419b73a469eed3aa262883ba2dc503a392f4b890132 \
+    --hash=sha256:be559ff16a2ae6481290650a66c14969585e0086f06f21b717f5e8c8818007b4 \
+    --hash=sha256:f23d3f4c03e5bce50276f9e7fca46208f49601dd49f746bdfc4ecc9adae1e133 \
+    --hash=sha256:a7932ac79214a137152d1512cf39c428d84be0c9310bbef7a1f9e52a4a05d049 \
+    --hash=sha256:2360cbb220e34c9fb07345e4b16c0dc56d154ae0948c90e2cbaf80ef8c58c093 \
+    --hash=sha256:a8cc52786337ed6765ab152cd8e957fb92912799bd49910c23ac1c5a0ff6a901 \
+    --hash=sha256:89eaed6c5d2a9ed52d4c93367e6b2c4aef9f238f47318f7baad584e568a3b0e8 \
+    --hash=sha256:bc797797d9b49b89fe0bfa9dc6bf4b4cfdcb4744c65745d8dfdd3a22c139c367 \
+    --hash=sha256:61ebcdbeebee9deabdab1e9ac42f53d2741ce6cbd69219d7c272d73c9622df46 \
+    --hash=sha256:2038fb278de50e50c8bd3521a93d8a58c5b5c49fec70df9ad676ff5bf6abd054 \
+    --hash=sha256:f35c1d276ea0eef32b00bd4852a339d34ad278638aa462082bf62dc16f14c077 \
+    --hash=sha256:163e0836e1f2539060f78aea4053597990cefb2a86ce98eb800704de3f7be80a \
+    --hash=sha256:e787f8eb86121e3a24c46604d6c2a919ac2e522639678fa28b8a54059b8e2a8b \
+    --hash=sha256:7a76ec6e3b8d414cd14d47a7d2e4fe016af556a5b0b16e6a21d8fb4d67626769 \
+    --hash=sha256:3e62d251bc2e0059146a9ace0a05068347d9a58c4aacecc06da8a82c9d073aac \
+    --hash=sha256:d2d431b12fbada4033ab3140c420a9716299a0efab05d640bdbef02a3a06c366 \
+    --hash=sha256:5ead99f31ba5851112057f007cd85ec5e621f1621f74fd2ea74cbe63b710d72d \
+    --hash=sha256:4196a80e61dde6d7a7f355adacbb9be1ab20621d915db1b6135c34865d9fa194 \
+    --hash=sha256:036e7b252d83b259281daf397a052ad63888510f0edc3f67c582cd5c5836bb2a \
+    --hash=sha256:486a562b751ef2c6126841d18bfdea0b74ad499ddebf2ed9b0ed229102f85610

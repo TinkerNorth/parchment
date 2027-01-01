@@ -86,10 +86,7 @@ def jvm_names(file, class_annotations, method_annotations, method, *, benchmark=
     if len(configs) > 1 or len(overrides) > 1:
         raise ValueError(f"Ambiguous Robolectric configuration in {file}")
     config = configs[0] if configs else None
-    if java and not _selectors(config):
-        sdks = ()
-    else:
-        sdks = robolectric_sdks(file, config)
+    sdks = () if java and not _selectors(config) else robolectric_sdks(file, config)
     # A method that only changes qualifiers inherits the class SDKs.
     if overrides and _selectors(overrides[0]):
         sdks = robolectric_sdks(file, overrides[0])

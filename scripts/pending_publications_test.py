@@ -1,5 +1,5 @@
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from email.message import Message
 from email.utils import format_datetime
 import gc
@@ -455,7 +455,7 @@ class FetchFileHardeningTest(unittest.TestCase):
         self.assertIn("HTTP 429", stderr.getvalue())
 
     def test_429_http_date_retry_after_future_clamped_and_past_fallback(self):
-        fixed_now = datetime(2026, 12, 19, 5, 0, 0, tzinfo=timezone.utc)
+        fixed_now = datetime(2026, 12, 19, 5, 0, 0, tzinfo=UTC)
         future_30s = format_datetime(fixed_now + timedelta(seconds=30), usegmt=True)
         future_500s = format_datetime(fixed_now + timedelta(seconds=500), usegmt=True)
         past_10s = format_datetime(fixed_now - timedelta(seconds=10), usegmt=True)
@@ -501,7 +501,7 @@ class FetchFileHardeningTest(unittest.TestCase):
                     _FakeResponse(b"ok"),
                 ])
 
-                def opener(request, timeout=None):
+                def opener(request, timeout=None, outcomes=outcomes):
                     item = next(outcomes)
                     if isinstance(item, Exception):
                         raise item
@@ -518,7 +518,7 @@ class FetchFileHardeningTest(unittest.TestCase):
                 sleeps = []
                 created_errors = []
 
-                def opener(request, timeout=None, status_code=code):
+                def opener(request, timeout=None, status_code=code, created_errors=created_errors):
                     error = _http_error(request.full_url, status_code)
                     created_errors.append(error)
                     raise error

@@ -58,8 +58,16 @@ lint/tmp/
 signing.properties
 keystore.properties
 
-# Python test caches
+# Python test caches & coverage
 __pycache__/
+.coverage
+.coverage.*
+
+# Native C & Website coverage outputs
+*.profraw
+*.profdata
+coverage/
+website/coverage/
 
 # Misc
 *.hprof

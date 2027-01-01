@@ -40,6 +40,9 @@ on:
       - ".github/ISSUE_TEMPLATE/**"
       - ".github/pull_request_template.md"
       - "LICENSE"
+      - "ruff.toml"
+      - "checks/ci/python-tools.txt"
+      - "scripts/run_python_coverage.py"
       - "scripts/gradle-with-maven-retry.sh"
   push:
     branches: [main]
@@ -107,6 +110,31 @@ jobs:
           python3 -B -m unittest discover -s tests/consumer -p '*_test.py'
           npm run check
           python3 -B scripts/check_motion_integrity.py --check-gifs
+
+      - name: Set up Python 3.12 for lint and coverage
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Lint and measure website Python branch coverage
+        working-directory: .
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py-tools"
+          "$RUNNER_TEMP/py-tools/bin/python" -m pip install --quiet --disable-pip-version-check \
+            --only-binary :all: --require-hashes -r checks/ci/python-tools.txt
+          "$RUNNER_TEMP/py-tools/bin/ruff" check .
+          "$RUNNER_TEMP/py-tools/bin/python" -I -B scripts/run_python_coverage.py \
+            --suites website-scripts,website-consumer \
+            --json-out website/coverage/python-website-coverage.json
+
+      - name: Upload website JS and Python coverage reports
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: website-coverage-reports
+          path: website/coverage/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Install browsers and system dependencies
         run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium webkit

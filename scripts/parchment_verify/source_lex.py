@@ -5,9 +5,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import TypeVar
-
-T = TypeVar("T")
 
 
 def strip_kotlin_comments(source: str) -> str:
@@ -239,7 +236,7 @@ def split_top_level_commas(
     return parts
 
 
-def split_token_commas(
+def split_token_commas[T](
     tokens: Sequence[T],
     text_getter: Callable[[T], str] = lambda tok: tok.text,  # type: ignore[attr-defined]
 ) -> list[list[T]]:

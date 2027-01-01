@@ -1,5 +1,5 @@
 """Regression checks for the committed API reference and binary extraction."""
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from email.message import Message
 from hashlib import sha256
 import http.client
@@ -684,7 +684,7 @@ class CheckReferenceTest(unittest.TestCase):
         self.assertEqual(exhausted_sleeps, [5.0, 10.0, 20.0, 40.0, 60.0])
 
     def test_download_with_retry_parses_http_date_invalid_headers_and_midstream_errors(self):
-        fixed_now = datetime(2026, 12, 13, 21, 0, 0, tzinfo=timezone.utc)
+        fixed_now = datetime(2026, 12, 13, 21, 0, 0, tzinfo=UTC)
 
         # Future HTTP-date Retry-After uses exact delta, and far-future is clamped to 120s.
         date_sleeps = []

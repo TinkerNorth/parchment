@@ -588,11 +588,10 @@ def check_compatibility_matrix(
             )
 
     lc_row = parsed.artifacts.get("parchment-layout-compiler")
-    if lc_row is not None:
-        if f"AGP `{truth.toolchain['agp']}`" not in lc_row.runtime_deps:
-            mismatches.append(
-                f"Artifact 'parchment-layout-compiler' runtime_deps must reference AGP `{truth.toolchain['agp']}`"
-            )
+    if lc_row is not None and f"AGP `{truth.toolchain['agp']}`" not in lc_row.runtime_deps:
+        mismatches.append(
+            f"Artifact 'parchment-layout-compiler' runtime_deps must reference AGP `{truth.toolchain['agp']}`"
+        )
 
     adpf_row = parsed.artifacts.get("parchment-adpf")
     if adpf_row is not None:

@@ -63,7 +63,7 @@ def check_frames(frames, summary):
     if not isinstance(markers, dict) or markers.keys() != set(MARKERS):
         raise ValueError("unexpected marker fields")
     times = [integer(markers, marker, 1) for marker in MARKERS]
-    if any(left >= right for left, right in zip(times, times[1:])):
+    if any(left >= right for left, right in zip(times, times[1:], strict=False)):
         raise ValueError("markers must increase")
     if integer(summary, "retainedReports") != len(frames):
         raise ValueError("retainedReports does not match the captured frames")

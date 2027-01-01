@@ -36,7 +36,7 @@ def report(path):
         print(f"\n{workload} — {len(group)} measured blocks")
         for label in sorted(labels):
             samples = [rows[label] for rows in group]
-            ms = lambda key: round(median(row.get(key, 0) for row in samples) / 1e6, 3)
+            ms = lambda key, samples=samples: round(median(row.get(key, 0) for row in samples) / 1e6, 3)
             summary = {
                 "binds": median(row["binds"] for row in samples),
                 "prepared_binds": median(row.get("ui_prepared_binds", 0) for row in samples),

@@ -69,9 +69,7 @@ def is_docs_only_path(path):
         return suffix in WEBSITE_SRC_EXTENSIONS
     if path.startswith("website/public/"):
         return suffix in WEBSITE_PUBLIC_EXTENSIONS
-    if WEBSITE_TEST_FILE.fullmatch(path):
-        return True
-    return False
+    return bool(WEBSITE_TEST_FILE.fullmatch(path))
 
 
 def classify_diff_records(raw):
