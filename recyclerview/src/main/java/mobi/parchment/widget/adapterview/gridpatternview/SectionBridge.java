@@ -12,6 +12,7 @@ import java.util.List;
 import mobi.parchment.engine.PatternViewportEngine;
 import mobi.parchment.recyclerview.internal.MainThreadPoster;
 import mobi.parchment.recyclerview.internal.PatternAccessibilityBridge;
+import mobi.parchment.recyclerview.internal.PatternFillLayoutEngine;
 import mobi.parchment.recyclerview.internal.PatternGroupUnits;
 import mobi.parchment.recyclerview.internal.PatternSectionIndexCache;
 
@@ -25,12 +26,14 @@ import mobi.parchment.recyclerview.internal.PatternSectionIndexCache;
  */
 final class SectionBridge
         implements PatternSectionIndexCache.SectionCompiler,
-                PatternAccessibilityBridge.HeadingAnnouncer {
+                PatternAccessibilityBridge.HeadingAnnouncer,
+                PatternFillLayoutEngine.DecorationSink {
     private final boolean mVertical;
     private final List<GridPatternGroupDefinition> mDefinitions;
     private final PinnedHeadingZ mHeadingZ = new PinnedHeadingZ();
     private final ChapterAccessibility mChapterAnnouncer = new ChapterAccessibility();
     private final RecyclerSectionDrawing mSectionDrawing;
+    private SectionLayoutLookup<? super RecyclerView.Adapter<?>> mLookup;
     private PatternChapterIndex.Template mLazyFallbackIndexTemplate;
     private Object mMeasuredDecorationHandle;
     private int mMeasuredBreadth = -1;
@@ -43,6 +46,45 @@ final class SectionBridge
         mVertical = vertical;
         mDefinitions = definitions;
         mSectionDrawing = new RecyclerSectionDrawing(poster);
+    }
+
+    static TemplatePlan buildTemplatePlan(
+            final boolean vertical, final List<GridPatternGroupDefinition> groups) {
+        final int count = groups.size();
+        final List<GridPatternGroupDefinition> definitions =
+                new ArrayList<GridPatternGroupDefinition>(count);
+        final List<PatternViewportEngine.GroupSpec> groupSpecs =
+                new ArrayList<PatternViewportEngine.GroupSpec>(count);
+        final PatternGroupUnits[] templateUnits = new PatternGroupUnits[count];
+        for (int i = 0; i < count; i++) {
+            final GridPatternGroupDefinition snapshot =
+                    new GridPatternGroupDefinition(groups.get(i), vertical);
+            if (snapshot.getNumberOfItems() == 0) {
+                throw new IllegalArgumentException("Pattern groups must contain drawable tiles");
+            }
+            definitions.add(snapshot);
+            groupSpecs.add(toGroupSpec(snapshot, vertical));
+            templateUnits[i] = toGroupUnits(snapshot, vertical);
+        }
+        return new TemplatePlan(
+                definitions,
+                PatternViewportEngine.Template.of(vertical, groupSpecs),
+                templateUnits);
+    }
+
+    static final class TemplatePlan {
+        final List<GridPatternGroupDefinition> mDefinitions;
+        final PatternViewportEngine.Template mEngineTemplate;
+        final PatternGroupUnits[] mTemplateUnits;
+
+        TemplatePlan(
+                final List<GridPatternGroupDefinition> definitions,
+                final PatternViewportEngine.Template engineTemplate,
+                final PatternGroupUnits[] templateUnits) {
+            mDefinitions = definitions;
+            mEngineTemplate = engineTemplate;
+            mTemplateUnits = templateUnits;
+        }
     }
 
     static PatternViewportEngine.GroupSpec toGroupSpec(
@@ -69,8 +111,38 @@ final class SectionBridge
         return tiles;
     }
 
+    void setLookup(final SectionLayoutLookup<? super RecyclerView.Adapter<?>> lookup) {
+        mLookup = lookup;
+    }
+
     @Override
-    public PatternSectionIndexCache.CompiledSections compile(
+    public boolean hasLookup() {
+        return mLookup != null;
+    }
+
+    @Override
+    public PatternSectionIndexCache.CompiledSections readAndCompile(
+            final List<? extends RecyclerView.Adapter<?>> children,
+            final int[] counts,
+            final int[] starts,
+            final int expectedCount,
+            final PatternSectionIndexCache.CancellationCheck cancellation) {
+        final SectionLayoutLookup<? super RecyclerView.Adapter<?>> lookup = mLookup;
+        if (lookup == null) return null;
+        final SectionLayout[] layouts = new SectionLayout[counts.length];
+        for (int section = 0; section < counts.length && !cancellation.isCancelled(); section++) {
+            final RecyclerView.Adapter<?> child = children.get(section);
+            counts[section] = child.getItemCount();
+            starts[section + 1] = starts[section] + counts[section];
+            if (!cancellation.isCancelled() && counts[section] > 0) {
+                layouts[section] = lookup.layoutFor(child);
+            }
+        }
+        if (cancellation.isCancelled() || starts[counts.length] != expectedCount) return null;
+        return compile(counts, layouts);
+    }
+
+    private PatternSectionIndexCache.CompiledSections compile(
             final int[] counts, final SectionLayout[] layouts) {
         if (counts.length != layouts.length) {
             throw new IllegalArgumentException("Supply one layout per section");
@@ -206,19 +278,23 @@ final class SectionBridge
         mMeasuredBreadth = -1;
     }
 
-    void clearHeadingZ() {
+    @Override
+    public void clearHeadingZ() {
         mHeadingZ.clear();
     }
 
-    void placeHeadingZ(final ViewGroup parent, final View pinned) {
+    @Override
+    public void placeHeadingZ(final ViewGroup parent, final View pinned) {
         mHeadingZ.place(parent, pinned);
     }
 
-    void clearDecorations() {
+    @Override
+    public void clearDecorations() {
         mSectionDrawing.clear();
     }
 
-    void commitDecorations(
+    @Override
+    public void commitDecorations(
             final PatternSectionIndexCache.Snapshot snapshot,
             final int breadth,
             final int spacing,

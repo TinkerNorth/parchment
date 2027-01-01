@@ -12,8 +12,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import mobi.parchment.engine.PatternViewportEngine;
-import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout;
-import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup;
 
 /**
  * Caches measured {@link PatternViewportEngine} snapshots, {@link ConcatAdapter} section
@@ -24,20 +22,47 @@ public final class PatternSectionIndexCache {
     private static final int SECTION_READ_ATTEMPTS = 2;
     private static final int[] EMPTY_INTS = new int[0];
 
+    /** Cancellation signal polled across re-entrant adapter and section lookup callbacks. */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    public interface CancellationCheck {
+        /**
+         * Returns whether the active section read has been invalidated by a re-entrant mutation.
+         *
+         * @return {@code true} if cancelled
+         */
+        boolean isCancelled();
+    }
+
     /**
-     * Bridge resolving opaque {@link SectionLayout} policies into pure-JVM {@link
+     * Bridge resolving per-child section policies into pure-JVM {@link
      * PatternViewportEngine.SectionSpec} entries and optional decoration handles.
      */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     public interface SectionCompiler {
         /**
-         * Compiles per-section policies into pure-JVM specs and group-unit tables.
+         * Returns whether a section-layout lookup is currently installed.
          *
-         * @param counts nonnegative item counts per section
-         * @param layouts per-section policies (entries may be {@code null})
-         * @return compiled section plan
+         * @return {@code true} when sectioned mode is active
          */
-        CompiledSections compile(int[] counts, SectionLayout[] layouts);
+        boolean hasLookup();
+
+        /**
+         * Reads item counts and section policies for {@code children} while respecting {@code
+         * cancellation}, then compiles them into pure-JVM specs and group-unit tables.
+         *
+         * @param children ordered immediate child adapters
+         * @param counts output array receiving each child's item count
+         * @param starts output prefix-sum array of length {@code children.size() + 1}
+         * @param expectedCount expected combined item count
+         * @param cancellation cancellation check polled before each lookup callback
+         * @return compiled section plan, or {@code null} when cancelled or mismatched
+         */
+        CompiledSections readAndCompile(
+                List<? extends RecyclerView.Adapter<?>> children,
+                int[] counts,
+                int[] starts,
+                int expectedCount,
+                CancellationCheck cancellation);
     }
 
     /** Callback scheduling deferred retry passes and querying live adapter identity. */
@@ -69,7 +94,7 @@ public final class PatternSectionIndexCache {
         void requestRetryLayout();
     }
 
-    /** Immutable result of compiling per-section {@link SectionLayout} rules. */
+    /** Immutable result of compiling per-section layout rules. */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     public static final class CompiledSections {
         private final PatternViewportEngine.SectionSpec[] mSpecs;
@@ -185,7 +210,6 @@ public final class PatternSectionIndexCache {
     private final RetryRunnable mRetryRunnable = new RetryRunnable(this);
 
     private int[] mChapterStarts = EMPTY_INTS;
-    private SectionLayoutLookup<? super RecyclerView.Adapter<?>> mLookup;
     private long mLayoutVersion = -1L;
     private long mRequestedVersion;
     private int mBreadth = -1;
@@ -237,7 +261,7 @@ public final class PatternSectionIndexCache {
         final int[] snapshot = PatternViewportEngine.copyChapterStarts(starts);
         if (Arrays.equals(mChapterStarts, snapshot)) return false;
         mChapterStarts = snapshot;
-        if (mLookup == null) {
+        if (!hasLookup()) {
             invalidate();
             return true;
         }
@@ -245,14 +269,12 @@ public final class PatternSectionIndexCache {
     }
 
     /**
-     * Replaces the active section-layout lookup.
+     * Updates observation and invalidates cached snapshots after the section lookup changes.
      *
-     * @param lookup new section-layout lookup, or {@code null} to restore chapter starts
+     * @param hasLookup {@code true} when a lookup is now installed, {@code false} when cleared
      */
-    public void setSectionLayoutLookup(
-            final SectionLayoutLookup<? super RecyclerView.Adapter<?>> lookup) {
-        mLookup = lookup;
-        if (lookup == null) mSectionWatch.observe(null);
+    public void onLookupChanged(final boolean hasLookup) {
+        if (!hasLookup) mSectionWatch.observe(null);
         invalidate();
     }
 
@@ -262,7 +284,7 @@ public final class PatternSectionIndexCache {
      * @return {@code true} when sectioned mode is active
      */
     public boolean hasLookup() {
-        return mLookup != null;
+        return mCompiler.hasLookup();
     }
 
     /** Marks the requested index version dirty and cancels any in-flight section read. */
@@ -341,7 +363,7 @@ public final class PatternSectionIndexCache {
     /** Resets section observation when the host adapter changes. */
     public void onAdapterReplaced() {
         mSectionWatch.observe(null);
-        if (mLookup != null) {
+        if (hasLookup()) {
             invalidate();
             mRecoverSectionAnchor = true;
         }
@@ -528,7 +550,7 @@ public final class PatternSectionIndexCache {
         if (mSectionRead != null) {
             return buildChapterSnapshot(count, breadth);
         }
-        if (mLookup != null && adapter != null && isSectionDataPending(attached, host, adapter)) {
+        if (hasLookup() && adapter != null && isSectionDataPending(attached, host, adapter)) {
             invalidate();
             if (attached) mSectionWatch.observe(adapter);
         }
@@ -540,11 +562,11 @@ public final class PatternSectionIndexCache {
         } else if (mRequestedSnapshot == null
                 || mRequestedSnapshot.engine().itemCount() != count
                 || mRequestedSnapshot.engine().breadthPx() != breadth) {
-            final SectionSnapshot sectionSnapshot = mLookup == null ? null : readSections(count);
+            final SectionSnapshot sectionSnapshot = hasLookup() ? readSections(count) : null;
             final Snapshot built;
             if (sectionSnapshot == null) {
                 built = buildChapterSnapshot(count, breadth);
-                if (mLookup != null) {
+                if (hasLookup()) {
                     // An unfinished section read supplies geometry for this call only.
                     return built;
                 }
@@ -650,7 +672,7 @@ public final class PatternSectionIndexCache {
         try {
             for (int attempt = 0; attempt < SECTION_READ_ATTEMPTS; attempt++) {
                 final SectionSnapshot sections =
-                        mSectionRead.read(mRetryHost.currentAdapter(), mLookup, mCompiler, count);
+                        mSectionRead.read(mRetryHost.currentAdapter(), mCompiler, count);
                 if (!mSectionRead.mCancelled) return sections;
             }
             scheduleRetryLayout();
@@ -748,32 +770,31 @@ public final class PatternSectionIndexCache {
         }
     }
 
-    private static final class SectionRead {
+    private static final class SectionRead implements CancellationCheck {
         boolean mCancelled;
+
+        @Override
+        public boolean isCancelled() {
+            return mCancelled;
+        }
 
         SectionSnapshot read(
                 final RecyclerView.Adapter<?> adapter,
-                final SectionLayoutLookup<? super RecyclerView.Adapter<?>> lookup,
                 final SectionCompiler compiler,
                 final int count) {
             mCancelled = false;
-            if (adapter == null || lookup == null) return null;
+            if (adapter == null || !compiler.hasLookup()) return null;
             if (adapter.getItemCount() != count || mCancelled) return null;
             final List<? extends RecyclerView.Adapter<?>> children =
                     adapter instanceof ConcatAdapter
                             ? ((ConcatAdapter) adapter).getAdapters()
                             : Collections.<RecyclerView.Adapter<?>>singletonList(adapter);
             final int[] counts = new int[children.size()];
-            final SectionLayout[] layouts = new SectionLayout[counts.length];
             final int[] starts = new int[counts.length + 1];
-            for (int section = 0; section < counts.length && !mCancelled; section++) {
-                final RecyclerView.Adapter<?> child = children.get(section);
-                counts[section] = child.getItemCount();
-                starts[section + 1] = starts[section] + counts[section];
-                if (!mCancelled && counts[section] > 0) layouts[section] = lookup.layoutFor(child);
-            }
-            if (mCancelled || starts[counts.length] != count) return null;
-            return new SectionSnapshot(children, starts, counts, compiler.compile(counts, layouts));
+            final CompiledSections compiled =
+                    compiler.readAndCompile(children, counts, starts, count, this);
+            if (compiled == null || mCancelled) return null;
+            return new SectionSnapshot(children, starts, counts, compiled);
         }
     }
 

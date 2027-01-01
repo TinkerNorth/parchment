@@ -9,7 +9,6 @@ import androidx.annotation.RestrictTo;
 import androidx.recyclerview.widget.LinearSmoothScroller;
 import androidx.recyclerview.widget.RecyclerView;
 import mobi.parchment.widget.adapterview.ScrollCompletion;
-import mobi.parchment.widget.adapterview.gridpatternview.PatternSnapHelper;
 
 /**
  * Tracks a single smooth scroller through its final {@link RecyclerView} deceleration with an
@@ -52,6 +51,13 @@ public final class PatternScrollRequest extends RecyclerView.AdapterDataObserver
          * @return signed snap delta in pixels
          */
         long snapDistance(int position);
+
+        /**
+         * Returns whether a pattern snap helper is currently attached to the host.
+         *
+         * @return {@code true} when pattern snapping is active
+         */
+        boolean hasSnapHelper();
 
         /**
          * Notifies the host that {@code request} has reached a terminal outcome.
@@ -177,7 +183,7 @@ public final class PatternScrollRequest extends RecyclerView.AdapterDataObserver
         final long current = mLayout.scrollDestination(0);
         boolean reached = mDestination == current;
         if (!reached
-                && mHost.getOnFlingListener() instanceof PatternSnapHelper
+                && mLayout.hasSnapHelper()
                 && mPosition >= 0
                 && mPosition < mLayout.layoutManager().getItemCount()) {
             final long snapped =
@@ -242,7 +248,7 @@ public final class PatternScrollRequest extends RecyclerView.AdapterDataObserver
         protected void onTargetFound(
                 final View target, final RecyclerView.State state, final Action action) {
             final RecyclerView.LayoutManager layout = mRequest.mLayout.layoutManager();
-            if (mRequest.mHost.getOnFlingListener() instanceof PatternSnapHelper) {
+            if (mRequest.mLayout.hasSnapHelper()) {
                 final int position = layout.getPosition(target);
                 final int delta = clampDelta(mRequest.mLayout.snapDistance(position));
                 mRequest.mFound = true;

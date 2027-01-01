@@ -44,6 +44,15 @@ Lmobi/parchment/recyclerview/internal/PatternGroupUnits;
 HSPLmobi/parchment/recyclerview/internal/PatternGroupUnits;->**(**)**
 Lmobi/parchment/recyclerview/internal/PatternGroupUnits$VisibleSlice;
 HSPLmobi/parchment/recyclerview/internal/PatternGroupUnits$VisibleSlice;->**(**)**
+Lmobi/parchment/recyclerview/internal/PatternFillLayoutEngine;
+HSPLmobi/parchment/recyclerview/internal/PatternFillLayoutEngine;->layoutChildren(Landroidx/recyclerview/widget/RecyclerView$LayoutManager;Landroidx/recyclerview/widget/RecyclerView$Recycler;Landroidx/recyclerview/widget/RecyclerView$State;)V
+HSPLmobi/parchment/recyclerview/internal/PatternFillLayoutEngine;->fill(Landroidx/recyclerview/widget/RecyclerView$LayoutManager;Landroidx/recyclerview/widget/RecyclerView$Recycler;JJZ)V
+HSPLmobi/parchment/recyclerview/internal/PatternFillLayoutEngine;->scroll(Landroidx/recyclerview/widget/RecyclerView$LayoutManager;Landroidx/recyclerview/widget/RecyclerView$Recycler;I)I
+HSPLmobi/parchment/recyclerview/internal/PatternFillLayoutEngine;->**(**)**
+Lmobi/parchment/recyclerview/internal/PatternLayoutState;
+HSPLmobi/parchment/recyclerview/internal/PatternLayoutState;->**(**)**
+Lmobi/parchment/recyclerview/internal/PatternNavigationCoordinator;
+HSPLmobi/parchment/recyclerview/internal/PatternNavigationCoordinator;->**(**)**
 Lmobi/parchment/recyclerview/internal/PatternPrefetchPlanner;
 HSPLmobi/parchment/recyclerview/internal/PatternPrefetchPlanner;->**(**)**
 Lmobi/parchment/recyclerview/internal/PatternScrollRequest;
