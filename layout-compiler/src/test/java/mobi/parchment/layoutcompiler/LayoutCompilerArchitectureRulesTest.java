@@ -9,6 +9,7 @@ import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -34,6 +35,11 @@ import org.junit.Test;
 public final class LayoutCompilerArchitectureRulesTest {
     private static final String PACKAGE_PREFIX = "mobi/parchment/layoutcompiler/";
     private static final Pattern DESCRIPTOR_CLASS_PATTERN = Pattern.compile("L([^;]+);");
+    private static final int MAX_PRODUCTION_FILE_LINES = 750;
+    private static final int MAX_TEST_FILE_LINES = 600;
+    private static final int MAX_STUB_FIXTURE_LINES = 200;
+    private static final Map<String, Integer> LEGACY_TEST_FILE_LINE_CAPS =
+            Map.of("ParchmentLayoutCompilerPluginTest.java", 1_043);
 
     @Test
     public void topLevelClassGraphHasZeroCyclesTarjanSccEqualsOne() throws Exception {
@@ -135,6 +141,99 @@ public final class LayoutCompilerArchitectureRulesTest {
                     .noneMatch(dep ->
                             dep.startsWith("org/gradle/") || dep.startsWith("com/android/build/"));
         }
+    }
+
+    @Test
+    public void productionSourceFilesRespect750LineCeiling() throws IOException {
+        final Path mainSrcDir = resolveModuleDir().resolve("src/main/java");
+        assertThat(mainSrcDir).isDirectory();
+        final Map<String, Integer> violations = new TreeMap<>();
+        try (Stream<Path> walk = Files.walk(mainSrcDir)) {
+            final List<Path> javaFiles =
+                    walk.filter(p -> Files.isRegularFile(p) && p.toString().endsWith(".java"))
+                            .sorted()
+                            .toList();
+            assertThat(javaFiles).isNotEmpty();
+            for (final Path file : javaFiles) {
+                final int lines = Files.readAllLines(file, StandardCharsets.UTF_8).size();
+                if (lines > MAX_PRODUCTION_FILE_LINES) {
+                    violations.put(mainSrcDir.relativize(file).toString(), lines);
+                }
+            }
+        }
+        assertThat(violations)
+                .as(
+                        "Production Java files in layout-compiler/src/main/java must stay <= %d"
+                                + " lines",
+                        MAX_PRODUCTION_FILE_LINES)
+                .isEmpty();
+    }
+
+    @Test
+    public void testSourceFilesRespect600LineCeilingAndStubFixturesStayExternalized()
+            throws IOException {
+        final Path moduleDir = resolveModuleDir();
+        final Path testSrcDir = moduleDir.resolve("src/test/java");
+        assertThat(testSrcDir).isDirectory();
+        final Map<String, Integer> violations = new TreeMap<>();
+        try (Stream<Path> walk = Files.walk(testSrcDir)) {
+            final List<Path> javaFiles =
+                    walk.filter(p -> Files.isRegularFile(p) && p.toString().endsWith(".java"))
+                            .sorted()
+                            .toList();
+            assertThat(javaFiles).isNotEmpty();
+            for (final Path file : javaFiles) {
+                final String fileName = file.getFileName().toString();
+                final int lines = Files.readAllLines(file, StandardCharsets.UTF_8).size();
+                final int limit =
+                        "AndroidStubFixture.java".equals(fileName)
+                                ? MAX_STUB_FIXTURE_LINES
+                                : LEGACY_TEST_FILE_LINE_CAPS.getOrDefault(
+                                        fileName, MAX_TEST_FILE_LINES);
+                if (lines > limit) {
+                    violations.put(fileName + " (limit " + limit + ")", lines);
+                }
+            }
+        }
+        assertThat(violations)
+                .as(
+                        "Test Java files in layout-compiler/src/test/java must stay within their"
+                                + " line ceilings")
+                .isEmpty();
+
+        final Path stubsDir = moduleDir.resolve("src/test/resources/android-stubs");
+        assertThat(stubsDir).isDirectory();
+        final List<String> discoveredStubs;
+        try (Stream<Path> walk = Files.walk(stubsDir)) {
+            discoveredStubs =
+                    walk.filter(p -> Files.isRegularFile(p) && p.toString().endsWith(".java"))
+                            .map(p -> stubsDir.relativize(p).toString().replace('\\', '/'))
+                            .sorted()
+                            .toList();
+        }
+        assertThat(discoveredStubs)
+                .as("AndroidStubFixture.STUB_PATHS must match src/test/resources/android-stubs/")
+                .containsExactlyElementsOf(AndroidStubFixture.STUB_PATHS);
+    }
+
+    private static Path resolveModuleDir() {
+        final Path direct = Path.of("src/main/java").toAbsolutePath().normalize();
+        if (Files.isDirectory(direct)
+                && direct.getParent() != null
+                && direct.getParent().getParent() != null
+                && direct.getParent().getParent().getParent() != null
+                && "layout-compiler"
+                        .equals(
+                                direct.getParent()
+                                        .getParent()
+                                        .getParent()
+                                        .getFileName()
+                                        .toString())) {
+            return direct.getParent().getParent().getParent();
+        }
+        final Path fromRoot = Path.of("layout-compiler").toAbsolutePath().normalize();
+        assertThat(fromRoot.resolve("src/main/java")).isDirectory();
+        return fromRoot;
     }
 
     private static Set<String> internalDepsOf(
