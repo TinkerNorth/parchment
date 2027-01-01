@@ -32,9 +32,12 @@ class CodeQLBuildTest(unittest.TestCase):
             "uses: github/codeql-action/init",
             "run: bash scripts/codeql-build.sh",
             "uses: github/codeql-action/analyze",
+            "run: python3 -I scripts/check_codeql_sarif.py sarif-results",
             "uses: github/codeql-action/init",
             "run: bash scripts/codeql-cpp-build.sh",
             "uses: github/codeql-action/analyze",
+            "run: python3 -I scripts/check_codeql_sarif.py sarif-results",
+            "run: |",
         ])
         init_index = steps.index("uses: github/codeql-action/init")
         analyze_index = steps.index("uses: github/codeql-action/analyze")
