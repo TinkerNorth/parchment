@@ -108,7 +108,7 @@ and emulator TV test suites (`TvFocusInputAndScrollHardeningTest`,
 `Tv3DDeckCarouselPlaybackAndPerfTest`, `PatternLayoutManagerTvFocusTest`,
 `ComposeBridgeTvFocusTest`, `NativeTvFocusHardeningTest`,
 `NativeTvFocusAndNavigationTest`, `NativeTvCarouselDeckAnd3DHardeningTest`,
-`NativeTvCarouselDeckAnd3DTest`, and `TvExperienceTest`) verify behavior in CI,
+`NativeTvCarouselDeckAnd3DTest`, and `Tv*ExperienceTest`) verify behavior in CI,
 while physical TV remote, gamepad, and TV TalkBack checks remain tracked
 separately under [A5-HUMAN](testing/A5_HUMAN_ACCESSIBILITY_PROTOCOL.md). See
 [Android TV, Google TV and 10-foot UI](USAGE.md#android-tv-google-tv-and-10-foot-ui).

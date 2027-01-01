@@ -14,6 +14,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Objects;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicInteger;
 import mobi.parchment.sample.R;
 import mobi.parchment.ui.widget.TideCard;
 import mobi.parchment.widget.adapterview.ItemContentAdapter;
@@ -28,7 +29,7 @@ public final class TideChartsAdapter extends BaseAdapter
     private static final int CREST = 0xff88c0d0;
     private static final int SEA = 0xff537285;
     private static final ThreadLocal<int[]> PIXEL_BUFFER = new ThreadLocal<>();
-    private static int sBufferAllocationCountForTest;
+    private final AtomicInteger mBufferAllocations = new AtomicInteger();
     private final Executor mWorker;
     private final RecyclingCounters mTotals;
     private final TypedViewFactory mViewFactory;
@@ -158,26 +159,21 @@ public final class TideChartsAdapter extends BaseAdapter
         PIXEL_BUFFER.remove();
     }
 
-    public static int getBufferAllocationCountForTest() {
-        return sBufferAllocationCountForTest;
+    public int bufferAllocationCount() {
+        return mBufferAllocations.get();
     }
 
-    public static void resetBufferAllocationCountForTest() {
-        PIXEL_BUFFER.remove();
-        sBufferAllocationCountForTest = 0;
-    }
-
-    private static int[] acquirePixelBuffer() {
+    private int[] acquirePixelBuffer() {
         int[] pixels = PIXEL_BUFFER.get();
         if (pixels == null || pixels.length != WIDTH * HEIGHT) {
             pixels = new int[WIDTH * HEIGHT];
             PIXEL_BUFFER.set(pixels);
-            sBufferAllocationCountForTest++;
+            mBufferAllocations.incrementAndGet();
         }
         return pixels;
     }
 
-    private static Bitmap chart(final int day, final CancellationSignal stop) {
+    private Bitmap chart(final int day, final CancellationSignal stop) {
         final int[] pixels = acquirePixelBuffer();
         for (int x = 0; x < WIDTH; x++) {
             if (stop != null && stop.isCanceled()) return null;
