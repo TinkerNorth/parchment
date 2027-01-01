@@ -31,6 +31,7 @@ import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
 import mobi.parchment.compose.lazy.internal.core.SnapshotBoundaryMeta
+import mobi.parchment.compose.lazy.internal.core.setJumpOffset
 import mobi.parchment.compose.lazy.internal.focus.CircularFocusWrapTracker
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
 import mobi.parchment.engine.PatternViewportEngine
@@ -341,11 +342,9 @@ internal class PatternLayoutController(
         val pending = state.pendingTarget
         if (pending != null) {
             state.pendingTarget = null
-            state.scrollEngine.setOffsetSilently(
-                CircularVirtualSpace.circularCenterOffset(period) +
-                    window.tileStart(pending.index) +
-                    pending.scrollOffset.toLong(),
-            )
+            val local = window.tileStart(pending.index) + pending.scrollOffset.toLong()
+            val wrapped = CircularVirtualSpace.wrapCircularPosition(local, period)
+            state.scrollEngine.setJumpOffset(CircularVirtualSpace.circularCenterOffset(period) + wrapped)
             circularInitialized = true
         } else if (!preserveOffset) {
             val saved = state.anchor

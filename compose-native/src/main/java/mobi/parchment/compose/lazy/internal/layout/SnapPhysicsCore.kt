@@ -323,9 +323,22 @@ internal class SnapFlight(
                 return if (finished || remainingDelta == 0.0) impact else coastSpline()
             }
         }
-        val options = SnapDeltaOptions(config.layoutDirection, circular, state.targetResolver, state.scrollOffsetPixels)
-        val limit = config.maxCellsPerFling
-        val snap = computeSnapDelta(state.layoutInfo, config.alignment, remainingDelta, limit, options)
+
+        fun snapDelta(): Double {
+            val options =
+                SnapDeltaOptions(config.layoutDirection, circular, state.targetResolver, state.scrollOffsetPixels)
+            val limit = config.maxCellsPerFling
+            return computeSnapDelta(state.layoutInfo, config.alignment, remainingDelta, limit, options)
+        }
+
+        val previous = state.scrollOffsetPixels
+        var snap = snapDelta()
+        // A missing sum can rebase a finite list halfway through a target search.
+        // Refresh its viewport and compare all candidates in the same coordinates.
+        if (state.scrollOffsetPixels != previous) {
+            state.scrollEngine.host?.forceRemeasure()
+            snap = snapDelta()
+        }
         return settleToTarget(snap, policy)
     }
 

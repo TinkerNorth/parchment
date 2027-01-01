@@ -113,7 +113,7 @@ internal fun LazyLayoutMeasureScope.applyNestedStickyHeaders(
     val enabled = entries.isNotEmpty() && !pass.config.circular
     val parentSlotIdx =
         if (enabled) {
-            findActiveParentSlotIndex(entries, parentSlots, offset) { pos -> pass.surface.startOf(pos) }
+            findActiveParentSlotIndex(entries, parentSlots, offset) { pos -> pass.overlayStart(pos) }
         } else {
             -1
         }
@@ -134,7 +134,7 @@ internal fun LazyLayoutMeasureScope.applyNestedStickyHeaders(
                 startSlot = parentSlot + 1,
                 endExclusiveSlot = nextParentSlot,
                 thresholdOffset = thresholdOffset,
-                startOf = { pos -> pass.surface.startOf(pos) },
+                startOf = { pos -> pass.overlayStart(pos) },
             )
         if (childSlot < 0) {
             tracker.clearChild()
@@ -170,12 +170,12 @@ private fun LazyLayoutMeasureScope.pinParentHeader(
     val headerExtent = (if (pass.vertical) resolved.height else resolved.width).coerceAtLeast(1)
     val nextHeaderEdge =
         if (bounds.nextBoundaryPos >= 0) {
-            (pass.surface.startOf(bounds.nextBoundaryPos) - offset + pass.padding.beforePx.toLong()).toInt()
+            (pass.overlayStart(bounds.nextBoundaryPos) - offset + pass.padding.beforePx.toLong()).toInt()
         } else {
             Int.MAX_VALUE
         }
     val pinnedMain = minOf(bounds.pinEdgePx, nextHeaderEdge - headerExtent)
-    val distancePinned = (offset - pass.surface.startOf(headerPos)).coerceAtLeast(0L)
+    val distancePinned = (offset - pass.overlayStart(headerPos)).coerceAtLeast(0L)
     val rawProgress = (distancePinned.toFloat() / headerExtent.toFloat()).coerceIn(0f, 1f)
     val pushOut = ((bounds.pinEdgePx - pinnedMain).toFloat() / headerExtent.toFloat()).coerceIn(0f, 1f)
     val visibleRatio = (1f - pushOut).coerceIn(0f, 1f)
@@ -243,12 +243,12 @@ private fun LazyLayoutMeasureScope.pinChildHeader(
     val childExtent = (if (pass.vertical) resolved.height else resolved.width).coerceAtLeast(1)
     val nextEdge =
         if (nextBoundaryPos >= 0) {
-            (pass.surface.startOf(nextBoundaryPos) - offset + pass.padding.beforePx.toLong()).toInt()
+            (pass.overlayStart(nextBoundaryPos) - offset + pass.padding.beforePx.toLong()).toInt()
         } else {
             Int.MAX_VALUE
         }
     val pinnedMain = minOf(pinEdgePx, nextEdge - childExtent)
-    val naturalCoord = (pass.surface.startOf(childPos) - offset + pass.padding.beforePx.toLong()).toInt()
+    val naturalCoord = (pass.overlayStart(childPos) - offset + pass.padding.beforePx.toLong()).toInt()
     val distancePinned = (pinEdgePx - naturalCoord).coerceAtLeast(0)
     val rawProgress = (distancePinned.toFloat() / childExtent.toFloat()).coerceIn(0f, 1f)
     val pushOut = ((pinEdgePx - pinnedMain).toFloat() / childExtent.toFloat()).coerceIn(0f, 1f)

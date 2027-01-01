@@ -30,6 +30,7 @@ import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
 import mobi.parchment.compose.lazy.internal.core.SafeMeasuredContent
+import mobi.parchment.compose.lazy.internal.core.setJumpOffset
 import mobi.parchment.compose.lazy.internal.focus.CircularFocusWrapTracker
 
 internal const val MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS: Int = 64
@@ -143,9 +144,9 @@ internal class ListMeasurePass(
 
     @JvmField var silentOffsetShift: Long = 0L
 
-    @JvmField var preparedStart: Int = -1
+    @JvmField var preparedWindow: ScrollWindow? = null
 
-    @JvmField var preparedRows: List<SafeMeasuredContent>? = null
+    @JvmField var prefixOrigin: Long = -1L
 
     fun itemOffset(
         layoutDirection: LayoutDirection,
@@ -287,7 +288,7 @@ internal class ListMeasurePass(
                 if (circular) {
                     if (forward) viewportMain else -measuredMain
                 } else {
-                    val rawMain = surface.startOf(focusIndex) - offset + padding.beforePx.toLong()
+                    val rawMain = overlayStart(focusIndex) - offset + padding.beforePx.toLong()
                     val clamped = rawMain.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
                     if (forward) maxOf(clamped, viewportMain) else minOf(clamped, -measuredMain)
                 }
@@ -376,17 +377,23 @@ internal fun restoreCircularListOffset(
         } else {
             period
         }
-    state.scrollEngine.setOffsetSilently(CircularVirtualSpace.circularCenterOffset(effectivePeriod) + localOffset)
+    val center = CircularVirtualSpace.circularCenterOffset(effectivePeriod)
+    if (pending != null) {
+        val wrapped = CircularVirtualSpace.wrapCircularPosition(localOffset, effectivePeriod)
+        state.scrollEngine.setJumpOffset(center + wrapped)
+    } else {
+        state.scrollEngine.setOffsetSilently(center + localOffset)
+    }
     return true
 }
 
 internal class ListOffsetRestoreContext(
-    val resolveResult: ExtentResolveResult,
-    val previousOffset: Long,
-    val previousAnchor: ParchmentAnchor?,
-    val wasNearTail: Boolean,
+    @JvmField val resolveResult: ExtentResolveResult,
+    @JvmField val previousOffset: Long,
+    @JvmField val previousAnchor: ParchmentAnchor?,
+    @JvmField val wasNearTail: Boolean,
     private val contentViewport: Int,
-    val prependOptions: PrependAnchorOptions,
+    @JvmField val prependOptions: PrependAnchorOptions,
 ) {
     @JvmField var silentShift: Long = 0L
 
@@ -469,13 +476,14 @@ internal fun LazyLayoutMeasureScope.measureFiniteListWindow(
     queryStart: Long,
     queryEnd: Long,
 ) {
+    val previousOffset = state.scrollEngine.offset
+    var cursor = pass.firstFiniteIndex(state, queryStart)
     var currentOffset = state.scrollEngine.offset
-    var effectiveEnd = queryEnd
-    var cursor = pass.surface.firstIndexAt(queryStart)
+    var effectiveEnd = queryEnd + (currentOffset - previousOffset)
     var consecutiveZeroProgress = 0
     val count = pass.provider.itemCount
     while (cursor < count && consecutiveZeroProgress < MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS) {
-        val start = pass.surface.startOf(cursor)
+        var start = pass.surface.startOf(cursor)
         if (start >= effectiveEnd && pass.rows.isNotEmpty()) break
         val measured = pass.measureTile(this, cursor)
         val measuredMain = if (pass.vertical) measured.height else measured.width
@@ -486,7 +494,14 @@ internal fun LazyLayoutMeasureScope.measureFiniteListWindow(
         } else {
             consecutiveZeroProgress = 0
         }
+        val wasPrefix = pass.surface.usesPrefix
         val healedShift = observeFiniteHeal(state, pass, cursor, start, measuredMain)
+        if (wasPrefix && !pass.surface.usesPrefix) {
+            val shiftedStart = pass.surface.startOf(cursor)
+            effectiveEnd += shiftedStart - start
+            currentOffset += shiftedStart - start
+            start = shiftedStart
+        }
         if (healedShift != 0L) {
             pass.shiftRecorded(pass.scrollShift(layoutDirection, healedShift))
             effectiveEnd += healedShift
@@ -514,8 +529,10 @@ internal fun observeFiniteHeal(
     start: Long,
     measuredMain: Int,
 ): Long {
+    val wasPrefix = pass.surface.usesPrefix
     val prevExtent = if (measuredMain > 0) pass.surface.extentOf(cursor) else measuredMain
     val healed = measuredMain > 0 && pass.surface.observeMeasured(cursor, measuredMain)
+    val shift = if (wasPrefix && !pass.surface.usesPrefix) pass.rebasePrefix(state, cursor, start) else 0L
     if (!healed) return 0L
     val previousOffset = state.scrollEngine.offset
     val totalSpan = pass.surface.totalContentExtent() + pass.padding.beforePx + pass.padding.afterPx
@@ -523,7 +540,7 @@ internal fun observeFiniteHeal(
     state.scrollEngine.updateBounds(updatedMax)
     val diff = measuredMain.toLong() - prevExtent.toLong()
     val anchor = pass.upwardAnchorPosition
-    val aboveLead = if (anchor >= 0) cursor < anchor else start < previousOffset
+    val aboveLead = if (anchor >= 0) cursor < anchor else start + shift < previousOffset
     val compensateUpward = !pass.pinToTail && diff != 0L && aboveLead
     if (pass.pinToTail) {
         state.scrollEngine.setOffsetSilently(state.scrollEngine.maximum)
@@ -544,11 +561,11 @@ internal fun LazyLayoutMeasureScope.measureCircularListWindow(
 }
 
 private class CircularMeasuredEntry(
-    val cursor: Int,
-    val dataIndex: Int,
-    var mainCoord: Int,
-    val measuredMain: Int,
-    val measured: SafeMeasuredContent,
+    @JvmField val cursor: Int,
+    @JvmField val dataIndex: Int,
+    @JvmField var mainCoord: Int,
+    @JvmField val measuredMain: Int,
+    @JvmField val measured: SafeMeasuredContent,
 )
 
 private class CircularListWindowMeasurer(
@@ -858,7 +875,7 @@ private fun LazyLayoutMeasureScope.placeUnmeasuredPinnedRow(
                 preferred,
             )
         } else {
-            val rawMain = pass.surface.startOf(pos) - offset + pass.padding.beforePx.toLong()
+            val rawMain = pass.overlayStart(pos) - offset + pass.padding.beforePx.toLong()
             rawMain.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         }
     val posOffset = pass.itemOffset(layoutDirection, mainCoord, measured.width, measured.height)

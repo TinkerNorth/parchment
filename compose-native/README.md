@@ -153,6 +153,31 @@ across two active layouts throws `IllegalStateException`), and persists both its
   when jumping to the start. With empty data or no viewport, the latest
   request waits for a usable layout. If the provider still exposes the old
   nonempty collection, its bounds still apply.
+- **Jumping near the end.** In a finite list, shelf or grid, a positive
+  offset moves the row toward the leading edge and a negative one moves
+  it away. If the remaining rows cannot fill the viewport at that offset,
+  the layout shows earlier rows on the first jump. For example, in a
+  256 px viewport with 48 px rows and 8 px gaps, jumping to the last
+  row places its top at 208 px. The preceding four rows start at
+  −16, 40, 96 and 152 px in a vertical list with no padding.
+  Use the item index to choose the destination and the offset to position
+  it. If the offset spans many unseen rows, the layout uses estimates
+  and limits the number of skipped rows it measures. A later jump can
+  refine the result as more of those rows become known.
+- **Restoring a jump.** If a parent temporarily skips measurement,
+  `rememberParchmentState` saves the requested position and any whole
+  pixels the layout accepted from a subsequent drag. On recreation
+  the drag starts from the position the layout can actually reach.
+  If a jump stops at the end and the reader moves back five pixels,
+  the restored screen stays five pixels from the end.
+- **Following new rows.** Set a positive `followTailThreshold` to keep
+  the end in view on append while the reader is within that distance
+  of the end. Appending six 48 px rows to a 256 px viewport leaves
+  the first new row 32 px above the top and the last flush with the
+  bottom when there is no spacing or padding. A backward drag in that
+  same callback starts at the new end. For example, moving back one
+  pixel leaves the first new row 31 px above the top. To keep the
+  previous reading position, scroll beyond the threshold before appending.
 - **Deterministic programmatic reveals:** Use `scrollToItem(index, scrollOffset = 0)`,
   `animateScrollToItem(index, scrollOffset = 0)`, or
   `revealItem(key: Long, animate: Boolean = true): ParchmentScrollOutcome` which
@@ -164,6 +189,16 @@ across two active layouts throws `IllegalStateException`), and persists both its
   to its caller. A large overestimate can also cause a step to stop early
   to bound the number of offscreen rows measured in one frame. Use an
   index-based jump when the destination is a particular item.
+  A backward drag can reuse the previous leading row even when the
+  windows touch only at the spacing between rows. A longer step that
+  skips unseen rows still depends on their estimated sizes.
+- **Editing the collection and scrolling together.** Use stable keys to
+  preserve the reading position across a prepend or trim. If the layout
+  detects a changed collection before a drag, it refreshes the bounds
+  before accepting the movement. If the host cannot measure that change
+  yet, the drag returns zero and the caller retains the distance.
+  A size provider can receive a generation query before input as well as
+  during measurement. Keep that query inexpensive and free of side effects.
 - **Jumping through a million rows.** Pass a `ParchmentItemExtentProvider` to
   `LazyParchmentList` or `LazyParchmentShelf` via `extentProvider`. Provide the
   main-axis size in pixels in `getItemExtent(position, vertical)`. For fast
@@ -172,7 +207,11 @@ across two active layouts throws `IllegalStateException`), and persists both its
   rows, use `count.toLong() * rowHeightPx` to avoid integer overflow.
   With complete prefixes, a seek reads only logarithmically many sums.
   If a requested sum is unavailable, the engine indexes per-item estimates
-  once for the current surface. Both paths retain measured sizes by key and
+  once for the current surface. This may read an estimate for every item.
+  A drag, snap, offscreen pin or nested header can trigger the switch.
+  The visible rows keep their positions and the switch itself contributes
+  no scroll distance.
+  Both paths retain measured sizes by key and
   avoid composing intermediate rows. [`ParchmentItemExtentProvider`](src/main/java/mobi/parchment/compose/lazy/ParchmentItemExtentProvider.kt)
   takes no viewport argument. When migrating from the View interface
   `ItemExtentProvider`, move the density conversion into composition. Change

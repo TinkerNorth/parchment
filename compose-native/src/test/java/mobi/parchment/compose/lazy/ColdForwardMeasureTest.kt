@@ -153,6 +153,44 @@ public class ColdForwardMeasureTest {
     }
 
     @Test
+    public fun aBackwardViewportFromAGapFillsBothEdges() {
+        checkAdjacent(-3, -120)
+    }
+
+    @Test
+    public fun aBackwardStepShorterThanTheViewportCanStartInsideAGap() {
+        checkAdjacent(-3, -119)
+    }
+
+    @Test
+    public fun aLongerBackwardStepCanStillShowPartOfThePreviousRow() {
+        checkAdjacent(8, -121)
+    }
+
+    private fun checkAdjacent(
+        offset: Int,
+        delta: Int,
+    ) {
+        val rows = TestRowHeights(24, count = 500, first = 0, spacing = 6)
+        for (kind in ForwardKind.entries) {
+            ForwardHost(kind, rows, count = 500).use { host ->
+                host.resize(120)
+                host.jump(200, offset)
+                host.assertRowAt(200, -offset)
+                host.move(delta)
+                // The viewport reaches back four 30 px steps from the original row.
+                val top = -offset - delta
+                host.assertRowAt(196, top - 120)
+                host.assertRowAt(199, top - 30)
+                if (top < 120) host.assertRowAt(200, top)
+                host.assertMeasuredOnce()
+                assertTrue(host.measuredCount <= 6 * kind.lanes)
+                host.assertStable()
+            }
+        }
+    }
+
+    @Test
     public fun disjointBackwardScrollUsesTheLandingRowInsteadOfTheOldOffscreenAnchor() {
         for (kind in ForwardKind.entries) {
             ForwardHost(kind, TestRowHeights(1, count = 16)).use { host ->
@@ -161,6 +199,98 @@ public class ColdForwardMeasureTest {
                 assertEquals(300L, host.state.scrollOffsetPixels)
                 host.assertRowAt(15, 0)
                 host.assertStable()
+            }
+        }
+    }
+
+    @Test
+    public fun aDistantBackwardJumpKeepsItsLandingWhenColdRowsShrink() {
+        for (kind in ForwardKind.entries) {
+            ForwardHost(kind, TestRowHeights(16, count = 5)).use { host ->
+                // Row 8 starts 72 px below the leading edge. Rows 3 through 7 are 16 px each.
+                repeat(2) {
+                    host.jump(50, -(42 * 96 + 72))
+                    host.assertRowAt(3, -8)
+                    host.assertRowAt(7, 56)
+                    assertEquals(5 * kind.lanes, host.measuredCount)
+                    host.assertMeasuredOnce()
+                    host.assertStable()
+                }
+            }
+        }
+    }
+
+    @Test
+    public fun aColdBackwardJumpThatReachesTheStartFillsPastTheEstimatedWindow() {
+        val rows = TestRowHeights(8, count = 3, first = 0, tailHeight = 128)
+        for (kind in ForwardKind.entries) {
+            val state = ParchmentState(5 * kind.lanes, -452)
+            ForwardHost(kind, rows, state = state).use { host ->
+                assertEquals(0L, state.scrollOffsetPixels)
+                host.assertRowAt(0, 0)
+                host.assertRowAt(3, 24)
+                assertEquals(4 * kind.lanes, host.measuredCount)
+                host.assertMeasuredOnce()
+                host.assertStable()
+            }
+        }
+    }
+
+    @Test
+    public fun anOverestimatedPredecessorCannotMoveABackwardJumpPastTheRequest() {
+        val rows = TestRowHeights(24, count = 500, first = 0)
+        for (kind in listOf(ForwardKind.COLUMN, ForwardKind.RTL_SHELF)) {
+            ForwardHost(kind, rows, count = 500, estimate = 1_024).use { host ->
+                repeat(2) {
+                    host.jump(100, -300)
+                    host.assertRowAt(87, -12)
+                    host.assertRowAt(90, 60)
+                    host.assertMeasuredOnce()
+                    host.assertStable()
+                }
+            }
+        }
+    }
+
+    @Test
+    public fun aFarBackwardJumpLimitsSkippedRowsWhenAnEstimateCollapses() {
+        val rows = TestRowHeights(1, count = 50_000, first = 0)
+        ForwardHost(ForwardKind.COLUMN, rows, count = 50_000, estimate = 50_000).use { host ->
+            host.jump(48_000, -45_000)
+            assertTrue(host.measuredCount <= 96 + 64)
+            host.assertMeasuredOnce()
+            val visible = host.state.layoutInfo.visibleItemsInfo
+            assertEquals(64, visible.size)
+            assertTrue(visible.last().index < 48_000)
+            assertEquals(0, visible.first().offset.y)
+            assertEquals(63, visible.last().offset.y)
+            host.assertStable()
+        }
+    }
+
+    @Test
+    public fun aBackwardJumpStopsAfterConsecutiveEmptyRows() {
+        val rows = TestRowHeights(0, count = 1_000, first = 0)
+        ForwardHost(ForwardKind.COLUMN, rows, count = 1_000, estimate = 1).use { host ->
+            host.jump(900, -300)
+            assertTrue(host.measuredCount <= 64)
+            host.assertMeasuredOnce()
+            host.assertStable()
+        }
+    }
+
+    @Test
+    public fun aDistantForwardJumpIncludesTheLeadingOverscanInItsLanding() {
+        for (kind in listOf(ForwardKind.COLUMN, ForwardKind.RTL_SHELF)) {
+            ForwardHost(kind, TestRowHeights(16, count = 8)).use { host ->
+                host.state.candidateOverscanPx = 104
+                repeat(2) {
+                    host.jump(0, 3 * 96 + 104)
+                    host.assertRowAt(3, -104)
+                    host.assertRowAt(9, -8)
+                    host.assertMeasuredOnce()
+                    host.assertStable()
+                }
             }
         }
     }
@@ -275,6 +405,81 @@ public class ColdForwardMeasureTest {
     }
 
     @Test
+    public fun aFarSignedJumpMeasuresTheOriginalRowOnlyOnceEvenWhenPinned() {
+        for (sticky in listOf(false, true)) {
+            ForwardHost(ForwardKind.COLUMN, TestRowHeights(48), count = 10_000, sticky = sticky).use { host ->
+                if (!sticky) host.pin(3)
+                host.jump(3, Int.MAX_VALUE)
+                host.assertRowAt(9_999, -32)
+                host.assertMeasuredOnce()
+                assertTrue(host.measuredCount <= 2)
+                host.jump(3, Int.MIN_VALUE)
+                host.assertRowAt(0, 0)
+                host.assertMeasuredOnce()
+                assertTrue(host.measuredCount <= 2)
+            }
+        }
+    }
+
+    @Test
+    public fun aSignedJumpCanReachTheLastPixelOfARowTallerThanTheViewport() {
+        for (kind in listOf(ForwardKind.COLUMN, ForwardKind.RTL_SHELF)) {
+            ForwardHost(kind, TestRowHeights(480)).use { host ->
+                host.jump(3, 479)
+                host.assertRowAt(3, -479)
+                host.assertRowAt(4, 1)
+                host.assertMeasuredOnce()
+                host.assertStable()
+            }
+        }
+    }
+
+    @Test
+    public fun aViewportOfSkippedOnePixelRowsStillBackfillsTheShortTail() {
+        val rows = TestRowHeights(1, count = 1_500, first = 0)
+        ForwardHost(ForwardKind.COLUMN, rows, count = 1_500).use { host ->
+            host.resize(600)
+            host.jump(1_200, 500)
+            host.assertRowAt(900, 0)
+            host.assertRowAt(1_499, 599)
+            assertEquals(600, host.measuredCount)
+            host.assertMeasuredOnce()
+            host.assertStable()
+        }
+    }
+
+    @Test
+    public fun aLocalForwardJumpCanCrossTwoViewportsOfOnePixelRows() {
+        val rows = TestRowHeights(1, count = 1_500, first = 0)
+        for (kind in ForwardKind.entries) {
+            ForwardHost(kind, rows, count = 1_500, estimate = 1).use { host ->
+                host.resize(120)
+                host.jump(300, 240)
+                host.assertRowAt(540, 0)
+                host.assertRowAt(659, 119)
+                host.assertMeasuredOnce()
+                assertTrue(host.measuredCount <= 360 * kind.lanes)
+                host.assertStable()
+            }
+        }
+    }
+
+    @Test
+    public fun aFarJumpIntoAnOverestimateLimitsSkippedRowsBeforePlacingTheWindow() {
+        val rows = TestRowHeights(1, count = 50_000, first = 0)
+        ForwardHost(ForwardKind.COLUMN, rows, count = 50_000, estimate = 50_000).use { host ->
+            host.jump(300, 45_000)
+            assertTrue(host.measuredCount <= 1 + 96 + 64)
+            host.assertMeasuredOnce()
+            val visible = host.state.layoutInfo.visibleItemsInfo
+            assertEquals(64, visible.size)
+            assertEquals(0, visible.first().offset.y)
+            assertEquals(63, visible.last().offset.y)
+            host.assertStable()
+        }
+    }
+
+    @Test
     public fun signedJumpsAndUpwardHealingStillPreserveTheirOriginalTarget() {
         for (kind in ForwardKind.entries) {
             val target = ParchmentState(3 * kind.lanes, 7)
@@ -316,6 +521,7 @@ private class TestRowHeights(
     private val count: Int = 1,
     private val first: Int = 3,
     private val tailHeight: Int = 96,
+    val spacing: Int = 0,
 ) {
     fun heightOf(row: Int): Int =
         when {
@@ -347,11 +553,12 @@ private class ForwardHost(
         if (kind.lanes > 1) {
             val tiles = PatternItemProvider.collect { items(count * kind.lanes, key = { it.toLong() }) { _ -> } }
             val lookup = if (kind == ForwardKind.CUSTOM_GRID) GridSpanSizeLookup { _, _ -> 1 } else null
-            val config = GridLayoutConfig(kind.lanes, 0, 0, 0, lookup, PaddingValues())
+            val config = GridLayoutConfig(kind.lanes, 0, 0, rows.spacing, lookup, PaddingValues())
             GridLayoutController(state, mutableStateOf(tiles), scope, null).apply {
                 sync(config, GridLayoutFlags(animationsDisabled = true))
             }
         } else {
+            val spacing = rows.spacing
             val tracker = StickyPinTracker()
             val rows =
                 ListItemProvider.collect(tracker) {
@@ -365,7 +572,7 @@ private class ForwardHost(
                 }
             val orientation = if (vertical) Orientation.Vertical else Orientation.Horizontal
             val provider = estimate?.let { ParchmentItemExtentProvider { _, _ -> it } }
-            val config = ListLayoutConfig(orientation, 0, provider, 0, PaddingValues(), ListLayoutFlags(false))
+            val config = ListLayoutConfig(orientation, spacing, provider, 0, PaddingValues(), ListLayoutFlags(false))
             ListLayoutController(state, mutableStateOf(rows), tracker, scope, null).apply {
                 sync(config, false, false, true)
             }

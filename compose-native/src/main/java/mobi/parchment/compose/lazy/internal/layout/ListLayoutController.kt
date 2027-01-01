@@ -51,6 +51,16 @@ internal class ListLayoutController(
     private var pendingAnchorPos: Int = -1
     private var lastMeasureCommandGeneration: Int = 0
     private var lastFirstMeasured: Int = -1
+    private val windowSize = ScrollWindowSize()
+
+    // The last position and the end used to decide whether to follow an append
+    // must both use the same estimates.
+    internal var lastMeasuredOffset: Long?
+        get() = lastScrollOffset
+        set(value) {
+            lastScrollOffset = value
+            tail.previousMaxScroll = state.scrollEngine.maximum
+        }
 
     internal val currentExtentSurface: ListExtentSurface?
         get() = extentCache.current
@@ -59,7 +69,10 @@ internal class ListLayoutController(
         get() = providerState.value
 
     override val needsRemeasure: Boolean
-        get() = super.needsRemeasure || extentCache.generationChanged()
+        get() =
+            super.needsRemeasure ||
+                state.candidateOverscanPx != windowSize.overscan ||
+                extentCache.generationChanged()
 
     override val activeItemProvider: LazyLayoutItemProvider
         get() = currentProvider
@@ -212,6 +225,7 @@ internal class ListLayoutController(
         }
 
         val breadth = viewportCross - padding.crossTotalPx
+        val pending = state.pendingTarget
         val surface = ensureExtentSurface(currentConfig, provider, viewportMain, breadth, padding)
         val childConstraints =
             if (vertical) {
@@ -220,6 +234,20 @@ internal class ListLayoutController(
                 Constraints(minWidth = 0, maxWidth = Constraints.Infinity, minHeight = breadth, maxHeight = breadth)
             }
         val pass = ListMeasurePass(currentConfig, provider, surface, childConstraints, viewportSize, padding)
+        val jump = pending?.index ?: state.pendingJumpIndex
+        if (jump >= 0 && !isCircular) {
+            val offset = pending?.scrollOffset ?: state.pendingJumpScrollOffset
+            pass.prepareJump(this, state, clipToPadding, jump.coerceAtMost(provider.itemCount - 1), offset.toLong())
+        } else if (pinToTailOnHeal) {
+            // Measure back from the end before short appended rows can leave a gap above them.
+            pass.prepareJump(this, state, clipToPadding, provider.itemCount - 1, Int.MAX_VALUE.toLong())
+        } else if (pendingAnchorPos >= 0) {
+            // The saved key can move. Only its resolved position and signed edge survive a rebuild.
+            val edge = state.anchor?.edgeFromPadding ?: 0
+            val before = state.scrollEngine.offset
+            pass.prepareJump(this, state, clipToPadding, pendingAnchorPos, -edge.toLong())
+            pendingSilentShift += state.scrollEngine.offset - before
+        }
         pass.animations = animator.frame
         return measureVisibleRows(pass)
     }
@@ -288,8 +316,10 @@ internal class ListLayoutController(
         val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
         val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
         lastMeasureCommandGeneration = jumpGeneration
-        if (!programmaticJump && state.needsScrollWindow(lastScrollOffset)) {
-            pass.prepareScrollWindow(this, state, clipToPadding, restoredAnchorPos)
+        val expanded =
+            windowSize.update(viewportExtent, pass.padding, clipToPadding, lastFirstMeasured, state.candidateOverscanPx)
+        if (!programmaticJump && state.needsScrollWindow(lastMeasuredOffset, expanded)) {
+            pass.prepareScrollWindow(this, state, clipToPadding, restoredAnchorPos, lastFirstMeasured)
         }
         pass.configureUpwardHeal(state, restoredAnchorPos, programmaticJump, initialOffset)
 
@@ -303,12 +333,12 @@ internal class ListLayoutController(
         }
         placePinnedListRows(pass, pinned, extraFocusIndex, offsetAfterRows, wrapTracker)
         applyNestedStickyHeaders(pass, stickyTracker, offsetAfterRows)
+        pass.rebaseAfterOverlays(state, offsetAfterRows)
 
         val finalOffset = state.scrollEngine.offset
-        tail.previousMaxScroll = state.scrollEngine.maximum
-        val isInitialBind = lastScrollOffset == null || programmaticJump
-        val scrollDelta = (lastScrollOffset?.let { finalOffset - it } ?: 0L) - pass.silentOffsetShift
-        lastScrollOffset = finalOffset
+        val isInitialBind = lastMeasuredOffset == null || programmaticJump
+        val scrollDelta = (lastMeasuredOffset?.let { finalOffset - it } ?: 0L) - pass.silentOffsetShift
+        lastMeasuredOffset = finalOffset
         val shift = pass.scrollShift(layoutDirection, scrollDelta)
         animator.frame.prepare(animator, shift)
         recordListState(state, pass)
@@ -333,6 +363,52 @@ internal class ListLayoutController(
     }
 }
 
+// Looking up an offscreen row can switch the surface from prefix sums to individual
+// estimates. Keep each overlay relative to the rows already placed in this pass.
+internal fun ListMeasurePass.overlayStart(position: Int): Long {
+    if (prefixOrigin < 0L && surface.usesPrefix && firstMeasured >= 0) {
+        prefixOrigin = surface.startOf(firstMeasured)
+    }
+    val start = surface.startOf(position)
+    return if (prefixOrigin >= 0L && !surface.usesPrefix) {
+        start - surface.startOf(firstMeasured) + prefixOrigin
+    } else {
+        start
+    }
+}
+
+// Move the absolute offset into the new coordinate system without animating a scroll.
+private fun ListMeasurePass.rebaseAfterOverlays(
+    state: ParchmentState,
+    previousOffset: Long,
+) {
+    if (prefixOrigin < 0L || surface.usesPrefix) return
+    val span = surface.totalContentExtent() + padding.beforePx + padding.afterPx
+    val shift = surface.startOf(firstMeasured) - prefixOrigin
+    state.scrollEngine.rebaseScroll(shift, span - viewportMain)
+    silentOffsetShift += state.scrollEngine.offset - previousOffset
+}
+
+// An offscreen lookup can switch estimates between two measurements. Keep
+// the last measured edge and any movement accepted since that measurement.
+private fun ListLayoutController.rebaseAfterLookup(surface: ListExtentSurface) {
+    val state = scrollHostState
+    val info = state.layoutInfo
+    val span = surface.totalContentExtent() + info.beforeContentPadding + info.afterContentPadding
+    val maximum = span - viewportExtent
+    val previous = lastMeasuredOffset
+    val anchor = state.anchor
+    lastMeasuredOffset =
+        if (previous == null || anchor == null) {
+            state.scrollEngine.updateBounds(maximum)
+            previous
+        } else {
+            val current = surface.startOf(anchor.position) - anchor.edgeFromPadding
+            state.scrollEngine.rebaseScroll(current - previous, maximum)
+            current
+        }
+}
+
 /** A seek or snap can discover a missing prefix between measure passes. */
 private inline fun <T> ListLayoutController.readWithCurrentBounds(
     surface: ListExtentSurface,
@@ -341,14 +417,12 @@ private inline fun <T> ListLayoutController.readWithCurrentBounds(
     val wasPrefix = surface.usesPrefix
     val value = surface.read()
     if (wasPrefix && !surface.usesPrefix) {
-        val maximum =
-            if (isCircular) {
-                CircularVirtualSpace.circularVirtualMaxScroll(surface.startOf(surface.itemCount))
-            } else {
-                val info = scrollHostState.layoutInfo
-                surface.totalContentExtent() + info.beforeContentPadding + info.afterContentPadding - viewportExtent
-            }
-        scrollHostState.scrollEngine.updateBounds(maximum)
+        if (isCircular) {
+            val maximum = CircularVirtualSpace.circularVirtualMaxScroll(surface.startOf(surface.itemCount))
+            scrollHostState.scrollEngine.updateBounds(maximum)
+        } else {
+            rebaseAfterLookup(surface)
+        }
     }
     return value
 }
@@ -356,7 +430,8 @@ private inline fun <T> ListLayoutController.readWithCurrentBounds(
 private class ListTailHistory {
     private var previousCount: Int = 0
     private var previousContentViewport: Int = 0
-    var previousMaxScroll: Long = 0L
+
+    @JvmField var previousMaxScroll: Long = 0L
 
     fun reset() {
         record(0, 0, 0L)

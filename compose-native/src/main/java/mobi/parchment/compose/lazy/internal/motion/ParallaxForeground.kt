@@ -15,6 +15,7 @@ import mobi.parchment.compose.lazy.ParchmentItemInfo
 import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
+import mobi.parchment.compose.lazy.internal.core.setJumpOffset
 
 internal fun restoreParallaxScrollOffset(
     state: ParchmentState,
@@ -26,7 +27,7 @@ internal fun restoreParallaxScrollOffset(
         pending != null && fgStrip.entries.isNotEmpty() -> {
             state.pendingTarget = null
             val idx = pending.index.coerceIn(0, fgStrip.entries.lastIndex)
-            state.scrollEngine.setOffsetSilently(fgStrip.starts[idx] + pending.scrollOffset.toLong())
+            state.scrollEngine.setJumpOffset(fgStrip.starts[idx] + pending.scrollOffset.toLong())
         }
         !geometryChanged -> Unit
         fgStrip.entries.isEmpty() -> {

@@ -31,6 +31,7 @@ import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 import mobi.parchment.compose.lazy.internal.core.MeasuredTilePlacement
 import mobi.parchment.compose.lazy.internal.core.ParchmentItemMeasure
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
+import mobi.parchment.compose.lazy.internal.core.setJumpOffset
 import mobi.parchment.compose.lazy.internal.focus.CircularFocusWrapTracker
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
 import kotlin.math.abs
@@ -86,13 +87,16 @@ internal fun restorePagerScrollOffset(
     return when {
         pending != null -> {
             val clampedIndex = pending.index.coerceIn(0, request.count - 1)
-            val baseSlot =
-                if (request.effectiveCircular) {
-                    circularCenterSlot(request.count) + clampedIndex.toLong()
-                } else {
-                    clampedIndex.toLong()
-                }
-            state.scrollEngine.setOffsetSilently(baseSlot * request.stride + pending.scrollOffset.toLong())
+            val target = clampedIndex * request.stride + pending.scrollOffset
+            val engine = state.scrollEngine
+            if (request.effectiveCircular) {
+                // A signed edge can span more cycles than the virtual space contains.
+                val center = circularCenterSlot(request.count) * request.stride
+                val period = request.count * request.stride
+                engine.setOffsetSilently(center + (target + engine.postJumpPixels) % period)
+            } else {
+                engine.setJumpOffset(target)
+            }
             state.pendingTarget = null
             true
         }

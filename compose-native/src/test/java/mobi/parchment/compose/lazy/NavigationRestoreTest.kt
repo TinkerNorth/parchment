@@ -675,13 +675,17 @@ internal class NavigationRestoreTest {
 
     internal class Estimates : ParchmentItemExtentProvider {
         var value = 96
+        var onGenerationRead: (() -> Unit)? = null
 
         override fun getItemExtent(
             position: Int,
             vertical: Boolean,
         ): Int = value
 
-        override fun getItemExtentGeneration(vertical: Boolean): Long = value.toLong()
+        override fun getItemExtentGeneration(vertical: Boolean): Long {
+            onGenerationRead?.invoke()
+            return value.toLong()
+        }
     }
 
     internal class Host(

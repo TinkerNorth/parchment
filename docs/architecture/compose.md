@@ -98,6 +98,13 @@ anchor and queues a target. An empty measure has three distinct cases.
 | No items yet and a restore is pending | Publish zero bounds and keep `PendingRestoreState` until usable data arrives |
 | An active dataset clears with no pending restore | Reset bounds, index, offset and anchor |
 
+If a host defers layout after a jump, the saver also records the whole pixels
+accepted from a later drag. The restored layout measures the destination and
+applies the drag from the nearest reachable edge. This keeps a drag away from
+the end even when the requested item is too close to the end to align at the
+top. Older saved states omit the extra field and imply no subsequent drag.
+See [DeferredJumpTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/DeferredJumpTest.kt).
+
 A successful measure consumes the pending state. [`CardDeckReducer`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/internal/motion/CardDeckReducer.kt) similarly
 distinguishes waiting for initial data from clearing a live deck. The
 [`ParchmentCardDeckState`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentCardDeckState.kt) saver keeps the top index, last dismissal direction

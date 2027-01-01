@@ -12,10 +12,46 @@ import mobi.parchment.compose.lazy.internal.core.SafeMeasuredContent
 import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
 
 // With one-pixel rows this covers the default list and grid estimate.
-private const val MAX_SKIPPED_ROWS = GridBandMeasurements.ESTIMATE
+internal const val MAX_SKIPPED_ROWS = GridBandMeasurements.ESTIMATE
 
-internal fun ParchmentState.needsScrollWindow(previousOffset: Long?): Boolean =
-    scrollEngine.pendingMotion != null && previousOffset == scrollEngine.offset - scrollEngine.lastConsumedPixels
+// A larger viewport can pull the end backwards. Extra leading padding or
+// overscan can also expose predecessors before the next scroll.
+internal class ScrollWindowSize {
+    private var leading = 0L
+    private var inner = 0
+
+    @JvmField var overscan = 0
+
+    fun update(
+        viewport: Int,
+        padding: ResolvedContentPadding,
+        clip: Boolean,
+        previous: Int,
+        extra: Int,
+    ): Boolean {
+        val nextLeading = extra.toLong() + if (clip) 0 else padding.beforePx
+        val nextInner = viewport - padding.beforePx - padding.afterPx
+        val expanded = previous > 0 && (nextLeading > leading || nextInner > inner)
+        leading = nextLeading
+        inner = nextInner
+        overscan = extra
+        return expanded
+    }
+}
+
+internal fun ParchmentState.needsScrollWindow(
+    previousOffset: Long?,
+    expanded: Boolean,
+): Boolean =
+    if (scrollEngine.pendingMotion == null) {
+        // A small drag can be published before a simultaneous resize. Only
+        // restore the old reading edge at rest or after the new end clamps it.
+        expanded && previousOffset?.coerceAtMost(scrollEngine.maximum) == scrollEngine.offset
+    } else {
+        val movement = scrollEngine.lastConsumedPixels
+        val prepare = movement < 0L || movement >= scrollEngine.forwardWindowThreshold
+        prepare && previousOffset == scrollEngine.offset - movement
+    }
 
 internal fun ParchmentState.recordScrollWindow(
     viewport: Int,
@@ -23,56 +59,103 @@ internal fun ParchmentState.recordScrollWindow(
     remaining: Int,
     circular: Boolean = false,
 ) {
-    // An overlapping scroll keeps a measured leading row. A short tail can still
-    // move the end backwards if the remaining items would fit in the new strip.
+    // A breadth change can shrink every row during the forced measure.
+    // Delay publication when one-pixel rows could move the end into view.
+    // Only prepare a new window when the unseen rows could fit in the strip.
     val inner = (viewport - padding.beforePx - padding.afterPx).toLong()
-    val forward = if (remaining > 0) minOf(inner, remaining.toLong()) else inner
+    val edge = (anchor?.edgeFromPadding ?: 0).toLong()
+    val forward = (remaining.toLong() + minOf(0L, edge) - inner).coerceIn(1L, inner)
     val leading = padding.beforePx.toLong() + candidateOverscanPx
-    val limit = (anchor?.edgeFromPadding ?: 0) + leading - 1L
+    val limit = edge + leading - 1L
+    scrollEngine.forwardWindowThreshold = minOf(inner, maxOf(1L, remaining.toLong()))
     scrollEngine.forwardThreshold = if (circular) Long.MAX_VALUE else forward
     scrollEngine.backwardThreshold = if (circular) Long.MIN_VALUE else limit.coerceIn(-inner, -1L)
 }
 
-private class ScrollWindow(
-    private val surface: ListExtentSurface,
-    private val inner: Int,
-    private val leading: Long,
-    private val trailing: Long,
+internal class ScrollWindow(
+    @JvmField val surface: ListExtentSurface,
+    @JvmField val inner: Int,
+    @JvmField val leading: Long,
+    @JvmField val trailing: Long,
 ) {
-    val tiles = ArrayDeque<SafeMeasuredContent>()
-    var silentShift = 0L
+    @JvmField val tiles = ArrayDeque<SafeMeasuredContent>()
+
+    @JvmField var silentShift = 0L
+
+    @JvmField var first = -1
+
+    // The requested row can be outside the contiguous window but still needed for focus.
+    @JvmField var probeStart = -1
+
+    @JvmField var probe: List<SafeMeasuredContent>? = null
+
+    fun prepared(position: Int): SafeMeasuredContent? {
+        val visible = if (first >= 0) tiles.getOrNull(position - first) else null
+        return visible ?: probe?.getOrNull(position - probeStart)
+    }
 
     // Compute the window before emitting positions or animation inputs. Keep every
     // placeable, including skipped items that focus or sticky headers may still use.
     inline fun prepare(
         engine: SpatialScrollEngine,
         previous: Int,
+        firstAt: (Long) -> Int,
         measure: (Int, Boolean) -> Boolean,
     ): Int {
-        val delta = engine.lastConsumedPixels
-        val overlapping = delta < 0L && delta > -inner && previous in 1 until surface.itemCount
-        if (overlapping) return backfill(engine, previous, measure)
-        var target = engine.offset
-        var first = surface.firstIndexAt(target - leading)
+        val start = adjacentStart(engine, previous)
+        if (start >= 0L) return backfill(engine, previous, start, measure)
+        var first = firstAt(engine.offset - leading)
+        val before = prefixOrigin(previous)
+        var target = measureForward(first, engine.offset, measure)
+        var maximum = surface.totalContentExtent() - inner
+        // When the requested row is too close to the end, fill back to the
+        // measured edge even if an unavailable sum changes the origin.
+        val shortTail = maximum <= target
+        var limit = minOf(maximum, target)
+        while (first > 0 && surface.startOf(first) > limit - leading) {
+            first--
+            if (!measure(first, true)) break
+            maximum = surface.totalContentExtent() - inner
+            limit = if (before >= 0L && !surface.usesPrefix) maximum else minOf(maximum, target)
+        }
+        if (shortTail && before >= 0L && !surface.usesPrefix) {
+            // Report the distance from the old visible anchor once the tail
+            // is known. Unseen rows between disjoint windows are estimated.
+            val correction = maxOf(surface.startOf(previous) - before - silentShift, maximum - target)
+            silentShift += correction
+            target += correction
+        }
+        if (silentShift != 0L) engine.rebaseScroll(silentShift, engine.maximum + silentShift)
+        settle(engine, maximum.coerceAtLeast(0L), target)
+        return first
+    }
+
+    private inline fun measureForward(
+        first: Int,
+        offset: Long,
+        measure: (Int, Boolean) -> Boolean,
+    ): Long {
+        var target = offset
+        var origin = prefixOrigin(first)
         var cursor = first
         do {
             if (!measure(cursor, false)) break
             cursor++
             val next = surface.startOf(cursor)
+            // When a missing sum changes the origin, adjust the query too.
+            if (origin >= 0L && !surface.usesPrefix) {
+                silentShift = surface.startOf(first) - origin
+                target += silentShift
+                origin = -1L
+            }
             if (cursor - first == MAX_SKIPPED_ROWS && next < target - leading) {
                 target = next + leading
             }
         } while (cursor < surface.itemCount && next < target + inner + trailing)
-
-        var maximum = surface.totalContentExtent() - inner
-        while (first > 0 && surface.startOf(first) > minOf(maximum, target) - leading) {
-            first--
-            if (!measure(first, true)) break
-            maximum = surface.totalContentExtent() - inner
-        }
-        settle(engine, maximum.coerceAtLeast(0L), target)
-        return first
+        return target
     }
+
+    private fun prefixOrigin(position: Int): Long = if (surface.usesPrefix) surface.startOf(position) else -1L
 
     private fun settle(
         engine: SpatialScrollEngine,
@@ -93,20 +176,29 @@ private class ScrollWindow(
             val before = engine.offset
             engine.updateBounds(maximum)
             if (target < engine.offset) engine.setOffsetSilently(target)
-            silentShift = engine.offset - before
+            silentShift += engine.offset - before
         }
     }
 
-    // For a smaller backward scroll the old anchor is still on screen. Keep
-    // its coordinate and measure preceding rows until they cover the new strip.
+    // A partially hidden row, leading overscan or spacing can connect the
+    // windows even when the scroll covers the entire inner viewport.
+    private fun adjacentStart(
+        engine: SpatialScrollEngine,
+        previous: Int,
+    ): Long {
+        if (engine.lastConsumedPixels >= 0L || previous !in 1 until surface.itemCount) return -1L
+        val start = surface.startOf(previous)
+        return if (start - engine.offset <= inner + trailing + surface.spacingPx) start else -1L
+    }
+
+    // Keep the previous leading row fixed while measuring the newly exposed strip.
     private inline fun backfill(
         engine: SpatialScrollEngine,
         previous: Int,
+        start: Long,
         measure: (Int, Boolean) -> Boolean,
     ): Int {
-        val start = surface.startOf(previous)
         val needed = start - engine.offset + leading
-        if (needed > leading + inner + trailing) return previous
         var first = previous
         var available = 0L
         while (first > 0 && available < needed) {
@@ -116,13 +208,13 @@ private class ScrollWindow(
         }
         silentShift = surface.startOf(previous) - start
         if (silentShift != 0L) {
-            engine.rebaseBackwardScroll(silentShift, surface.totalContentExtent() - inner)
+            engine.rebaseScroll(silentShift, surface.totalContentExtent() - inner)
         }
         return first
     }
 }
 
-private fun ResolvedContentPadding.window(
+internal fun ResolvedContentPadding.window(
     surface: ListExtentSurface,
     viewport: Int,
     clip: Boolean,
@@ -138,18 +230,24 @@ internal fun GridMeasurePass.prepareScrollWindow(
     scope: LazyLayoutMeasureScope,
     state: ParchmentState,
     clip: Boolean,
+    previous: Int,
 ) {
     if (upwardAnchorBand >= 0) return
+    if (state.scrollEngine.pendingMotion == null) {
+        silentOffsetShift +=
+            state.prepareExpansion(provider.itemCount) { position, offset ->
+                prepareJump(scope, state, clip, spans.band(position), offset)
+            }
+        return
+    }
     val window = padding.window(bands, viewportSize.height, clip)
-    val index = state.anchor?.position ?: -1
-    val previous = if (index in 0 until provider.itemCount) spans.band(index) else -1
     val first =
-        window.prepare(state.scrollEngine, previous) { band, prepend ->
+        window.prepare(state.scrollEngine, previous, { bands.firstIndexAt(it) }) { band, prepend ->
             measurePreparedBand(scope, band, window.tiles, prepend)
             true
         }
-    preparedStart = spans.firstInBand(first, provider.itemCount)
-    preparedItems = window.tiles
+    window.first = spans.firstInBand(first, provider.itemCount)
+    preparedWindow = window
     silentOffsetShift += window.silentShift
 }
 
@@ -158,29 +256,48 @@ internal fun ListMeasurePass.prepareScrollWindow(
     state: ParchmentState,
     clip: Boolean,
     restored: Int,
+    previous: Int,
 ) {
     if (restored >= 0 || pinToTail || config.circular) return
+    if (state.scrollEngine.pendingMotion == null) {
+        silentOffsetShift +=
+            state.prepareExpansion(provider.itemCount) { position, offset ->
+                prepareJump(scope, state, clip, position, offset)
+            }
+        return
+    }
     val window = padding.window(surface, viewportMain, clip, state.candidateOverscanPx.toLong())
     var consecutiveZeroProgress = 0
-    preparedStart =
-        window.prepare(state.scrollEngine, state.anchor?.position ?: -1) { position, prepend ->
-            val tile = measureTile(scope, position)
-            if (prepend) window.tiles.addFirst(tile) else window.tiles.addLast(tile)
-            val extent = if (vertical) tile.height else tile.width
-            surface.observeMeasured(position, extent)
-            consecutiveZeroProgress = if (extent == 0 && surface.spacingPx == 0) consecutiveZeroProgress + 1 else 0
+    window.first =
+        window.prepare(state.scrollEngine, previous, { firstFiniteIndex(state, it) }) { position, prepend ->
+            val advanced = prepareRow(scope, window, position, prepend)
+            consecutiveZeroProgress = if (advanced) 0 else consecutiveZeroProgress + 1
             consecutiveZeroProgress < MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS
         }
-    preparedRows = window.tiles
+    preparedWindow = window
     silentOffsetShift += window.silentShift
+}
+
+internal fun ListMeasurePass.prepareRow(
+    scope: LazyLayoutMeasureScope,
+    window: ScrollWindow,
+    index: Int,
+    prepend: Boolean,
+): Boolean {
+    val tile = measureTile(scope, index)
+    if (prepend) window.tiles.addFirst(tile) else window.tiles.addLast(tile)
+    val extent = if (vertical) tile.height else tile.width
+    surface.observeMeasured(index, extent)
+    return extent > 0 || surface.spacingPx > 0
 }
 
 internal fun ListMeasurePass.measureTile(
     scope: LazyLayoutMeasureScope,
     position: Int,
-): SafeMeasuredContent =
-    preparedRows?.getOrNull(position - preparedStart)
-        ?: LayoutPlacementCore.measureItemSafely(scope, position, childConstraints)
+): SafeMeasuredContent {
+    val prepared = preparedWindow?.prepared(position)
+    return prepared ?: LayoutPlacementCore.measureItemSafely(scope, position, childConstraints)
+}
 
 internal fun GridMeasurePass.measurePreparedBand(
     scope: LazyLayoutMeasureScope,
@@ -198,4 +315,32 @@ internal fun GridMeasurePass.measurePreparedBand(
         if (prepend) tiles.addFirst(tile) else tiles.addLast(tile)
     }
     observeBand(band, height)
+}
+
+// Searching for the leading row can discover an unavailable sum even when
+// the requested window consists entirely of rows measured on the last pass.
+internal fun ListMeasurePass.firstFiniteIndex(
+    state: ParchmentState,
+    queryStart: Long,
+): Int {
+    if (!surface.usesPrefix) return surface.firstIndexAt(queryStart)
+    val anchor = preparedWindow?.first ?: state.anchor?.position ?: 0
+    val origin = surface.startOf(anchor)
+    val index = surface.firstIndexAt(queryStart)
+    return if (surface.usesPrefix) index else surface.firstIndexAt(queryStart + rebasePrefix(state, anchor, origin))
+}
+
+// A missing sum can change the coordinate system between adjacent rows.
+internal fun ListMeasurePass.rebasePrefix(
+    state: ParchmentState,
+    position: Int,
+    origin: Long,
+): Long {
+    val shift = surface.startOf(position) - origin
+    // Keep the same remaining distance until the measured window sets the final
+    // bound. Clamping to the new estimates now could drop part of this drag.
+    val engine = state.scrollEngine
+    engine.rebaseScroll(shift, engine.maximum + shift)
+    silentOffsetShift += shift
+    return shift
 }
