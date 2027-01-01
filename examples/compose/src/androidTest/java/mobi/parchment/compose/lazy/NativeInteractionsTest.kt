@@ -39,7 +39,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
-import mobi.parchment.compose.lazy.ParchmentSection
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.WorkloadHintSink
 import org.junit.Assert.assertEquals

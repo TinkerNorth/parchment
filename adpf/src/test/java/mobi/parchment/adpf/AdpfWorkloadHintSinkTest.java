@@ -640,38 +640,38 @@ public final class AdpfWorkloadHintSinkTest {
     @Config(sdk = 36)
     public void api36_concurrentNotifyAndCloseNeverDoubleClosesOrCorruptsState() throws Exception {
         final RefcountedHandleOps ops = new RefcountedHandleOps((1L << 32) | 1L);
-        final AdpfWorkloadHintSink sink =
+        try (AdpfWorkloadHintSink sink =
                 AdpfWorkloadHintSink.create(
-                        Build.VERSION.SDK_INT, ops, AdpfWorkloadHintSink.SYSTEM_CLOCK);
-
-        final int workers = 4;
-        final ExecutorService pool = Executors.newFixedThreadPool(workers + 1);
-        final CountDownLatch start = new CountDownLatch(1);
-        final CountDownLatch done = new CountDownLatch(workers + 1);
-        final AtomicReference<Throwable> failure = new AtomicReference<>();
-        try {
-            for (int w = 0; w < workers; w++) {
-                pool.execute(new NotifyLoopRunnable(sink, start, done, failure));
+                        Build.VERSION.SDK_INT, ops, AdpfWorkloadHintSink.SYSTEM_CLOCK)) {
+            final int workers = 4;
+            final ExecutorService pool = Executors.newFixedThreadPool(workers + 1);
+            final CountDownLatch start = new CountDownLatch(1);
+            final CountDownLatch done = new CountDownLatch(workers + 1);
+            final AtomicReference<Throwable> failure = new AtomicReference<>();
+            try {
+                for (int w = 0; w < workers; w++) {
+                    pool.execute(new NotifyLoopRunnable(sink, start, done, failure));
+                }
+                pool.execute(new CloseTwiceRunnable(sink, start, done, failure));
+                start.countDown();
+                assertThat(done.await(10, TimeUnit.SECONDS)).isTrue();
+            } finally {
+                pool.shutdownNow();
             }
-            pool.execute(new CloseTwiceRunnable(sink, start, done, failure));
-            start.countDown();
-            assertThat(done.await(10, TimeUnit.SECONDS)).isTrue();
-        } finally {
-            pool.shutdownNow();
+
+            assertThat(failure.get()).isNull();
+            assertThat(ops.mUsedAfterNativeRelease.get()).isFalse();
+            assertThat(ops.mInFlight.get()).isZero();
+            assertThat(ops.mCloseCalls.get()).isEqualTo(1);
+            assertThat(ops.mNativeReleases.get()).isEqualTo(1);
+            assertThat(sink.isActive()).isFalse();
+            assertThat(sink.getDispatchedHintCount()).isEqualTo(sink.getAcceptedHintCount());
+            assertThat(sink.getDispatchedHintCount()).isLessThanOrEqualTo(ops.mNotifyCalls.get());
+
+            final int notifyBeforePostClose = ops.mNotifyCalls.get();
+            sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+            assertThat(ops.mNotifyCalls.get()).isEqualTo(notifyBeforePostClose);
         }
-
-        assertThat(failure.get()).isNull();
-        assertThat(ops.mUsedAfterNativeRelease.get()).isFalse();
-        assertThat(ops.mInFlight.get()).isZero();
-        assertThat(ops.mCloseCalls.get()).isEqualTo(1);
-        assertThat(ops.mNativeReleases.get()).isEqualTo(1);
-        assertThat(sink.isActive()).isFalse();
-        assertThat(sink.getDispatchedHintCount()).isEqualTo(sink.getAcceptedHintCount());
-        assertThat(sink.getDispatchedHintCount()).isLessThanOrEqualTo(ops.mNotifyCalls.get());
-
-        final int notifyBeforePostClose = ops.mNotifyCalls.get();
-        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
-        assertThat(ops.mNotifyCalls.get()).isEqualTo(notifyBeforePostClose);
     }
 
     @Test

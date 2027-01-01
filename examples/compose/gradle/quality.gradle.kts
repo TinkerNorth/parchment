@@ -85,7 +85,9 @@ val consumerSources =
                 }
                 sources
             }
-        upgrades + listOf(contracts, recipes) + guides + readers
+        val buildLogic = fileTree("../../build-logic/src") { include("**/*.kt") }
+        check(!buildLogic.isEmpty) { "No Kotlin sources in build-logic/src" }
+        upgrades + listOf(contracts, recipes, buildLogic) + guides + readers
     } else {
         emptyList()
     }
@@ -139,6 +141,7 @@ val detekt =
         if (consumerSources.isNotEmpty()) {
             val allFixtures =
                 fileTree("../..") {
+                    include("build-logic/src/**/*.kt")
                     include("checks/upgrade/*.kts", "checks/upgrade/*/*.kts")
                     include("checks/upgrade/*/src/**/*.kt", "checks/upgrade/*/src/**/*.kts")
                     include("checks/upgrade/contracts/**/*.kt")

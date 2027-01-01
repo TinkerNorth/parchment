@@ -91,11 +91,12 @@ tasks.register<Exec>("allocBenchmark") {
     description = "Checks fourteen release hot paths against the pre-overhaul JVM allocation baseline."
     val host = allocationHost.get()
     val runtime = files(host.destinationDirectory, host.classpath)
+    val launcherProvider = allocationLauncher
     inputs.files(runtime)
     commandLine("python3", "-B", "../benchmark/allocation/gate.py")
     argumentProviders.add(
         CommandLineArgumentProvider {
-            val launcher = allocationLauncher.get()
+            val launcher = launcherProvider.get()
             listOf(runtime.asPath, launcher.executablePath.asFile.absolutePath)
         },
     )

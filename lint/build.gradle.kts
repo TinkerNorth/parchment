@@ -33,9 +33,20 @@ java {
     }
 }
 
+val coverageEnabled =
+    providers.gradleProperty("parchmentCoverage").map(String::toBoolean).orElse(false).get()
+
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(libs.versions.java.get().toInt())
-    options.isDebug = false
+    if (coverageEnabled) {
+        // Preserve SourceFile and LineNumberTable when measuring JaCoCo line coverage while
+        // still omitting LocalVariableTable.
+        options.isDebug = true
+        options.debugOptions.debugLevel = "lines,source"
+    } else {
+        // Omit debug tables from published release lint.jar so every bundled AAR stays lean.
+        options.isDebug = false
+    }
     options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
 }
 

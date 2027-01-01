@@ -65,6 +65,7 @@ android {
         abortOnError = true
         warningsAsErrors = true
         checkReleaseBuilds = true
+        checkTestSources = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.toVersion(libs.versions.java.get())

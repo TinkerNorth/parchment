@@ -14,15 +14,9 @@ private val RESOURCE_PREFIX_MODULES =
         "library",
         "recyclerview",
         "adpf",
+        "parchment-compose",
         "parchment-compose-native",
         "parchment-coroutines",
-    )
-
-private val PURE_JAVA_LIBRARY_MODULES =
-    setOf(
-        "library",
-        "recyclerview",
-        "adpf",
     )
 
 private val RUNTIME_LOCKED_SCOPES =
@@ -36,25 +30,25 @@ private val RUNTIME_LOCKED_SCOPES =
  *
  * Configures compileSdk/minSdk/targetSdk, Java 17 bytecode compatibility, strict Lint, shared
  * consumer ProGuard rules, strict runtime dependency locking, JVM/Robolectric unit-test defaults
- * (including `-XX:-DoEscapeAnalysis` and `.robolectric/` space-in-home handling), and
- * `resourcePrefix = "parchment_"` on clean library modules (explicitly excluding
- * `:parchment-compose` until PR D1 removes `compose_shelf.xml`).
+ * (including `-XX:-DoEscapeAnalysis` and `.robolectric/` space-in-home handling), strict Java
+ * compiler warnings (`-Xlint:all,-options,-this-escape -Werror`), and
+ * `resourcePrefix = "parchment_"` on all published library modules.
  */
-public class ParchmentAndroidLibraryPlugin : Plugin<Project> {
+class ParchmentAndroidLibraryPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         target.pluginManager.apply("com.android.library")
 
         val libs = target.libsCatalog()
-        val compileSdkVersion = libs.findVersion("compileSdk").get().requiredVersion.toInt()
-        val minSdkVersion = libs.findVersion("minSdk").get().requiredVersion.toInt()
-        val targetSdkVersion = libs.findVersion("targetSdk").get().requiredVersion.toInt()
+        val compileSdkVersion = libs.findVersion("compileSdk").get().requiredVersion
+        val minSdkVersion = libs.findVersion("minSdk").get().requiredVersion
+        val targetSdkVersion = libs.findVersion("targetSdk").get().requiredVersion
         val javaVersion = JavaVersion.toVersion(libs.findVersion("java").get().requiredVersion)
 
         target.extensions.configure(LibraryExtension::class.java) { android ->
-            android.compileSdk = compileSdkVersion
+            android.compileSdk = compileSdkVersion.toInt()
 
             android.defaultConfig {
-                minSdk = minSdkVersion
+                minSdk = minSdkVersion.toInt()
                 if (target.file("consumer-rules.pro").isFile) {
                     consumerProguardFiles("consumer-rules.pro")
                 }
@@ -66,15 +60,16 @@ public class ParchmentAndroidLibraryPlugin : Plugin<Project> {
             }
 
             android.testOptions {
-                targetSdk = targetSdkVersion
+                targetSdk = targetSdkVersion.toInt()
                 unitTests.isIncludeAndroidResources = true
             }
 
             android.lint {
-                targetSdk = targetSdkVersion
+                targetSdk = targetSdkVersion.toInt()
                 abortOnError = true
                 warningsAsErrors = true
                 checkReleaseBuilds = true
+                checkTestSources = true
             }
 
             if (target.name in RESOURCE_PREFIX_MODULES) {
@@ -93,9 +88,7 @@ public class ParchmentAndroidLibraryPlugin : Plugin<Project> {
             }
         }
 
-        if (target.name in PURE_JAVA_LIBRARY_MODULES) {
-            target.configureJavaCompilerWarnings()
-        }
+        target.configureJavaCompilerWarnings()
         target.configureAndroidJvmUnitTests()
     }
 }

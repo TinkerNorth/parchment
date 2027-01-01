@@ -5,6 +5,10 @@ complexity:
   TooManyFunctions:
     excludes: &testSources ['**/src/test/**', '**/src/androidTest/**']
 
+coroutines:
+  SuspendFunSwallowedCancellation:
+    active: true
+
 exceptions:
   InstanceOfCheckForException:
     excludes: *testSources
@@ -25,9 +29,22 @@ performance:
     excludes: *testSources
 
 potential-bugs:
+  UnreachableCode:
+    active: true
   UnsafeCallOnNullableType:
     excludes: *testSources
 
 style:
   MagicNumber:
-    excludes: ['**/src/test/**', '**/src/androidTest/**', '**/*.kts']
+    # Convention plugins in build-logic declare literal SDK API levels parsed by check_compatibility_matrix.py.
+    excludes: ['**/src/test/**', '**/src/androidTest/**', '**/*.kts', '**/build-logic/**']
+  UnusedImports:
+    active: true
+  UnusedParameter:
+    active: true
+  UnusedPrivateClass:
+    active: true
+  UnusedPrivateMember:
+    active: true
+  UnusedPrivateProperty:
+    active: true

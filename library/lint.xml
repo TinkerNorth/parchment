@@ -21,4 +21,64 @@
     <issue id="ResourceName">
         <ignore path="src/main/res/values/attrs.xml"/>
     </issue>
+    <issue id="UnusedIds" severity="error" />
+    <issue id="UnusedResources" severity="error">
+        <option name="skip-libraries" value="false" />
+    </issue>
+    <!-- Test-source Lint runs with checkTestSources=true across :library, :recyclerview, and :adpf
+         to catch real bugs and Parchment detector violations in tests. The rules below remain at
+         full error severity for all production code under src/main/ and are relaxed strictly for
+         host-JVM / Robolectric / instrumented test harnesses. -->
+    <issue id="NewApi">
+        <ignore regexp="(?:^|[/\\])src[/\\](?:test|androidTest)[/\\]" />
+    </issue>
+    <issue id="InlinedApi">
+        <ignore regexp="(?:^|[/\\])src[/\\](?:test|androidTest)[/\\]" />
+    </issue>
+    <issue id="SetTextI18n">
+        <ignore regexp="(?:^|[/\\])src[/\\](?:test|androidTest)[/\\]" />
+    </issue>
+    <issue id="NotifyDataSetChanged">
+        <ignore regexp="(?:^|[/\\])src[/\\](?:test|androidTest)[/\\]" />
+    </issue>
+    <issue id="AccessibilityFocus">
+        <ignore regexp="(?:^|[/\\])src[/\\](?:test|androidTest)[/\\]" />
+    </issue>
+    <issue id="ClickableViewAccessibility">
+        <ignore regexp="(?:^|[/\\])src[/\\](?:test|androidTest)[/\\]" />
+    </issue>
+    <issue id="ViewConstructor">
+        <ignore regexp="(?:^|[/\\])src[/\\](?:test|androidTest)[/\\]" />
+    </issue>
+    <issue id="ViewHolder">
+        <ignore regexp="(?:^|[/\\])src[/\\](?:test|androidTest)[/\\]" />
+    </issue>
+    <issue id="DrawAllocation">
+        <ignore regexp="(?:^|[/\\])src[/\\](?:test|androidTest)[/\\]" />
+    </issue>
+    <!-- Intentional test fixtures exercising edge cases, synchronous harnesses, or reflection. -->
+    <issue id="WrongConstant">
+        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]FocusApiCompatibilityTest\.java$" />
+        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]HardwareParallaxPlaneTest\.java$" />
+    </issue>
+    <issue id="SoonBlockedPrivateApi">
+        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]AdapterViewEmptyViewTest\.java$" />
+    </issue>
+    <issue id="ThreadConstraint">
+        <ignore regexp="(?:^|[/\\])src[/\\]androidTest[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]PairedLayoutInstrumentedTest\.java$" />
+        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]gridpatternview[/\\]PinnedHeadingZAndDecorationsFastPathTest\.java$" />
+        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]RecyclerParallaxViewTest\.java$" />
+    </issue>
+    <issue id="ParcelClassLoader">
+        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]ShelfStateStoreTest\.java$" />
+    </issue>
+    <issue id="RecyclerView">
+        <ignore regexp="(?:^|[/\\])src[/\\]androidTest[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]LiveSnapParityInstrumentedTest\.java$" />
+    </issue>
+    <issue id="StaticFieldLeak">
+        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]LayoutManagerPagingMethodsTest\.java$" />
+    </issue>
+    <issue id="ResourceType">
+        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]recyclerview[/\\]PatternLayoutManagerFocusAndAccessibilityTest\.java$" />
+    </issue>
 </lint>

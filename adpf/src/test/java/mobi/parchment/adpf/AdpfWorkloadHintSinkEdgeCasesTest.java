@@ -161,72 +161,75 @@ public final class AdpfWorkloadHintSinkEdgeCasesTest {
                     }
                 };
 
-        final AdpfWorkloadHintSink sink =
-                AdpfWorkloadHintSink.create(Build.VERSION_CODES.BAKLAVA, ops, blockingClock);
-        sinkRef.set(sink);
+        try (AdpfWorkloadHintSink sink =
+                AdpfWorkloadHintSink.create(Build.VERSION_CODES.BAKLAVA, ops, blockingClock)) {
+            sinkRef.set(sink);
 
-        // Warm up classes/paths on the sink with a normal OK dispatch.
-        ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
-        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
-        assertThat(sink.getAcceptedHintCount()).isEqualTo(1);
+            // Warm up classes/paths on the sink with a normal OK dispatch.
+            ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
+            sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+            assertThat(sink.getAcceptedHintCount()).isEqualTo(1);
 
-        // Trigger RESULT_RATE_LIMITED so worker 1 calls blockingClock while holding mLock.
-        ops.mNextResult = AdpfWorkloadHintSink.RESULT_RATE_LIMITED;
-        final Thread rateLimitedThread =
-                new Thread(
-                        () -> {
-                            try {
-                                sink.notifyWorkloadIncrease(
-                                        true, false, WorkloadHintSink.Reason.FLING_START);
-                            } catch (final Throwable t) {
-                                failure.compareAndSet(null, t);
-                            }
-                        },
-                        "adpf-rate-limited");
-        final Thread racingDispatchThread =
-                new Thread(
-                        () -> {
-                            try {
-                                sink.notifyWorkloadIncrease(
-                                        true, false, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
-                            } catch (final Throwable t) {
-                                failure.compareAndSet(null, t);
-                            }
-                        },
-                        "adpf-racing-dispatch");
-        final Thread racingCloseThread =
-                new Thread(
-                        () -> {
-                            try {
-                                sink.close();
-                            } catch (final Throwable t) {
-                                failure.compareAndSet(null, t);
-                            }
-                        },
-                        "adpf-racing-close");
+            // Trigger RESULT_RATE_LIMITED so worker 1 calls blockingClock while holding mLock.
+            ops.mNextResult = AdpfWorkloadHintSink.RESULT_RATE_LIMITED;
+            final Thread rateLimitedThread =
+                    new Thread(
+                            () -> {
+                                try {
+                                    sink.notifyWorkloadIncrease(
+                                            true, false, WorkloadHintSink.Reason.FLING_START);
+                                } catch (final Throwable t) {
+                                    failure.compareAndSet(null, t);
+                                }
+                            },
+                            "adpf-rate-limited");
+            final Thread racingDispatchThread =
+                    new Thread(
+                            () -> {
+                                try {
+                                    sink.notifyWorkloadIncrease(
+                                            true, false, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
+                                } catch (final Throwable t) {
+                                    failure.compareAndSet(null, t);
+                                }
+                            },
+                            "adpf-racing-dispatch");
+            final Thread racingCloseThread =
+                    new Thread(
+                            () -> {
+                                try {
+                                    sinkRef.get().close();
+                                } catch (final Throwable t) {
+                                    failure.compareAndSet(null, t);
+                                }
+                            },
+                            "adpf-racing-close");
 
-        rateLimitedThread.start();
-        assertThat(enteredClock.await(5, TimeUnit.SECONDS)).isTrue();
+            rateLimitedThread.start();
+            assertThat(enteredClock.await(5, TimeUnit.SECONDS)).isTrue();
 
-        // Both threads pass the unlocked `if (mClosed)` check and block on synchronized (mLock).
-        racingDispatchThread.start();
-        racingCloseThread.start();
-        awaitBlocked(racingDispatchThread);
-        awaitBlocked(racingCloseThread);
+            // Both threads pass the unlocked `if (mClosed)` check and block on synchronized
+            // (mLock).
+            racingDispatchThread.start();
+            racingCloseThread.start();
+            awaitBlocked(racingDispatchThread);
+            awaitBlocked(racingCloseThread);
 
-        // Release clock -> reentrant sink.close() closes state before mLock is released to waiters.
-        releaseClock.countDown();
-        rateLimitedThread.join(5_000L);
-        racingDispatchThread.join(5_000L);
-        racingCloseThread.join(5_000L);
+            // Release clock -> reentrant sink.close() closes state before mLock is released to
+            // waiters.
+            releaseClock.countDown();
+            rateLimitedThread.join(5_000L);
+            racingDispatchThread.join(5_000L);
+            racingCloseThread.join(5_000L);
 
-        assertThat(rateLimitedThread.isAlive()).isFalse();
-        assertThat(racingDispatchThread.isAlive()).isFalse();
-        assertThat(racingCloseThread.isAlive()).isFalse();
-        assertThat(failure.get()).isNull();
-        assertThat(sink.isActive()).isFalse();
-        assertThat(ops.mNotifyCalls).hasSize(2);
-        assertThat(ops.mClosedHandles).containsExactly(0xBEEFL);
+            assertThat(rateLimitedThread.isAlive()).isFalse();
+            assertThat(racingDispatchThread.isAlive()).isFalse();
+            assertThat(racingCloseThread.isAlive()).isFalse();
+            assertThat(failure.get()).isNull();
+            assertThat(sink.isActive()).isFalse();
+            assertThat(ops.mNotifyCalls).hasSize(2);
+            assertThat(ops.mClosedHandles).containsExactly(0xBEEFL);
+        }
     }
 
     private static void awaitBlocked(final Thread thread) throws InterruptedException {

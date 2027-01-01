@@ -19,9 +19,9 @@ import org.jlleitschuh.gradle.ktlint.KtlintExtension
 import org.jlleitschuh.gradle.ktlint.tasks.KtLintCheckTask
 
 /** Optional configuration surface for [ParchmentKotlinAndroidPlugin]. */
-public abstract class ParchmentKotlinExtension {
+abstract class ParchmentKotlinExtension {
     /** Enables Kotlin `-Xexplicit-api=strict` on this module when set to `true`. */
-    public abstract val explicitApi: Property<Boolean>
+    abstract val explicitApi: Property<Boolean>
 }
 
 /**
@@ -32,7 +32,7 @@ public abstract class ParchmentKotlinExtension {
  * JVM/Robolectric test settings (including `-XX:-DoEscapeAnalysis` and `.robolectric/` space-in-home
  * handling).
  */
-public class ParchmentKotlinAndroidPlugin : Plugin<Project> {
+class ParchmentKotlinAndroidPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         val libs = target.libsCatalog()
         val javaVersion = JavaVersion.toVersion(libs.findVersion("java").get().requiredVersion)
@@ -90,6 +90,7 @@ public class ParchmentKotlinAndroidPlugin : Plugin<Project> {
             )
         }
 
+        target.configureJavaCompilerWarnings()
         target.configureAndroidJvmUnitTests()
     }
 }
@@ -99,7 +100,7 @@ public class ParchmentKotlinAndroidPlugin : Plugin<Project> {
  * and `-PparchmentComposeMetrics=true` reporting (with build-cache bypass when metrics are
  * requested) onto [ParchmentKotlinAndroidPlugin].
  */
-public class ParchmentComposeLibraryPlugin : Plugin<Project> {
+class ParchmentComposeLibraryPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         if (!target.pluginManager.hasPlugin("com.android.application")) {
             target.pluginManager.apply("parchment.android-library")
