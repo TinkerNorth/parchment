@@ -48,15 +48,16 @@ public class ParchmentItemInfo(
 
 @Immutable
 internal class ParchmentAxisConfig private constructor(
-    val orientation: Orientation,
-    val reverseLayout: Boolean,
+    @JvmField val orientation: Orientation,
+    @JvmField val reverseLayout: Boolean,
     mainPadding: IntOffset,
-    val viewportOriginPx: Int,
-    val clipToPadding: Boolean,
+    @JvmField val viewportOriginPx: Int,
+    @JvmField val clipToPadding: Boolean,
     val crossPadding: IntOffset,
 ) {
-    val beforeContentPadding: Int = mainPadding.x
-    val afterContentPadding: Int = mainPadding.y
+    @JvmField val beforeContentPadding: Int = mainPadding.x
+
+    @JvmField val afterContentPadding: Int = mainPadding.y
 
     constructor(
         orientation: Orientation,

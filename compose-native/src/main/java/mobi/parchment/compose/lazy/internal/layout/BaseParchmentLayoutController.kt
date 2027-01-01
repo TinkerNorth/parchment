@@ -51,24 +51,28 @@ import mobi.parchment.compose.lazy.internal.focus.LocalParchmentSurface
 import mobi.parchment.compose.lazy.internal.focus.ParchmentBeyondBoundsElement
 
 internal abstract class BaseParchmentLayoutController(
-    protected val state: ParchmentState,
+    @JvmField protected val state: ParchmentState,
     scope: CoroutineScope,
     graphicsContext: GraphicsContext?,
 ) : LazyLayoutMeasurePolicy,
     ScrollTargetResolver,
     ParchmentSemantics,
     BeyondBoundsNavigator {
-    val prefetcher: ParchmentPrefetcher = ParchmentPrefetcher()
-    val animator: ParchmentItemAnimator = ParchmentItemAnimator(scope, graphicsContext)
+    @JvmField val prefetcher: ParchmentPrefetcher = ParchmentPrefetcher()
+
+    @JvmField val animator: ParchmentItemAnimator = ParchmentItemAnimator(scope, graphicsContext)
     private val motionScale = scope.coroutineContext[MotionDurationScale]
 
     val reducedMotion: Boolean
         get() = (motionScale?.scaleFactor ?: 1f) == 0f
 
-    protected var lastScrollOffset: Long? = null
-    protected var extraFocusIndex: Int = -1
-    protected var extraFocusForward: Boolean = true
-    protected val wrapTracker: CircularFocusWrapTracker = CircularFocusWrapTracker()
+    @JvmField protected var lastScrollOffset: Long? = null
+
+    @JvmField protected var extraFocusIndex: Int = -1
+
+    @JvmField protected var extraFocusForward: Boolean = true
+
+    @JvmField protected val wrapTracker: CircularFocusWrapTracker = CircularFocusWrapTracker()
     protected var measuredViewportExtent: Int by mutableIntStateOf(0)
     internal var layoutConfigVersion: Int by mutableIntStateOf(0)
     private var measuredVersion = 0

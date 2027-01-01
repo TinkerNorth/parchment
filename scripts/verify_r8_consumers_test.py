@@ -201,6 +201,33 @@ class VerifyR8ConsumersTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stripped required live markers"):
             verify_r8_outputs(mapping_dir, apk)
 
+    def test_compose_rules_cover_api_packages_without_pinning_internal_names(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        for module, package in (
+            ("compose", "mobi.parchment.compose"),
+            ("compose-native", "mobi.parchment.compose.lazy"),
+        ):
+            with self.subTest(module=module):
+                base = root / module
+                rules = (base / "consumer-rules.pro").read_text(encoding="utf-8")
+                directives = [s.strip() for s in rules.splitlines() if s.strip() and not s.strip().startswith("#")]
+                self.assertEqual(
+                    [s for s in directives if s.startswith("-keep")],
+                    [f"-keepclassmembers,allowshrinking,allowoptimization class {package}.* {{"],
+                )
+                self.assertIn("public static <methods>;", directives)
+                self.assertIn("public <init>(...);", directives)
+                # Adding a new API package requires reviewing the member name rules.
+                packages = {
+                    line.split()[1].removesuffix(";")
+                    for source in (base / "src" / "main").rglob("*")
+                    if source.suffix in {".kt", ".java"}
+                    for line in source.read_text(encoding="utf-8").splitlines()
+                    if line.startswith("package ")
+                }
+                self.assertIn(package, packages)
+                self.assertEqual({p for p in packages if ".internal." not in p}, {package})
+
     def test_verify_aar_proguard_requires_exact_match(self) -> None:
         (self.root / "compose").mkdir()
         rules = b"# exact rules\n-dontwarn androidx.annotation.**\n"

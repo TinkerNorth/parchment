@@ -352,10 +352,7 @@ def _verify_adb_start(key, tokens, ref, module):
     if "/" not in component:
         raise ValueError(f"{key}: invalid component {component!r}")
     app_id, activity_name = component.split("/", 1)
-    if activity_name.startswith("."):
-        activity_class = app_id + activity_name
-    else:
-        activity_class = activity_name
+    activity_class = app_id + activity_name if activity_name.startswith(".") else activity_name
 
     build = f"{module}/build.gradle.kts"
     if f'applicationId = "{app_id}"' not in git_show(ref, build):
@@ -386,9 +383,8 @@ def validate_shell_command(key, script, ref, expected_commands=None):
         raise ValueError(f"{key}: shell syntax check failed: {syntax.stderr.strip()}")
     lines = [line for line in script.replace("\\\n", " ").splitlines() if line.strip()]
     parsed = [shlex.split(line) for line in lines]
-    if expected_commands is not None:
-        if parsed != [shlex.split(command) for command in expected_commands]:
-            raise ValueError(f"Review the shell commands for {key}")
+    if expected_commands is not None and parsed != [shlex.split(command) for command in expected_commands]:
+        raise ValueError(f"Review the shell commands for {key}")
     if key in PINNED_COMMANDS:
         command, source = PINNED_COMMANDS[key]
         if script != command:

@@ -21,13 +21,19 @@ GRID_STEPS = dict(forward=51, reverse=23, interior=26, interior_reverse=23,
                   boundary=49, boundary_reverse=23, jump=48023)
 EXTENT_MODES = ("MEASURED", "INDEXED", "ANDROIDX")
 EXTENT_STEPS = dict(cold_forward=48013, warm_reverse=0, warm_forward=48013)
-MATRIX_FIELDS = frozenset("""
-apk_sha256 attached attempt binds cache_size comparable comparison_failures creates dropped_reports
-elapsed_ms emulator end_px engine fingerprint fling_velocity_px_s frames invalid_reports iteration
-label layouts measures missed_deadline missed_deadline_fraction model order over_20ms p50_ms p95_ms
-p99_ms positive_overrun_p95_ms positive_overrun_p99_ms refresh_hz requested_cache_size
-requested_prefetch_count scene start_px travel_px trial_error turn_px updates workload
-""".split())
+MATRIX_FIELDS = frozenset(
+    (
+        "apk_sha256", "attached", "attempt", "binds", "cache_size", "comparable",
+        "comparison_failures", "creates", "dropped_reports", "elapsed_ms", "emulator",
+        "end_px", "engine", "fingerprint", "fling_velocity_px_s", "frames",
+        "invalid_reports", "iteration", "label", "layouts", "measures",
+        "missed_deadline", "missed_deadline_fraction", "model", "order", "over_20ms",
+        "p50_ms", "p95_ms", "p99_ms", "positive_overrun_p95_ms",
+        "positive_overrun_p99_ms", "refresh_hz", "requested_cache_size",
+        "requested_prefetch_count", "scene", "start_px", "travel_px", "trial_error",
+        "turn_px", "updates", "workload",
+    )
+)
 LOCAL_FIELDS = {"serial", "host_load_1min_at_start", "host_logical_cpus"}
 
 
@@ -158,10 +164,9 @@ def matrix(rows, emulator=False):
                         must_retry = bool(retriable) and attempt < 2
                         check(must_retry == (2 * attempt + 2 < len(group)),
                               f"Unexpected or missing retry {key}")
-                        if not failures:
-                            if iteration >= 0:
-                                prefix = block.split("-")[0], scene, workload
-                                accepted[prefix].append({r["engine"]: r for r in pair})
+                        if not failures and iteration >= 0:
+                            prefix = block.split("-")[0], scene, workload
+                            accepted[prefix].append({r["engine"]: r for r in pair})
                     if failures:
                         counts[category, "no accepted pair"] += 1
     check(not grouped, "Unexpected block, scene, workload or iteration")
@@ -185,7 +190,7 @@ def import_matrix(source, dest, emulator):
 
 def import_results(source, dest):
     grid, extents = [], []
-    for label, build in zip(("base", "head"), BUILDS):
+    for label, build in zip(("base", "head"), BUILDS, strict=True):
         status = (source / f"{label}-instrument.log").read_text()
         check("OK (2 tests)" in status and "FAILURES" not in status, f"{label} instrumentation")
         operations = json_lines(source / f"{label}-operations.log", logcat=True)
@@ -239,7 +244,7 @@ def summarize_matrix(dest, emulator):
                     continue
                 p = [r["parchment"] for r in pairs]
                 rv = [r["recycler"] for r in pairs]
-                ratios = [a["p95_ms"] / b["p95_ms"] for a, b in zip(p, rv)]
+                ratios = [a["p95_ms"] / b["p95_ms"] for a, b in zip(p, rv, strict=True)]
                 print(build, scene, w, rounded_median(r["p95_ms"] for r in p),
                       rounded_median(r["p95_ms"] for r in rv), rounded_median(ratios), f"{sum(r < 1 for r in ratios)}/{len(ratios)}",
                       median(r["binds"] for r in p), median(r["binds"] for r in rv))

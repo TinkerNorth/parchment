@@ -230,7 +230,7 @@ def app_activities(preview):
     return activities
 
 
-def bridge_activities(preview=False):
+def bridge_activities(_preview=False):
     return [
         "BridgeActivity",
         "JavaGalleryBridgeActivity",

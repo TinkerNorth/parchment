@@ -62,7 +62,7 @@ class MosaicSettledTest(unittest.TestCase):
 
     def test_each_renderer_accepts_only_the_explicit_settled_protocol(self):
         for mode in ("pixels", "work", "telemetry"):
-            for slot, legacy in zip(plan(mode), original_plan(mode)):
+            for slot, legacy in zip(plan(mode), original_plan(mode), strict=True):
                 lines = capture(slot)
                 with self.subTest(renderer=slot["renderer"], mode=mode):
                     check_settled(slot, lines)

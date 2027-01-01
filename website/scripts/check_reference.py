@@ -1,6 +1,6 @@
 """Verify the reference against Central and release AARs built from the documented commit."""
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
 import http.client
@@ -44,8 +44,8 @@ def retry_delay(error, attempt, base_delay, *, now=None):
                     target = None
                 if target is not None:
                     if target.tzinfo is None:
-                        target = target.replace(tzinfo=timezone.utc)
-                    current = datetime.now(timezone.utc) if now is None else now
+                        target = target.replace(tzinfo=UTC)
+                    current = datetime.now(UTC) if now is None else now
                     delta = (target - current).total_seconds()
                     if delta > 0:
                         return min(delta, MAX_RETRY_AFTER_SECONDS)

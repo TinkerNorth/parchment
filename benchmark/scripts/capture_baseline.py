@@ -4,7 +4,7 @@
 """Capture schema-1 release evidence from already-built artifacts. Requires Python 3.11+."""
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 import math
@@ -432,7 +432,7 @@ def validate_plan(records):
         tracks=("candidate", "recycler-control"), workloads=suite.WORKLOADS,
         iterations=5, include_release_axes=True)
     require(len(records) == len(plan) == 270, "Expected exactly 270 host release rows")
-    for n, (record, step) in enumerate(zip(records, plan), 1):
+    for n, (record, step) in enumerate(zip(records, plan, strict=True), 1):
         require(isinstance(record, dict), f"Expected JSON object at row {n}")
         step["artifactTrack"] = step.pop("track")
         require(all(record.get(key) == value for key, value in step.items()),
@@ -481,7 +481,7 @@ def metadata():
                     if re.match(r'^(?:java|openjdk) version "[^"]+"', line)), None)
     require(version, "Missing java -version output")
     return {
-        "captured_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "captured_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git_commit": commit, "git_short": commit[:8], "git_dirty": dirty,
         "version_name": read_version_name(ROOT),
         "host_os": f"{platform.system()} {platform.release()} ({platform.machine()})",

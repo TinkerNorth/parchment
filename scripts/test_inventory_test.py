@@ -136,10 +136,7 @@ class TestMapLinksTest(unittest.TestCase):
         self.assertIsNotNone(TEST_ANNOTATION_RE.search(code), f"No @Test declaration in {path}")
         package = PACKAGE_RE.search(code)
         self.assertIsNotNone(package)
-        if actual == "androidTest":
-            layer = "Android"
-        else:
-            layer = "Consumer" if project in test_inventory.FIXTURES else "JVM"
+        layer = "Android" if actual == "androidTest" else "Consumer" if project in test_inventory.FIXTURES else "JVM"
         methods = self.active.get((project, layer, f"{package[1]}.{owner}"))
         self.assertTrue(methods, f"No active test in {path}")
         if method or source_set:

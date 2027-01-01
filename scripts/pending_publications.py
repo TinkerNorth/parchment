@@ -1,6 +1,6 @@
 """Find missing Maven Central publications and compare existing files with the signed bundle."""
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from email.utils import parsedate_to_datetime
 import filecmp
 import http.client
@@ -55,12 +55,12 @@ RETRYABLE_TRANSPORT_ERRORS = (
 def _current_time(now):
     current = now() if callable(now) else now
     if current is None:
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)
     if isinstance(current, (int, float)) and not isinstance(current, bool):
-        return datetime.fromtimestamp(current, tz=timezone.utc)
+        return datetime.fromtimestamp(current, tz=UTC)
     if current.tzinfo is None:
-        return current.replace(tzinfo=timezone.utc)
-    return current.astimezone(timezone.utc)
+        return current.replace(tzinfo=UTC)
+    return current.astimezone(UTC)
 
 
 def _get_header(headers, name):
@@ -99,10 +99,7 @@ def _parse_retry_after(header_value, *, max_retry_after, now=None):
         return None
     if retry_at is None:
         return None
-    if retry_at.tzinfo is None:
-        retry_at = retry_at.replace(tzinfo=timezone.utc)
-    else:
-        retry_at = retry_at.astimezone(timezone.utc)
+    retry_at = retry_at.replace(tzinfo=UTC) if retry_at.tzinfo is None else retry_at.astimezone(UTC)
     delta = (retry_at - _current_time(now)).total_seconds()
     if not math.isfinite(delta) or delta < 0.0:
         return None

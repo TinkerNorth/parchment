@@ -91,7 +91,7 @@ class InputTest(unittest.TestCase):
                 directory.mkdir(parents=True)
                 outputs = {directory / f"TEST-{name}.xml": report(name) for name in (activity, cache)}
 
-                def write_reports(*args):
+                def write_reports(*args, outputs=outputs):
                     for xml, text in outputs.items():
                         xml.write_text(text, encoding="utf-8")
 
@@ -158,7 +158,7 @@ class InputTest(unittest.TestCase):
                 work = root / phase
                 repo = None if phase.startswith("control-") else root / "staged"
 
-                def record_inputs(directory, offline, *args):
+                def record_inputs(directory, offline, *args, apps=apps):
                     self.assertTrue(offline)
                     tasks = [arg for arg in args if arg.startswith(":app:test")]
                     self.assertCountEqual(tasks, [f":app:test{name.capitalize()}DebugUnitTest" for name in apps])
@@ -367,7 +367,7 @@ class CompileAndRunTest(unittest.TestCase):
             for variant in check.TYPES:
                 apk = build / "outputs/apk" / surface / variant.lower() / f"app-{surface}-{variant.lower()}.apk"
                 apk.parent.mkdir(parents=True, exist_ok=True)
-                apk.write_bytes(f"{surface}-{variant}".encode("utf-8"))
+                apk.write_bytes(f"{surface}-{variant}".encode())
                 if variant == "Release":
                     mapping = build / "outputs/mapping" / f"{surface}{variant}" / "mapping.txt"
                     mapping.parent.mkdir(parents=True, exist_ok=True)
@@ -656,7 +656,7 @@ class MainOrchestrationTest(unittest.TestCase):
                         "bridge": Path(f"/tmp/{work.name}-bridge.aar"),
                     }
 
-                def fake_run_apps(work, library, clients, args):
+                def fake_run_apps(work, library, clients, args, bad_version=bad_version):
                     client_digests = {surface: str(path) for surface, path in clients.items()}
                     if work.name == f"binary-{bad_version}":
                         client_digests["core"] = "mutated"
@@ -1127,7 +1127,7 @@ class DeviceTest(unittest.TestCase):
                 for variant in ("Debug", "Release"):
                     key = surface + variant
                     apk = bundle / f"{phase}-{key}.apk"
-                    apk.write_bytes(f"{phase}-{key}".encode("utf-8"))
+                    apk.write_bytes(f"{phase}-{key}".encode())
                     results[phase][key] = {"sha256": check.digest(apk)}
         (bundle / "results.json").write_text(json.dumps(results), encoding="utf-8")
         return results
@@ -1469,7 +1469,7 @@ class ShardedUpgradeTest(unittest.TestCase):
         for artifact in check.ARTIFACTS:
             aar = staged_file(repo, artifact, version)
             aar.parent.mkdir(parents=True, exist_ok=True)
-            aar.write_bytes(f"staged-{artifact}-{version}".encode("utf-8"))
+            aar.write_bytes(f"staged-{artifact}-{version}".encode())
             hashes[artifact] = check.digest(aar)
         (staged_dir / "staged.json").write_text(
             json.dumps({"version": version, "hashes": hashes}, indent=2, sort_keys=True) + "\n",
@@ -1499,7 +1499,7 @@ class ShardedUpgradeTest(unittest.TestCase):
                 for variant in check.TYPES:
                     key = surface + variant
                     apk = part_dir / f"{phase}-{key}.apk"
-                    apk.write_bytes(f"apk-{phase}-{key}".encode("utf-8"))
+                    apk.write_bytes(f"apk-{phase}-{key}".encode())
                     phase_entry[key] = {
                         "bytes": apk.stat().st_size,
                         "device_apis": [],
@@ -1550,7 +1550,7 @@ class ShardedUpgradeTest(unittest.TestCase):
                 for artifact in check.ARTIFACTS:
                     aar = staged_file(repo, artifact, version)
                     aar.parent.mkdir(parents=True, exist_ok=True)
-                    aar.write_bytes(f"built-{artifact}".encode("utf-8"))
+                    aar.write_bytes(f"built-{artifact}".encode())
 
             with patch("check.gradle", side_effect=fake_gradle), patch("sys.stdout", io.StringIO()):
                 check.main(["--stage-only", "--offline", "--output", str(output)])
@@ -1617,7 +1617,7 @@ class ShardedUpgradeTest(unittest.TestCase):
                 for surface in expected_surfaces(work.name):
                     for variant in check.TYPES:
                         key = surface + variant
-                        apk_bytes = f"{work.name}-{key}".encode("utf-8")
+                        apk_bytes = f"{work.name}-{key}".encode()
                         apk_path = args.output / f"{work.name}-{key}.apk"
                         apk_path.write_bytes(apk_bytes)
                         phase_entry[key] = {
@@ -1878,7 +1878,7 @@ class ShardedUpgradeTest(unittest.TestCase):
             for artifact in check.ARTIFACTS:
                 aar = staged_file(repo, artifact, check.rehearsal_version())
                 aar.parent.mkdir(parents=True, exist_ok=True)
-                aar.write_bytes(f"bytes-{artifact}".encode("utf-8"))
+                aar.write_bytes(f"bytes-{artifact}".encode())
                 hashes[artifact] = check.digest(aar)
             (staged / "staged.json").write_text(
                 json.dumps({"version": check.rehearsal_version(), "hashes": hashes}),

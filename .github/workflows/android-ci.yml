@@ -79,6 +79,45 @@ jobs:
           python3 -I -B -m unittest discover -s scripts -p 'test_inventory_test.py'
           echo 'Docs-only PR verified; skipped heavy Android build and release rehearsal.' >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Provide Clang and LLVM coverage tools
+        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
+        run: |
+          if ! command -v clang >/dev/null || ! command -v llvm-cov >/dev/null || ! command -v llvm-profdata >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y clang llvm
+          fi
+          clang --version
+          llvm-cov --version
+
+      - name: Run native C ASan/UBSan and llvm-cov coverage
+        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
+        run: python3 -I -B scripts/run_c_coverage.py --json-out build/reports/coverage/c-coverage.json
+
+      - name: Set up Python 3.12
+        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install hash-pinned Python lint and coverage tools
+        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py-tools"
+          "$RUNNER_TEMP/py-tools/bin/python" -m pip install --quiet --disable-pip-version-check \
+            --only-binary :all: --require-hashes -r checks/ci/python-tools.txt
+
+      - name: Lint Python scripts with ruff
+        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
+        run: |
+          "$RUNNER_TEMP/py-tools/bin/ruff" check .
+
+      - name: Measure Python branch coverage
+        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
+        run: |
+          "$RUNNER_TEMP/py-tools/bin/python" -I -B scripts/run_python_coverage.py \
+            --suites scripts,benchmark-scripts,benchmark-allocation,checks-mosaic-trial,checks-upgrade \
+            --json-out build/reports/coverage/python-coverage.json
+
       - name: Set up JDK 17
         if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -179,6 +218,15 @@ jobs:
             compose-native/build/test-results/testDebugUnitTest/TEST-*.xml
             checks/paging/build/test-results/testDebugUnitTest/TEST-*.xml
             checks/mosaic-trial/build/test-results/testDebugUnitTest/TEST-*.xml
+          retention-days: 7
+
+      - name: Upload C and Python coverage reports
+        if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: host-coverage-reports
+          path: build/reports/coverage/
+          if-no-files-found: ignore
           retention-days: 7
 
   consumers:

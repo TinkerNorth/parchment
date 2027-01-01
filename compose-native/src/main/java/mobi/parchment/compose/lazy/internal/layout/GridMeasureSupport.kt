@@ -510,10 +510,11 @@ private class GridSpanLookupBridge(
 internal class GridPaneGeometry private constructor(
     private val split: ParchmentHingePaneSplit,
     spacingPx: Int,
-    val rtl: Boolean,
+    @JvmField val rtl: Boolean,
 ) {
-    val startLanes = split.leftLaneCount
-    val totalLanes = startLanes + split.rightLaneCount
+    @JvmField val startLanes = split.leftLaneCount
+
+    @JvmField val totalLanes = startLanes + split.rightLaneCount
     private val start = GridSpanEngine.fixed(split.leftPaneWidthPx, spacingPx, startLanes, null)
     private val end = GridSpanEngine.fixed(split.rightPaneWidthPx, spacingPx, split.rightLaneCount, null)
 

@@ -2,7 +2,7 @@
 # These rules are applied to consumers of parchment-compose-native.
 
 # Preserve retained native Compose lazy host entry points and state savers.
--keepclassmembers,allowshrinking,allowoptimization class mobi.parchment.compose.lazy.** {
+-keepclassmembers,allowshrinking,allowoptimization class mobi.parchment.compose.lazy.* {
     public static <methods>;
     public <init>(...);
 }

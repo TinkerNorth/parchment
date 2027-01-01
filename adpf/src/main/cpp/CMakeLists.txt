@@ -10,6 +10,8 @@ target_compile_options(
         -Wall
         -Wextra
         -Wpedantic
+        -Wconversion
+        -Wshadow
         -Werror
         -fvisibility=hidden
         -fstack-protector-strong

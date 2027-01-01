@@ -443,7 +443,7 @@ def verify_nullability(work, repo, version, offline):
         )
         if len(actual) != len(expected):
             raise
-        for line, (start, type_name) in zip(actual, expected):
+        for line, (start, type_name) in zip(actual, expected, strict=True):
             if not line.startswith(start) or type_name not in line:
                 raise
         print("Kotlin rejected the unchecked workload sink and null working range as expected.")
@@ -675,9 +675,8 @@ def merge_parts(parts_dir, output_dir):
             ):
                 raise ValueError(f"Unexpected clients for {phase!r} in {part_path}")
 
-        if group in BASELINE_BY_VERSION:
-            if phases[f"control-{group}"]["clients"] != phases[f"binary-{group}"]["clients"]:
-                raise ValueError(f"The {group} client changed during the runtime swap in {part_path}")
+        if group in BASELINE_BY_VERSION and phases[f"control-{group}"]["clients"] != phases[f"binary-{group}"]["clients"]:
+            raise ValueError(f"The {group} client changed during the runtime swap in {part_path}")
 
         for phase in expected_phases:
             phase_result = phases[phase]
@@ -739,9 +738,8 @@ def main(argv=None):
             parser.error("--stage-only requires --output")
         if args.serial:
             parser.error("--stage-only cannot be combined with --serial")
-    if group_mode:
-        if args.staged_repo is None or args.group is None:
-            parser.error("--staged-repo and --group must be supplied together")
+    if group_mode and (args.staged_repo is None or args.group is None):
+        parser.error("--staged-repo and --group must be supplied together")
     if args.merge_parts is not None:
         if args.output is None:
             parser.error("--merge-parts requires --output")

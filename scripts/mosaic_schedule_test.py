@@ -26,9 +26,9 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(len(rows), len(labels))
         for row in rows:
             self.assertCountEqual(row, labels)
-        for period in zip(*rows):
+        for period in zip(*rows, strict=True):
             self.assertCountEqual(period, labels)
-        neighbors = Counter(pair for row in rows for pair in zip(row, row[1:]))
+        neighbors = Counter(pair for row in rows for pair in zip(row, row[1:], strict=False))
         self.assertEqual(neighbors, Counter(permutations(labels, 2)))
 
     def test_each_square_balances_renderer_periods_and_ordered_neighbors(self):
