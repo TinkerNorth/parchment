@@ -75,9 +75,9 @@ internal class PrefetchMotion {
 }
 
 internal class ParchmentPrefetcher(
-    val prefetchState: LazyLayoutPrefetchState = LazyLayoutPrefetchState(),
+    @JvmField val prefetchState: LazyLayoutPrefetchState = LazyLayoutPrefetchState(),
 ) {
-    val motion = PrefetchMotion()
+    @JvmField val motion = PrefetchMotion()
     private val activeHandles = MutableIntObjectMap<LazyLayoutPrefetchState.PrefetchHandle>()
     private val scratchEntered = MutableIntList()
     private val scratchExited = MutableIntList()

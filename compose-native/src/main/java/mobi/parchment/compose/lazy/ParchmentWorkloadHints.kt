@@ -38,6 +38,7 @@ public fun Modifier.parchmentWorkloadHints(
 }
 
 private const val HASH_MULTIPLIER = 31
+private const val NANOS_PER_MS = 1_000_000L
 
 private class WorkloadHintsElement(
     private val state: ParchmentState,
@@ -78,7 +79,7 @@ private class WorkloadHintsNode(
     ObserverModifierNode {
     private var dragJob: Job? = null
     private var tracker: WorkloadHintTracker? = null
-    private var lastOffset: Long = 0L
+    private var wasScrolling = false
     private var lastCommandGeneration: Int = 0
 
     override fun onAttach() {
@@ -113,9 +114,11 @@ private class WorkloadHintsNode(
         }
     }
 
+    private fun nowNanos(): Long = state.scrollEngine.velocityClockNanos?.invoke() ?: System.nanoTime()
+
     private fun restartObservers() {
         dragJob?.cancel()
-        val activeTracker = WorkloadHintTracker(sink, flingVelocityThresholdPxPerSec)
+        val activeTracker = WorkloadHintTracker(sink, flingVelocityThresholdPxPerSec) { nowNanos() / NANOS_PER_MS }
         tracker = activeTracker
         val observedState = state
         dragJob =
@@ -125,7 +128,8 @@ private class WorkloadHintsNode(
                         activeTracker.recordTouchDown()
                     } else if (interaction is DragInteraction.Stop || interaction is DragInteraction.Cancel) {
                         if (!observedState.isScrollInProgress) {
-                            activeTracker.onIdle()
+                            // Stop can arrive before the snapshot containing the last drag movement.
+                            onObservedReadsChanged()
                         }
                     }
                 }
@@ -142,33 +146,19 @@ private class WorkloadHintsNode(
             offset = state.scrollOffsetPixels
             commandGeneration = state.scrollCommandGeneration
         }
-        if (!dispatch) {
-            lastOffset = offset
-            lastCommandGeneration = commandGeneration
-            return
-        }
-        val activeTracker = tracker ?: return
-        val delta = offset - lastOffset
         val commandChanged = commandGeneration != lastCommandGeneration
-        lastOffset = offset
+        val sample = scrolling || wasScrolling
+        wasScrolling = scrolling
         lastCommandGeneration = commandGeneration
-        val nowNanos = System.nanoTime()
-        when {
-            commandChanged -> {
-                activeTracker.recordProgrammaticJump(if (delta != 0L) delta else 1L)
-                if (!scrolling) {
-                    activeTracker.onIdle()
-                }
-            }
-            !scrolling && delta != 0L -> {
-                activeTracker.recordProgrammaticJump(delta)
-            }
-            scrolling -> {
-                activeTracker.recordScrollSample(offset, nowNanos)
-            }
-            else -> {
-                activeTracker.onIdle()
-            }
+        if (!dispatch) return
+        val activeTracker = tracker ?: return
+        // A final movement and the transition to idle may share a snapshot. Only a command
+        // identifies a jump. Raw input and layout corrections also change the idle offset.
+        if (commandChanged) {
+            activeTracker.recordProgrammaticJump()
+        } else if (sample) {
+            activeTracker.recordScrollSample(offset, nowNanos())
         }
+        if (!scrolling) activeTracker.onIdle()
     }
 }

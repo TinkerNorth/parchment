@@ -55,6 +55,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Native Compose workload hints now include a drag’s final movement when it reaches the observer together with the end of scrolling. A release or layout correction no longer reports a programmatic jump.
 - Finite native Compose lists, shelves and grids now apply a drag to the updated collection when data changes immediately before input. A change in width during a vertical drag or in height during a horizontal drag keeps the accepted movement. They also fill newly visible space on the first layout when padding or the viewport grows.
 - Native Compose lists and shelves keep the visible row and the remaining drag distance when a missing prefix sum changes size estimates during scrolling or snapping. Backward drags also fill both edges of a list, shelf or grid when the previous window touches the new one across a gap.
 - Native Compose layouts preserve accepted drag distance when a jump waits for layout, including when the app saves and restores the pending request. Lists, shelves and grids apply the drag from the measured edge and discard fractional motion that went beyond it.

@@ -365,11 +365,11 @@ private fun Modifier.parchmentListDecorations(
 
 internal class ListItemProvider(
     delegate: PatternItemProvider,
-    val stickyEntries: List<StickyHeaderEntry>,
-    val footerIndices: IntArray,
-    val sectionDecorations: List<SectionDecorationRange>,
-    val sections: Map<Long, IntRange?>?,
-    val parentHeaderSlots: IntArray = buildParentHeaderSlots(stickyEntries),
+    @JvmField val stickyEntries: List<StickyHeaderEntry>,
+    @JvmField val footerIndices: IntArray,
+    @JvmField val sectionDecorations: List<SectionDecorationRange>,
+    @JvmField val sections: Map<Long, IntRange?>?,
+    @JvmField val parentHeaderSlots: IntArray = buildParentHeaderSlots(stickyEntries),
 ) : SnapshotItemProvider by delegate {
     companion object {
         fun collect(

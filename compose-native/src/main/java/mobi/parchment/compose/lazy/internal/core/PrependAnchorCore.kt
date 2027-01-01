@@ -18,8 +18,8 @@ private const val MIN_COUNT_FOR_SECOND = 2
 private const val MIN_COUNT_FOR_THIRD = 3
 
 internal class PrependAnchorOptions(
-    val policy: ParchmentPrependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
-    val onPrepend: ((ParchmentPrependEvent) -> Unit)? = null,
+    @JvmField val policy: ParchmentPrependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
+    @JvmField val onPrepend: ((ParchmentPrependEvent) -> Unit)? = null,
 )
 
 internal enum class ExtentReuseMode {
@@ -30,11 +30,11 @@ internal enum class ExtentReuseMode {
 }
 
 internal class ExtentResolveResult(
-    val mode: ExtentReuseMode,
-    val prependedCount: Int = 0,
-    val oldFirstId: Long = 0L,
-    val hasOldFirstId: Boolean = false,
-    val insertIndex: Int = 0,
+    @JvmField val mode: ExtentReuseMode,
+    @JvmField val prependedCount: Int = 0,
+    @JvmField val oldFirstId: Long = 0L,
+    @JvmField val hasOldFirstId: Boolean = false,
+    @JvmField val insertIndex: Int = 0,
 ) {
     val isReusable: Boolean
         get() = mode == ExtentReuseMode.UNCHANGED || mode == ExtentReuseMode.APPENDED
@@ -132,10 +132,10 @@ internal class SnapshotBoundaryMeta(
 }
 
 internal class ResolvedPrependTarget(
-    val pinToStart: Boolean,
-    val anchorPosition: Int,
-    val anchorEdgeFromPadding: Int,
-    val event: ParchmentPrependEvent?,
+    @JvmField val pinToStart: Boolean,
+    @JvmField val anchorPosition: Int,
+    @JvmField val anchorEdgeFromPadding: Int,
+    @JvmField val event: ParchmentPrependEvent?,
 )
 
 internal object PrependAnchorCore {

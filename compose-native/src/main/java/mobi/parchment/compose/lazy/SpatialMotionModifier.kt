@@ -51,12 +51,12 @@ private const val BAND_3_SPAN = 0.14f
 private const val BAND_3_WEIGHT = 0.22f
 
 internal class CardTransformElement(
-    val state: ParchmentState,
-    val itemIndex: Int,
-    val policy: Any,
-    val candidateOverscanPx: Int,
-    val cullOffscreen: Boolean,
-    val clipShape: Shape? = null,
+    private val state: ParchmentState,
+    private val itemIndex: Int,
+    private val policy: Any,
+    private val candidateOverscanPx: Int,
+    private val cullOffscreen: Boolean,
+    private val clipShape: Shape? = null,
 ) : ModifierNodeElement<CardTransformNode>() {
     override fun create(): CardTransformNode =
         CardTransformNode(

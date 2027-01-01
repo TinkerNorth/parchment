@@ -117,14 +117,14 @@ internal fun queryPatternVisibleTiles(
 }
 
 internal class PlacementContext(
-    val vertical: Boolean,
-    val reverseLayout: Boolean,
-    val layoutDirection: LayoutDirection,
+    @JvmField val vertical: Boolean,
+    @JvmField val reverseLayout: Boolean,
+    private val layoutDirection: LayoutDirection,
     val viewportSize: IntSize,
-    val padding: ResolvedContentPadding,
-    val clipToPadding: Boolean,
+    @JvmField val padding: ResolvedContentPadding,
+    @JvmField val clipToPadding: Boolean,
 ) {
-    val mirrorHorizontal: Boolean = (layoutDirection == LayoutDirection.Rtl) xor reverseLayout
+    private val mirrorHorizontal: Boolean = (layoutDirection == LayoutDirection.Rtl) xor reverseLayout
 
     fun tileOffset(slot: PatternVisibleTile): IntOffset {
         val mainCoord = if (clipToPadding) slot.mainEdge + padding.beforePx else slot.mainEdge
