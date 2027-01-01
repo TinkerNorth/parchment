@@ -13,13 +13,8 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from check_kotlin_kdoc import (
-    KDocViolation,
-    PublicDeclaration,
     check_source_roots,
     format_markdown_api_reference,
-    main,
-    parse_kotlin_file,
-    validate_declarations,
 )
 
 

@@ -98,12 +98,12 @@ def summarize(path):
         # Emit both directions. With an even sample count the median of inverse
         # ratios can differ from the inverse of the median.
         for left, right in permutations(sorted(arms), 2):
-            ratios = [a["p95_ms"] / b["p95_ms"] for a, b in zip(arms[left], arms[right])]
+            ratios = [a["p95_ms"] / b["p95_ms"] for a, b in zip(arms[left], arms[right], strict=True)]
             comparisons[left + "/" + right] = ratio_summary(ratios)
         crossover = ("new-parchment", "new-recycler", "old-parchment", "old-recycler")
         if set(arms) == set(crossover):
             ratios = [(new_p["p95_ms"] / new_r["p95_ms"]) / (old_p["p95_ms"] / old_r["p95_ms"])
-                      for new_p, new_r, old_p, old_r in zip(*(arms[name] for name in crossover))]
+                      for new_p, new_r, old_p, old_r in zip(*(arms[name] for name in crossover), strict=True)]
             comparisons["(new-parchment/new-recycler)/(old-parchment/old-recycler)"] = ratio_summary(ratios)
         yield dict(file=path.name, scene=scene, workload=workload, measured=len(accepted_iterations) - warmups,
                    warmups=warmups, rejected_measured=rejected, rejected_warmups=rejected_warmups,

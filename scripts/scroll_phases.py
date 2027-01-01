@@ -187,21 +187,28 @@ def capture(device, parse, directory, engine, workload, cache, prefetch, gap, la
     scene = "carousel" if workload == "jump" or workload == "nestedTouchReverse" else "list"
     device.run("shell", "am", "force-stop", PACKAGE)
     path = directory / "raw.pftrace"
-    with path.open("wb") as trace, (directory / "perfetto.log").open("wb") as log:
-        with subprocess.Popen(device.command + ["shell", "-T", "perfetto", "--txt", "-c", "-", "-o", "-"],
-                              stdin=subprocess.PIPE, stdout=trace, stderr=log) as capture_process:
-            config = CONFIG if paired_arm is None else CONFIG.replace(b"duration_ms: 5600", b"duration_ms: 11000")
-            capture_process.stdin.write(config)
-            capture_process.stdin.close()
-            time.sleep(.5)
-            row = device.trial(scene, engine, workload, extras=extras)
-            if system and gap * row["refresh_hz"] < 1000:
-                row["input_measurement"] = "coalesced_endpoint"
-                row["requested_changing_moves"] = 17
-                row["delivered_changing_moves"] = len(row.get("phase", {}).get("action", []))
-            (directory / "trial.json").write_text(json.dumps(row))
-            if capture_process.wait(timeout=12) != 0:
-                raise ValueError("Perfetto capture failed")
+    with (
+        path.open("wb") as trace,
+        (directory / "perfetto.log").open("wb") as log,
+        subprocess.Popen(
+            device.command + ["shell", "-T", "perfetto", "--txt", "-c", "-", "-o", "-"],
+            stdin=subprocess.PIPE,
+            stdout=trace,
+            stderr=log,
+        ) as capture_process,
+    ):
+        config = CONFIG if paired_arm is None else CONFIG.replace(b"duration_ms: 5600", b"duration_ms: 11000")
+        capture_process.stdin.write(config)
+        capture_process.stdin.close()
+        time.sleep(.5)
+        row = device.trial(scene, engine, workload, extras=extras)
+        if system and gap * row["refresh_hz"] < 1000:
+            row["input_measurement"] = "coalesced_endpoint"
+            row["requested_changing_moves"] = 17
+            row["delivered_changing_moves"] = len(row.get("phase", {}).get("action", []))
+        (directory / "trial.json").write_text(json.dumps(row))
+        if capture_process.wait(timeout=12) != 0:
+            raise ValueError("Perfetto capture failed")
     phases = row.get("phase", {})
     if not phases:
         raise ValueError("No phase records")
@@ -225,16 +232,18 @@ def validate(row):
         return ["frame reports"]
     if workload in ("jump", "touchDrag", "touchReverse", "nestedTouchReverse"):
         failed = check_motion(row)
-        if workload == "jump":
-            if len(row["phase"].get("ordinal", [])) != 16 or row.get("visible_accessible_cards") != 3:
-                failed.append("jump ordinals or labels")
+        if workload == "jump" and (
+            len(row["phase"].get("ordinal", [])) != 16 or row.get("visible_accessible_cards") != 3
+        ):
+            failed.append("jump ordinals or labels")
         if workload == "jump" and (len(row.get("visible_latency_ns", [])) != 16 or
                                    None in row["visible_latency_ns"]):
             failed.append("unattributed geometry")
-        if "layout_cache_capacity" in row:
-            if (not 0 <= row["layout_cache_size"] <= row["layout_cache_capacity"] or
-                    row["layout_cache_hits"] + row["layout_cache_builds"] != row["binds"]):
-                failed.append("layout cache accounting")
+        if "layout_cache_capacity" in row and (
+            not 0 <= row["layout_cache_size"] <= row["layout_cache_capacity"]
+            or row["layout_cache_hits"] + row["layout_cache_builds"] != row["binds"]
+        ):
+            failed.append("layout cache accounting")
         return failed
     if workload in ("change", "payloadChange"):
         if row["updates"] != 24 or row["travel_px"] != 0:
@@ -250,7 +259,7 @@ def validate(row):
             if len(row["phase"].get("action", [])) != 17:
                 return ["independent move count"]
             after_slop = [action[3] for action in row["phase"]["action"][1:]] + [row["end_px"]]
-            if any(right - left != 6 for left, right in zip(after_slop, after_slop[1:])):
+            if any(right - left != 6 for left, right in zip(after_slop, after_slop[1:], strict=False)):
                 return ["post-slop movement"]
             if len(row.get("visible_latency_ns", [])) != 17 or None in row["visible_latency_ns"]:
                 return ["unattributed geometry"]

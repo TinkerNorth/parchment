@@ -1,6 +1,7 @@
 """Run one standalone upgrade probe on an explicitly selected Android test device."""
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -118,7 +119,7 @@ CRASH_LOG_MARKERS = (
 
 
 def _clear_logcat(adb, serial):
-    try:
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
         subprocess.run(
             [adb, "-s", serial, "logcat", "-c"],
             check=False,
@@ -129,8 +130,6 @@ def _clear_logcat(adb, serial):
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
         )
-    except (OSError, subprocess.SubprocessError):
-        pass
 
 
 def _is_crash_log_line(line):

@@ -76,7 +76,7 @@ def metrics(row):
         durations(result, "after_slop_event_dispatch", delivery[1:])
         durations(result, "after_slop_event_present", latencies[1:])
         durations(result, "after_slop_dispatch_present",
-                  [latency - delay for latency, delay in zip(latencies[1:], delivery[1:])
+                  [latency - delay for latency, delay in zip(latencies[1:], delivery[1:], strict=True)
                    if latency is not None])
     else:
         durations(result, "widget_dispatch_present", latencies)

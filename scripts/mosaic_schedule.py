@@ -76,7 +76,7 @@ def match_launch(slot, frozen, observation):
 def check_schedule(session, squares, hz, plan, expectations, capture):
     lines = enumerate(capture, 1)
 
-    def read_payload(slot, actual):
+    def read_payload(_slot, actual):
         return payload(lines, actual)
 
     check_planned_runs(session, squares, hz, plan, expectations, read_payload)

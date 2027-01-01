@@ -4,17 +4,16 @@ A selector matches a field, a method family or one overload by short parameter t
 Protected hooks require the full signature. None shows a declaration without a separate explanation.
 """
 from dataclasses import dataclass, field
-from typing import Dict, Optional
 
 
 @dataclass(frozen=True)
 class Entry:
     group: str
     blurb: str
-    contracts: Dict[str, Optional[str]]
+    contracts: dict[str, str | None]
     stable: bool = False
     next_blurb: str = ""
-    next_contracts: Dict[str, Optional[str]] = field(default_factory=dict)
+    next_contracts: dict[str, str | None] = field(default_factory=dict)
 
 
 LAYOUT = "Layouts"

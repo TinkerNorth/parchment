@@ -3,6 +3,7 @@ node_modules/
 dist/
 test-results/
 playwright-report/
+coverage/
 public/assets/
 public/gifs/
 public/compact/

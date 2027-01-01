@@ -443,9 +443,12 @@ def _baseline_limitation_reason(record, parity_field):
     if record.get("artifactTrack") != "baseline-2.4.0":
         return None
     caps = record.get("capabilities") or {}
-    if parity_field == "geometryParity" and record.get("layoutDirection") == "rtl":
-        if caps.get("logicalRtlSupported") is False:
-            return "logicalRtlSupported=False"
+    if (
+        parity_field == "geometryParity"
+        and record.get("layoutDirection") == "rtl"
+        and caps.get("logicalRtlSupported") is False
+    ):
+        return "logicalRtlSupported=False"
     if (
         parity_field == "focusParity"
         and record.get("workload") == "resize-lane-boundary"
@@ -574,12 +577,15 @@ def validate_records(records, *, expected_refresh_rate_hz=None):
                             f"{prefix}: observed refreshRateHz {refresh!r} does not match "
                             f"requested {requested_refresh} Hz band"
                         )
-            if expected_refresh_rate_hz is not None and refresh_valid:
-                if not refresh_rate_matches_target(refresh, expected_refresh_rate_hz):
-                    errors.append(
-                        f"{prefix}: observed refreshRateHz {refresh!r} does not match "
-                        f"requested {expected_refresh_rate_hz} Hz band"
-                    )
+            if (
+                expected_refresh_rate_hz is not None
+                and refresh_valid
+                and not refresh_rate_matches_target(refresh, expected_refresh_rate_hz)
+            ):
+                errors.append(
+                    f"{prefix}: observed refreshRateHz {refresh!r} does not match "
+                    f"requested {expected_refresh_rate_hz} Hz band"
+                )
             if _is_int(sdk_int) and sdk_int >= 29 and not record.get("thermalStatus"):
                 errors.append(
                     f"{prefix}: Android API {sdk_int} requires thermalStatus, got "
@@ -1616,42 +1622,41 @@ def _cmd_run_android(args):
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with configured_animation_scale(device, args.motion_mode), configured_refresh_rate(
         device, args.refresh_rate
-    ):
-        with args.output.open("x", encoding="utf-8") as output:
-            for step in plan:
-                apk_path = apk_map[step["track"]]
-                if installed_apk != apk_path:
-                    device.run("install", "-r", str(apk_path))
-                    device.run("shell", "cmd", "package", "compile", "-f", "-m", "speed", PACKAGE)
-                    installed_apk = apk_path
-                row = _run_android_trial(device, step, motion_mode=args.motion_mode)
-                observed_track = row.get("artifactTrack")
-                if observed_track != step["track"]:
-                    raise RuntimeError(
-                        f"APK emitted artifactTrack={observed_track!r} for planned track "
-                        f"{step['track']!r}; verify --candidate-apk / --baseline-apk paths"
-                    )
-                if args.refresh_rate is not None:
-                    observed_hz = row.get("refreshRateHz")
-                    if not refresh_rate_matches_target(observed_hz, args.refresh_rate):
-                        raise RuntimeError(
-                            f"Display refresh rate did not lock to requested {args.refresh_rate} Hz "
-                            f"band: observed refreshRateHz={observed_hz!r} for "
-                            f"{step['workload']} ({step['track']})"
-                        )
-                    row["requestedRefreshRateHz"] = args.refresh_rate
-                row["environment"] = environment
-                row["inputMode"] = args.input_mode
-                row["fingerprint"] = fingerprint
-                row["apkSha256"] = apk_hashes[step["track"]]
-                output.write(json.dumps(row, sort_keys=True) + "\n")
-                output.flush()
-                print(
-                    f"{environment} {step['runKind']} {step['workload']} "
-                    f"{step['contentProfile']}/{step['layoutDirection']}/{step['fontScale']}x "
-                    f"{step['track']} iter={step['iteration']} order={step['orderIndex']}",
-                    flush=True,
+    ), args.output.open("x", encoding="utf-8") as output:
+        for step in plan:
+            apk_path = apk_map[step["track"]]
+            if installed_apk != apk_path:
+                device.run("install", "-r", str(apk_path))
+                device.run("shell", "cmd", "package", "compile", "-f", "-m", "speed", PACKAGE)
+                installed_apk = apk_path
+            row = _run_android_trial(device, step, motion_mode=args.motion_mode)
+            observed_track = row.get("artifactTrack")
+            if observed_track != step["track"]:
+                raise RuntimeError(
+                    f"APK emitted artifactTrack={observed_track!r} for planned track "
+                    f"{step['track']!r}; verify --candidate-apk / --baseline-apk paths"
                 )
+            if args.refresh_rate is not None:
+                observed_hz = row.get("refreshRateHz")
+                if not refresh_rate_matches_target(observed_hz, args.refresh_rate):
+                    raise RuntimeError(
+                        f"Display refresh rate did not lock to requested {args.refresh_rate} Hz "
+                        f"band: observed refreshRateHz={observed_hz!r} for "
+                        f"{step['workload']} ({step['track']})"
+                    )
+                row["requestedRefreshRateHz"] = args.refresh_rate
+            row["environment"] = environment
+            row["inputMode"] = args.input_mode
+            row["fingerprint"] = fingerprint
+            row["apkSha256"] = apk_hashes[step["track"]]
+            output.write(json.dumps(row, sort_keys=True) + "\n")
+            output.flush()
+            print(
+                f"{environment} {step['runKind']} {step['workload']} "
+                f"{step['contentProfile']}/{step['layoutDirection']}/{step['fontScale']}x "
+                f"{step['track']} iter={step['iteration']} order={step['orderIndex']}",
+                flush=True,
+            )
     return 0
 
 

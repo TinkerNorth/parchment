@@ -128,7 +128,7 @@ def aggregate(rows):
                        'native_heap_private_kib'):
             left = [pair['parchment'][metric] for pair in measured]
             right = [pair['recycler'][metric] for pair in measured]
-            deltas = [p - r for p, r in zip(left, right)]
+            deltas = [p - r for p, r in zip(left, right, strict=True)]
             results[scene][metric] = (len(deltas), median(left), median(right), median(deltas),
                                       min(deltas), max(deltas))
     return results

@@ -56,7 +56,7 @@ def summarize(path):
             if not rows:
                 print(f"| {workload} | {arm} | 0 | — | — | — | — | — |")
                 continue
-            def median(name):
+            def median(name, rows=rows):
                 return statistics.median(row[name] for row in rows)
             missed = sum(row["missed_deadline"] for row in rows)
             frames = sum(row["frames"] for row in rows)

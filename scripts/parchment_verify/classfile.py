@@ -182,18 +182,14 @@ class KotlinMetadata:
             if base in self.non_public_method_names:
                 return True
         name_vis = self.method_name_visibilities.get(name)
-        if name_vis is not None and not (name_vis & PUBLIC_KOTLIN_VISIBILITIES):
-            return True
-        return False
+        return name_vis is not None and not (name_vis & PUBLIC_KOTLIN_VISIBILITIES)
 
     def is_field_non_public(self, name: str, descriptor: str) -> bool:
         vis = self.field_visibilities.get((name, descriptor))
         if vis is not None:
             return vis not in PUBLIC_KOTLIN_VISIBILITIES
         name_vis = self.field_name_visibilities.get(name)
-        if name_vis is not None and not (name_vis & PUBLIC_KOTLIN_VISIBILITIES):
-            return True
-        return False
+        return name_vis is not None and not (name_vis & PUBLIC_KOTLIN_VISIBILITIES)
 
 
 @dataclass(frozen=True)

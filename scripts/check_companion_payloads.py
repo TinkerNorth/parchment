@@ -44,8 +44,6 @@ def _load_sibling(module_name: str):
 _bootstrap_parchment_verify()
 
 from parchment_verify.archives import (  # noqa: E402
-    FORBIDDEN_LINT_PREFIXES,
-    ISSUE_REGISTRY_SERVICE,
     open_verified_zip as _open_verified_zip,
     verify_lint_jar_bytes,
     verify_zip_entries,

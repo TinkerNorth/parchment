@@ -69,7 +69,7 @@ def check_pass(rows, track, rate, release_axes, identity):
         requestedRefreshRateHz=rate, thermalStatus="NONE", droppedFrames=0,
         cacheSize=2, prefetchCount=1,
     )
-    for number, (row, step) in enumerate(zip(rows, plan), 1):
+    for number, (row, step) in enumerate(zip(rows, plan, strict=True), 1):
         label = f"{track} row {number}"
         if "inputMode" not in identity and "inputMode" in row:
             raise ValueError(f"{label}: unexpected inputMode in legacy capture")

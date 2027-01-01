@@ -192,7 +192,7 @@ class CoexistenceTest(unittest.TestCase):
         self.assertTrue(pom.call_args.kwargs["exact_artifacts"])
         module.assert_called_once_with(self.files[BOM, "module"], VERSION, pom.return_value)
         self.assertEqual(2, run_project.call_count)
-        for invocation, name in zip(run_project.call_args_list, ("pom", "metadata")):
+        for invocation, name in zip(run_project.call_args_list, ("pom", "metadata"), strict=True):
             self.assertEqual((self.work / name, VERSION, self.hashes, output, True), invocation.args)
         report = json.loads((output / "results.json").read_text())
         self.assertEqual(self.hashes, report["inputs"])

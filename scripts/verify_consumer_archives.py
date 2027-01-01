@@ -44,7 +44,6 @@ from parchment_verify.gradle_runner import (  # noqa: E402
     find_android_jar as _find_android_jar,
     find_javac as _shared_find_javac,
     read_kotlin_versions,
-    read_sdk_dir_from_local_properties as _read_sdk_dir_from_local_properties,
 )
 _PLUGIN_MARKER = _MANIFEST.default_plugin_artifact().marker
 MAVEN_GROUP_ID = _MANIFEST.MAVEN_GROUP_ID

@@ -2,7 +2,7 @@
 """Independent clock controls for Android mosaic sessions. No device or APK required."""
 
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 from pathlib import Path
@@ -33,7 +33,7 @@ def command(argv, stdout):
 
 
 def stamp(ns):
-    date = datetime.fromtimestamp(ns // SECOND, timezone.utc)
+    date = datetime.fromtimestamp(ns // SECOND, UTC)
     return date.strftime("%m-%d %H:%M:%S.") + f"{ns // 1_000_000 % 1000:03d}"
 
 

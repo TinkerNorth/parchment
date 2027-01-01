@@ -28,7 +28,7 @@ def app_motion(row):
     if len(actions) != 17:
         raise ValueError("sparse input did not deliver 17 changing MOVEs")
     targets = [a[3] for a in actions[1:]] + [end]
-    if actions[0][3] != start or targets[0] <= start or any(b - a != 6 for a, b in zip(targets, targets[1:])):
+    if actions[0][3] != start or targets[0] <= start or any(b - a != 6 for a, b in zip(targets, targets[1:], strict=False)):
         raise ValueError("sparse post-slop displacement")
     if not set(enumerate(targets)) <= seen:
         raise ValueError("missing exact individually drawn targets")

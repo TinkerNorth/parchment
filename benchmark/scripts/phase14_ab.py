@@ -5,6 +5,7 @@
 
 import argparse
 from collections import Counter, defaultdict
+import contextlib
 import hashlib
 import json
 from pathlib import Path
@@ -1249,15 +1250,14 @@ def _run_phase14_trial(device, step, *, timeout=60):
                     timeout=max(2.0, min(10.0, deadline - time.monotonic())),
                     force_kill=(primary_error is not None),
                 )
-                if primary_error is None:
-                    if (
-                        instrument_proc.returncode != 0
-                        or "INSTRUMENTATION_CODE: -1" not in stdout
-                    ):
-                        raise RuntimeError(
-                            f"Phase14AbInjector failed (rc={instrument_proc.returncode}) for "
-                            f"{scenario}/{step['arm']}"
-                        )
+                if primary_error is None and (
+                    instrument_proc.returncode != 0
+                    or "INSTRUMENTATION_CODE: -1" not in stdout
+                ):
+                    raise RuntimeError(
+                        f"Phase14AbInjector failed (rc={instrument_proc.returncode}) for "
+                        f"{scenario}/{step['arm']}"
+                    )
 
     if scenario == "hwc-parallax-plane":
         active_seen, sf_info = active_info
@@ -1360,10 +1360,8 @@ def _cmd_run(args):
                         output.write(json.dumps(row, sort_keys=True) + "\n")
                         output.flush()
         finally:
-            try:
+            with contextlib.suppress(Exception):
                 device.run("shell", "am", "force-stop", PACKAGE, timeout=15)
-            except Exception:
-                pass
     return 0
 
 

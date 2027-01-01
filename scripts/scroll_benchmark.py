@@ -79,9 +79,10 @@ def compare(left, right):
         return ["trial_error"]
     reasons = [key for key in ("scene", "workload", "start_px", "end_px", "travel_px", "updates")
                if left[key] != right[key]]
-    if "page" in (left.get("engine"), right.get("engine")):
-        if any(row.get("visible_accessible_cards") != 3 for row in (left, right)):
-            reasons.append("visible_accessible_cards")
+    if "page" in (left.get("engine"), right.get("engine")) and any(
+        row.get("visible_accessible_cards") != 3 for row in (left, right)
+    ):
+        reasons.append("visible_accessible_cards")
     for row in (left, right):
         if row.get("requested_cache_size") is not None and row.get("cache_size") != row["requested_cache_size"]:
             reasons.append("cache_size")

@@ -40,7 +40,7 @@ class PhysicalPairTest(unittest.TestCase):
     def test_non_archive_commands_require_an_explicit_track_even_for_copies(self):
         with TemporaryDirectory() as directory:
             candidate, baseline = [Path(directory) / path.name for path in captures(60)]
-            for target, source in zip((candidate, baseline), captures(60)):
+            for target, source in zip((candidate, baseline), captures(60), strict=True):
                 target.write_bytes(source.read_bytes())
             command = [sys.executable, pairs.__file__, "--refresh-rate", "60"]
             for files in ((candidate, baseline), (captures(60)[0], baseline), (candidate, captures(60)[1])):

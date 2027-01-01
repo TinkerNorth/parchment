@@ -292,16 +292,15 @@ def validate_manifest_schema(manifest: dict[str, Any]) -> list[str]:
                 errors.append(f"{prefix}: released-gesture must use encode.mode='live'")
 
         hold = clip.get("hold")
-        if hold is not None:
-            if (
-                not isinstance(hold, dict)
-                or not _is_int(hold.get("period"))
-                or hold["period"] <= 0
-                or not _is_int(hold.get("lead"))
-                or hold["lead"] < 0
-                or hold["lead"] >= hold["period"]
-            ):
-                errors.append(f"{prefix}: invalid hold specification {hold!r}")
+        if hold is not None and (
+            not isinstance(hold, dict)
+            or not _is_int(hold.get("period"))
+            or hold["period"] <= 0
+            or not _is_int(hold.get("lead"))
+            or hold["lead"] < 0
+            or hold["lead"] >= hold["period"]
+        ):
+            errors.append(f"{prefix}: invalid hold specification {hold!r}")
 
         poster_ts = clip.get("posterTimestampSec")
         if not _is_number(poster_ts) or poster_ts < 0:
@@ -534,7 +533,7 @@ def _frame_luma_and_stddev(frame_rgb: bytes) -> tuple[float, float]:
 def _rgb_mad(a: bytes, b: bytes) -> float:
     if len(a) != len(b) or not a:
         raise ValueError(f"Cannot compute MAD on mismatched frame sizes ({len(a)} vs {len(b)})")
-    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+    return sum(abs(x - y) for x, y in zip(a, b, strict=True)) / len(a)
 
 
 def _check_webp_asset(
