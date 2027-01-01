@@ -113,21 +113,6 @@ public final class TvMode {
         return context.getResources().getDimensionPixelSize(R.dimen.coastal_tv_overscan_v);
     }
 
-    /** Applies 5% overscan-safe padding to {@code view} when running in TV mode. */
-    public static void applyOverscanPadding(@NonNull final View view) {
-        final Context context = view.getContext();
-        if (!isTelevision(context)) {
-            return;
-        }
-        final int horizontal = overscanHorizontalPx(context);
-        final int vertical = overscanVerticalPx(context);
-        final int left = Math.max(view.getPaddingLeft(), horizontal);
-        final int top = Math.max(view.getPaddingTop(), vertical);
-        final int right = Math.max(view.getPaddingRight(), horizontal);
-        final int bottom = Math.max(view.getPaddingBottom(), vertical);
-        view.setPadding(left, top, right, bottom);
-    }
-
     /** Applies only horizontal 5% overscan-safe padding (e.g. when a hint bar owns the bottom). */
     public static void applyHorizontalOverscanPadding(@NonNull final View view) {
         final Context context = view.getContext();

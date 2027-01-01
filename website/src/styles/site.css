@@ -11,7 +11,6 @@
     --subtle: #f1f1e9;
     --rule: #d7dfd9;
     --accent: #b54b23;
-    --hero: #f8f6ef;
     --serif: Georgia, "Times New Roman", serif;
     --sans: Inter, "Inter Fallback", "Inter Fallback DejaVu", system-ui, sans-serif;
     --mono: Mono, "Mono Fallback", monospace;
@@ -30,7 +29,6 @@
     --subtle: #233b40;
     --soft: #264946;
     --accent: #ffab72;
-    --hero: #122329;
 }
 * {
     box-sizing: border-box;
@@ -353,15 +351,6 @@ kbd {
     min-height: 0;
     object-fit: cover;
     object-position: center 33%;
-}
-.scene .p-light {
-    object-position: 50% 5%;
-}
-.scene .p-arch {
-    object-position: 50% 36%;
-}
-.scene .p-wharf {
-    object-position: 50% 36%;
 }
 .scene.mosaic {
     grid-template-columns: repeat(2, minmax(0, 1fr));

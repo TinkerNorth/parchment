@@ -18,18 +18,12 @@ final class ScrollTrajectoryPredictor {
     static final int TIER_DISPLAY = ScrollPhysicsEngine.TrajectoryTracker.TIER_DISPLAY;
     static final int TIER_PRELOAD = ScrollPhysicsEngine.TrajectoryTracker.TIER_PRELOAD;
 
-    static final long MIN_DT_NANOS = 100_000L; // 0.1 ms
     static final long MAX_DT_NANOS = 100_000_000L; // 100 ms
-    static final double ACCEL_DECAY_TAU_SECONDS = 0.08;
-    static final double MEASUREMENT_NOISE_R = 4.0;
     static final double MAX_DRAG_HORIZON_SECONDS = 0.35;
 
-    static final double FAST_FLING_VIEWPORTS_PER_SEC = 3.0;
     static final double LANDING_PRIORITY_SPEED_VIEWPORTS_PER_SEC = 2.5;
     static final long LANDING_PRIORITY_MAX_REMAINING_NANOS = 1_200_000_000L; // 1.2 s
     static final long URGENT_HORIZON_FRAMES = 4L;
-    static final int CONSECUTIVE_OPPOSITE_FRAMES_THRESHOLD = 2;
-    static final float DEFAULT_HYSTERESIS_DP = 8f;
 
     private static final class AnimatorOracleBridge
             implements ScrollPhysicsEngine.TrajectoryOracle {

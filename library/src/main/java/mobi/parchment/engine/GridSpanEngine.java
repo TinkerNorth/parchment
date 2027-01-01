@@ -207,15 +207,6 @@ public final class GridSpanEngine {
     }
 
     /**
-     * Returns the number of lanes assigned to the left hinge pane, or {@code 0} when unsplit.
-     *
-     * @return left-pane lane count
-     */
-    public int leftPaneLaneCount() {
-        return mLeftLanes;
-    }
-
-    /**
      * Discards cached span positions from {@code position} onward.
      *
      * @param position first invalidated adapter position

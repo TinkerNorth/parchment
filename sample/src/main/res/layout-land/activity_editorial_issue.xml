@@ -67,7 +67,6 @@
                     android:textColor="@color/suite_gold" />
 
                 <TextView
-                    android:id="@+id/editorial_hero_title"
                     style="@style/SuiteHeading"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -86,7 +85,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:clipToPadding="false"
-        android:scrollbars="none">
+        android:scrollbars="none"
+        tools:ignore="UnusedIds">
 
         <LinearLayout
             android:id="@+id/editorial_controls_primary"
@@ -183,7 +183,6 @@
         android:minHeight="32dp" />
 
     <FrameLayout
-        android:id="@+id/editorial_list_container"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">

@@ -6,9 +6,9 @@ package mobi.parchment.widget.adapterview;
 /**
  * Pure-JVM, zero-allocation input modality arbitration state machine.
  *
- * <p>Coordinates touch, D-pad, gamepad joystick/HAT/trigger, generic scroll axis, and confirm-key
- * presses using direct primitive entry methods writing into a pre-allocated 2-deep re-entrancy
- * scratch stack of {@link EffectTape} buffers.
+ * <p>Coordinates gamepad joystick/HAT/trigger navigation, outcome-gated HAT/D-pad deduplication,
+ * and generic scroll-axis fractional pixel accumulation using direct primitive entry methods
+ * writing into a pre-allocated 2-deep re-entrancy scratch stack of {@link EffectTape} buffers.
  */
 final class InputModalityArbiter {
     // Key codes mirroring Android KeyEvent.KEYCODE_* values for zero-android purity.
@@ -17,16 +17,12 @@ final class InputModalityArbiter {
     static final int KEY_DPAD_DOWN = 20;
     static final int KEY_DPAD_LEFT = 21;
     static final int KEY_DPAD_RIGHT = 22;
-    static final int KEY_DPAD_CENTER = 23;
-    static final int KEY_ENTER = 66;
     static final int KEY_PAGE_UP = 92;
     static final int KEY_PAGE_DOWN = 93;
-    static final int KEY_BUTTON_A = 96;
     static final int KEY_BUTTON_L1 = 102;
     static final int KEY_BUTTON_R1 = 103;
     static final int KEY_MOVE_HOME = 122;
     static final int KEY_MOVE_END = 123;
-    static final int KEY_NUMPAD_ENTER = 160;
     static final int KEY_CHANNEL_UP = 166;
     static final int KEY_CHANNEL_DOWN = 167;
 
@@ -35,11 +31,7 @@ final class InputModalityArbiter {
     static final int SOURCE_STICK = 3;
     static final int SOURCE_TRIGGER = 4;
 
-    static final long NO_ROW_TOKEN = 0L;
-    static final int NO_BIND_GEN = -1;
-
     static final long HAT_DPAD_DEDUPE_MS = 25L;
-    static final long DPAD_REPEAT_MIN_INTERVAL_MS = 90L;
     static final float HAT_THRESHOLD = 0.5f;
     static final float STICK_ENGAGE_MIN = 0.55f;
     static final float STICK_RELEASE_MIN = 0.32f;
@@ -53,21 +45,13 @@ final class InputModalityArbiter {
 
     // Effect opcodes recorded in EffectTape.
     static final int OP_NAVIGATE = 1;
-    static final int OP_SCHEDULE_STICK_REPEAT = 2;
-    static final int OP_CANCEL_STICK_REPEAT = 3;
-    static final int OP_SCROLL_PIXELS = 4;
-    static final int OP_CONSUME_NOOP = 5;
-    static final int OP_CONFIRM_PRESS_START = 6;
-    static final int OP_CONFIRM_LONG_PRESS = 7;
-    static final int OP_CONFIRM_CLICK = 8;
-    static final int OP_CLEAR_CONFIRM_PRESS = 9;
+    static final int OP_CANCEL_STICK_REPEAT = 2;
+    static final int OP_SCROLL_PIXELS = 3;
+    static final int OP_CONSUME_NOOP = 4;
 
     static final int CONSUME_REASON_DEDUPED = 1;
-    static final int CONSUME_REASON_THROTTLED = 2;
-    static final int CONSUME_REASON_SWALLOWED_UP = 3;
-    static final int CONSUME_REASON_STICK_HELD = 4;
-    static final int CONSUME_REASON_SUBPIXEL_ACCUMULATED = 5;
-    static final int CONSUME_REASON_CONFIRM_REPEAT = 6;
+    static final int CONSUME_REASON_STICK_HELD = 2;
+    static final int CONSUME_REASON_SUBPIXEL_ACCUMULATED = 3;
 
     /** Fixed-capacity zero-allocation primitive effect tape emitted by arbiter transitions. */
     static final class EffectTape {
@@ -112,45 +96,10 @@ final class InputModalityArbiter {
         }
     }
 
-    /** Owned confirm-key press identity binding a key press to a row token and bind generation. */
-    static final class ConfirmPressToken {
-        final int mKeyCode;
-        final long mRowToken;
-        final int mBindGen;
-        final boolean mLongPressed;
-
-        ConfirmPressToken(
-                final int keyCode,
-                final long rowToken,
-                final int bindGen,
-                final boolean longPressed) {
-            mKeyCode = keyCode;
-            mRowToken = rowToken;
-            mBindGen = bindGen;
-            mLongPressed = longPressed;
-        }
-
-        boolean matches(final int keyCode, final long rowToken, final int bindGen) {
-            return mKeyCode == keyCode
-                    && mRowToken != NO_ROW_TOKEN
-                    && mRowToken == rowToken
-                    && mBindGen == bindGen;
-        }
-    }
-
     private static final int SCRATCH_STACK_DEPTH = 2;
 
     private final EffectTape[] mEffectTapes = new EffectTape[] {new EffectTape(), new EffectTape()};
     private int mDepth;
-
-    private int mSelfMoveDepth;
-
-    // Single swallowed key code awaiting matching ACTION_UP.
-    private int mSwallowKeyCode = KEY_UNKNOWN;
-
-    // D-pad repeat throttle state.
-    private int mLastNavRepeatKeyCode = KEY_UNKNOWN;
-    private long mLastNavRepeatEventTimeMs = -1L;
 
     // HAT <-> D-pad bidirectional outcome-gated deduplication state.
     private int mHatDirection = KEY_UNKNOWN;
@@ -171,16 +120,6 @@ final class InputModalityArbiter {
     private int mScrollAxis;
     private double mScrollFraction;
 
-    // Touch tracking state.
-    private boolean mTouchActive;
-    private int mActiveTouchPointerId = -1;
-
-    // Owned confirm-key press state (stored inline as primitives for zero allocation).
-    private int mConfirmKeyCode = KEY_UNKNOWN;
-    private long mConfirmRowToken = NO_ROW_TOKEN;
-    private int mConfirmBindGen = NO_BIND_GEN;
-    private boolean mConfirmLongPressed;
-
     private EffectTape acquireTape() {
         final EffectTape tape =
                 mDepth < SCRATCH_STACK_DEPTH ? mEffectTapes[mDepth] : new EffectTape();
@@ -199,36 +138,6 @@ final class InputModalityArbiter {
         return mDepth;
     }
 
-    int swallowKeyCode() {
-        return mSwallowKeyCode;
-    }
-
-    void swallowKeyUntilUp(final int keyCode) {
-        mSwallowKeyCode = keyCode;
-    }
-
-    boolean consumeSwallowedKeyUp(final int keyCode) {
-        if (mSwallowKeyCode != KEY_UNKNOWN && mSwallowKeyCode == keyCode) {
-            mSwallowKeyCode = KEY_UNKNOWN;
-            return true;
-        }
-        return false;
-    }
-
-    void beginSelfMoveTransaction() {
-        mSelfMoveDepth++;
-    }
-
-    void endSelfMoveTransaction() {
-        if (mSelfMoveDepth > 0) {
-            mSelfMoveDepth--;
-        }
-    }
-
-    boolean isInSelfMoveTransaction() {
-        return mSelfMoveDepth > 0;
-    }
-
     int stickDirection() {
         return mStickDirection;
     }
@@ -237,82 +146,9 @@ final class InputModalityArbiter {
         return mStickRepeatScheduled;
     }
 
-    boolean isTouchActive() {
-        return mTouchActive;
-    }
-
-    boolean isConfirmLongPressed() {
-        return mConfirmLongPressed;
-    }
-
-    boolean hasActiveConfirmPress() {
-        return mConfirmKeyCode != KEY_UNKNOWN && mConfirmRowToken != NO_ROW_TOKEN;
-    }
-
-    ConfirmPressToken snapshotConfirmPressToken() {
-        if (!hasActiveConfirmPress()) {
-            return null;
-        }
-        return new ConfirmPressToken(
-                mConfirmKeyCode, mConfirmRowToken, mConfirmBindGen, mConfirmLongPressed);
-    }
-
     /**
-     * Evaluates a D-pad / navigation key event, enforcing single-key swallow, HAT-to-DPAD
-     * deduplication, and held-repeat throttling.
-     *
-     * <p>Callers must pair every invocation with {@link #releaseTape()} in a {@code finally} block,
-     * and invoke {@link #recordNavigationOutcome(int, int, long, boolean)} with the resulting move
-     * outcome for outcome-gated deduplication.
-     */
-    EffectTape onDpadKey(
-            final int keyCode,
-            final boolean isDown,
-            final int repeatCount,
-            final long eventTimeMs,
-            final boolean layoutRequested) {
-        final EffectTape tape = acquireTape();
-        if (!isDown) {
-            if (keyCode == mLastNavRepeatKeyCode) {
-                resetNavRepeatState();
-            }
-            if (consumeSwallowedKeyUp(keyCode)) {
-                tape.append(OP_CONSUME_NOOP, CONSUME_REASON_SWALLOWED_UP, keyCode);
-            }
-            return tape;
-        }
-        if (!isNavigationKey(keyCode)) {
-            return tape;
-        }
-        final boolean repeating = repeatCount > 0;
-        if (!repeating && isDirectionalKey(keyCode) && isRecentHatMatch(keyCode, eventTimeMs)) {
-            mLastHatTimeMs = -1L;
-            mSwallowKeyCode = keyCode;
-            tape.append(OP_CONSUME_NOOP, CONSUME_REASON_DEDUPED, keyCode);
-            return tape;
-        }
-        if (repeating) {
-            if (layoutRequested) {
-                tape.append(OP_CONSUME_NOOP, CONSUME_REASON_THROTTLED, keyCode);
-                return tape;
-            }
-            if (mLastNavRepeatKeyCode == keyCode
-                    && mLastNavRepeatEventTimeMs >= 0L
-                    && eventTimeMs >= mLastNavRepeatEventTimeMs
-                    && (eventTimeMs - mLastNavRepeatEventTimeMs) < DPAD_REPEAT_MIN_INTERVAL_MS) {
-                tape.append(OP_CONSUME_NOOP, CONSUME_REASON_THROTTLED, keyCode);
-                return tape;
-            }
-        }
-        mLastNavRepeatKeyCode = keyCode;
-        mLastNavRepeatEventTimeMs = eventTimeMs;
-        tape.append(OP_NAVIGATE, keyCode, repeating ? 1 : 0);
-        return tape;
-    }
-
-    /**
-     * Backward-compatible D-pad deduplication query used by legacy callers that do not yet route
-     * D-pad keys through {@link #onDpadKey(int, boolean, int, long, boolean)}.
+     * Checks whether an incoming D-pad directional key press should be suppressed because a
+     * matching gamepad HAT move was already handled within {@link #HAT_DPAD_DEDUPE_MS}.
      */
     boolean shouldDedupeDpadKey(final int keyCode, final long eventTimeMs) {
         if (isRecentHatMatch(keyCode, eventTimeMs)) {
@@ -332,7 +168,6 @@ final class InputModalityArbiter {
             if (handled && isDirectionalKey(keyCode)) {
                 mLastDpadKeyCode = keyCode;
                 mLastDpadKeyTimeMs = eventTimeMs;
-                mSwallowKeyCode = keyCode;
             }
             return;
         }
@@ -516,156 +351,6 @@ final class InputModalityArbiter {
         }
     }
 
-    EffectTape onTouchDown(final int pointerId) {
-        final EffectTape tape = acquireTape();
-        mTouchActive = true;
-        mActiveTouchPointerId = pointerId;
-        mSwallowKeyCode = KEY_UNKNOWN;
-        resetNavRepeatState();
-        if (mStickDirection != KEY_UNKNOWN || mStickRepeatScheduled) {
-            mStickDirection = KEY_UNKNOWN;
-            mStickRepeatScheduled = false;
-            tape.append(OP_CANCEL_STICK_REPEAT, 0, 0);
-        }
-        if (hasActiveConfirmPress()) {
-            clearConfirmPressInternal();
-            tape.append(OP_CLEAR_CONFIRM_PRESS, 0, 0);
-        }
-        return tape;
-    }
-
-    EffectTape onTouchMove(final int pointerId) {
-        final EffectTape tape = acquireTape();
-        if (!mTouchActive) {
-            mTouchActive = true;
-            mActiveTouchPointerId = pointerId;
-        }
-        return tape;
-    }
-
-    EffectTape onTouchEnd(final int pointerId, final boolean canceled) {
-        final EffectTape tape = acquireTape();
-        if (canceled || pointerId == mActiveTouchPointerId || mActiveTouchPointerId == -1) {
-            mTouchActive = false;
-            mActiveTouchPointerId = -1;
-        }
-        return tape;
-    }
-
-    /**
-     * Evaluates a confirm key down/repeat event bound to an owned {@code (rowToken, bindGen)}
-     * identity.
-     */
-    EffectTape onConfirmKeyDown(
-            final int keyCode,
-            final int repeatCount,
-            final boolean isLongPress,
-            final long rowToken,
-            final int bindGen) {
-        final EffectTape tape = acquireTape();
-        if (!isConfirmKey(keyCode)) {
-            return tape;
-        }
-        if (repeatCount == 0) {
-            if (rowToken == NO_ROW_TOKEN) {
-                return tape;
-            }
-            if (hasActiveConfirmPress()) {
-                clearConfirmPressInternal();
-                tape.append(OP_CLEAR_CONFIRM_PRESS, 0, 0);
-            }
-            mConfirmKeyCode = keyCode;
-            mConfirmRowToken = rowToken;
-            mConfirmBindGen = bindGen;
-            mConfirmLongPressed = false;
-            mSwallowKeyCode = keyCode;
-            tape.append(OP_CONFIRM_PRESS_START, keyCode, bindGen);
-            return tape;
-        }
-        if (mConfirmKeyCode == keyCode && hasActiveConfirmPress()) {
-            if (isLongPress && !mConfirmLongPressed) {
-                mConfirmLongPressed = true;
-                tape.append(OP_CONFIRM_LONG_PRESS, keyCode, mConfirmBindGen);
-            } else {
-                tape.append(OP_CONSUME_NOOP, CONSUME_REASON_CONFIRM_REPEAT, keyCode);
-            }
-        }
-        return tape;
-    }
-
-    /**
-     * Evaluates a confirm key up event, emitting {@link #OP_CONFIRM_CLICK} only when the live
-     * target still matches the owned {@code (rowToken, bindGen)} token captured on key down.
-     */
-    EffectTape onConfirmKeyUp(
-            final int keyCode,
-            final boolean tracked,
-            final boolean canceled,
-            final long liveRowToken,
-            final int liveBindGen) {
-        final EffectTape tape = acquireTape();
-        if (!isConfirmKey(keyCode) || mConfirmKeyCode != keyCode) {
-            if (consumeSwallowedKeyUp(keyCode)) {
-                tape.append(OP_CONSUME_NOOP, CONSUME_REASON_SWALLOWED_UP, keyCode);
-            }
-            return tape;
-        }
-        final boolean tokenMatches =
-                liveRowToken != NO_ROW_TOKEN
-                        && liveRowToken == mConfirmRowToken
-                        && liveBindGen == mConfirmBindGen;
-        final boolean longPressed = mConfirmLongPressed;
-        clearConfirmPressInternal();
-        if (mSwallowKeyCode == keyCode) {
-            mSwallowKeyCode = KEY_UNKNOWN;
-        }
-        tape.append(OP_CLEAR_CONFIRM_PRESS, 0, 0);
-        if (tracked && !canceled && !longPressed && tokenMatches) {
-            tape.append(OP_CONFIRM_CLICK, keyCode, liveBindGen);
-        }
-        return tape;
-    }
-
-    /**
-     * Responds to a {@link HostLifecycleHub} event, cancelling transient input latches cleanly
-     * while honoring {@link #isInSelfMoveTransaction()} during self-initiated focus moves.
-     */
-    EffectTape onLifecycleEvent(final int event) {
-        final EffectTape tape = acquireTape();
-        if (event == HostLifecycleHub.EVENT_FOCUS_CHANGED && mSelfMoveDepth > 0) {
-            return tape;
-        }
-        switch (event) {
-            case HostLifecycleHub.EVENT_DETACHED:
-            case HostLifecycleHub.EVENT_WINDOW_FOCUS_LOST:
-            case HostLifecycleHub.EVENT_INTERACTION_CANCELLED:
-            case HostLifecycleHub.EVENT_GRID_REFLOW:
-            case HostLifecycleHub.EVENT_ADAPTER_REPLACED:
-            case HostLifecycleHub.EVENT_DATASET_CHANGED:
-                if (mStickDirection != KEY_UNKNOWN || mStickRepeatScheduled) {
-                    tape.append(OP_CANCEL_STICK_REPEAT, 0, 0);
-                }
-                if (hasActiveConfirmPress()) {
-                    tape.append(OP_CLEAR_CONFIRM_PRESS, 0, 0);
-                }
-                reset();
-                break;
-            case HostLifecycleHub.EVENT_FOCUS_CHANGED:
-                if (hasActiveConfirmPress()) {
-                    clearConfirmPressInternal();
-                    tape.append(OP_CLEAR_CONFIRM_PRESS, 0, 0);
-                }
-                resetNavRepeatState();
-                break;
-            case HostLifecycleHub.EVENT_STOP_SCROLL:
-                mScrollFraction = 0.0;
-                break;
-            default:
-                break;
-        }
-        return tape;
-    }
-
     void reset() {
         mScrollFraction = 0.0;
         mStickDirection = KEY_UNKNOWN;
@@ -677,23 +362,6 @@ final class InputModalityArbiter {
         mLastHatTimeMs = -1L;
         mLastDpadKeyCode = KEY_UNKNOWN;
         mLastDpadKeyTimeMs = -1L;
-        mSwallowKeyCode = KEY_UNKNOWN;
-        mTouchActive = false;
-        mActiveTouchPointerId = -1;
-        resetNavRepeatState();
-        clearConfirmPressInternal();
-    }
-
-    private void resetNavRepeatState() {
-        mLastNavRepeatKeyCode = KEY_UNKNOWN;
-        mLastNavRepeatEventTimeMs = -1L;
-    }
-
-    private void clearConfirmPressInternal() {
-        mConfirmKeyCode = KEY_UNKNOWN;
-        mConfirmRowToken = NO_ROW_TOKEN;
-        mConfirmBindGen = NO_BIND_GEN;
-        mConfirmLongPressed = false;
     }
 
     private boolean isRecentHatMatch(final int keyCode, final long eventTimeMs) {
@@ -730,13 +398,6 @@ final class InputModalityArbiter {
 
     static boolean isNavigationKey(final int keyCode) {
         return isDirectionalKey(keyCode) || isPageOrBoundaryKey(keyCode);
-    }
-
-    static boolean isConfirmKey(final int keyCode) {
-        return keyCode == KEY_DPAD_CENTER
-                || keyCode == KEY_ENTER
-                || keyCode == KEY_NUMPAD_ENTER
-                || keyCode == KEY_BUTTON_A;
     }
 
     private static float sanitizeAxis(final float value) {

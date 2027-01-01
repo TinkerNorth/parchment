@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     style="@style/CollectionWindow"
@@ -8,7 +9,8 @@
 
     <mobi.parchment.ui.widget.MotionInstructions
         android:id="@+id/demo_instructions"
-        style="@style/CollectionInstructions">
+        style="@style/CollectionInstructions"
+        tools:ignore="UnusedIds">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -35,7 +37,8 @@
                     style="@style/SetupChoice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/motion_stop" />
+                    android:text="@string/motion_stop"
+                    tools:ignore="UnusedIds" />
 
                 <RadioButton
                     android:id="@+id/motion_handoff"

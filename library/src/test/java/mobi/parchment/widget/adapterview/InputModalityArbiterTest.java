@@ -29,7 +29,7 @@ public final class InputModalityArbiterTest {
 
             // Re-entrant call while draining outer tape acquires second scratch tape without
             // mutating outer.
-            final InputModalityArbiter.EffectTape inner = arbiter.onTouchDown(0);
+            final InputModalityArbiter.EffectTape inner = arbiter.onStickRepeatTick(false, true);
             try {
                 assertThat(arbiter.reentrancyDepth()).isEqualTo(2);
                 assertThat(inner).isNotSameAs(outer);
@@ -49,21 +49,13 @@ public final class InputModalityArbiterTest {
         }
         assertThat(arbiter.reentrancyDepth()).isZero();
 
-        final InputModalityArbiter.EffectTape move = arbiter.onTouchMove(0);
-        arbiter.releaseTape();
-        assertThat(move.isEmpty()).isTrue();
-        assertThat(arbiter.isTouchActive()).isTrue();
-
-        final InputModalityArbiter.EffectTape end = arbiter.onTouchEnd(0, false);
-        arbiter.releaseTape();
-        assertThat(end.isEmpty()).isTrue();
-        assertThat(arbiter.isTouchActive()).isFalse();
-
         // Subsequent top-level call reuses exact pre-allocated tape slot 0 (zero allocation).
         final InputModalityArbiter.EffectTape reused =
-                arbiter.onDpadKey(InputModalityArbiter.KEY_DPAD_DOWN, true, 0, 1100L, false);
+                arbiter.onScrollAxis(1, 100, 9, 2.0, 1.0f, true);
         try {
             assertThat(reused).isSameAs(outer);
+            assertThat(reused.op(0)).isEqualTo(InputModalityArbiter.OP_SCROLL_PIXELS);
+            assertThat(reused.arg0(0)).isEqualTo(2);
         } finally {
             arbiter.releaseTape();
         }
@@ -74,14 +66,6 @@ public final class InputModalityArbiterTest {
         final InputModalityArbiter arbiter = new InputModalityArbiter();
 
         // Unhandled DPAD move must NOT suppress a subsequent HAT move within 25ms.
-        final InputModalityArbiter.EffectTape dpadMissed =
-                arbiter.onDpadKey(InputModalityArbiter.KEY_DPAD_DOWN, true, 0, 1000L, false);
-        try {
-            assertThat(dpadMissed.size()).isEqualTo(1);
-            assertThat(dpadMissed.op(0)).isEqualTo(InputModalityArbiter.OP_NAVIGATE);
-        } finally {
-            arbiter.releaseTape();
-        }
         arbiter.recordNavigationOutcome(
                 InputModalityArbiter.SOURCE_DPAD, InputModalityArbiter.KEY_DPAD_DOWN, 1000L, false);
 
@@ -94,32 +78,13 @@ public final class InputModalityArbiterTest {
         } finally {
             arbiter.releaseTape();
         }
-        // Record HAT move as handled -> subsequent DPAD within 25ms IS deduped!
+        // Record HAT move as handled -> subsequent DPAD within 25ms IS deduped once.
         arbiter.recordNavigationOutcome(
                 InputModalityArbiter.SOURCE_HAT, InputModalityArbiter.KEY_DPAD_DOWN, 1010L, true);
 
-        final InputModalityArbiter.EffectTape dpadDeduped =
-                arbiter.onDpadKey(InputModalityArbiter.KEY_DPAD_DOWN, true, 0, 1030L, false);
-        try {
-            assertThat(dpadDeduped.size()).isEqualTo(1);
-            assertThat(dpadDeduped.op(0)).isEqualTo(InputModalityArbiter.OP_CONSUME_NOOP);
-            assertThat(dpadDeduped.arg0(0)).isEqualTo(InputModalityArbiter.CONSUME_REASON_DEDUPED);
-            assertThat(arbiter.swallowKeyCode()).isEqualTo(InputModalityArbiter.KEY_DPAD_DOWN);
-        } finally {
-            arbiter.releaseTape();
-        }
-
-        // Key UP consumes swallowed key code once.
-        final InputModalityArbiter.EffectTape dpadUp =
-                arbiter.onDpadKey(InputModalityArbiter.KEY_DPAD_DOWN, false, 0, 1035L, false);
-        try {
-            assertThat(dpadUp.size()).isEqualTo(1);
-            assertThat(dpadUp.op(0)).isEqualTo(InputModalityArbiter.OP_CONSUME_NOOP);
-            assertThat(dpadUp.arg0(0)).isEqualTo(InputModalityArbiter.CONSUME_REASON_SWALLOWED_UP);
-            assertThat(arbiter.swallowKeyCode()).isEqualTo(InputModalityArbiter.KEY_UNKNOWN);
-        } finally {
-            arbiter.releaseTape();
-        }
+        assertThat(arbiter.shouldDedupeDpadKey(InputModalityArbiter.KEY_DPAD_DOWN, 1030L)).isTrue();
+        assertThat(arbiter.shouldDedupeDpadKey(InputModalityArbiter.KEY_DPAD_DOWN, 1031L))
+                .isFalse();
 
         // Reset HAT to neutral, then DPAD handled -> HAT within 25ms is deduped.
         final InputModalityArbiter.EffectTape hatNeutral =
@@ -127,10 +92,6 @@ public final class InputModalityArbiterTest {
         arbiter.releaseTape();
         assertThat(hatNeutral.isEmpty()).isTrue();
 
-        final InputModalityArbiter.EffectTape dpadHit =
-                arbiter.onDpadKey(InputModalityArbiter.KEY_DPAD_RIGHT, true, 0, 1100L, false);
-        arbiter.releaseTape();
-        assertThat(dpadHit.op(0)).isEqualTo(InputModalityArbiter.OP_NAVIGATE);
         arbiter.recordNavigationOutcome(
                 InputModalityArbiter.SOURCE_DPAD, InputModalityArbiter.KEY_DPAD_RIGHT, 1100L, true);
 
@@ -143,37 +104,6 @@ public final class InputModalityArbiterTest {
         } finally {
             arbiter.releaseTape();
         }
-    }
-
-    @Test
-    public void dpadRepeatThrottlingAndLayoutGateWorkCleanly() {
-        final InputModalityArbiter arbiter = new InputModalityArbiter();
-
-        final InputModalityArbiter.EffectTape first =
-                arbiter.onDpadKey(InputModalityArbiter.KEY_DPAD_DOWN, true, 0, 1000L, false);
-        arbiter.releaseTape();
-        assertThat(first.op(0)).isEqualTo(InputModalityArbiter.OP_NAVIGATE);
-        assertThat(first.arg1(0)).isZero();
-
-        // Repeat at +30ms (< 90ms): throttled.
-        final InputModalityArbiter.EffectTape fastRepeat =
-                arbiter.onDpadKey(InputModalityArbiter.KEY_DPAD_DOWN, true, 1, 1030L, false);
-        arbiter.releaseTape();
-        assertThat(fastRepeat.op(0)).isEqualTo(InputModalityArbiter.OP_CONSUME_NOOP);
-        assertThat(fastRepeat.arg0(0)).isEqualTo(InputModalityArbiter.CONSUME_REASON_THROTTLED);
-
-        // Repeat at +100ms while layoutRequested: throttled.
-        final InputModalityArbiter.EffectTape layoutRepeat =
-                arbiter.onDpadKey(InputModalityArbiter.KEY_DPAD_DOWN, true, 2, 1100L, true);
-        arbiter.releaseTape();
-        assertThat(layoutRepeat.op(0)).isEqualTo(InputModalityArbiter.OP_CONSUME_NOOP);
-
-        // Repeat at +100ms when layout settled: navigates with repeating=1.
-        final InputModalityArbiter.EffectTape validRepeat =
-                arbiter.onDpadKey(InputModalityArbiter.KEY_DPAD_DOWN, true, 3, 1100L, false);
-        arbiter.releaseTape();
-        assertThat(validRepeat.op(0)).isEqualTo(InputModalityArbiter.OP_NAVIGATE);
-        assertThat(validRepeat.arg1(0)).isEqualTo(1);
     }
 
     @Test
@@ -252,71 +182,7 @@ public final class InputModalityArbiterTest {
     }
 
     @Test
-    public void confirmPressTokenValidatesRowIdentityBindGenLongPressAndSelfMoveTransaction() {
-        final InputModalityArbiter arbiter = new InputModalityArbiter();
-
-        // Start confirm press on (rowToken=101L, bindGen=5).
-        final InputModalityArbiter.EffectTape down =
-                arbiter.onConfirmKeyDown(InputModalityArbiter.KEY_DPAD_CENTER, 0, false, 101L, 5);
-        arbiter.releaseTape();
-        assertThat(down.size()).isEqualTo(1);
-        assertThat(down.op(0)).isEqualTo(InputModalityArbiter.OP_CONFIRM_PRESS_START);
-        assertThat(arbiter.hasActiveConfirmPress()).isTrue();
-        final InputModalityArbiter.ConfirmPressToken token = arbiter.snapshotConfirmPressToken();
-        assertThat(token).isNotNull();
-        assertThat(token.matches(InputModalityArbiter.KEY_DPAD_CENTER, 101L, 5)).isTrue();
-        assertThat(token.matches(InputModalityArbiter.KEY_DPAD_CENTER, 101L, 6)).isFalse();
-
-        // Focus change during self-move transaction does NOT clear confirm press.
-        arbiter.beginSelfMoveTransaction();
-        assertThat(arbiter.isInSelfMoveTransaction()).isTrue();
-        final InputModalityArbiter.EffectTape selfFocus =
-                arbiter.onLifecycleEvent(HostLifecycleHub.EVENT_FOCUS_CHANGED);
-        arbiter.releaseTape();
-        assertThat(selfFocus.isEmpty()).isTrue();
-        assertThat(arbiter.hasActiveConfirmPress()).isTrue();
-        arbiter.endSelfMoveTransaction();
-        assertThat(arbiter.isInSelfMoveTransaction()).isFalse();
-
-        // Up with mismatched bindGen (rebound row) suppresses OP_CONFIRM_CLICK.
-        final InputModalityArbiter.EffectTape staleUp =
-                arbiter.onConfirmKeyUp(InputModalityArbiter.KEY_DPAD_CENTER, true, false, 101L, 6);
-        arbiter.releaseTape();
-        assertThat(staleUp.size()).isEqualTo(1);
-        assertThat(staleUp.op(0)).isEqualTo(InputModalityArbiter.OP_CLEAR_CONFIRM_PRESS);
-        assertThat(arbiter.hasActiveConfirmPress()).isFalse();
-
-        // Matching down + up triggers OP_CONFIRM_CLICK.
-        arbiter.onConfirmKeyDown(InputModalityArbiter.KEY_BUTTON_A, 0, false, 202L, 9);
-        arbiter.releaseTape();
-        final InputModalityArbiter.EffectTape validUp =
-                arbiter.onConfirmKeyUp(InputModalityArbiter.KEY_BUTTON_A, true, false, 202L, 9);
-        arbiter.releaseTape();
-        assertThat(validUp.size()).isEqualTo(2);
-        assertThat(validUp.op(0)).isEqualTo(InputModalityArbiter.OP_CLEAR_CONFIRM_PRESS);
-        assertThat(validUp.op(1)).isEqualTo(InputModalityArbiter.OP_CONFIRM_CLICK);
-        assertThat(validUp.arg0(1)).isEqualTo(InputModalityArbiter.KEY_BUTTON_A);
-        assertThat(validUp.arg1(1)).isEqualTo(9);
-
-        // Long-press fires once and suppresses click on up.
-        arbiter.onConfirmKeyDown(InputModalityArbiter.KEY_ENTER, 0, false, 303L, 2);
-        arbiter.releaseTape();
-        final InputModalityArbiter.EffectTape longPress =
-                arbiter.onConfirmKeyDown(InputModalityArbiter.KEY_ENTER, 1, true, 303L, 2);
-        arbiter.releaseTape();
-        assertThat(longPress.size()).isEqualTo(1);
-        assertThat(longPress.op(0)).isEqualTo(InputModalityArbiter.OP_CONFIRM_LONG_PRESS);
-        assertThat(arbiter.isConfirmLongPressed()).isTrue();
-
-        final InputModalityArbiter.EffectTape afterLongUp =
-                arbiter.onConfirmKeyUp(InputModalityArbiter.KEY_ENTER, true, false, 303L, 2);
-        arbiter.releaseTape();
-        assertThat(afterLongUp.size()).isEqualTo(1);
-        assertThat(afterLongUp.op(0)).isEqualTo(InputModalityArbiter.OP_CLEAR_CONFIRM_PRESS);
-    }
-
-    @Test
-    public void scrollAxisAccumulatesFractionsPerDeviceAndResetsOnBoundaryOrSwitch() {
+    public void scrollAxisAccumulatesFractionsPerDeviceAndResetsOnBoundaryOrReset() {
         final InputModalityArbiter arbiter = new InputModalityArbiter();
 
         // 0.4 px twice -> 0.8 px accumulated (still subpixel, consumes noop).
@@ -351,10 +217,13 @@ public final class InputModalityArbiterTest {
         arbiter.releaseTape();
         assertThat(afterReset.op(0)).isEqualTo(InputModalityArbiter.OP_CONSUME_NOOP);
 
-        // Lifecycle detach clears all state cleanly.
-        final InputModalityArbiter.EffectTape detach =
-                arbiter.onLifecycleEvent(HostLifecycleHub.EVENT_DETACHED);
+        // reset() clears accumulated scroll remainder and latched stick/HAT/trigger state.
+        arbiter.reset();
+        final InputModalityArbiter.EffectTape afterFullReset =
+                arbiter.onScrollAxis(2, 100, 9, 0.5, 1.0f, true);
         arbiter.releaseTape();
-        assertThat(detach.isEmpty()).isTrue();
+        assertThat(afterFullReset.op(0)).isEqualTo(InputModalityArbiter.OP_CONSUME_NOOP);
+        assertThat(arbiter.stickDirection()).isEqualTo(InputModalityArbiter.KEY_UNKNOWN);
+        assertThat(arbiter.isStickRepeatScheduled()).isFalse();
     }
 }

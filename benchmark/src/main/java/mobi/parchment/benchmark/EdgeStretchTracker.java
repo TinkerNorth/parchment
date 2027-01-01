@@ -13,7 +13,6 @@ final class EdgeStretchTracker {
     private int mPullCount;
     private boolean mFirstPullAtStart;
     private int mReleaseCount;
-    private int mAbsorbCount;
     private float mMaxPullDistance;
 
     void markUnsupported() {
@@ -36,10 +35,6 @@ final class EdgeStretchTracker {
         return mReleaseCount;
     }
 
-    int absorbCount() {
-        return mAbsorbCount;
-    }
-
     float maxPullDistance() {
         return mMaxPullDistance;
     }
@@ -48,7 +43,6 @@ final class EdgeStretchTracker {
         mPullCount = 0;
         mFirstPullAtStart = false;
         mReleaseCount = 0;
-        mAbsorbCount = 0;
         mMaxPullDistance = 0f;
     }
 
@@ -65,10 +59,6 @@ final class EdgeStretchTracker {
 
     void onReleaseRecorded() {
         mReleaseCount++;
-    }
-
-    void onAbsorbRecorded() {
-        mAbsorbCount++;
     }
 
     EdgeEffect createEffect(final Context context, final boolean atStart) {
@@ -110,12 +100,6 @@ final class EdgeStretchTracker {
         public void onRelease() {
             mTracker.onReleaseRecorded();
             super.onRelease();
-        }
-
-        @Override
-        public void onAbsorb(final int velocity) {
-            mTracker.onAbsorbRecorded();
-            super.onAbsorb(velocity);
         }
     }
 

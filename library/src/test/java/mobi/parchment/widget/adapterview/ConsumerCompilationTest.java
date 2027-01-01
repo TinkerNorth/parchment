@@ -54,7 +54,6 @@ public final class ConsumerCompilationTest {
                                     PATTERN_BRIDGE,
                                     "mobi.parchment.widget.adapterview.TileExposureBridge",
                                     "mobi.parchment.widget.adapterview.TileExposureBridge.Source",
-                                    "mobi.parchment.widget.adapterview.VerticalHingeLayout",
                                     "mobi.parchment.widget.adapterview.ViewportObservers",
                                     "mobi.parchment.widget.adapterview.ViewportObservers.Source")));
 

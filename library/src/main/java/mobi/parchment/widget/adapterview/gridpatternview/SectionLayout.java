@@ -143,10 +143,6 @@ public final class SectionLayout {
         return PatternChapterIndex.bodyCount(count, mHeaderExtent, mFooterExtent);
     }
 
-    boolean hasFooter(final int count) {
-        return PatternChapterIndex.hasFooter(count, mHeaderExtent, mFooterExtent);
-    }
-
     PatternChapterIndex.Template template(final boolean vertical, final int count) {
         final PatternChapterIndex.Template previous = vertical ? mVertical : mHorizontal;
         final int occupied = Math.min(mLanes, count);

@@ -3,7 +3,6 @@ import versions from "../../versions.json" with { type: "json" };
 export const repo = "https://github.com/TinkerNorth/parchment";
 export const stable = versions.stable.version;
 export const releaseRef = versions.stable.commit;
-export const publishedDate = versions.stable.published;
 export const published = new Intl.DateTimeFormat("en-US", {
     dateStyle: "long",
     timeZone: "UTC",
@@ -36,7 +35,7 @@ export const sampleCheckout = (next) => {
         "./gradlew :sample:installDebug",
     ].join("\n");
 };
-export const base = (import.meta.env?.BASE_URL || "/").replace(/\/$/, "");
+const base = (import.meta.env?.BASE_URL || "/").replace(/\/$/, "");
 export const to = (path = "") => base + "/" + path.replace(/^\//, "");
 export const slug = (s) =>
     s
