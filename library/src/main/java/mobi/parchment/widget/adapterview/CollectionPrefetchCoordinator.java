@@ -34,15 +34,16 @@ final class CollectionPrefetchCoordinator {
         mHost.mAdapterViewInitializer
                 .getAdapterViewManager()
                 .setPreparationCapacity(validated.getMaxConcurrentPreparations());
-        final ThermalGovernor.Tier tier = mHost.currentThermalTier();
+        final ThermalGovernor.Tier tier = mHost.mFramePipeline.mTelemetry.currentThermalTier();
         mHost.sceneLayout()
+                .mPrefetch
                 .setDisplayListWarmupEnabled(
                         validated.isDisplayListWarmupEnabled()
                                 && tier == ThermalGovernor.Tier.NOMINAL);
-        if (!mHost.mPassive && mHost.framePipeline().isInLayoutFrame()) {
+        if (!mHost.mPassive && mHost.mFramePipeline.isInLayoutFrame()) {
             mWorkingRangeSpecDirtyInLayout = true;
         } else if (!mHost.mPassive
-                && (mHost.isLaidOut() || mHost.hasDrawnCells())
+                && (mHost.isLaidOut() || !mHost.sceneLayout().mCells.isEmpty())
                 && !mHost.isLayoutRequested()) {
             refreshWorkingRangeNow(tier);
         }
@@ -57,17 +58,18 @@ final class CollectionPrefetchCoordinator {
     WorkingRangeSubscription observeWorkingRange(@NonNull final OnWorkingRangeListener listener) {
         Objects.requireNonNull(listener, "listener");
         final boolean laidOut =
-                (mHost.isLaidOut() || mHost.hasDrawnCells()) && !mHost.isLayoutRequested();
+                (mHost.isLaidOut() || !mHost.sceneLayout().mCells.isEmpty())
+                        && !mHost.isLayoutRequested();
         if (laidOut && !mWorkingRangeTracker.hasSubscribers()) {
             if (mHost.mPassive) {
                 dispatchPassiveWorkingRange(
-                        mHost.currentThermalTier(),
+                        mHost.mFramePipeline.mTelemetry.currentThermalTier(),
                         0,
                         null,
                         0,
                         WorkingRangeSnapshot.EMPTY_POSITION);
             } else {
-                refreshWorkingRangeNow(mHost.currentThermalTier());
+                refreshWorkingRangeNow(mHost.mFramePipeline.mTelemetry.currentThermalTier());
             }
         }
         final WorkingRangeSubscription subscription = mWorkingRangeTracker.subscribe(listener);
@@ -88,7 +90,7 @@ final class CollectionPrefetchCoordinator {
             throw new IllegalArgumentException("Item prefetch count must be between 0 and 2");
         }
         mConfiguredPrefetchCount = count;
-        applyEffectivePrefetchCount(mHost.currentThermalTier(), true);
+        applyEffectivePrefetchCount(mHost.mFramePipeline.mTelemetry.currentThermalTier(), true);
     }
 
     int configuredPrefetchCount() {
@@ -126,16 +128,16 @@ final class CollectionPrefetchCoordinator {
         mLastAppliedThermalTier = tier;
         final LayoutManager<?> layout = mHost.mAdapterViewInitializer.getLayoutManager();
         final AdapterViewManager recycler = mHost.mAdapterViewInitializer.getAdapterViewManager();
-        layout.setDisplayListWarmupEnabled(
+        layout.mPrefetch.setDisplayListWarmupEnabled(
                 mWorkingRangeSpec.isDisplayListWarmupEnabled()
                         && tier == ThermalGovernor.Tier.NOMINAL);
         if (tier == ThermalGovernor.Tier.SEVERE) {
-            layout.clearPlannedCandidates();
-            layout.clearPassivePrefetchScenes();
-            layout.clearSettlingLandingZone();
+            layout.mPrefetch.clearPlannedCandidates();
+            layout.mPrefetch.clearPassivePrefetchScenes();
+            layout.mPrefetch.clearSettlingLandingZone();
             recycler.cancelAllPreparedJobs();
             cancelPrefetch();
-            mHost.framePipeline().clearDragPredictionAndInvalidateIfNeeded();
+            mHost.mFramePipeline.clearDragPredictionAndInvalidateIfNeeded();
             mHost.mFramePipeline.mTelemetry.discardFlingLayers(false);
         }
         final int effective = ThermalGovernor.clampPrefetchCount(tier, mConfiguredPrefetchCount);
@@ -150,8 +152,8 @@ final class CollectionPrefetchCoordinator {
         }
         if (tierChanged
                 && !mHost.mPassive
-                && !mHost.framePipeline().isInLayoutFrame()
-                && (mHost.isLaidOut() || mHost.hasDrawnCells())
+                && !mHost.mFramePipeline.isInLayoutFrame()
+                && (mHost.isLaidOut() || !mHost.sceneLayout().mCells.isEmpty())
                 && !mHost.isLayoutRequested()
                 && (mWorkingRangeTracker.hasSubscribers() || mEffectivePrefetchCount > 0)) {
             refreshWorkingRangeNow(tier);
@@ -162,7 +164,7 @@ final class CollectionPrefetchCoordinator {
         int remaining = 4;
         while (remaining-- > 0 && consumeWorkingRangeSpecDirtyInLayout()) {
             if (!mHost.mPassive) {
-                refreshWorkingRangeNow(mHost.currentThermalTier());
+                refreshWorkingRangeNow(mHost.mFramePipeline.mTelemetry.currentThermalTier());
             }
         }
     }
@@ -211,7 +213,7 @@ final class CollectionPrefetchCoordinator {
                     hasLanding ? mLandingRangeScratch[0] : WorkingRangeSnapshot.EMPTY_POSITION;
             final int landingLast =
                     hasLanding ? mLandingRangeScratch[1] : WorkingRangeSnapshot.EMPTY_POSITION;
-            layoutManager.setSettlingLandingZone(landingFirst, landingLast);
+            layoutManager.mPrefetch.setSettlingLandingZone(landingFirst, landingLast);
             if (trackRanges) {
                 mWorkingRangeTracker.update(
                         mHost,
@@ -235,7 +237,7 @@ final class CollectionPrefetchCoordinator {
             if (mPrefetch == null
                     || thermalTier == ThermalGovernor.Tier.SEVERE
                     || effectiveLogicalDisplacement == 0) {
-                layoutManager.clearPlannedCandidates();
+                layoutManager.mPrefetch.clearPlannedCandidates();
                 cancelPrefetch();
                 return;
             }
@@ -255,12 +257,12 @@ final class CollectionPrefetchCoordinator {
                                 avgExtent,
                                 adapterDir);
                 if (planned > 0) {
-                    layoutManager.setPlannedCandidates(mHost.trajectoryPredictor());
+                    layoutManager.mPrefetch.setPlannedCandidates(mHost.mTrajectoryPredictor);
                 } else {
-                    layoutManager.clearPlannedCandidates();
+                    layoutManager.mPrefetch.clearPlannedCandidates();
                 }
             } else {
-                layoutManager.clearPlannedCandidates();
+                layoutManager.mPrefetch.clearPlannedCandidates();
             }
             mPrefetch.scheduleWithDeadline(
                     effectiveLogicalDisplacement,
@@ -270,11 +272,11 @@ final class CollectionPrefetchCoordinator {
             return;
         }
 
-        layoutManager.clearSettlingLandingZone();
-        layoutManager.clearPlannedCandidates();
+        layoutManager.mPrefetch.clearSettlingLandingZone();
+        layoutManager.mPrefetch.clearPlannedCandidates();
 
         if (scrollState == ScrollState.dragging) {
-            final ScrollTrajectoryPredictor predictor = mHost.trajectoryPredictor();
+            final ScrollTrajectoryPredictor predictor = mHost.mTrajectoryPredictor;
             final int confirmedDir = predictor.confirmedDirection();
             final int adapterDir =
                     confirmedDir != 0
@@ -365,7 +367,7 @@ final class CollectionPrefetchCoordinator {
                     hasLanding ? mLandingRangeScratch[0] : WorkingRangeSnapshot.EMPTY_POSITION;
             final int landingLast =
                     hasLanding ? mLandingRangeScratch[1] : WorkingRangeSnapshot.EMPTY_POSITION;
-            layout.setSettlingLandingZone(landingFirst, landingLast);
+            layout.mPrefetch.setSettlingLandingZone(landingFirst, landingLast);
             mWorkingRangeTracker.update(
                     mHost,
                     thermalTier,
@@ -380,7 +382,7 @@ final class CollectionPrefetchCoordinator {
                     layout.isCircular());
             return;
         }
-        final int confirmedDir = mHost.trajectoryPredictor().confirmedDirection();
+        final int confirmedDir = mHost.mTrajectoryPredictor.confirmedDirection();
         final int dir =
                 state == ScrollState.dragging && confirmedDir != 0
                         ? layout.physicalToAdapterDirection(confirmedDir)
@@ -408,12 +410,13 @@ final class CollectionPrefetchCoordinator {
 
     void refreshWorkingRangeAtRest() {
         if (mWorkingRangeTracker.hasSubscribers() || mEffectivePrefetchCount > 0) {
-            updateWorkingRangeFromLayout(mHost.sceneLayout(), mHost.currentThermalTier(), 0);
+            updateWorkingRangeFromLayout(
+                    mHost.sceneLayout(), mHost.mFramePipeline.mTelemetry.currentThermalTier(), 0);
         }
     }
 
     void cancelPassiveScenePrefetch() {
-        mHost.sceneLayout().clearPassivePrefetchScenes();
+        mHost.sceneLayout().mPrefetch.clearPassivePrefetchScenes();
         cancelPrefetch();
     }
 
@@ -435,7 +438,7 @@ final class CollectionPrefetchCoordinator {
             cancelPassiveScenePrefetch();
             return;
         }
-        mHost.sceneLayout().setPassivePrefetchScenes(scenes, count, imminentCount);
+        mHost.sceneLayout().mPrefetch.setPassivePrefetchScenes(scenes, count, imminentCount);
         final int syntheticDisplacement = adapterDirection < 0 ? 1 : -1;
         mPrefetch.scheduleWithDeadline(
                 syntheticDisplacement, frameTimeNanos, preferredDeadlineNanos, true);
@@ -582,7 +585,7 @@ final class CollectionPrefetchCoordinator {
             final int viewportPx,
             final int averageItemExtentPx,
             final int adapterDir) {
-        final ScrollTrajectoryPredictor predictor = mHost.trajectoryPredictor();
+        final ScrollTrajectoryPredictor predictor = mHost.mTrajectoryPredictor;
         predictor.beginPlan();
         if (mWorkingRangeTracker.isEmpty() || averageItemExtentPx <= 0) {
             return 0;

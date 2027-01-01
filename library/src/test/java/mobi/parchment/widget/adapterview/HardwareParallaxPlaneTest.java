@@ -728,13 +728,13 @@ public final class HardwareParallaxPlaneTest {
         assertFallbackAndRecover(
                 mounted,
                 backend,
-                () -> bgHost.installThermalGovernorForTest(severe),
-                () -> bgHost.installThermalGovernorForTest(nominal));
+                () -> bgHost.mFramePipeline.mTelemetry.installThermalGovernorForTest(severe),
+                () -> bgHost.mFramePipeline.mTelemetry.installThermalGovernorForTest(nominal));
         assertFallbackAndRecover(
                 mounted,
                 backend,
-                () -> fgHost.installThermalGovernorForTest(severe),
-                () -> fgHost.installThermalGovernorForTest(nominal));
+                () -> fgHost.mFramePipeline.mTelemetry.installThermalGovernorForTest(severe),
+                () -> fgHost.mFramePipeline.mTelemetry.installThermalGovernorForTest(nominal));
 
         // Motion disabled and ANIMATOR_DURATION_SCALE = 0.
         assertFallbackAndRecover(
@@ -1117,8 +1117,12 @@ public final class HardwareParallaxPlaneTest {
                 backend.lastCommit().mReleaseCallback;
         final AbstractAdapterView<?, ?> bgHost = background;
         final View rowBefore = background.getChildAt(0);
-        final int posBefore = bgHost.boundPositionForChild(rowBefore);
-        final long genBefore = bgHost.bindGenerationForChild(rowBefore);
+        final int posBefore =
+                bgHost.mAdapterViewInitializer.getAdapterViewManager().viewportPosition(rowBefore);
+        final long genBefore =
+                bgHost.mAdapterViewInitializer
+                        .getAdapterViewManager()
+                        .bindGenerationForView(rowBefore);
         assertThat(posBefore).isZero();
         assertThat(genBefore).isPositive();
 
@@ -1128,8 +1132,16 @@ public final class HardwareParallaxPlaneTest {
         assertThat(rowAfter).isSameAs(rowBefore);
         assertThat(rowAfter.getTop()).isZero();
         assertThat(rowAfter.getBottom()).isEqualTo(VIEWPORT);
-        assertThat(bgHost.boundPositionForChild(rowAfter)).isEqualTo(1);
-        assertThat(bgHost.bindGenerationForChild(rowAfter)).isGreaterThan(genBefore);
+        assertThat(
+                        bgHost.mAdapterViewInitializer
+                                .getAdapterViewManager()
+                                .viewportPosition(rowAfter))
+                .isEqualTo(1);
+        assertThat(
+                        bgHost.mAdapterViewInitializer
+                                .getAdapterViewManager()
+                                .bindGenerationForView(rowAfter))
+                .isGreaterThan(genBefore);
 
         // Exact cut frame MUST miss cache, fall back to Canvas for 1 frame, and render Scene 1.
         dispatchPreDraw(stage);
@@ -1147,10 +1159,16 @@ public final class HardwareParallaxPlaneTest {
         backend.flushMainThreadQueue();
 
         // In-place rebind at the same position increments bindGeneration and forces recapture.
-        final long genScene1 = bgHost.bindGenerationForChild(background.getChildAt(0));
+        final long genScene1 =
+                bgHost.mAdapterViewInitializer
+                        .getAdapterViewManager()
+                        .bindGenerationForView(background.getChildAt(0));
         bgAdapter.notifyItemRangeChanged(1, 1, "rebind");
         layoutStage(stage, VIEWPORT, VIEWPORT);
-        assertThat(bgHost.bindGenerationForChild(background.getChildAt(0)))
+        assertThat(
+                        bgHost.mAdapterViewInitializer
+                                .getAdapterViewManager()
+                                .bindGenerationForView(background.getChildAt(0)))
                 .isGreaterThan(genScene1);
         dispatchPreDraw(stage);
         assertThat(stage.isHardwareBackgroundPlaneActive()).isFalse();
@@ -1481,12 +1499,12 @@ public final class HardwareParallaxPlaneTest {
         final AbstractAdapterView<?, ?> bgHost = background;
         final AbstractAdapterView<?, ?> fgHost = foreground;
         if (rtl) {
-            bgHost.sceneLayout().setUseLogicalDirection(true);
-            fgHost.sceneLayout().setUseLogicalDirection(true);
+            bgHost.sceneLayout().mWindow.setUseLogicalDirection(true);
+            fgHost.sceneLayout().mWindow.setUseLogicalDirection(true);
         }
         if (reverseLayout) {
-            bgHost.sceneLayout().setReverseLayout(true);
-            fgHost.sceneLayout().setReverseLayout(true);
+            bgHost.sceneLayout().mWindow.setReverseLayout(true);
+            fgHost.sceneLayout().mWindow.setReverseLayout(true);
         }
         background.setBackgroundColor(Color.BLACK);
         background.setAdapter(new HorizontalSolidRows(1, 320, Color.BLUE));

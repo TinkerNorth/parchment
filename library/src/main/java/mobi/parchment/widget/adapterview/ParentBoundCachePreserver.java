@@ -127,7 +127,7 @@ final class ParentBoundCachePreserver {
         if (root == null) return LayoutManager.REATTACH_NONE;
         final AbstractAdapterView<?, ?> nested = AbstractAdapterView.asAdapterViewFromView(root);
         if (nested != null) {
-            return nested.prepareForParentReattach();
+            return nested.mBoundCachePreserver.prepareForParentReattach();
         }
         if (!(root instanceof ViewGroup)) return LayoutManager.REATTACH_NONE;
         final ViewGroup group = (ViewGroup) root;
@@ -144,7 +144,7 @@ final class ParentBoundCachePreserver {
 
     int prepareForParentReattach() {
         if (!mPreservedInParentBoundCache) {
-            return mHost.sceneLayout().isDetached()
+            return mHost.sceneLayout().mDetached
                     ? LayoutManager.REATTACH_REBUILD
                     : LayoutManager.REATTACH_NONE;
         }
@@ -175,8 +175,8 @@ final class ParentBoundCachePreserver {
         mPreservedInParentBoundCache = false;
         mCachedBoundAdapter = null;
         mCachedBoundShelfBinding = null;
-        if (!layoutManager.isDetached()
-                && layoutManager.hasDrawnCells()
+        if (!layoutManager.mDetached
+                && !layoutManager.mCells.isEmpty()
                 && !mHost.isLayoutRequested()) {
             mPreservedReattachLayoutOnly = true;
             layoutManager.requestRelayoutAfterReattach();
@@ -191,11 +191,11 @@ final class ParentBoundCachePreserver {
             final boolean attachAnimationOnly =
                     mCleanPreAttachLayout
                             && adapterViewManager.bindingGeneration() == mPreAttachBindingGen
-                            && !layoutManager.hasPendingJump()
-                            && !layoutManager.hasPendingReveal()
-                            && !layoutManager.hasPendingShelfRestore()
-                            && !layoutManager.isDetached()
-                            && layoutManager.hasDrawnCells()
+                            && !layoutManager.mRequests.hasPendingJump()
+                            && !layoutManager.mRequests.hasPendingReveal()
+                            && !layoutManager.mState.hasPendingRestore()
+                            && !layoutManager.mDetached
+                            && !layoutManager.mCells.isEmpty()
                             && !hasChildLayoutRequested();
             mHost.requestLayoutForCollection();
             if (attachAnimationOnly && deferredLayoutDepth == 0) {
@@ -261,7 +261,7 @@ final class ParentBoundCachePreserver {
             final boolean wasPreserved = mPreservedInParentBoundCache;
             clearState();
             if (wasPreserved && !mHost.isAttachedToWindow()) {
-                layoutForReset.markDetached();
+                layoutForReset.mDetached = true;
             }
         }
     }
@@ -323,11 +323,11 @@ final class ParentBoundCachePreserver {
             final AdapterViewManager recycler) {
         if (layoutManager == null
                 || recycler == null
-                || !layoutManager.hasDrawnCells()
-                || layoutManager.isDetached()
-                || layoutManager.hasPendingJump()
-                || layoutManager.hasPendingReveal()
-                || layoutManager.hasPendingShelfRestore()
+                || layoutManager.mCells.isEmpty()
+                || layoutManager.mDetached
+                || layoutManager.mRequests.hasPendingJump()
+                || layoutManager.mRequests.hasPendingReveal()
+                || layoutManager.mState.hasPendingRestore()
                 || hasChildLayoutRequested()) {
             return;
         }
@@ -377,7 +377,7 @@ final class ParentBoundCachePreserver {
         final AdapterViewInitializer<?> initializer = mHost.mAdapterViewInitializer;
         if (mHost.mPassive
                 || mHost.getAdapter() == null
-                || mHost.checkedItems() != null
+                || mHost.mCheckedItems != null
                 || initializer == null
                 || mHost.isLayoutRequested()
                 || hasChildLayoutRequested()) {
@@ -388,12 +388,12 @@ final class ParentBoundCachePreserver {
         return layoutManager != null
                 && manager != null
                 && layoutManager.usesStandardCellLayout()
-                && layoutManager.hasDrawnCells()
-                && !layoutManager.isDetached()
-                && layoutManager.hasExactBreadth()
-                && !layoutManager.hasPendingJump()
-                && !layoutManager.hasPendingReveal()
-                && !layoutManager.hasPendingShelfRestore()
+                && !layoutManager.mCells.isEmpty()
+                && !layoutManager.mDetached
+                && layoutManager.mMetrics.hasExactBreadth()
+                && !layoutManager.mRequests.hasPendingJump()
+                && !layoutManager.mRequests.hasPendingReveal()
+                && !layoutManager.mState.hasPendingRestore()
                 && manager.canPreserveDrawnChildrenInParentCache();
     }
 
@@ -454,7 +454,7 @@ final class ParentBoundCachePreserver {
         final Resources resources = mHost.getResources();
         final Configuration config = resources == null ? null : resources.getConfiguration();
         mCachedBoundAdapter = adapter;
-        mCachedBoundShelfBinding = mHost.shelfBinding();
+        mCachedBoundShelfBinding = mHost.mShelfBinding;
         mCachedBoundAdapterCount = adapterCount;
         mCachedBoundHasStableIds = hasStableIds;
         mCachedBoundEntryCount = totalCount;
@@ -472,7 +472,7 @@ final class ParentBoundCachePreserver {
         unregisterCachedDataSetObserver();
         adapter.registerDataSetObserver(mObserver);
         mCachedObservedAdapter = adapter;
-        return layoutManager.hasDrawnCells();
+        return !layoutManager.mCells.isEmpty();
     }
 
     private boolean matchesCachedBoundEnvironment() {
@@ -512,11 +512,11 @@ final class ParentBoundCachePreserver {
                 || !matchesCachedBoundEnvironment()
                 || adapter == null
                 || adapter != mCachedBoundAdapter
-                || mHost.checkedItems() != null
-                || mHost.shelfBinding() != mCachedBoundShelfBinding) {
+                || mHost.mCheckedItems != null
+                || mHost.mShelfBinding != mCachedBoundShelfBinding) {
             return false;
         }
-        final ShelfStateStore.Binding binding = mHost.shelfBinding();
+        final ShelfStateStore.Binding binding = mHost.mShelfBinding;
         if (binding != null && !binding.hasMatchingPreparedState()) {
             return false;
         }
@@ -584,8 +584,8 @@ final class ParentBoundCachePreserver {
             if (layoutManager != null) {
                 layoutManager.destroy();
             }
-            mHost.finishDetachedViews();
-            mHost.detachedHost().cancelPendingDetachedCleanup();
+            mHost.mDetachedHost.finishDetachedViews();
+            mHost.mDetachedHost.cancelPendingDetachedCleanup();
         }
     }
 }

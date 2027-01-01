@@ -63,7 +63,7 @@ final class WindowCellFiller<Cell> {
 
     boolean seekSceneIntact(
             final int seekGeneration, final boolean seekReversed, final boolean seekStackFromEnd) {
-        return mLayout.cellHost() != null
+        return mLayout.mCellHost != null
                 && mLayout.bindingGeneration() == seekGeneration
                 && mLayout.getScrollDirectionManager().reversed() == seekReversed
                 && mDriver.isStackFromEnd() == seekStackFromEnd;
@@ -363,14 +363,14 @@ final class WindowCellFiller<Cell> {
     }
 
     void removeEdgeCell(final int index) {
-        final AdapterViewHandler host = mLayout.cellHost();
+        final AdapterViewHandler host = mLayout.mCellHost;
         final int generation = mLayout.bindingGeneration();
         final Cell cell = mLayout.mCells.remove(index);
         final int viewportEnd =
                 mLayout.getScrollDirectionManager().getViewGroupLaidOutSize(mViewGroup);
         final int frameDisp = mDriver.frameDisplacement();
         if (!mLayout.mCells.isEmpty()) {
-            mLayout.prefetchCoordinator().syncBoundCacheViewport(frameDisp, viewportEnd);
+            mLayout.mPrefetch.syncBoundCacheViewport(frameDisp, viewportEnd);
         } else {
             final int count = mLayout.getAdapterCount();
             final int direction = mLayout.boundCacheScrollDirection(frameDisp);
@@ -415,11 +415,11 @@ final class WindowCellFiller<Cell> {
     }
 
     private Cell enteringCell(final int first, final boolean append, final long minimumSize) {
-        final AttachmentMeasurer rows = mLayout.attachmentMeasurer();
+        final AttachmentMeasurer rows = mLayout.mAttachmentMeasurer;
         if (rows == null) return mLayout.getLayoutCell(first);
         final int index = append ? nextChildIndex() : 0;
         final int generation = mLayout.bindingGeneration();
-        final AdapterViewHandler host = mLayout.cellHost();
+        final AdapterViewHandler host = mLayout.mCellHost;
         Cell cell = null;
         try {
             rows.admit(index, minimumSize);
@@ -489,7 +489,7 @@ final class WindowCellFiller<Cell> {
                     enteringCell(
                             firstPosition, true, (long) leadingFloor - mDriver.nextCellOffset());
             if (cell == null) return;
-            if (mLayout.cellHost() == null || generation != mLayout.bindingGeneration()) {
+            if (mLayout.mCellHost == null || generation != mLayout.bindingGeneration()) {
                 mLayout.recycleViews(cell);
                 return;
             }
@@ -561,7 +561,7 @@ final class WindowCellFiller<Cell> {
                             false,
                             (long) mDriver.offset() - spacing - trailingLimit);
             if (cell == null) return;
-            if (mLayout.cellHost() == null || generation != mLayout.bindingGeneration()) {
+            if (mLayout.mCellHost == null || generation != mLayout.bindingGeneration()) {
                 mLayout.recycleViews(cell);
                 return;
             }
@@ -614,11 +614,11 @@ final class WindowCellFiller<Cell> {
             final int spacing,
             final boolean fromStart,
             final int generation) {
-        final AdapterViewHandler host = mLayout.cellHost();
+        final AdapterViewHandler host = mLayout.mCellHost;
         final int focused = mLayout.getFocusPositionToRestore();
         final boolean restoringFocus =
                 focused >= first && (long) focused - first < mLayout.getCellViewCount(cell);
-        if (mLayout.attachmentMeasurer() != null
+        if (mLayout.mAttachmentMeasurer != null
                 && mLayout.getCellViewCount(cell) > 0
                 && mLayout.getCellView(cell, 0).getParent() == mViewGroup) {
             mLayout.layoutCell(cell, start, end, first, breadth, spacing);

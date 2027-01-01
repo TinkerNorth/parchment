@@ -87,7 +87,8 @@ public final class SpatialMotion3DAndCardDeckTest {
         assertEquals(1, listView.getChildDrawingOrder(5, 2));
         assertEquals(3, listView.getChildDrawingOrder(5, 3));
         assertEquals(2, listView.getChildDrawingOrder(5, 4));
-        assertSame(listView.getChildAt(2), host.childInDrawingOrder(5, 4));
+        assertSame(
+                listView.getChildAt(2), host.mMotionHost.mHitTestRouter.childInDrawingOrder(5, 4));
 
         // Clearing the policy disables motion drawing order and restores neutral transforms.
         listView.setItemMotionPolicy(null);
@@ -130,7 +131,10 @@ public final class SpatialMotion3DAndCardDeckTest {
         assertTrue(isDrawingOrderEnabled(gridHost));
         // Pinned heading MUST draw strictly last (on top of every 3D motion card).
         assertEquals(pinnedChildIndex, gridView.getChildDrawingOrder(childCount, childCount - 1));
-        assertSame(pinnedHeading, gridHost.childInDrawingOrder(childCount, childCount - 1));
+        assertSame(
+                pinnedHeading,
+                gridHost.mMotionHost.mHitTestRouter.childInDrawingOrder(
+                        childCount, childCount - 1));
 
         // The non-pinned card closest to the vertical viewport center (250px) must sit directly
         // beneath the pinned heading and above all outer cards.
@@ -149,7 +153,10 @@ public final class SpatialMotion3DAndCardDeckTest {
             }
         }
         assertNotNull(closestToCenter);
-        assertSame(closestToCenter, gridHost.childInDrawingOrder(childCount, childCount - 2));
+        assertSame(
+                closestToCenter,
+                gridHost.mMotionHost.mHitTestRouter.childInDrawingOrder(
+                        childCount, childCount - 2));
 
         // Pinned heading must stay untransformed and retain its PinnedHeadingZ elevation.
         assertEquals(9f, pinnedHeading.getElevation(), 0.001f);
@@ -223,7 +230,8 @@ public final class SpatialMotion3DAndCardDeckTest {
         final int childCount = listView.getChildCount();
         assertNull(
                 ((AbstractAdapterView<?, ?>) listView)
-                        .childInDrawingOrder(childCount, childCount - 1));
+                        .mMotionHost.mHitTestRouter.childInDrawingOrder(
+                                childCount, childCount - 1));
 
         final Bitmap bitmap = Bitmap.createBitmap(480, 240, Bitmap.Config.ARGB_8888);
         final Canvas canvas = new Canvas(bitmap);

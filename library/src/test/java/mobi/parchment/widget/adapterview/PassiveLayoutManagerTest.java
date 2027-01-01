@@ -50,7 +50,7 @@ public final class PassiveLayoutManagerTest {
                         .findViewById(R.id.wrap_content_view);
         mRows.mShortEven = true;
         prepare(plane);
-        assertThat(plane.sceneLayout().sceneGeometry().extent(2)).isEqualTo(100L);
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().extent(2)).isEqualTo(100L);
         plane.placeScene(2, -85, true, false, 100);
         assertThat(plane.getChildCount()).isEqualTo(1);
         assertThat(plane.getPositionForView(plane.getChildAt(0))).isEqualTo(5);
@@ -190,8 +190,8 @@ public final class PassiveLayoutManagerTest {
         mRows.mCount = 3;
         final AbstractAdapterView<BaseAdapter, ?> plane = pattern;
         prepare(plane);
-        assertThat(plane.sceneLayout().sceneGeometry().extent(0)).isEqualTo(1000L);
-        assertThat(plane.sceneLayout().sceneGeometry().extent(1)).isEqualTo(200L);
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().extent(0)).isEqualTo(1000L);
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().extent(1)).isEqualTo(200L);
         plane.placeScene(0, -350, true, false, 100);
         assertThat(plane.getChildCount()).isZero();
         plane.placeScene(1, -50, false, true, 100);
@@ -210,9 +210,9 @@ public final class PassiveLayoutManagerTest {
                         new GridPatternItemDefinition(0, 0, 1, 1),
                         new GridPatternItemDefinition(0, 1, 1, 1)));
         prepare(plane);
-        assertThat(plane.sceneLayout().sceneGeometry().count()).isEqualTo(2000);
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().count()).isEqualTo(2000);
         pattern.clear();
-        assertThat(plane.sceneLayout().sceneGeometry().count()).isEqualTo(4000);
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().count()).isEqualTo(4000);
         plane.placeScene(3999, 0, true, false, 100);
         assertThat(plane.getChildCount()).isEqualTo(1);
         assertThat(plane.getPositionForView(plane.getChildAt(0))).isEqualTo(3999);
@@ -227,7 +227,7 @@ public final class PassiveLayoutManagerTest {
         rows.mSize = 400;
         prepare(plane);
         plane.setAdapter(indexed);
-        final SceneGeometry<?> geometry = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> geometry = plane.sceneLayout().mPassive.sceneGeometry();
         assertThat(geometry.extent(237)).isEqualTo(400L);
         assertThat(rows.mBinds).isZero();
         plane.placeScene(237, -10, true, false, 100);
@@ -245,7 +245,7 @@ public final class PassiveLayoutManagerTest {
         final AbstractAdapterView<BaseAdapter, ?> plane = new ListView<>(mContext);
         prepare(plane);
         plane.setItemPrefetchCount(1);
-        final SceneGeometry<?> geometry = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> geometry = plane.sceneLayout().mPassive.sceneGeometry();
         final long generation = geometry.generation();
         mRows.mClearOnMeasure = plane;
         assertThat(geometry.extent(37)).isEqualTo(-1L);
@@ -282,17 +282,17 @@ public final class PassiveLayoutManagerTest {
         final IndexedRows rows = new IndexedRows();
         rows.mHint = 150;
         plane.setAdapter(rows);
-        final SceneGeometry<?> geometry = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> geometry = plane.sceneLayout().mPassive.sceneGeometry();
         assertThat(geometry.extent(20)).isEqualTo(150L);
         final long generation = geometry.generation();
         plane.placeScene(20, 0, true, false, 100);
         assertThat(plane.getChildCount()).isZero();
         assertThat(geometry.generation()).isNotEqualTo(generation);
-        assertThat(plane.sceneLayout().sceneGeometry().extent(20)).isEqualTo(100L);
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().extent(20)).isEqualTo(100L);
         plane.placeScene(20, 0, true, false, 100);
         assertThat(plane.getChildAt(0).getHeight()).isEqualTo(100);
         rows.mHint = 100;
-        assertThat(plane.sceneLayout().sceneGeometry().distance(20, 3020, false))
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().distance(20, 3020, false))
                 .isEqualTo(300000L);
     }
 

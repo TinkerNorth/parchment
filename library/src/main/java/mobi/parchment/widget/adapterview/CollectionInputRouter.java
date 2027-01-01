@@ -76,10 +76,11 @@ final class CollectionInputRouter {
                 && (event.hasNoModifiers() || event.hasModifiers(KeyEvent.META_SHIFT_ON))
                 && mHost.sceneLayout().supportsTabFocusNavigation()
                 && mHost.hasFocus()
-                && mHost.focusCoordinator().canRevealTab()) {
-            return mHost.focusCoordinator().dispatchTabKey(event);
+                && mHost.mFocusCoordinator.canRevealTab()) {
+            return mHost.mFocusCoordinator.dispatchTabKey(event);
         }
-        if (isConfirmKey(keyCode) && mHost.isMotionCulledChild(mHost.getFocusedChild())) {
+        if (isConfirmKey(keyCode)
+                && mHost.mMotionHost.mHitTestRouter.isMotionCulledChild(mHost.getFocusedChild())) {
             // A child can retain platform focus between the policy change and focus restoration.
             final View focused = mHost.findFocus();
             if (focused != null) {
@@ -180,7 +181,7 @@ final class CollectionInputRouter {
         if (mHost.extensions().dispatchPerformHostAccessibilityAction(action)) {
             return true;
         }
-        final int direction = mHost.accessibility().direction(action);
+        final int direction = mHost.mAccessibility.direction(action);
         if (direction == 0) return mHost.superPerformAccessibilityAction(action, arguments);
         if (!mHost.isEnabled() || !canScrollInDirection(direction)) return false;
         final int page =
@@ -249,13 +250,13 @@ final class CollectionInputRouter {
         layoutManager.onItemClick(view, position, id);
         mHost.extensions().dispatchItemClick(position, clickModifiers);
         mHost.performItemClick(view, position, id);
-        if (!layoutManager.isTapToSnapEnabled()
+        if (!layoutManager.mSnap.isTapToSnapEnabled()
                 || gesture.isDispatchingSingleTapUp()
                 || command != gesture.currentItemCommand()) {
             return;
         }
         final int size = layoutManager.getSizeInsidePadding(mHost);
-        final int distance = layoutManager.getTapSnapDistanceForView(size, view);
+        final int distance = layoutManager.mSnap.getTapSnapDistanceForView(size, view);
         if (distance != 0 && command == gesture.currentItemCommand()) {
             gesture.snapToTapTarget(view);
         }
@@ -276,7 +277,10 @@ final class CollectionInputRouter {
         if (onItemLongClickListener == null) return false;
         final long id = adapter.getItemId(position);
         return onItemLongClickListener.onItemLongClick(
-                mHost, mHost.adapterContent(view), position, id);
+                mHost,
+                mHost.mAdapterViewInitializer.getAdapterViewManager().adapterContent(view),
+                position,
+                id);
     }
 
     void onSelected(final View view) {
@@ -291,7 +295,11 @@ final class CollectionInputRouter {
             final int position = mHost.getPositionForView(view);
             if (position == AdapterView.INVALID_POSITION) return;
             final long id = adapter.getItemId(position);
-            listener.onItemSelected(mHost, mHost.adapterContent(view), position, id);
+            listener.onItemSelected(
+                    mHost,
+                    mHost.mAdapterViewInitializer.getAdapterViewManager().adapterContent(view),
+                    position,
+                    id);
         } else {
             listener.onNothingSelected(mHost);
         }
@@ -315,7 +323,8 @@ final class CollectionInputRouter {
         if (view == null || !view.isEnabled()) {
             return false;
         }
-        final View content = mHost.adapterContent(view);
+        final View content =
+                mHost.mAdapterViewInitializer.getAdapterViewManager().adapterContent(view);
         return content == null || content.isEnabled();
     }
 
@@ -358,7 +367,7 @@ final class CollectionInputRouter {
         resetNavRepeatState();
         final ItemGestures gestures = mHost.mItemGestures;
         if (gestures != null) gestures.cancelKeyboardMove();
-        final DragRangeSelectController range = mHost.getDragRangeSelectController();
+        final DragRangeSelectController range = mHost.mDragRangeSelectController;
         if (range != null && range.isActive()) range.cancelSelection();
     }
 
@@ -407,7 +416,8 @@ final class CollectionInputRouter {
         mConfirmDeviceId = event.getDeviceId();
         mConfirmLongPressed = false;
         mConfirmTargetRow = row;
-        mConfirmBinding = mHost.bindGenerationForChild(row);
+        mConfirmBinding =
+                mHost.mAdapterViewInitializer.getAdapterViewManager().bindGenerationForView(row);
         row.setPressed(true);
         event.startTracking();
         return true;
@@ -417,7 +427,7 @@ final class CollectionInputRouter {
         if (mHost.mPassive || !mHost.isEnabled() || mHost.getAdapter() == null) return null;
         final View focusedChild = mHost.getFocusedChild();
         if (focusedChild != null) {
-            if (mHost.isMotionCulledChild(focusedChild)) return null;
+            if (mHost.mMotionHost.mHitTestRouter.isMotionCulledChild(focusedChild)) return null;
             final int pos = mHost.getPositionForView(focusedChild);
             if (pos != AdapterView.INVALID_POSITION && isItemEnabled(focusedChild, pos)) {
                 return focusedChild;
@@ -427,7 +437,9 @@ final class CollectionInputRouter {
         final int selected = mHost.getSelectedItemPosition();
         if (selected != AdapterView.INVALID_POSITION && isPositionEnabled(selected)) {
             final View row = mHost.sceneLayout().getViewForPosition(selected);
-            if (row != null && !mHost.isMotionCulledChild(row) && isRowViewEnabled(row)) {
+            if (row != null
+                    && !mHost.mMotionHost.mHitTestRouter.isMotionCulledChild(row)
+                    && isRowViewEnabled(row)) {
                 return row;
             }
         }
@@ -438,7 +450,10 @@ final class CollectionInputRouter {
         final View tracked = mConfirmTargetRow;
         if (tracked == null
                 || tracked.getParent() != mHost
-                || mHost.bindGenerationForChild(tracked) != mConfirmBinding
+                || mHost.mAdapterViewInitializer
+                                .getAdapterViewManager()
+                                .bindGenerationForView(tracked)
+                        != mConfirmBinding
                 || tracked != resolveConfirmTargetRow()) {
             return null;
         }
@@ -454,7 +469,7 @@ final class CollectionInputRouter {
                         .hasCapability(
                                 CollectionHostExtension.CAP_CLICK
                                         | CollectionHostExtension.CAP_LONG_CLICK)
-                || layout.isTapToSnapEnabled()
+                || layout.mSnap.isTapToSnapEnabled()
                 || mHost.willConsumeClickForFocus(row, position);
     }
 

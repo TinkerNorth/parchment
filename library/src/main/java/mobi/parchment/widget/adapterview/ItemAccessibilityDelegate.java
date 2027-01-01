@@ -64,7 +64,10 @@ final class ItemAccessibilityDelegate extends View.AccessibilityDelegate {
         final AbstractAdapterView<?, ?> adapterView =
                 AbstractAdapterView.asAdapterViewFromParent(host.getParent());
         if (adapterView != null) {
-            adapterView.describeItem(host, info);
+            adapterView.mAccessibility.describeItem(host, info);
+            adapterView
+                    .extensions()
+                    .dispatchPopulateItemAccessibility(adapterView.getPositionForView(host), info);
         }
     }
 
@@ -104,10 +107,16 @@ final class ItemAccessibilityDelegate extends View.AccessibilityDelegate {
                 && (action == AccessibilityNodeInfo.ACTION_SELECT
                         || action == AccessibilityNodeInfo.ACTION_CLEAR_SELECTION)
                 && adapterView.isMultiSelectEnabled()) {
-            return adapterView.performChoiceAction(host, action);
+            return adapterView.mCheckedItems != null
+                    && adapterView.mCheckedItems.action(
+                            adapterView.getPositionForView(host), action);
         }
         if (mOriginal.performAccessibilityAction(host, action, args)) return true;
-        return adapterView != null && adapterView.performItemAction(host, action);
+        return adapterView != null
+                && adapterView
+                        .extensions()
+                        .dispatchPerformItemAccessibilityAction(
+                                adapterView.getPositionForView(host), action);
     }
 
     @Override

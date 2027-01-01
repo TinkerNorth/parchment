@@ -204,7 +204,7 @@ final class WindowLayoutDriver<Cell> {
         mUseLogicalDirection = logical && !mLayout.isVerticalScroll();
         mLayout.getScrollDirectionManager().setOrder(reverse, mLayout.logicalRtl());
         mStackFromEnd = stackFromEnd;
-        if (mUseLogicalDirection && reverse) mLayout.snapEngine().updateSnapStrategy();
+        if (mUseLogicalDirection && reverse) mLayout.mSnap.updateSnapStrategy();
     }
 
     void setUseLogicalDirection(final boolean enabled) {
@@ -213,11 +213,11 @@ final class WindowLayoutDriver<Cell> {
                 || enabled == mUseLogicalDirection) {
             return;
         }
-        if (mLayout.snapEngine().hasExplicitReadingLine()) {
-            mLayout.snapEngine().rememberAlignmentTarget(mLayout.getSizeInsidePadding(mViewGroup));
+        if (mLayout.mSnap.hasExplicitReadingLine()) {
+            mLayout.mSnap.rememberAlignmentTarget(mLayout.getSizeInsidePadding(mViewGroup));
         }
         mUseLogicalDirection = enabled;
-        mLayout.snapEngine().updateSnapStrategy();
+        mLayout.mSnap.updateSnapStrategy();
         mViewGroup.requestLayout();
     }
 
@@ -235,7 +235,7 @@ final class WindowLayoutDriver<Cell> {
         mResolvingDirection = true;
         try {
             if (mLayout.mCells.isEmpty() || mLayout.isPassive()) mLayout.beginGridReflow();
-            else mLayout.updateCoordinator().cancelGridMotion();
+            else mLayout.mUpdates.cancelGridMotion();
             mLayout.getScrollDirectionManager().setOrder(mReverseLayout, mLayout.logicalRtl());
             if (!mIsFirstLayout) mOffset += mLayout.getStartSizePadding() - padding;
             mLayout.endGridReflow();
@@ -249,7 +249,7 @@ final class WindowLayoutDriver<Cell> {
         mReverseLayout = reversed;
         resetForCellOrder();
         mLayout.getScrollDirectionManager().setOrder(mReverseLayout, mLayout.logicalRtl());
-        if (mUseLogicalDirection) mLayout.snapEngine().updateSnapStrategy();
+        if (mUseLogicalDirection) mLayout.mSnap.updateSnapStrategy();
     }
 
     void setStackFromEnd(final boolean enabled) {
@@ -259,13 +259,13 @@ final class WindowLayoutDriver<Cell> {
     }
 
     private void resetForCellOrder() {
-        mLayout.cancelReveal();
-        mLayout.clearPendingJump();
-        final LayoutHostPort host = mLayout.hostPort();
+        mLayout.mRequests.cancelReveal();
+        mLayout.mRequests.clearPendingJump();
+        final LayoutHostPort host = mLayout.mHostPort;
         if (host != null) host.cancelForGridReflow();
         mLayout.releaseDrawnCells();
-        mLayout.updateCoordinator().clearUpdateTargets();
-        mLayout.snapEngine().clearAlignmentTarget();
+        mLayout.mUpdates.clearUpdateTargets();
+        mLayout.mSnap.clearAlignmentTarget();
         resetWindowOrigin();
         mLayout.reconfigureSceneGeometry();
         mViewGroup.requestLayout();
@@ -298,11 +298,11 @@ final class WindowLayoutDriver<Cell> {
         mResetConsumption = 0;
         mClippedSeekOffset = 0L;
         resolveLogicalDirection();
-        mLayout.stateRestorer().restoreWhenDataArrives();
-        final LayoutRequestCoordinator<Cell> req = mLayout.requestCoordinator();
+        mLayout.mState.restoreWhenDataArrives();
+        final LayoutRequestCoordinator<Cell> req = mLayout.mRequests;
         if (req.isDeferredSelection()) req.remapSelection(null);
         if (req.isDeferredSelection()
-                || mLayout.stateRestorer().shouldRetryRestore()
+                || mLayout.mState.shouldRetryRestore()
                 || (req.deferredReveal() != null && !req.resolveDeferredReveal())) {
             mFrameDisplacement = 0;
             mLayout.postRequestLayout();
@@ -324,21 +324,21 @@ final class WindowLayoutDriver<Cell> {
         final int committedStart = mStartCellPosition;
         final int committedOffset = mOffset;
         final boolean firstLayout = mIsFirstLayout;
-        mLayout.setCellHost(adapterViewHandler);
+        mLayout.mCellHost = adapterViewHandler;
         mLayout.mAdapterViewManager.beginLayoutPass();
         try {
             final int revealDisplacement = revealing ? req.prepareReveal(size) : 0;
             if (revealing && req.pendingReveal() == reveal) req.setBindingReveal(reveal);
-            mLayout.setCellHost(adapterViewHandler);
+            mLayout.mCellHost = adapterViewHandler;
             if (!revealing && req.hasPendingJump()) {
                 req.applyPendingJump(adapterViewHandler, true);
-                mLayout.setCellHost(adapterViewHandler);
+                mLayout.mCellHost = adapterViewHandler;
             }
             req.setBindingSelection(!revealing && req.hasUndrawnSelection());
             mStartCellPosition = getStartCellPositionToDraw();
 
             final boolean appendedTail =
-                    mLayout.updateCoordinator().consumeTailFollow()
+                    mLayout.mUpdates.consumeTailFollow()
                             && !revealing
                             && !mLayout.isAFingerDown()
                             && animation.getDisplacement() == 0
@@ -359,7 +359,7 @@ final class WindowLayoutDriver<Cell> {
             final int breadth =
                     mLayout.getScrollDirectionManager().getDrawBreadth(left, top, right, bottom);
             final int newSize = size - mLayout.getStartSizePadding() - mLayout.getEndSizePadding();
-            final SnapAndReadingLineEngine<Cell> snap = mLayout.snapEngine();
+            final SnapAndReadingLineEngine<Cell> snap = mLayout.mSnap;
             if (snap.hasExplicitReadingLine()) {
                 final int paddedBreadth =
                         breadth - mLayout.getStartBreadthPadding() - mLayout.getEndBreadthPadding();
@@ -375,7 +375,7 @@ final class WindowLayoutDriver<Cell> {
             final int animationId = animation.getId();
             final boolean continuedAnimation = animationId == mAnimationId;
 
-            mLayout.updateCoordinator().setLastLayoutStartPadding(mLayout.getStartSizePadding());
+            mLayout.mUpdates.setLastLayoutStartPadding(mLayout.getStartSizePadding());
             if (!continuedAnimation && !mLayout.mCells.isEmpty()) {
                 startAnimation(animation, newSize, displacement);
             } else if (continuedAnimation) {
@@ -404,8 +404,7 @@ final class WindowLayoutDriver<Cell> {
             final boolean seekReversed = mLayout.getScrollDirectionManager().reversed();
             final boolean seekStackFromEnd = mStackFromEnd;
             if (!mLayout.mCells.isEmpty()) {
-                mLayout.prefetchCoordinator()
-                        .syncBoundCacheViewport(mFrameDisplacement, viewportEnd);
+                mLayout.mPrefetch.syncBoundCacheViewport(mFrameDisplacement, viewportEnd);
             }
             try {
                 final boolean indexed =
@@ -415,8 +414,8 @@ final class WindowLayoutDriver<Cell> {
                                 seekGeneration,
                                 seekReversed,
                                 seekStackFromEnd);
-                if (mLayout.cellHost() == null) {
-                    mLayout.setCellHost(adapterViewHandler);
+                if (mLayout.mCellHost == null) {
+                    mLayout.mCellHost = adapterViewHandler;
                     if (mIsFirstLayout) {
                         initializeFirstLayoutAnchor(size, newSize);
                         mAnimationDisplacement = 0;
@@ -481,7 +480,7 @@ final class WindowLayoutDriver<Cell> {
             if (req.selectionNeedsRetry()) return false;
             if (req.bindingReveal() != null && revealGeneration != mLayout.bindingGeneration()) {
                 if (mLayout.mCells.isEmpty()
-                        && mLayout.updateCoordinator().updateAnchor() == null
+                        && mLayout.mUpdates.updateAnchor() == null
                         && !mIsFirstLayout
                         && !req.hasPendingJump()) {
                     mStartCellPosition = committedStart;
@@ -490,8 +489,8 @@ final class WindowLayoutDriver<Cell> {
                 }
                 if (reveal == req.pendingReveal()) return false;
             }
-            if (mLayout.cellHost() == null) {
-                mLayout.setCellHost(adapterViewHandler);
+            if (mLayout.mCellHost == null) {
+                mLayout.mCellHost = adapterViewHandler;
                 if (mIsFirstLayout) initializeFirstLayoutAnchor(size, newSize);
                 mAnimationDisplacement = 0;
                 mFrameDisplacement = 0;
@@ -531,7 +530,7 @@ final class WindowLayoutDriver<Cell> {
             if (snap.alignmentTarget() != LayoutManager.INVALID_POSITION
                     && !mLayout.mCells.isEmpty()) {
                 final int position = mLayout.clampToAdapter(snap.alignmentTarget());
-                final Cell cell = mLayout.drawnScene(mLayout.getCellPosition(position));
+                final Cell cell = mLayout.mPassive.drawnScene(mLayout.getCellPosition(position));
                 if (cell != null) {
                     applyOverScrollCorrection(
                             newSize, breadth, snap.getSnapToPixelDistance(newSize, cell));
@@ -541,14 +540,14 @@ final class WindowLayoutDriver<Cell> {
             }
             correctOverScroll(newSize, breadth);
             holdTheSeekTarget(animation, displacement, newSize, breadth);
-            mLayout.metrics().requestLayoutWhenADrawnCellOutgrowsTheMeasure();
+            mLayout.mMetrics.requestLayoutWhenADrawnCellOutgrowsTheMeasure();
             stopWhenAJumpIsOwed();
             stopAndSelectWhenHeld(newSize);
 
             if (!req.isHoldingReveal() && !req.hasPendingReveal() && !req.hasPendingJump()) {
                 checkSelectWhileScrollingAttribute(newSize);
             }
-            mLayout.prefetchCoordinator().syncBoundCacheViewport(mFrameDisplacement, viewportEnd);
+            mLayout.mPrefetch.syncBoundCacheViewport(mFrameDisplacement, viewportEnd);
             mLayout.synchronizeViewportChildren(viewportEnd);
             if (revealing && reveal == req.pendingReveal() && newSize > 0) {
                 if (revealGeneration != mLayout.bindingGeneration()) {
@@ -557,7 +556,7 @@ final class WindowLayoutDriver<Cell> {
                 }
                 req.commitReveal();
             }
-            mLayout.prefetchCoordinator().syncBoundCacheViewport(mFrameDisplacement, viewportEnd);
+            mLayout.mPrefetch.syncBoundCacheViewport(mFrameDisplacement, viewportEnd);
             mLastLaidOutSize = size;
             mLastLayoutEndPadding = mLayout.getEndSizePadding();
             finishWindowLayout(true);
@@ -589,7 +588,7 @@ final class WindowLayoutDriver<Cell> {
         final int shrink = previousEnd - currentEnd;
         if (shrink <= 0) return;
         if (mLayout.isAFingerDown()) return;
-        final LayoutHostPort host = mLayout.hostPort();
+        final LayoutHostPort host = mLayout.mHostPort;
         if (host != null && host.isUserActivelyScrolling()) return;
 
         final Cell last = mLayout.mCells.get(mLayout.mCells.size() - 1);
@@ -599,7 +598,7 @@ final class WindowLayoutDriver<Cell> {
                         && lastAdapterPos >= 0
                         && mLayout.getLastPositionInDrawnCell(last) == lastAdapterPos
                         && mLayout.getCellEnd(last) <= previousEnd + 1;
-        final TailFollow<Cell> tailFollow = mLayout.updateCoordinator().tailFollow();
+        final TailFollow<Cell> tailFollow = mLayout.mUpdates.tailFollow();
         final boolean nearTailForFollow =
                 !atTailForStackFromEnd
                         && tailFollow != null
@@ -612,7 +611,7 @@ final class WindowLayoutDriver<Cell> {
     private void initializeFirstLayoutAnchor(final int size, final int newSize) {
         if (mLayout.getAdapterCount() == 0) return;
         mIsFirstLayout = false;
-        final SnapAndReadingLineEngine<Cell> snap = mLayout.snapEngine();
+        final SnapAndReadingLineEngine<Cell> snap = mLayout.mSnap;
         if (mStackFromEnd) {
             mStartCellPosition = mLayout.getCellPosition(mLayout.getAdapterCount() - 1);
         }
@@ -637,11 +636,11 @@ final class WindowLayoutDriver<Cell> {
 
     private void placeAppendedTail(final AdapterViewHandler host, final int size) {
         final int last = mLayout.getAdapterCount() - 1;
-        final TailFollow<Cell> tailFollow = mLayout.updateCoordinator().tailFollow();
+        final TailFollow<Cell> tailFollow = mLayout.mUpdates.tailFollow();
         if (last < 0 || tailFollow == null) return;
         final int extent = tailFollow.measure(last);
         if (extent < 0) return;
-        mLayout.updateCoordinator().rememberUpdateTargets(false);
+        mLayout.mUpdates.rememberUpdateTargets(false);
         mLayout.recycleCells(host);
         mStartCellPosition = last;
         mOffset = size - mLayout.getEndSizePadding() - extent;
@@ -654,14 +653,14 @@ final class WindowLayoutDriver<Cell> {
             final int size,
             final int displacement) {
         if (!mLayout.mCells.isEmpty()) {
-            mLayout.prefetchCoordinator().syncBoundCacheViewport(displacement, size);
+            mLayout.mPrefetch.syncBoundCacheViewport(displacement, size);
         }
-        final LayoutRequestCoordinator<Cell> req = mLayout.requestCoordinator();
+        final LayoutRequestCoordinator<Cell> req = mLayout.mRequests;
         if (!placeSpatialWindow(layout, size, displacement)) {
             if (req.bindingReveal() != null && req.pendingReveal() == req.bindingReveal()) {
                 return false;
             }
-            mLayout.setCellHost(host);
+            mLayout.mCellHost = host;
             mStartCellPosition = getStartCellPositionToDraw();
             if (!placeSpatialWindow(layout, size, 0)) {
                 mFrameDisplacement = 0;
@@ -685,20 +684,18 @@ final class WindowLayoutDriver<Cell> {
             mStartCellPosition = layout.gapAnchorPosition();
             mOffset = layout.gapAnchorOffset();
             mIsFirstLayout = false;
-            final UpdateTarget anchor = mLayout.updateCoordinator().updateAnchor();
+            final UpdateTarget anchor = mLayout.mUpdates.updateAnchor();
             if (anchor == null || anchor.getPosition() != mStartCellPosition) {
-                mLayout.updateCoordinator()
-                        .setUpdateAnchor(
-                                new UpdateTarget(
-                                        mStartCellPosition,
-                                        mLayout.stableIdAt(mStartCellPosition)));
+                mLayout.mUpdates.setUpdateAnchor(
+                        new UpdateTarget(
+                                mStartCellPosition, mLayout.stableIdAt(mStartCellPosition)));
             }
         }
         stopWhenAJumpIsOwed();
         if (mFrameDisplacement != displacement && !mLayout.isAFingerDown()) {
             mLayout.onAnimationStopped();
         }
-        mLayout.prefetchCoordinator().syncBoundCacheViewport(mFrameDisplacement, size);
+        mLayout.mPrefetch.syncBoundCacheViewport(mFrameDisplacement, size);
         mLastLaidOutSize = size;
         mLastLayoutEndPadding = mLayout.getEndSizePadding();
         finishWindowLayout(!mLayout.mCells.isEmpty());
@@ -725,10 +722,10 @@ final class WindowLayoutDriver<Cell> {
         mLayout.mAdapterViewManager.finishJump();
         mLayout.finishDetachedViews();
         if (restoreFocus) {
-            mLayout.updateCoordinator().onFinishWindowLayout(true);
-            mLayout.focusCoordinator().commitShelfFocus();
+            mLayout.mUpdates.onFinishWindowLayout(true);
+            mLayout.mFocus.commitShelfFocus();
         }
-        mLayout.requestCoordinator().updateDrawnSelection();
+        mLayout.mRequests.updateDrawnSelection();
         mLayout.mSelectedPositionManager.onViewsDrawn(mLayout);
     }
 
@@ -778,7 +775,7 @@ final class WindowLayoutDriver<Cell> {
                 mLayout.getLayoutCell(
                         prepend ? 0 : mLayout.getFirstAdapterPositionInCell(endpoint));
         final int extent = mLayout.getCellSize(cell);
-        mOffset = mLayout.snapEngine().absoluteSnapPosition(size, extent, direction);
+        mOffset = mLayout.mSnap.absoluteSnapPosition(size, extent, direction);
         mLayout.recycleViews(cell);
         mStartCellPosition = endpoint;
         final long alignedCursor =
@@ -823,10 +820,8 @@ final class WindowLayoutDriver<Cell> {
             final Animation animation, final int displacement, final int size, final int breadth) {
         final int seekTarget = animation.getSeekTarget();
         if (seekTarget == Animation.NO_SEEK_TARGET || !mLayout.isPositionDrawn(seekTarget)) return;
-        final long cellIndex =
-                mLayout.snapEngine().getCellIndexOf(mLayout.getCellPosition(seekTarget));
-        final int distanceLeft =
-                mLayout.snapEngine().getScrollDistanceToADrawnCell(size, cellIndex);
+        final long cellIndex = mLayout.mSnap.getCellIndexOf(mLayout.getCellPosition(seekTarget));
+        final int distanceLeft = mLayout.mSnap.getScrollDistanceToADrawnCell(size, cellIndex);
         if (Integer.signum(distanceLeft) == -Integer.signum(displacement)) {
             applyOverScrollCorrection(size, breadth, distanceLeft);
         }
@@ -855,17 +850,17 @@ final class WindowLayoutDriver<Cell> {
         if (heldCell == null) return;
         mLayout.onAnimationStopped();
         if (mAttributes.selectOnSnap() && mLayout.isSnapToPosition()) {
-            final Cell snapCell = mLayout.snapEngine().getCellToSnapTo(size);
-            mLayout.snapEngine().selectFromCell(snapCell == null ? heldCell : snapCell);
+            final Cell snapCell = mLayout.mSnap.getCellToSnapTo(size);
+            mLayout.mSnap.selectFromCell(snapCell == null ? heldCell : snapCell);
         }
     }
 
     private void checkSelectWhileScrollingAttribute(final int newWidth) {
         if (mAttributes.selectWhileScrolling()
-                && (mLayout.snapEngine().alignment() != null
+                && (mLayout.mSnap.alignment() != null
                         || mLayout.getEffectiveSnapPosition() != SnapPosition.onScreen)) {
-            final Cell cell = mLayout.snapEngine().getNearestCellToSnapPosition(newWidth);
-            if (cell != null) mLayout.snapEngine().selectFromCell(cell);
+            final Cell cell = mLayout.mSnap.getNearestCellToSnapPosition(newWidth);
+            if (cell != null) mLayout.mSnap.selectFromCell(cell);
         }
     }
 
@@ -911,7 +906,7 @@ final class WindowLayoutDriver<Cell> {
                 != mLayout.mAdapterViewManager.getAdapterCount() - 1) {
             return 0;
         }
-        final int drawLimit = mLayout.snapEngine().drawLimitMoveBackward(size, cell);
+        final int drawLimit = mLayout.mSnap.drawLimitMoveBackward(size, cell);
         final int startMostPixel = mLayout.getCellStart(cell) + displacement;
         if (startMostPixel >= drawLimit) return 0;
         mHeldCell = cell;
@@ -921,7 +916,7 @@ final class WindowLayoutDriver<Cell> {
     private int getMoveForwardOverDrawAdjust(final int size, final int displacement) {
         final Cell firstCell = mLayout.mCells.get(0);
         if (mLayout.getFirstPositionInDrawnCell(firstCell) != 0) return 0;
-        final int drawLimit = mLayout.snapEngine().drawLimitMoveForward(size, firstCell);
+        final int drawLimit = mLayout.mSnap.drawLimitMoveForward(size, firstCell);
         final int endMostPixel = mLayout.getCellEnd(firstCell) + displacement;
         if (endMostPixel <= drawLimit) return 0;
         mHeldCell = firstCell;

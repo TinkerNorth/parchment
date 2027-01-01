@@ -100,7 +100,9 @@ public final class ViewMotionAndDeckHardeningTest {
         final View culledCard = listView.getChildAt(0);
         assertNotNull(culledCard);
         assertEquals(View.VISIBLE, culledCard.getVisibility());
-        assertTrue(((AbstractAdapterView<?, ?>) listView).isMotionCulledChild(culledCard));
+        assertTrue(
+                ((AbstractAdapterView<?, ?>) listView)
+                        .mMotionHost.mHitTestRouter.isMotionCulledChild(culledCard));
 
         // Tap dead-center of the overlapping Button region -> MUST hit card 1's Button, NEVER 0.
         dispatchTap(listView, 60f, 100f);
@@ -479,8 +481,8 @@ public final class ViewMotionAndDeckHardeningTest {
         layoutView(listView, 480, 240);
 
         final AbstractAdapterView<?, ?> host = listView;
-        assertEquals(0f, host.subpixelOffset(), 0.0001f);
-        assertEquals(0f, host.dragPredictionOffset(), 0.0001f);
+        assertEquals(0f, host.mFramePipeline.subpixelOffset(), 0.0001f);
+        assertEquals(0f, host.mFramePipeline.dragPredictionOffset(), 0.0001f);
         dispatchTouch(listView, MotionEvent.ACTION_UP, t0, t0 + 24L, 210f, 120f);
     }
 
@@ -499,7 +501,7 @@ public final class ViewMotionAndDeckHardeningTest {
         for (int i = 0; i < host.getChildCount(); i++) {
             assertEquals(
                     ChildTransformArbiter.OWNER_NONE,
-                    host.transformArbiter().activeLeaseOwner(host.getChildAt(i)));
+                    host.mTransformArbiter.activeLeaseOwner(host.getChildAt(i)));
         }
     }
 
@@ -550,7 +552,7 @@ public final class ViewMotionAndDeckHardeningTest {
             deck.setOnCardUndoListener((position, id, dir) -> deck.attach(next));
             assertNotNull(deck.undoLastDismiss());
             assertEquals(deck, next.mCardDeckController);
-            assertFalse(next.sceneLayout().hasPendingReveal());
+            assertFalse(next.sceneLayout().mRequests.hasPendingReveal());
         }
     }
 
@@ -564,7 +566,7 @@ public final class ViewMotionAndDeckHardeningTest {
             deck.setOnCardDismissedListener((position, id, dir) -> deck.attach(next));
             assertFalse(deck.bringToFront(2));
             assertEquals(deck, next.mCardDeckController);
-            assertFalse(next.sceneLayout().hasPendingReveal());
+            assertFalse(next.sceneLayout().mRequests.hasPendingReveal());
         }
     }
 
@@ -776,13 +778,17 @@ public final class ViewMotionAndDeckHardeningTest {
         assertEquals(deferredList, parkedCard.getParent());
         assertEquals(0f, parkedCard.getAlpha(), 0.001f);
         assertTrue(parkedCard.getTranslationX() >= 200f);
-        assertTrue(((AbstractAdapterView<?, ?>) deferredList).isMotionCulledChild(parkedCard));
+        assertTrue(
+                ((AbstractAdapterView<?, ?>) deferredList)
+                        .mMotionHost.mHitTestRouter.isMotionCulledChild(parkedCard));
 
         // Explicit refreshItemMotion() before adapter update must keep the dismissed card parked.
         deferredList.refreshItemMotion();
         assertEquals(0f, parkedCard.getAlpha(), 0.001f);
         assertTrue(parkedCard.getTranslationX() >= 200f);
-        assertTrue(((AbstractAdapterView<?, ?>) deferredList).isMotionCulledChild(parkedCard));
+        assertTrue(
+                ((AbstractAdapterView<?, ?>) deferredList)
+                        .mMotionHost.mHitTestRouter.isMotionCulledChild(parkedCard));
 
         deferredAdapter.removeAt(pendingRemovePosition.get());
         layoutView(deferredList, 480, 240);

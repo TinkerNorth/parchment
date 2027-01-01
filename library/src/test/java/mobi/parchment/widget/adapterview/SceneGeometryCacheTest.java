@@ -40,7 +40,7 @@ public final class SceneGeometryCacheTest {
     public void handoffPredictionReadsOnlyKnownGeometryAndReleasesTheGuard() {
         final AbstractAdapterView<BaseAdapter, ?> plane = new ListView<>(mContext);
         preparePassive(plane, new PlainRows(400));
-        final SceneGeometry<?> geometry = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> geometry = plane.sceneLayout().mPassive.sceneGeometry();
         final ParallaxProjection projection = new ParallaxProjection();
         final ParallaxOptions isolated =
                 new ParallaxOptions.Builder()
@@ -62,7 +62,7 @@ public final class SceneGeometryCacheTest {
         preparePassive(plane, rows);
         rows.mExtentReads = 0;
 
-        final SceneGeometry<?> first = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> first = plane.sceneLayout().mPassive.sceneGeometry();
         assertThat(first.indexed()).isTrue();
         assertThat(first.distance(0, 500, false)).isEqualTo(50000L);
         assertThat(rows.mExtentReads).isEqualTo(2);
@@ -70,7 +70,7 @@ public final class SceneGeometryCacheTest {
 
         for (int frame = 1; frame < STEADY_FRAMES; frame++) {
             final int before = rows.mExtentReads;
-            final SceneGeometry<?> geometry = plane.sceneLayout().sceneGeometry();
+            final SceneGeometry<?> geometry = plane.sceneLayout().mPassive.sceneGeometry();
             assertThat(geometry.indexed()).isTrue();
             assertThat(geometry.distance(frame, frame + 500, false)).isEqualTo(50000L);
             assertThat(geometry.extent(frame + 500)).isEqualTo(100L);
@@ -88,7 +88,7 @@ public final class SceneGeometryCacheTest {
         rows.mGenerationReads = 0;
         rows.mPrefixReads = 0;
 
-        final SceneGeometry<?> first = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> first = plane.sceneLayout().mPassive.sceneGeometry();
         assertThat(first.indexed()).isTrue();
         assertThat(rows.mGenerationReads).isEqualTo(2);
         assertThat(rows.mPrefixReads).isEqualTo(2);
@@ -97,7 +97,7 @@ public final class SceneGeometryCacheTest {
         for (int frame = 1; frame < STEADY_FRAMES; frame++) {
             final int genBefore = rows.mGenerationReads;
             final int prefixBefore = rows.mPrefixReads;
-            final SceneGeometry<?> geometry = plane.sceneLayout().sceneGeometry();
+            final SceneGeometry<?> geometry = plane.sceneLayout().mPassive.sceneGeometry();
             assertThat(geometry.indexed()).isTrue();
             assertThat(rows.mGenerationReads - genBefore).isEqualTo(1);
             assertThat(rows.mPrefixReads - prefixBefore).isZero();
@@ -116,7 +116,7 @@ public final class SceneGeometryCacheTest {
         rows.mGenerationReads = 0;
         rows.mItemExtentReads = 0;
 
-        final SceneGeometry<?> first = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> first = plane.sceneLayout().mPassive.sceneGeometry();
         assertThat(first.indexed()).isTrue();
         assertThat(rows.mGenerationReads).isEqualTo(2);
         final long expectedDistance = rows.expectedDistance(0, 50);
@@ -126,7 +126,7 @@ public final class SceneGeometryCacheTest {
         for (int frame = 1; frame < STEADY_FRAMES; frame++) {
             final int genBefore = rows.mGenerationReads;
             final int extentBefore = rows.mItemExtentReads;
-            final SceneGeometry<?> geometry = plane.sceneLayout().sceneGeometry();
+            final SceneGeometry<?> geometry = plane.sceneLayout().mPassive.sceneGeometry();
             assertThat(geometry.indexed()).isTrue();
             assertThat(geometry.distance(0, 50, false)).isEqualTo(expectedDistance);
             assertThat(rows.mGenerationReads - genBefore).isEqualTo(1);
@@ -146,7 +146,7 @@ public final class SceneGeometryCacheTest {
         preparePassive(plane, new PlainRows(100));
 
         for (int frame = 0; frame < STEADY_FRAMES; frame++) {
-            final SceneGeometry<?> geometry = plane.sceneLayout().sceneGeometry();
+            final SceneGeometry<?> geometry = plane.sceneLayout().mPassive.sceneGeometry();
             assertThat(geometry.indexed()).isTrue();
             assertThat(geometry.distance(frame, frame + 100, false)).isEqualTo(10000L);
             plane.placeScene(frame, -10, false, false, 100);
@@ -165,83 +165,83 @@ public final class SceneGeometryCacheTest {
         final LayoutManager<?> managerBase = layout;
         final PlainRows rows = new PlainRows(100);
         managerBase.replaceAdapter(rows);
-        managerBase.setPassive(true);
+        managerBase.mPassive.setPassive(true);
         final int spec = View.MeasureSpec.makeMeasureSpec(VIEWPORT, View.MeasureSpec.EXACTLY);
         host.measure(spec, spec);
         host.layout(0, 0, VIEWPORT, VIEWPORT);
         managerBase.measure(host, spec, spec);
 
         for (int frame = 0; frame < STEADY_FRAMES; frame++) {
-            final SceneGeometry<?> geometry = managerBase.sceneGeometry();
+            final SceneGeometry<?> geometry = managerBase.mPassive.sceneGeometry();
             assertThat(geometry.indexed()).isTrue();
             assertThat(geometry.distance(0, 20, false)).isEqualTo(2000L);
         }
         assertThat(layout.mPrepareCalls).isEqualTo(1);
 
         managerBase.measure(host, spec, spec);
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(2);
 
         final int wider = View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY);
         host.measure(wider, spec);
         host.layout(0, 0, 240, VIEWPORT);
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(3);
 
         host.setPadding(0, 12, 0, 8);
         host.measure(wider, spec);
         host.layout(0, 0, 240, VIEWPORT);
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(4);
 
         layout.mSpacing = 10;
-        final SceneGeometry<?> respaced = managerBase.sceneGeometry();
+        final SceneGeometry<?> respaced = managerBase.mPassive.sceneGeometry();
         assertThat(respaced.indexed()).isTrue();
         assertThat(respaced.distance(0, 20, false)).isEqualTo(2200L);
         assertThat(layout.mPrepareCalls).isEqualTo(5);
 
-        managerBase.setCellSnapAlignment(new SnapAlignment(0.5, 0.5, 0));
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        managerBase.mSnap.setCellSnapAlignment(new SnapAlignment(0.5, 0.5, 0));
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(6);
 
         rows.notifyDataSetChanged();
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(7);
 
         layout.mHintGeneration++;
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(8);
 
         layout.mIndexCurrent = false;
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(9);
 
         managerBase.invalidatePixelIndex();
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(10);
 
         host.requestLayout();
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(11);
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(12);
         host.layout(0, 0, 240, VIEWPORT);
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(13);
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(13);
 
-        final SceneGeometry<?> observing = managerBase.sceneGeometry();
+        final SceneGeometry<?> observing = managerBase.mPassive.sceneGeometry();
         final long generationBefore = observing.generation();
         observing.observe(3, 75);
         assertThat(observing.generation()).isNotEqualTo(generationBefore);
-        assertThat(managerBase.sceneGeometry().indexed()).isFalse();
-        assertThat(managerBase.sceneGeometry().indexed()).isFalse();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isFalse();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isFalse();
         assertThat(layout.mPrepareCalls).isEqualTo(13);
 
         layout.mHintGeneration++;
         layout.mItemSize = 75;
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(14);
     }
 
@@ -256,20 +256,20 @@ public final class SceneGeometryCacheTest {
         final LayoutManager<?> managerBase = layout;
         layout.mCanIndex = false;
         managerBase.replaceAdapter(new PlainRows(100));
-        managerBase.setPassive(true);
+        managerBase.mPassive.setPassive(true);
         final int spec = View.MeasureSpec.makeMeasureSpec(VIEWPORT, View.MeasureSpec.EXACTLY);
         host.measure(spec, spec);
         host.layout(0, 0, VIEWPORT, VIEWPORT);
         managerBase.measure(host, spec, spec);
 
         for (int frame = 0; frame < STEADY_FRAMES; frame++) {
-            assertThat(managerBase.sceneGeometry().indexed()).isFalse();
+            assertThat(managerBase.mPassive.sceneGeometry().indexed()).isFalse();
         }
         assertThat(layout.mPrepareCalls).isEqualTo(1);
 
         layout.mCanIndex = true;
         layout.mHintGeneration++;
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(2);
     }
 
@@ -281,7 +281,7 @@ public final class SceneGeometryCacheTest {
         rows.mGenerationReads = 0;
         rows.mPrefixReads = 0;
 
-        assertThat(plane.sceneLayout().sceneGeometry().indexed()).isTrue();
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(rows.mGenerationReads).isEqualTo(2);
         assertThat(rows.mPrefixReads).isEqualTo(2);
 
@@ -290,7 +290,7 @@ public final class SceneGeometryCacheTest {
         plane.measure(spec, spec);
         plane.layout(0, 0, VIEWPORT, VIEWPORT);
         rows.mGenerationReads = 0;
-        assertThat(plane.sceneLayout().sceneGeometry().indexed()).isTrue();
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(rows.mGenerationReads).isEqualTo(2);
 
         plane.setPadding(0, 16, 0, 16);
@@ -298,27 +298,27 @@ public final class SceneGeometryCacheTest {
         plane.layout(0, 0, VIEWPORT, VIEWPORT);
         rows.mGenerationReads = 0;
         rows.mPrefixReads = 0;
-        assertThat(plane.sceneLayout().sceneGeometry().indexed()).isTrue();
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(rows.mGenerationReads).isEqualTo(3);
         assertThat(rows.mPrefixReads).isEqualTo(2);
 
         rows.mGenerationReads = 0;
         rows.mPrefixReads = 0;
         rows.notifyItemRangeChanged(5, 1, null);
-        assertThat(plane.sceneLayout().sceneGeometry().indexed()).isTrue();
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(rows.mGenerationReads).isEqualTo(2);
         assertThat(rows.mPrefixReads).isEqualTo(2);
 
         rows.mGenerationReads = 0;
         rows.mPrefixReads = 0;
-        assertThat(plane.sceneLayout().sceneGeometry().indexed()).isTrue();
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(rows.mGenerationReads).isEqualTo(1);
         assertThat(rows.mPrefixReads).isZero();
 
         rows.mGenerationReads = 0;
         rows.mPrefixReads = 0;
         rows.notifyDataSetChanged();
-        assertThat(plane.sceneLayout().sceneGeometry().indexed()).isTrue();
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(rows.mGenerationReads).isEqualTo(2);
         assertThat(rows.mPrefixReads).isEqualTo(2);
 
@@ -328,7 +328,7 @@ public final class SceneGeometryCacheTest {
         plane.layout(0, 0, VIEWPORT, VIEWPORT);
         replacement.mGenerationReads = 0;
         replacement.mPrefixReads = 0;
-        assertThat(plane.sceneLayout().sceneGeometry().indexed()).isTrue();
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(replacement.mGenerationReads).isEqualTo(2);
         assertThat(replacement.mPrefixReads).isEqualTo(2);
 
@@ -338,18 +338,18 @@ public final class SceneGeometryCacheTest {
         active.measure(spec, spec);
         active.layout(0, 0, VIEWPORT, VIEWPORT);
         assertThat(active.getChildCount()).isPositive();
-        assertThat(active.sceneLayout().sceneGeometry().indexed()).isTrue();
+        assertThat(active.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
 
         activeRows.mGenerationReads = 0;
-        assertThat(active.sceneLayout().sceneGeometry().indexed()).isTrue();
+        assertThat(active.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(activeRows.mGenerationReads).isEqualTo(1);
 
         active.getChildAt(0).requestLayout();
-        assertThat(active.sceneLayout().sceneGeometry().indexed()).isFalse();
+        assertThat(active.sceneLayout().mPassive.sceneGeometry().indexed()).isFalse();
 
         active.measure(spec, spec);
         active.layout(0, 0, VIEWPORT, VIEWPORT);
-        assertThat(active.sceneLayout().sceneGeometry().indexed()).isTrue();
+        assertThat(active.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
     }
 
     @Test
@@ -358,7 +358,7 @@ public final class SceneGeometryCacheTest {
         final CountingFixedRows fixedRows = new CountingFixedRows(100);
         fixedRows.mHint = 150;
         preparePassive(fixedPlane, fixedRows);
-        final SceneGeometry<?> fixedGeometry = fixedPlane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> fixedGeometry = fixedPlane.sceneLayout().mPassive.sceneGeometry();
         assertThat(fixedGeometry.extent(20)).isEqualTo(150L);
         final long fixedGeneration = fixedGeometry.generation();
         fixedPlane.placeScene(20, 0, true, false, 100);
@@ -367,13 +367,13 @@ public final class SceneGeometryCacheTest {
 
         fixedRows.mExtentReads = 0;
         for (int frame = 0; frame < 5; frame++) {
-            assertThat(fixedPlane.sceneLayout().sceneGeometry().indexed()).isFalse();
+            assertThat(fixedPlane.sceneLayout().mPassive.sceneGeometry().indexed()).isFalse();
         }
         assertThat(fixedRows.mExtentReads).isEqualTo(5);
 
         fixedRows.mHint = 100;
         fixedRows.mExtentReads = 0;
-        final SceneGeometry<?> recoveredFixed = fixedPlane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> recoveredFixed = fixedPlane.sceneLayout().mPassive.sceneGeometry();
         assertThat(recoveredFixed.indexed()).isTrue();
         assertThat(recoveredFixed.distance(20, 520, false)).isEqualTo(50000L);
         assertThat(fixedRows.mExtentReads).isEqualTo(2);
@@ -381,7 +381,7 @@ public final class SceneGeometryCacheTest {
         final AbstractAdapterView<BaseAdapter, ?> prefixPlane = new ListView<>(mContext);
         final StalePrefixRows prefixRows = new StalePrefixRows();
         preparePassive(prefixPlane, prefixRows);
-        final SceneGeometry<?> prefixGeometry = prefixPlane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> prefixGeometry = prefixPlane.sceneLayout().mPassive.sceneGeometry();
         assertThat(prefixGeometry.indexed()).isTrue();
         final long prefixGeneration = prefixGeometry.generation();
         prefixPlane.placeScene(0, 0, false, false, 100);
@@ -391,14 +391,14 @@ public final class SceneGeometryCacheTest {
         prefixRows.mGenerationReads = 0;
         prefixRows.mPrefixReads = 0;
         for (int frame = 0; frame < 5; frame++) {
-            assertThat(prefixPlane.sceneLayout().sceneGeometry().indexed()).isFalse();
+            assertThat(prefixPlane.sceneLayout().mPassive.sceneGeometry().indexed()).isFalse();
         }
         assertThat(prefixRows.mGenerationReads).isEqualTo(5);
         assertThat(prefixRows.mPrefixReads).isZero();
 
         prefixRows.mReportedSize = 150;
         prefixRows.mGeneration++;
-        final SceneGeometry<?> recoveredPrefix = prefixPlane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> recoveredPrefix = prefixPlane.sceneLayout().mPassive.sceneGeometry();
         assertThat(recoveredPrefix.indexed()).isTrue();
         assertThat(recoveredPrefix.distance(0, 100, false)).isEqualTo(15000L);
     }
@@ -410,7 +410,7 @@ public final class SceneGeometryCacheTest {
         rows.mOutlierSize = 140;
         final AbstractAdapterView<BaseAdapter, ?> plane = attachActiveList(rows);
 
-        final SceneGeometry<?> geometry = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> geometry = plane.sceneLayout().mPassive.sceneGeometry();
         assertThat(geometry.indexed()).isTrue();
         assertThat(geometry.distance(0, 10, false)).isEqualTo(1000L);
         final long generationBefore = geometry.generation();
@@ -420,7 +420,7 @@ public final class SceneGeometryCacheTest {
         }
 
         assertThat(geometry.generation()).isNotEqualTo(generationBefore);
-        final SceneGeometry<?> updated = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> updated = plane.sceneLayout().mPassive.sceneGeometry();
         assertThat(updated.indexed()).isFalse();
         assertThat(updated.distance(0, 10, true)).isEqualTo(1040L);
     }
@@ -436,25 +436,25 @@ public final class SceneGeometryCacheTest {
         patched.forceLayout();
         patched.measure(spec, spec);
         patched.layout(0, 0, VIEWPORT, VIEWPORT);
-        final SceneGeometry<?> patchedGeometry = patched.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> patchedGeometry = patched.sceneLayout().mPassive.sceneGeometry();
         assertThat(patchedGeometry.indexed()).isTrue();
 
         patched.scrollByPixels(150);
 
-        final SceneGeometry<?> afterPatch = patched.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> afterPatch = patched.sceneLayout().mPassive.sceneGeometry();
         assertThat(afterPatch.indexed()).isTrue();
         assertThat(afterPatch.distance(0, 10, false)).isEqualTo(1070L);
 
         final OutlierScalarRows widespread = new OutlierScalarRows(100, 2, 12, 35);
         final AbstractAdapterView<BaseAdapter, ?> broken = attachActiveList(widespread);
-        final SceneGeometry<?> brokenGeometry = broken.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> brokenGeometry = broken.sceneLayout().mPassive.sceneGeometry();
         assertThat(brokenGeometry.indexed()).isTrue();
         final long generationBefore = brokenGeometry.generation();
 
         broken.scrollByPixels(200);
 
         assertThat(brokenGeometry.generation()).isNotEqualTo(generationBefore);
-        final SceneGeometry<?> afterInvalidation = broken.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> afterInvalidation = broken.sceneLayout().mPassive.sceneGeometry();
         assertThat(afterInvalidation.indexed()).isFalse();
         assertThat(afterInvalidation.distance(2, 8, true)).isEqualTo(210L);
     }
@@ -465,19 +465,19 @@ public final class SceneGeometryCacheTest {
         final SparseStalePrefixRows rows = new SparseStalePrefixRows();
         preparePassive(plane, rows);
 
-        assertThat(plane.sceneLayout().sceneGeometry().indexed()).isTrue();
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
         rows.mGenerationReads = 0;
 
         for (int index = 0; index < 6; index++) {
             final int position = index * 10;
-            final SceneGeometry<?> geometry = plane.sceneLayout().sceneGeometry();
+            final SceneGeometry<?> geometry = plane.sceneLayout().mPassive.sceneGeometry();
             assertThat(geometry.indexed()).isTrue();
             plane.placeScene(position, 0, true, false, 100);
             assertThat(plane.getChildCount()).isEqualTo(1);
         }
 
         assertThat(rows.mGenerationReads).isEqualTo(6);
-        final SceneGeometry<?> finalGeometry = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> finalGeometry = plane.sceneLayout().mPassive.sceneGeometry();
         assertThat(finalGeometry.indexed()).isTrue();
         assertThat(finalGeometry.distance(0, 60, false)).isEqualTo(6150L);
     }
@@ -490,34 +490,34 @@ public final class SceneGeometryCacheTest {
         rows.mVariableSize = 80;
         preparePassive(plane, rows);
 
-        final SceneGeometry<?> first = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> first = plane.sceneLayout().mPassive.sceneGeometry();
         assertThat(first.indexed()).isTrue();
         assertThat(first.distance(0, 10, false)).isEqualTo(1000L);
 
         rows.mFixedReads = 0;
         rows.mVariableGenReads = 0;
-        assertThat(plane.sceneLayout().sceneGeometry().indexed()).isTrue();
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(rows.mFixedReads).isEqualTo(1);
         assertThat(rows.mVariableGenReads).isEqualTo(1);
 
         rows.mFixedHint = 120;
-        final SceneGeometry<?> resizedFixed = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> resizedFixed = plane.sceneLayout().mPassive.sceneGeometry();
         assertThat(resizedFixed.indexed()).isTrue();
         assertThat(resizedFixed.distance(0, 10, false)).isEqualTo(1200L);
 
         rows.mFixedHint = 0;
-        final SceneGeometry<?> switchedVariable = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> switchedVariable = plane.sceneLayout().mPassive.sceneGeometry();
         assertThat(switchedVariable.indexed()).isTrue();
         assertThat(switchedVariable.distance(0, 10, false)).isEqualTo(800L);
 
         rows.mVariableSize = 90;
         rows.mVariableGen++;
-        final SceneGeometry<?> updatedVariable = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> updatedVariable = plane.sceneLayout().mPassive.sceneGeometry();
         assertThat(updatedVariable.indexed()).isTrue();
         assertThat(updatedVariable.distance(0, 10, false)).isEqualTo(900L);
 
         rows.mFixedHint = 110;
-        final SceneGeometry<?> restoredFixed = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> restoredFixed = plane.sceneLayout().mPassive.sceneGeometry();
         assertThat(restoredFixed.indexed()).isTrue();
         assertThat(restoredFixed.distance(0, 10, false)).isEqualTo(1100L);
     }
@@ -532,7 +532,7 @@ public final class SceneGeometryCacheTest {
         final AbstractAdapterView<BaseAdapter, ?> plane = pattern;
         preparePassive(plane, new PlainRows(100));
 
-        final SceneGeometry<?> geometry = plane.sceneLayout().sceneGeometry();
+        final SceneGeometry<?> geometry = plane.sceneLayout().mPassive.sceneGeometry();
         assertThat(geometry.indexed()).isTrue();
         assertThat(geometry.extent(0)).isEqualTo(400L);
         plane.placeScene(0, 0, true, false, 100);
@@ -544,12 +544,12 @@ public final class SceneGeometryCacheTest {
                         new GridPatternItemDefinition(0, 0, 1, 1),
                         new GridPatternItemDefinition(0, 1, 1, 1)));
         assertThat(geometry.generation()).isNotEqualTo(genBeforeAdd);
-        assertThat(plane.sceneLayout().sceneGeometry().extent(1)).isEqualTo(100L);
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().extent(1)).isEqualTo(100L);
 
         final long genBeforeClear = geometry.generation();
         pattern.clear();
         assertThat(geometry.generation()).isNotEqualTo(genBeforeClear);
-        assertThat(plane.sceneLayout().sceneGeometry().extent(0)).isEqualTo(200L);
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().extent(0)).isEqualTo(200L);
 
         final long genBeforeSet = geometry.generation();
         final GridPatternLayoutManager gridLayout = (GridPatternLayoutManager) plane.sceneLayout();
@@ -561,7 +561,7 @@ public final class SceneGeometryCacheTest {
                                         new GridPatternItemDefinition(0, 0, 1, 1),
                                         new GridPatternItemDefinition(0, 1, 1, 1)))));
         assertThat(geometry.generation()).isNotEqualTo(genBeforeSet);
-        assertThat(plane.sceneLayout().sceneGeometry().extent(0)).isEqualTo(100L);
+        assertThat(plane.sceneLayout().mPassive.sceneGeometry().extent(0)).isEqualTo(100L);
     }
 
     @Test
@@ -577,34 +577,34 @@ public final class SceneGeometryCacheTest {
         final CountingLayoutManager layout = new CountingLayoutManager(host, manager, attributes);
         final LayoutManager<?> managerBase = layout;
         managerBase.replaceAdapter(new PlainRows(100));
-        managerBase.setPassive(true);
+        managerBase.mPassive.setPassive(true);
         host.setPadding(10, 0, 20, 0);
         final int spec = View.MeasureSpec.makeMeasureSpec(VIEWPORT, View.MeasureSpec.EXACTLY);
         host.measure(spec, spec);
         host.layout(0, 0, VIEWPORT, VIEWPORT);
         managerBase.measure(host, spec, spec);
 
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(1);
 
         host.setPadding(20, 0, 10, 0);
         host.layout(0, 0, VIEWPORT, VIEWPORT);
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(2);
 
         host.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         host.layout(0, 0, VIEWPORT, VIEWPORT);
         assertThat(host.getLayoutDirection()).isEqualTo(View.LAYOUT_DIRECTION_RTL);
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(3);
 
         final AbstractAdapterView<BaseAdapter, ?> prefixPlane = new ListView<>(mContext);
         final CountingPrefixRows prefixRows = new CountingPrefixRows();
         preparePassive(prefixPlane, prefixRows);
-        assertThat(prefixPlane.sceneLayout().sceneGeometry().indexed()).isTrue();
+        assertThat(prefixPlane.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
         prefixRows.mGenerationReads = 0;
         prefixRows.mPrefixReads = 0;
-        assertThat(prefixPlane.sceneLayout().sceneGeometry().indexed()).isTrue();
+        assertThat(prefixPlane.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(prefixRows.mGenerationReads).isEqualTo(1);
         assertThat(prefixRows.mPrefixReads).isZero();
 
@@ -614,7 +614,7 @@ public final class SceneGeometryCacheTest {
             config.fontScale = originalFontScale + 0.5f;
             prefixRows.mGenerationReads = 0;
             prefixRows.mPrefixReads = 0;
-            assertThat(prefixPlane.sceneLayout().sceneGeometry().indexed()).isTrue();
+            assertThat(prefixPlane.sceneLayout().mPassive.sceneGeometry().indexed()).isTrue();
             assertThat(prefixRows.mGenerationReads).isEqualTo(3);
             assertThat(prefixRows.mPrefixReads).isEqualTo(2);
         } finally {
@@ -642,29 +642,29 @@ public final class SceneGeometryCacheTest {
         final CountingLayoutManager layout = new CountingLayoutManager(host, manager, attributes);
         final LayoutManager<?> managerBase = layout;
         managerBase.replaceAdapter(new PlainRows(100));
-        managerBase.setPassive(true);
+        managerBase.mPassive.setPassive(true);
         final int spec = View.MeasureSpec.makeMeasureSpec(VIEWPORT, View.MeasureSpec.EXACTLY);
         host.measure(spec, spec);
         host.layout(0, 0, VIEWPORT, VIEWPORT);
         managerBase.measure(host, spec, spec);
 
-        final SceneGeometry<?> first = managerBase.sceneGeometry();
+        final SceneGeometry<?> first = managerBase.mPassive.sceneGeometry();
         assertThat(first.indexed()).isTrue();
         final long genBeforeExtent = first.generation();
         layout.mFailStart = true;
         assertThat(first.extent(5)).isEqualTo(-1L);
         assertThat(first.generation()).isNotEqualTo(genBeforeExtent);
-        assertThat(managerBase.sceneGeometry().indexed()).isFalse();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isFalse();
 
         layout.mFailStart = false;
         layout.mHintGeneration++;
-        final SceneGeometry<?> second = managerBase.sceneGeometry();
+        final SceneGeometry<?> second = managerBase.mPassive.sceneGeometry();
         assertThat(second.indexed()).isTrue();
         final long genBeforeDistance = second.generation();
         layout.mFailStart = true;
         assertThat(second.distance(0, 10, true)).isEqualTo(Long.MIN_VALUE);
         assertThat(second.generation()).isNotEqualTo(genBeforeDistance);
-        assertThat(managerBase.sceneGeometry().indexed()).isFalse();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isFalse();
     }
 
     @Test
@@ -678,13 +678,13 @@ public final class SceneGeometryCacheTest {
         final LayoutManager<?> managerBase = layout;
         final PlainRows rows = new PlainRows(100);
         managerBase.replaceAdapter(rows);
-        managerBase.setPassive(true);
+        managerBase.mPassive.setPassive(true);
         final int spec = View.MeasureSpec.makeMeasureSpec(VIEWPORT, View.MeasureSpec.EXACTLY);
         host.measure(spec, spec);
         host.layout(0, 0, VIEWPORT, VIEWPORT);
         managerBase.measure(host, spec, spec);
 
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(1);
 
         layout.mOnHintRead =
@@ -695,26 +695,26 @@ public final class SceneGeometryCacheTest {
                         rows.notifyDataSetChanged();
                     }
                 };
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(2);
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(2);
 
-        final long genBeforeReconfigure = managerBase.sceneGeometry().generation();
+        final long genBeforeReconfigure = managerBase.mPassive.sceneGeometry().generation();
         layout.mOnHintRead =
                 new Runnable() {
                     @Override
                     public void run() {
                         layout.mOnHintRead = null;
                         layout.mHintGeneration++;
-                        managerBase.setCellSnapAlignment(new SnapAlignment(0.25, 0.5, 0));
+                        managerBase.mSnap.setCellSnapAlignment(new SnapAlignment(0.25, 0.5, 0));
                     }
                 };
-        final SceneGeometry<?> afterReconfigure = managerBase.sceneGeometry();
+        final SceneGeometry<?> afterReconfigure = managerBase.mPassive.sceneGeometry();
         assertThat(afterReconfigure.generation()).isNotEqualTo(genBeforeReconfigure);
         assertThat(afterReconfigure.indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(3);
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(3);
 
         layout.mOnPrepare =
@@ -726,10 +726,10 @@ public final class SceneGeometryCacheTest {
                     }
                 };
         layout.mHintGeneration++;
-        assertThat(managerBase.sceneGeometry().indexed()).isFalse();
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isFalse();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(5);
-        assertThat(managerBase.sceneGeometry().indexed()).isTrue();
+        assertThat(managerBase.mPassive.sceneGeometry().indexed()).isTrue();
         assertThat(layout.mPrepareCalls).isEqualTo(5);
     }
 

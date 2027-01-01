@@ -355,7 +355,7 @@ public final class InputModalityAndControllerFuzzTest {
                         assertTrue(gestures.pickUpFromKeyboard(row));
                         assertEquals(
                                 ChildTransformArbiter.OWNER_ITEM_GESTURE,
-                                host.transformArbiter().activeLeaseOwner(row));
+                                host.mTransformArbiter.activeLeaseOwner(row));
                         final int key = KeyEvent.KEYCODE_DPAD_DOWN;
                         assertTrue(
                                 gestures.onHostKeyEvent(
@@ -375,7 +375,7 @@ public final class InputModalityAndControllerFuzzTest {
                         assertEquals(z, row.getTranslationZ(), 0f);
                     }
                     assertFalse(lasso.isActive());
-                    assertTrue(host.transformArbiter().isPlainListBypass());
+                    assertTrue(host.mTransformArbiter.isPlainListBypass());
                 }
             }
         }

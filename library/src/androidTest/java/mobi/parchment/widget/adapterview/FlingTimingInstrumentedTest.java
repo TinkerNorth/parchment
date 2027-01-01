@@ -133,7 +133,8 @@ public final class FlingTimingInstrumentedTest implements CollectionEdgeEffectFa
         }
 
         // From time zero, the remaining duration includes the lead up to the fling's start.
-        final ScrollAnimator fling = mList.scrollAnimatorOracle();
+        final ScrollAnimator fling =
+                mList.mAdapterViewInitializer.getChildTouchListener().scrollAnimator();
         // Force an overshoot beyond every mounted row, independent of display density.
         if (offset == HEIGHT) fling.setFinalOffset(3 * HEIGHT);
         final long end = fling.remainingDurationNanos(0L);
@@ -191,7 +192,7 @@ public final class FlingTimingInstrumentedTest implements CollectionEdgeEffectFa
 
     private void frame(final long time) {
         assertFalse(mList.isLayoutRequested());
-        final VsyncFrameScheduler frames = mList.vsyncSchedulerForTest();
+        final VsyncFrameScheduler frames = mList.mVsyncScheduler;
         assertTrue(frames.isScheduled());
         frames.dispatchFrameForTest(time, time, 0L);
     }

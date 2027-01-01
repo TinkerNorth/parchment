@@ -145,7 +145,7 @@ public final class AsyncPoolWarmer implements AutoCloseable {
             return;
         }
         final LayoutManager<?> layout = host.sceneLayout();
-        if (layout == null || layout.isDetached()) {
+        if (layout == null || layout.mDetached) {
             return;
         }
         final AdapterViewManager recycler = layout.getAdapterViewManager();
@@ -550,7 +550,7 @@ public final class AsyncPoolWarmer implements AutoCloseable {
                 return;
             }
             final LayoutManager<?> layout = host.sceneLayout();
-            if (layout == null || layout.isDetached()) {
+            if (layout == null || layout.mDetached) {
                 SharedRowPool.release(view);
                 return;
             }

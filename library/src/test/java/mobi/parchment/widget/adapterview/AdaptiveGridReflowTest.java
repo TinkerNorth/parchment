@@ -139,7 +139,7 @@ public final class AdaptiveGridReflowTest {
         mRows.mStable = true;
         mRows.notifyDataSetChanged();
         resize(2);
-        final SceneGeometry<?> geometry = host().sceneLayout().sceneGeometry();
+        final SceneGeometry<?> geometry = host().sceneLayout().mPassive.sceneGeometry();
         final long initialGeneration = geometry.generation();
         assertThat(geometry.count()).isEqualTo(2);
         assertThat(geometry.key(1)).isEqualTo(2L);
@@ -330,7 +330,8 @@ public final class AdaptiveGridReflowTest {
         assertThat(postOnAnimationCalls[0]).isZero();
 
         probe.layout(0, 0, WIDTH, LANE * 3);
-        final List<?> pendingDetached = ((AbstractAdapterView<?, ?>) probe).detachedViewsForTest();
+        final List<?> pendingDetached =
+                ((AbstractAdapterView<?, ?>) probe).mDetachedHost.detachedViewsForTest();
         assertThat(pendingDetached).isEmpty();
         mRoot.removeView(probe);
     }
@@ -373,8 +374,8 @@ public final class AdaptiveGridReflowTest {
         assertThat(gestureListener.isAFingerDown()).isFalse();
 
         final LayoutManager<?> layout = probeHost.sceneLayout();
-        layout.setSettlingLandingZone(20, 28);
-        layout.setPlannedCandidates(probeHost.trajectoryPredictor());
+        layout.mPrefetch.setSettlingLandingZone(20, 28);
+        layout.mPrefetch.setPlannedCandidates(probeHost.mTrajectoryPredictor);
         touchActions.clear();
 
         // Interrupt settling fling via cancelForGridReflow() while no finger is down: must skip
@@ -383,10 +384,11 @@ public final class AdaptiveGridReflowTest {
 
         assertThat(touchActions).doesNotContain(MotionEvent.ACTION_CANCEL);
         assertThat(probeHost.currentScrollState()).isEqualTo(ScrollState.idle);
-        assertThat(probeHost.isAnimationFrameRequestedForTest()).isFalse();
-        assertThat(probeHost.wasMovingForWorkloadHintForTest()).isFalse();
-        assertThat(layout.settlingLandingFirstForTest()).isEqualTo(LayoutManager.INVALID_POSITION);
-        final Object planned = layout.plannedPredictorForTest();
+        assertThat(probeHost.mFramePipeline.isAnimationFrameRequested()).isFalse();
+        assertThat(probeHost.mFramePipeline.mTelemetry.wasMovingForWorkloadHint()).isFalse();
+        assertThat(layout.mPrefetch.settlingLandingFirst())
+                .isEqualTo(LayoutManager.INVALID_POSITION);
+        final Object planned = layout.mPrefetch.plannedPredictorForTest();
         assertThat(planned).isNull();
         mRoot.removeView(probe);
     }

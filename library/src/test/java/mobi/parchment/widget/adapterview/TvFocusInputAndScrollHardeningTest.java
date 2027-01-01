@@ -734,7 +734,7 @@ public final class TvFocusInputAndScrollHardeningTest {
         // Programmatic scroll detaches row0 into mDetachedViews and cleans it up.
         final AbstractAdapterView<?, ?> host = list;
         host.scrollForInput(-150);
-        host.finishDetachedViews();
+        host.mDetachedHost.finishDetachedViews();
 
         assertThat(list.findFocus()).isNotNull();
         assertThat(list.getPositionForView(list.findFocus())).isGreaterThanOrEqualTo(1);

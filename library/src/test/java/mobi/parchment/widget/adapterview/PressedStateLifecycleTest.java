@@ -153,11 +153,11 @@ public final class PressedStateLifecycleTest {
         listView.onClick(row0);
         assertThat(row0.isPressed()).isTrue();
 
-        AbstractAdapterView.enterParentBoundCache(container);
+        ParentBoundCachePreserver.enterParentBoundCache(container);
         mRoot.removeView(container);
 
         final AbstractAdapterView<?, ?> host = listView;
-        assertThat(host.isPreservedInParentBoundCache()).isTrue();
+        assertThat(host.mBoundCachePreserver.isPreserved()).isTrue();
         assertThat(row0.isPressed()).isFalse();
 
         row0.setPressed(true);

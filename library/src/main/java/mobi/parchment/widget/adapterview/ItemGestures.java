@@ -133,7 +133,7 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
         }
         if (!mOwnsTouch) {
             mOwnsTouch = true;
-            mView.cancelCollectionTouch(event);
+            mView.mTouchCoordinator.cancelCollectionTouch(event);
             if (!mOwnsTouch) return true;
             final ViewParent parent = mView.getParent();
             if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
@@ -198,7 +198,7 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
     }
 
     private boolean claimRowLease() {
-        final ChildTransformArbiter arbiter = mView.transformArbiter();
+        final ChildTransformArbiter arbiter = mView.mTransformArbiter;
         if (mRow == null || arbiter.activeLeaseOwner(mRow) != ChildTransformArbiter.OWNER_NONE) {
             return false;
         }
@@ -217,7 +217,7 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
         if (mState != STATE_TRACKING || row != mRow) return false;
         final int session = mSession;
         if (!mListener.canDrag(mPosition) || !isCurrent(session)) return false;
-        final View item = mView.adapterContent(row);
+        final View item = mView.mAdapterViewInitializer.getAdapterViewManager().adapterContent(row);
         final View handle = mListener.getDragHandle(item, mPosition);
         if (!isCurrent(session) || handle == null || !handle.isEnabled()) {
             return false;
@@ -233,7 +233,7 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
         final int pos = mView.getPositionForView(row);
         final int session = mSession;
         if (!eligible(pos) || !mListener.canDrag(pos) || !isCurrent(session)) return false;
-        final View item = mView.adapterContent(row);
+        final View item = mView.mAdapterViewInitializer.getAdapterViewManager().adapterContent(row);
         final View handle = mListener.getDragHandle(item, pos);
         if (handle == null || !handle.isEnabled() || !isCurrent(session)) return false;
         mRow = row;
@@ -254,7 +254,8 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
             final ViewParent parent = mView.getParent();
             if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
         }
-        final HapticDetentController haptic = mView.getHapticDetentController();
+        final HapticDetentController haptic =
+                mView.mFramePipeline.mTelemetry.getHapticDetentController();
         if (haptic != null) haptic.trigger(mView, HapticDetentType.DRAG_START);
     }
 
@@ -278,7 +279,8 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
         }
         cancel();
         if (!mListener.onMove(fromPosition, toPosition)) return false;
-        final HapticDetentController haptic = mView.getHapticDetentController();
+        final HapticDetentController haptic =
+                mView.mFramePipeline.mTelemetry.getHapticDetentController();
         if (haptic != null) haptic.trigger(mView, HapticDetentType.SNAP_TICK);
         return true;
     }
@@ -361,7 +363,7 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
                 mPosition = target;
                 final int direction = CollectionNavigation.focusDirection(keyCode);
                 final boolean repeating = event.getRepeatCount() > 0;
-                mView.focusItem(target, direction, repeating, false);
+                mView.mFocusCoordinator.focusItem(target, direction, repeating, false);
                 if (!isCurrent(session)) return true;
                 mRow = mLayout.getViewForPosition(target);
                 if (mRow != null) {
@@ -372,9 +374,10 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
                     }
                     elevate(mRow);
                 }
-                final HapticDetentController haptic = mView.getHapticDetentController();
+                final HapticDetentController haptic =
+                        mView.mFramePipeline.mTelemetry.getHapticDetentController();
                 if (haptic != null) haptic.trigger(mView, HapticDetentType.SNAP_TICK);
-                mView.playNavigationSound(direction, repeating);
+                mView.mInputRouter.playNavigationSound(direction, repeating);
             }
             if (mSession == session) mHandledKey = keyCode;
             return true;
@@ -397,7 +400,8 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
                 final boolean crossed = Math.abs(distance) >= Math.max(mSlop, breadth / 2f);
                 if (crossed && !mSwipeThresholdCrossed) {
                     mSwipeThresholdCrossed = true;
-                    final HapticDetentController haptic = mView.getHapticDetentController();
+                    final HapticDetentController haptic =
+                            mView.mFramePipeline.mTelemetry.getHapticDetentController();
                     if (haptic != null) haptic.trigger(mView, HapticDetentType.SWIPE_THRESHOLD);
                 } else if (!crossed && mSwipeThresholdCrossed) {
                     mSwipeThresholdCrossed = false;
@@ -436,7 +440,7 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
 
     @Override
     public boolean canScrollInDirection(final int direction) {
-        return mView.canScrollInDirection(direction);
+        return mView.mInputRouter.canScrollInDirection(direction);
     }
 
     @Override
@@ -465,7 +469,8 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
         mDropTarget = accepted ? target : null;
         mDropPosition = accepted ? to : LayoutManager.INVALID_POSITION;
         if (targetChanged) {
-            final HapticDetentController haptic = mView.getHapticDetentController();
+            final HapticDetentController haptic =
+                    mView.mFramePipeline.mTelemetry.getHapticDetentController();
             if (haptic != null) haptic.trigger(mView, HapticDetentType.SNAP_TICK);
         }
         mView.invalidate();
@@ -479,7 +484,8 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
     void onDrawOverlay(@NonNull final Canvas canvas) {
         final View target = mDropTarget;
         if (target == null || !target.isEnabled() || target != hit(mRow)) return;
-        final View content = mView.adapterContent(target);
+        final View content =
+                mView.mAdapterViewInitializer.getAdapterViewManager().adapterContent(target);
         final int save = canvas.save();
         try {
             if (mBounds.clipTo(canvas, content)) {
@@ -510,7 +516,8 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
         cancel();
         if (complete && eligible(from) && permitsSwipe(from, direction)) {
             final int session = mSession;
-            final HapticDetentController haptic = mView.getHapticDetentController();
+            final HapticDetentController haptic =
+                    mView.mFramePipeline.mTelemetry.getHapticDetentController();
             if (haptic != null) haptic.trigger(mView, HapticDetentType.CONFIRM);
             if (isCurrent(session)) mListener.onSwipe(from, direction);
         }

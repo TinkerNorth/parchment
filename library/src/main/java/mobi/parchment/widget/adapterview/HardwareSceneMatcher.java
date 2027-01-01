@@ -111,8 +111,16 @@ final class HardwareSceneMatcher {
             tops[write] = child.getTop();
             widths[write] = child.getWidth();
             heights[write] = child.getHeight();
-            adapterPositions[write] = background.boundPositionForChild(child);
-            bindGenerations[write] = background.bindGenerationForChild(child);
+            adapterPositions[write] =
+                    background
+                            .mAdapterViewInitializer
+                            .getAdapterViewManager()
+                            .viewportPosition(child);
+            bindGenerations[write] =
+                    background
+                            .mAdapterViewInitializer
+                            .getAdapterViewManager()
+                            .bindGenerationForView(child);
             write++;
         }
         return new CapturedScene(
@@ -157,7 +165,7 @@ final class HardwareSceneMatcher {
         }
         final LayoutManager<?> layout = background.sceneLayout();
         final boolean vertical = layout.isVerticalScroll();
-        final float renderOffset = background.subpixelOffset();
+        final float renderOffset = background.mFramePipeline.subpixelOffset();
         final float subpixelX = vertical ? 0f : renderOffset;
         final float subpixelY = vertical ? renderOffset : 0f;
 
@@ -201,8 +209,16 @@ final class HardwareSceneMatcher {
             searchHint = idx + 1;
             if (child.getWidth() != scene.mWidths[idx]
                     || child.getHeight() != scene.mHeights[idx]
-                    || background.boundPositionForChild(child) != scene.mAdapterPositions[idx]
-                    || background.bindGenerationForChild(child) != scene.mBindGenerations[idx]) {
+                    || background
+                                    .mAdapterViewInitializer
+                                    .getAdapterViewManager()
+                                    .viewportPosition(child)
+                            != scene.mAdapterPositions[idx]
+                    || background
+                                    .mAdapterViewInitializer
+                                    .getAdapterViewManager()
+                                    .bindGenerationForView(child)
+                            != scene.mBindGenerations[idx]) {
                 return false;
             }
             final int childDx = left - scene.mLefts[idx];
@@ -244,8 +260,15 @@ final class HardwareSceneMatcher {
                     || capturedChild.getHeight() != scene.mHeights[k]
                     || capturedChild.getLeft() - scene.mLefts[k] != intDx
                     || capturedChild.getTop() - scene.mTops[k] != intDy
-                    || background.boundPositionForChild(capturedChild) != scene.mAdapterPositions[k]
-                    || background.bindGenerationForChild(capturedChild)
+                    || background
+                                    .mAdapterViewInitializer
+                                    .getAdapterViewManager()
+                                    .viewportPosition(capturedChild)
+                            != scene.mAdapterPositions[k]
+                    || background
+                                    .mAdapterViewInitializer
+                                    .getAdapterViewManager()
+                                    .bindGenerationForView(capturedChild)
                             != scene.mBindGenerations[k]) {
                 return false;
             }

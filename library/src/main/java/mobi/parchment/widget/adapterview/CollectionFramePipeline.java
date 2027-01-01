@@ -284,7 +284,7 @@ final class CollectionFramePipeline {
         }
         mHost.mMotionHost.mSpatialHost.applyItemMotionPolicyIfNeeded();
         mHost.extensions().dispatchHostEvent(HostLifecycleHub.EVENT_LAYOUT_COMPLETE);
-        mHost.prefetchCoordinator().drainWorkingRangeSpecUpdatesAfterLayout();
+        mHost.mPrefetchCoordinator.drainWorkingRangeSpecUpdatesAfterLayout();
         return applied;
     }
 
@@ -328,8 +328,8 @@ final class CollectionFramePipeline {
         mTelemetry.clearPendingProgrammaticJumpVote();
         clearDragPredictionAndInvalidateIfNeeded();
         mTelemetry.discardFlingLayers(false);
-        mHost.sceneLayout().clearSettlingLandingZone();
-        mHost.sceneLayout().clearPlannedCandidates();
+        mHost.sceneLayout().mPrefetch.clearSettlingLandingZone();
+        mHost.sceneLayout().mPrefetch.clearPlannedCandidates();
         final long nowNanos = nowFrameTimeNanos();
         final ThermalGovernor.Tier thermalTier = mTelemetry.updateThermalTier(nowNanos);
         mTelemetry.onTouchDownFrameRate(thermalTier);
@@ -348,13 +348,13 @@ final class CollectionFramePipeline {
             mVsyncScheduler.cancel();
             mAnimationFrameRequested = false;
         }
-        mHost.prefetchCoordinator().cancelPrefetch();
+        mHost.mPrefetchCoordinator.cancelPrefetch();
         final LayoutManager<?> layout = mHost.sceneLayout();
-        layout.clearSettlingLandingZone();
-        layout.clearPlannedCandidates();
-        mHost.prefetchCoordinator().refreshWorkingRangeAtRest();
+        layout.mPrefetch.clearSettlingLandingZone();
+        layout.mPrefetch.clearPlannedCandidates();
+        mHost.mPrefetchCoordinator.refreshWorkingRangeAtRest();
         mTelemetry.onIdleFrameRate();
-        mHost.notifySceneHostForegroundCommitted();
+        if (mHost.mSceneHost != null) mHost.mSceneHost.onForegroundCommitted();
         if (flushA11y) {
             mTelemetry.flushScrollAccessibilityEventIfPending();
         }
@@ -369,7 +369,7 @@ final class CollectionFramePipeline {
         final LayoutManager<?> layoutManager = mHost.mAdapterViewInitializer.getLayoutManager();
         final CellDivider cellDivider = mHost.mAdapterViewInitializer.getCellDivider();
         final FlingLayerCache flingCache = mTelemetry.flingLayerCache();
-        return (mHost.mPassive && layoutManager.isPassiveSceneIsolated())
+        return (mHost.mPassive && layoutManager.mPassive.isPassiveSceneIsolated())
                 || (flingCache != null && flingCache.isActive())
                 || mHost.mMotionHost.mSpatialHost.needsParentRedrawForMotion()
                 || cellDivider.hasDivider()
@@ -446,7 +446,7 @@ final class CollectionFramePipeline {
         mCurrentDeadlineNanos = deadlineNanos;
         mCurrentPhysicsTimeNanos = physicsTimeNanos;
         final ThermalGovernor.Tier thermalTier = telemetry.updateThermalTier(frameTimeNanos);
-        host.prefetchCoordinator().applyEffectivePrefetchCount(thermalTier, false);
+        host.mPrefetchCoordinator.applyEffectivePrefetchCount(thermalTier, false);
 
         if (useActiveVsync || usePendingVsync) {
             childTouchListener.computeScrollOffset(physicsTimeNanos);
@@ -463,15 +463,15 @@ final class CollectionFramePipeline {
         final boolean flinging =
                 stateDuringTheFrame == AdapterAnimator.State.flinging
                         && layoutManager != null
-                        && !layoutManager.windowDriver().isStopOwedToJump()
-                        && !layoutManager.hasPendingJump();
+                        && !layoutManager.mWindow.isStopOwedToJump()
+                        && !layoutManager.mRequests.hasPendingJump();
         final ScrollAnimator scroller = childTouchListener.scrollAnimator();
         final double splineTarget = flinging ? scroller.completedSplineTarget() : 0.0;
         final double flingVelocity =
                 splineTarget != 0.0
                         ? scroller.initialSplineVelocity()
                         : flinging ? childTouchListener.flingVelocity() : 0.0;
-        final NestedDrag nestedDrag = host.nestedDrag();
+        final NestedDrag nestedDrag = host.mNestedDrag;
         final long command = childTouchListener.currentItemCommand();
         final NestedDrag.Fling parent = nestedDrag.beforeFlingLayout(animation, flinging);
         // A parent can interrupt the fling or scroll the list itself from preScroll.
@@ -544,18 +544,17 @@ final class CollectionFramePipeline {
         final ScrollState scrollStateAtTheEnd = ScrollState.from(state);
         final int logicalDisplacement =
                 movementFrame && frameDisplacement != 0 ? layoutManager.getFrameDisplacement() : 0;
-        host.prefetchCoordinator()
-                .updatePredictiveStateAndPrefetch(
-                        layoutManager,
-                        childTouchListener,
-                        scrollStateAtTheEnd,
-                        logicalDisplacement,
-                        frameDisplacement,
-                        physicsTimeNanos,
-                        frameTimeNanos,
-                        deadlineNanos,
-                        useActiveVsync,
-                        thermalTier);
+        host.mPrefetchCoordinator.updatePredictiveStateAndPrefetch(
+                layoutManager,
+                childTouchListener,
+                scrollStateAtTheEnd,
+                logicalDisplacement,
+                frameDisplacement,
+                physicsTimeNanos,
+                frameTimeNanos,
+                deadlineNanos,
+                useActiveVsync,
+                thermalTier);
         final boolean boundaryClampedFrame =
                 requestedDisplacement != 0 && frameDisplacement != requestedDisplacement;
         final float nextDragPrediction =
@@ -580,7 +579,7 @@ final class CollectionFramePipeline {
             setSubpixelOffset(0f);
             setDragPredictionOffset(0f);
             if (wasMoving) {
-                host.notifySceneHostForegroundCommitted();
+                if (host.mSceneHost != null) host.mSceneHost.onForegroundCommitted();
             }
         }
         final float arrVelocity =
@@ -645,7 +644,7 @@ final class CollectionFramePipeline {
                         : 0f;
         final float safeStagedPrediction =
                 supportsSubpixel
-                                && !mHost.hasSceneHost()
+                                && mHost.mSceneHost == null
                                 && !preConsumed
                                 && mHost.currentScrollState() != ScrollState.idle
                         ? sanitizeDragPrediction(stagedDragPrediction)
@@ -665,10 +664,10 @@ final class CollectionFramePipeline {
             leadMargin = 0;
             trailMargin = 0;
         }
-        layoutManager.setDragAdmissionMargins(leadMargin, trailMargin);
+        layoutManager.mWindow.setDragAdmissionMargins(leadMargin, trailMargin);
 
         final AdapterViewManager recycler = mHost.mAdapterViewInitializer.getAdapterViewManager();
-        if (!mHost.hasSceneHost() && !recycler.hasDeferredRowMeasurement()) {
+        if (mHost.mSceneHost == null && !recycler.hasDeferredRowMeasurement()) {
             layoutManager.layout(mHost, animation, left, top, right, bottom, movementFrame);
         } else {
             recycler.beginSceneBindings();
@@ -678,8 +677,8 @@ final class CollectionFramePipeline {
                 mLastLayoutFrameAborted = true;
                 mSubpixelOffset = previousSubpixel;
                 mStagedDragPredictionOffset = 0f;
-                layoutManager.setDragAdmissionMargins(0, 0);
-                mHost.sceneDataChanged();
+                layoutManager.mWindow.setDragAdmissionMargins(0, 0);
+                if (mHost.mSceneHost != null) mHost.mSceneHost.onSceneDataChanged();
                 return ScrollListenerDispatcher.NO_DISPLACEMENT;
             } finally {
                 recycler.endSceneBindings();
@@ -690,7 +689,7 @@ final class CollectionFramePipeline {
         final int applied = layoutManager.getFrameDisplacement();
         final int physicalApplied = layoutManager.axisDelta(applied);
         final int physicalConsumed =
-                layoutManager.axisDelta(layoutManager.windowDriver().frameConsumption());
+                layoutManager.axisDelta(layoutManager.mWindow.frameConsumption());
         mLastPhysicalFrameDisplacement = physicalApplied;
         final CollectionTouchCoordinator touch = mHost.mTouchCoordinator;
         if (!mHost.mPassive
@@ -698,7 +697,7 @@ final class CollectionFramePipeline {
                 && physicalApplied != 0
                 && !touch.isFlushingCoalescedDrag()
                 && !touch.hasFedPredictor()) {
-            mHost.trajectoryPredictor().observeDrag(physicalApplied, mCurrentFrameTimeNanos);
+            mHost.mTrajectoryPredictor.observeDrag(physicalApplied, mCurrentFrameTimeNanos);
         }
         final boolean clampedOrConsumed =
                 requestedDisplacement != 0 && physicalApplied != requestedDisplacement;
@@ -713,7 +712,7 @@ final class CollectionFramePipeline {
         if (Float.compare(finalSubpixel, previousSubpixel) != 0) {
             mRenderOffsetChanged = true;
         }
-        mHost.notifySceneHostForegroundCommitted();
+        if (mHost.mSceneHost != null) mHost.mSceneHost.onForegroundCommitted();
         return ((long) physicalConsumed << Integer.SIZE) | (physicalApplied & 0xffff_ffffL);
     }
 

@@ -747,7 +747,7 @@ public final class CardDeckTouchController implements AutoCloseable {
                     || findCardInZOrder(null) != null;
         }
         if (dismiss(direction)) {
-            host.playNavigationSound(focusDir, false);
+            host.mInputRouter.playNavigationSound(focusDir, false);
             mEngine.mHandledKeyCode = keyCode;
             return true;
         }
@@ -808,12 +808,14 @@ public final class CardDeckTouchController implements AutoCloseable {
         final LayoutManager<?> layout = host.sceneLayout();
         final View pinnedHeading = layout != null ? layout.getPinnedHeading() : null;
         final int childCount = host.getChildCount();
-        final int[] order = host.acquireHitTestOrder(childCount);
+        final int[] order = host.mMotionHost.mHitTestRouter.acquireHitTestOrder(childCount);
         try {
             final int effectiveCount = Math.min(childCount, order.length);
             boolean seenTarget = afterCard == null;
             for (int i = effectiveCount - 1; i >= 0; i--) {
-                final View child = host.childAtOrderedIndex(effectiveCount, order[i]);
+                final View child =
+                        host.mMotionHost.mHitTestRouter.childAtOrderedIndex(
+                                effectiveCount, order[i]);
                 if (child == null
                         || child == pinnedHeading
                         || child.getVisibility() != View.VISIBLE
@@ -829,7 +831,7 @@ public final class CardDeckTouchController implements AutoCloseable {
                 }
             }
         } finally {
-            host.releaseHitTestOrder(order);
+            host.mMotionHost.mHitTestRouter.releaseHitTestOrder(order);
         }
         return null;
     }

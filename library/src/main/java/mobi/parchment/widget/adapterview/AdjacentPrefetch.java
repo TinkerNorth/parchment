@@ -78,7 +78,7 @@ class AdjacentPrefetch implements Choreographer.FrameCallback {
         if (mScheduled) {
             return;
         }
-        if (!mLayout.shouldSchedulePrefetch(mDisplacement)) {
+        if (!mLayout.mPrefetch.shouldSchedulePrefetch(mDisplacement)) {
             return;
         }
         mScheduled = true;
@@ -106,7 +106,7 @@ class AdjacentPrefetch implements Choreographer.FrameCallback {
             if (mScheduled) {
                 return;
             }
-            if (!mLayout.shouldSchedulePrefetch(mDisplacement)) {
+            if (!mLayout.mPrefetch.shouldSchedulePrefetch(mDisplacement)) {
                 return;
             }
             mScheduled = true;
@@ -122,7 +122,7 @@ class AdjacentPrefetch implements Choreographer.FrameCallback {
             afterVsync(frameTimeNanos, preferredDeadlineNanos);
             return;
         }
-        if (!mLayout.shouldSchedulePrefetch(mDisplacement)) {
+        if (!mLayout.mPrefetch.shouldSchedulePrefetch(mDisplacement)) {
             return;
         }
         mScheduled = true;
@@ -179,7 +179,7 @@ class AdjacentPrefetch implements Choreographer.FrameCallback {
         mReadyHosts = null;
         mScheduled = false;
         if (!mView.isAttachedToWindow() || mView.isLayoutRequested()) return;
-        mLayout.prefetchAdjacent(mDisplacement, mDeadline);
+        mLayout.mPrefetch.prefetchAdjacent(mDisplacement, mDeadline);
     }
 
     final boolean isScheduled() {

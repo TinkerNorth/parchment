@@ -61,7 +61,7 @@ public final class PassiveGridClearInstrumentedTest {
     public void directionChangeWhileRemeasuringAClippedSiblingDiscardsTheRetainedGroup() {
         mount();
         layout(LTR);
-        mLayout.sceneGeometry().observe(0, FIXED);
+        mLayout.mPassive.sceneGeometry().observe(0, FIXED);
         mPlane.placeScene(0, -SHORT, true, false, FIXED / 2);
         assertEquals(LANES, mBindings.size());
         assertEquals(2, mPlane.getChildCount());
@@ -73,7 +73,7 @@ public final class PassiveGridClearInstrumentedTest {
         assertEquals(LTR, mPlane.getLayoutDirection());
         assertEmpty();
         layout(LTR);
-        assertEquals(FIXED, mLayout.sceneGeometry().extent(0));
+        assertEquals(FIXED, mLayout.mPassive.sceneGeometry().extent(0));
         assertRetry(LTR);
     }
 
@@ -94,17 +94,17 @@ public final class PassiveGridClearInstrumentedTest {
         mPhase = phase;
         mFlipDirection = true;
         if (phase == Phase.PROBE) {
-            assertEquals(-1L, mLayout.sceneGeometry().extent(0));
+            assertEquals(-1L, mLayout.mPassive.sceneGeometry().extent(0));
             assertEquals(2, mBindings.size());
         } else {
-            mLayout.sceneGeometry().observe(0, TALL);
+            mLayout.mPassive.sceneGeometry().observe(0, TALL);
             place();
             assertEquals(LANES, mBindings.size());
         }
         assertEquals(LTR, mPlane.getLayoutDirection());
         assertEmpty();
         layout(LTR);
-        assertEquals(FIXED, mLayout.sceneGeometry().extent(0));
+        assertEquals(FIXED, mLayout.mPassive.sceneGeometry().extent(0));
         assertRetry(LTR);
         mPlane.clearScene();
         assertEmpty();
@@ -152,10 +152,10 @@ public final class PassiveGridClearInstrumentedTest {
         final int generation = mLayout.bindingGeneration();
         final int clears = mLayout.passiveClearCount();
         if (lookup) {
-            assertEquals(-1L, mLayout.sceneGeometry().extent(0));
+            assertEquals(-1L, mLayout.mPassive.sceneGeometry().extent(0));
         } else {
             // Skip the detached lookup so the clear lands in the visible group factory.
-            mLayout.sceneGeometry().observe(0, TALL);
+            mLayout.mPassive.sceneGeometry().observe(0, TALL);
             place();
         }
         final boolean entering = phase == Phase.ADD || phase == Phase.ATTACHED;
@@ -178,7 +178,7 @@ public final class PassiveGridClearInstrumentedTest {
         final int direction = lookup ? RTL : LTR;
         if (!lookup) layout(direction);
         final int extent = direction == RTL ? TALL : FIXED;
-        assertEquals(extent, mLayout.sceneGeometry().extent(0));
+        assertEquals(extent, mLayout.mPassive.sceneGeometry().extent(0));
         assertEquals(mBindsAtClear + LANES, mBindings.size());
         for (int index = mBindsAtClear; index < mBindings.size(); index++) {
             assertEquals(0, mBindings.get(index).mAttaches);
@@ -186,7 +186,7 @@ public final class PassiveGridClearInstrumentedTest {
         }
         assertEmpty();
         assertRetry(direction);
-        assertEquals(extent, mLayout.sceneGeometry().extent(0));
+        assertEquals(extent, mLayout.mPassive.sceneGeometry().extent(0));
         mPlane.clearScene();
         assertEmpty();
     }
@@ -221,7 +221,7 @@ public final class PassiveGridClearInstrumentedTest {
     private void assertEmpty() {
         assertEquals(0, mPlane.getChildCount());
         assertEquals(0, mViews.viewportCount());
-        assertNull(mLayout.drawnScene(0));
+        assertNull(mLayout.mPassive.drawnScene(0));
         for (final Item item : mBindings) {
             assertNull(item.getParent());
             assertFalse(item.isAttachedToWindow());

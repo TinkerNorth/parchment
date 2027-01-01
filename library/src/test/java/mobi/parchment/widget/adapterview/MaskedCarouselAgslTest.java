@@ -316,7 +316,7 @@ public final class MaskedCarouselAgslTest {
         try {
             final Mounted mounted = mount(R.layout.masked_carousel_rounded, true);
             final ThermalGovernor governor = ThermalGovernor.create(null);
-            mounted.mCarousel.installThermalGovernorForTest(governor);
+            mounted.mCarousel.mFramePipeline.mTelemetry.installThermalGovernorForTest(governor);
             final CarouselWindow hero = mounted.window(0);
             final CarouselWindow preview = mounted.window(1);
             final long token = governor.sessionToken();

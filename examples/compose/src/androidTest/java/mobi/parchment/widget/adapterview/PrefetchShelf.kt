@@ -35,7 +35,7 @@ internal class PrefetchShelf(
         return createAdapterViewInitializer(context, false, recycler, layout, false, null, 0)
     }
 
-    fun prefetchWithExpiredDeadline() = sceneLayout().prefetchAdjacent(-width, 0L)
+    fun prefetchWithExpiredDeadline() = sceneLayout().mPrefetch.prefetchAdjacent(-width, 0L)
 
     fun scheduleNextCard() = AdjacentPrefetch.create(this, sceneLayout()).schedule(-width)
 

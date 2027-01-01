@@ -37,7 +37,7 @@ final class ProfileViews {
     }
 
     static boolean isPrefetchScheduled(final AbstractAdapterView<?, ?> host) {
-        final AdjacentPrefetch prefetch = host.prefetchForTest();
+        final AdjacentPrefetch prefetch = host.mPrefetchCoordinator.prefetchForTest();
         if (prefetch == null) {
             return false;
         }

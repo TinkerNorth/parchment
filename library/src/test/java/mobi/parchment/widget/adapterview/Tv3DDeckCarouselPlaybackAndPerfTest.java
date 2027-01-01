@@ -672,7 +672,8 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         final ThermalGovernor severeGov = new ThermalGovernor(severeSource);
         severeGov.update(1_000_000_000L);
         assertThat(severeGov.tier()).isEqualTo(ThermalGovernor.Tier.SEVERE);
-        ((AbstractAdapterView<?, ?>) opaqueList).installThermalGovernorForTest(severeGov);
+        ((AbstractAdapterView<?, ?>) opaqueList)
+                .mFramePipeline.mTelemetry.installThermalGovernorForTest(severeGov);
         final Bitmap severeBmp = Bitmap.createBitmap(240, 120, Bitmap.Config.ARGB_8888);
         final SaveLayerCountingCanvas severeCanvas = new SaveLayerCountingCanvas(severeBmp);
         opaqueList.draw(severeCanvas);
@@ -1230,7 +1231,7 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
     }
 
     private static long invokeDisplayFrameIntervalNanos(final AbstractAdapterView<?, ?> view) {
-        return ReflectionHelpers.callInstanceMethod(view, "displayFrameIntervalNanos");
+        return view.mFramePipeline.mTelemetry.displayFrameIntervalNanos();
     }
 
     private static final class CoastalStyleCarouselAdapter extends BaseAdapter {

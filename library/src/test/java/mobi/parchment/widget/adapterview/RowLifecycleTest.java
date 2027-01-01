@@ -461,12 +461,12 @@ public final class RowLifecycleTest {
         final ListView<Rows> host = new ListView<>(activity);
         activity.setContentView(host, new FrameLayout.LayoutParams(200, 200));
         final AbstractAdapterView<?, ?> hostView = host;
-        recycler.setLifecycleHook(hostView.hostPort());
+        recycler.setLifecycleHook(hostView.mHostPort);
 
         final Row row = (Row) recycler.getView(host, 0, 0, 0);
         hostView.addViewInAdapterView(row, 0, new ViewGroup.LayoutParams(200, 50));
         assertThat(row.isAttachedToWindow()).isTrue();
-        hostView.detachViewForLayout(row);
+        hostView.mDetachedHost.detachViewForLayout(row, RemovalReason.SCROLL_OFF);
         recycler.scrapForUpdate(row, null);
 
         row.addOnAttachStateChangeListener(

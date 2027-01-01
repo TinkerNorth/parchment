@@ -127,17 +127,22 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
 
     @Override
     public int anchor() {
-        return mLayout.sceneAnchor();
+        return mLayout.mCells.isEmpty()
+                ? LayoutManager.INVALID_POSITION
+                : mLayout.mWindow.startCellPosition();
     }
 
     @Override
     public long anchorStart() {
-        return mLayout.sceneAnchorStart();
+        return (long) mLayout.mWindow.offset() - mLayout.getStartSizePadding();
     }
 
     @Override
     public SnapPosition alignment() {
-        return mLayout.sceneAlignment();
+        final SnapPosition snap = mLayout.getEffectiveSnapPosition();
+        return mLayout.isSnapToPosition() && snap != SnapPosition.onScreen
+                ? snap
+                : SnapPosition.center;
     }
 
     @Override
@@ -162,7 +167,7 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
 
     @Override
     public SnapAlignment snapAlignment() {
-        return mLayout.sceneSnapAlignment();
+        return mLayout.mSnap.alignment();
     }
 
     @Override
@@ -172,7 +177,9 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
 
     @Override
     public boolean boundsToContent() {
-        return mLayout.sceneBoundsToContent();
+        return mLayout.mLayoutManagerAttributes.scrollWithinContent()
+                || (mLayout.mSnap.alignment() == null
+                        && mLayout.getEffectiveSnapPosition() == SnapPosition.onScreen);
     }
 
     @Override
@@ -204,7 +211,7 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
         if (cell < 0 || cell >= count()) return -1;
         checkGeneration();
         final int slot = cell % CACHE_SIZE;
-        final Cell drawn = mLayout.drawnScene(cell);
+        final Cell drawn = mLayout.mPassive.drawnScene(cell);
         if (drawn != null) return observe(cell, mLayout.getCellSize(drawn));
         if (mCells[slot] == cell) return mExtents[slot];
         if (indexed()) {
@@ -227,7 +234,7 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
         final int size;
         mLayout.mAdapterViewManager.beginSceneBindings();
         try {
-            size = mLayout.measureScene(cell);
+            size = mLayout.mPassive.measureScene(cell, false);
         } catch (final IllegalStateException | IndexOutOfBoundsException changed) {
             if (generation == mLayout.mAdapterViewManager.bindingGeneration()
                     && clears == mLayout.passiveClearCount()) throw changed;
@@ -323,8 +330,9 @@ final class SceneGeometry<Cell> implements ParallaxStage.Source {
         if (!traverse && last - first > CACHE_SIZE) return Long.MIN_VALUE;
         long distance = 0;
         for (int cell = first; cell < last; cell++) {
-            if (!traverse && mCells[cell % CACHE_SIZE] != cell && mLayout.drawnScene(cell) == null)
-                return Long.MIN_VALUE;
+            if (!traverse
+                    && mCells[cell % CACHE_SIZE] != cell
+                    && mLayout.mPassive.drawnScene(cell) == null) return Long.MIN_VALUE;
             final long extent = extent(cell);
             if (extent < 0) return Long.MIN_VALUE;
             distance += extent + spacing();

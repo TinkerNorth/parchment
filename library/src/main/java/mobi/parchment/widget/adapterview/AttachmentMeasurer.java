@@ -392,7 +392,7 @@ final class AttachmentMeasurer implements DeferredMeasurementHook {
             layout.attachViewportView(view, position, index);
         }
         if (tracksDirection && layout.isViewportPassValid(generation, clearCount)) {
-            final AttachmentMeasurer measurer = layout.attachmentMeasurer();
+            final AttachmentMeasurer measurer = layout.mAttachmentMeasurer;
             if (measurer != null) {
                 measurer.measureTile(host, view, widthSpec, heightSpec);
             } else {

@@ -111,9 +111,10 @@ public final class PatternViewportInstrumentedTest {
 
         private void resizeDuringRelease() {
             final AbstractAdapterView<?, ?> view = mGrid;
-            final VsyncFrameScheduler frames = view.vsyncSchedulerForTest();
+            final VsyncFrameScheduler frames = view.mVsyncScheduler;
             if (!frames.isScheduled() || view.currentScrollState() != ScrollState.settling) return;
-            final ScrollAnimator snap = view.scrollAnimatorOracle();
+            final ScrollAnimator snap =
+                    view.mAdapterViewInitializer.getChildTouchListener().scrollAnimator();
             // From time zero the remaining duration includes the lead up to the snap's start.
             // Reading the wall clock here could already put the first frame past the end.
             final long end = snap.remainingDurationNanos(0L);

@@ -129,7 +129,8 @@ public final class ViewStage08To10MotionInstrumentedTest {
                     assertEquals(2, listView.getChildDrawingOrder(5, 4));
                     assertSame(
                             listView.getChildAt(2),
-                            ((AbstractAdapterView<?, ?>) listView).childInDrawingOrder(5, 4));
+                            ((AbstractAdapterView<?, ?>) listView)
+                                    .mMotionHost.mHitTestRouter.childInDrawingOrder(5, 4));
 
                     // Verify automatic reverse-Z touch hit-testing on overlapping cards:
                     // translate card 0 (child 0) directly over card 1's box [100, 200] with

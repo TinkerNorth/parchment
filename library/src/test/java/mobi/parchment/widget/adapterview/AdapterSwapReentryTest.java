@@ -289,11 +289,11 @@ public final class AdapterSwapReentryTest {
         list.setAdapter(first);
         activity.setContentView(list);
         layout(list);
-        list.sceneLayout().selectPosition(1);
+        list.sceneLayout().mRequests.selectPosition(1);
         middle.mOnId =
                 () -> {
                     list.setAdapter(last);
-                    list.sceneLayout().selectPosition(3);
+                    list.sceneLayout().mRequests.selectPosition(3);
                 };
         list.setAdapter(middle);
         assertThat(list.getAdapter()).isSameAs(last);
@@ -324,7 +324,7 @@ public final class AdapterSwapReentryTest {
         list.setAdapter(middle);
         layout(list);
         assertThat(list.getAdapter()).isSameAs(last);
-        assertThat(list.shelfBinding().store()).isSameAs(store);
+        assertThat(list.mShelfBinding.store()).isSameAs(store);
         assertThat(list.getCheckedItemIds()).containsExactly(1L);
         assertThat(list.getChildAt(0).getTag()).isEqualTo("5:0");
         assertThat(middle.mObservers).isEmpty();

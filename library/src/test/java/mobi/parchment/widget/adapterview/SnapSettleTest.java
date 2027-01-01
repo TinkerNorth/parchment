@@ -844,8 +844,7 @@ public class SnapSettleTest {
         gesture.onFling(down(), moveBy(DRAG_DISTANCE), FLING_VELOCITY, FLING_VELOCITY);
         gesture.onUp();
 
-        final VsyncFrameScheduler scheduler =
-                ((AbstractAdapterView<?, ?>) view).vsyncSchedulerForTest();
+        final VsyncFrameScheduler scheduler = ((AbstractAdapterView<?, ?>) view).mVsyncScheduler;
         long frameNanos = gesture.nowNanos();
         final long frame60HzNanos = 16_666_667L;
         float prevSpeed = Math.abs(gesture.currentSignedVelocityPxPerSec());
@@ -871,7 +870,9 @@ public class SnapSettleTest {
             }
             final double exactOffset =
                     cumulativeIntOffset
-                            + (double) ((AbstractAdapterView<?, ?>) view).subpixelOffset();
+                            + (double)
+                                    ((AbstractAdapterView<?, ?>) view)
+                                            .mFramePipeline.subpixelOffset();
             final double exactDelta = exactOffset - prevExactOffset;
             assertThat(exactDelta).isLessThanOrEqualTo(1e-4);
             final double exactMagnitude = Math.abs(exactDelta);
@@ -884,7 +885,7 @@ public class SnapSettleTest {
 
         assertSettled(view);
         assertThat(topOfPosition(view, THIRD_CELL)).isEqualTo(CENTRED_LIST_CELL_START);
-        assertThat(((AbstractAdapterView<?, ?>) view).subpixelOffset()).isZero();
+        assertThat(((AbstractAdapterView<?, ?>) view).mFramePipeline.subpixelOffset()).isZero();
         assertThat(view.getFrameRequests()).isPositive().isLessThan(FLING_FRAME_REQUESTS);
         assertThat(scrollListener.mDisplacements).isNotEmpty();
         assertThat(cumulativeIntOffset).isEqualTo(-2 * (LIST_CELL_SIZE + PATTERN_CELL_SPACING));
@@ -989,8 +990,8 @@ public class SnapSettleTest {
         ShadowSystemClock.advanceBy(Duration.ofMillis(ONE_FRAME));
         final long nowNanos = view.getGestureListener().nowNanos();
         ((AbstractAdapterView<?, ?>) view)
-                .vsyncSchedulerForTest()
-                .dispatchFrameForTest(nowNanos, nowNanos, nowNanos + ONE_FRAME * 1_000_000L);
+                .mVsyncScheduler.dispatchFrameForTest(
+                        nowNanos, nowNanos, nowNanos + ONE_FRAME * 1_000_000L);
     }
 
     private int measureSingleVerticalFlingTravel(final float velocity) {

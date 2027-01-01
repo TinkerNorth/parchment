@@ -96,15 +96,17 @@ final class PassiveSceneReconciler<Cell> {
 
     int passiveEdgeDistancePx(final int adapterDirection) {
         if (mLayout.mCells.isEmpty() || adapterDirection == 0) return 0;
-        if (adapterDirection > 0) return Math.max(0, mLayout.getNextCellOffset() - sceneClipEnd());
-        return Math.max(0, sceneClipStart() - (mLayout.getOffset() - mLayout.getCellSpacing()));
+        if (adapterDirection > 0)
+            return Math.max(0, mLayout.mWindow.nextCellOffset() - sceneClipEnd());
+        return Math.max(
+                0, sceneClipStart() - (mLayout.mWindow.offset() - mLayout.getCellSpacing()));
     }
 
     Cell drawnScene(final int ordinal) {
         final int count = mLayout.getCellCount();
         if (mLayout.mCells.isEmpty() || count <= 0) return null;
         final long index =
-                Math.floorMod((long) ordinal - mLayout.getStartCellPosition(), (long) count);
+                Math.floorMod((long) ordinal - mLayout.mWindow.startCellPosition(), (long) count);
         return index < mLayout.mCells.size() ? mLayout.mCells.get((int) index) : null;
     }
 
@@ -141,10 +143,10 @@ final class PassiveSceneReconciler<Cell> {
     }
 
     void setPassive(final boolean passive) {
-        mLayout.prefetchCoordinator().resetPassiveAndPlannedState();
-        mLayout.windowDriver().clearAdmissionMargins();
-        mLayout.cancelReveal();
-        mLayout.clearPendingJump();
+        mLayout.mPrefetch.resetPassiveAndPlannedState();
+        mLayout.mWindow.clearAdmissionMargins();
+        mLayout.mRequests.cancelReveal();
+        mLayout.mRequests.clearPendingJump();
         if (mSceneGeometry != null) mSceneGeometry.reconfigured();
         mLayout.releaseDrawnCells();
         if (passive) {
@@ -154,7 +156,7 @@ final class PassiveSceneReconciler<Cell> {
         }
         mLayout.mAdapterViewManager.finishUpdateLayout(false);
         mLayout.finishDetachedViews();
-        mLayout.windowDriver().resetWindowOrigin();
+        mLayout.mWindow.resetWindowOrigin();
         mPassiveWindow = passive ? new PassiveWindow<>(mLayout, sceneGeometry()) : null;
         if (!passive) {
             mPassiveScratch = null;
@@ -177,11 +179,11 @@ final class PassiveSceneReconciler<Cell> {
             final long generation, final int clearCount, final AdapterViewHandler host) {
         return generation == mSceneGeometry.generation()
                 && clearCount == mPassiveClearCount
-                && mLayout.cellHost() == host;
+                && mLayout.mCellHost == host;
     }
 
     private void invalidatePassiveView(final boolean force, final boolean moved) {
-        final LayoutHostPort host = mLayout.hostPort();
+        final LayoutHostPort host = mLayout.mHostPort;
         if (host != null) {
             host.invalidatePassiveScene(force, moved);
         } else if (force || moved) {
@@ -231,8 +233,8 @@ final class PassiveSceneReconciler<Cell> {
                 && sameClip
                 && !baseClipChanged
                 && mLayout.mCells.size() == mPassiveWindow.size()
-                && mLayout.getStartCellPosition() == mPassiveWindow.first()
-                && mLayout.getOffset() == mPassiveWindow.start()) {
+                && mLayout.mWindow.startCellPosition() == mPassiveWindow.first()
+                && mLayout.mWindow.offset() == mPassiveWindow.start()) {
             if (clipModeChanged) invalidatePassiveView(true, false);
             return;
         }
@@ -240,7 +242,7 @@ final class PassiveSceneReconciler<Cell> {
         mSceneClipEnd = admitClipEnd;
         mSceneBaseClipStart = clipStart;
         mSceneBaseClipEnd = clipEnd;
-        mLayout.setCellHost(host);
+        mLayout.mCellHost = host;
         mSceneOrderChanged = false;
         final boolean neededLayout = mSceneNeedsLayout;
         boolean moved = false;
@@ -278,8 +280,8 @@ final class PassiveSceneReconciler<Cell> {
                     return;
                 }
                 if (mLayout.mCells.size() == window.size()
-                        && mLayout.getStartCellPosition() == window.first()
-                        && mLayout.getOffset() == window.start()) {
+                        && mLayout.mWindow.startCellPosition() == window.first()
+                        && mLayout.mWindow.offset() == window.start()) {
                     break;
                 }
             } while (isPassivePassValid(generation, clearCount, host));
@@ -322,7 +324,7 @@ final class PassiveSceneReconciler<Cell> {
                     mViewGroup.getHeight() - mViewGroup.getPaddingBottom());
         }
         if (!mSceneIsolated || mLayout.mCells.isEmpty()) return;
-        final int offset = mLayout.getOffset();
+        final int offset = mLayout.mWindow.offset();
         final int end = offset + mLayout.getCellSize(mLayout.mCells.get(0));
         final int from = mLayout.getScrollDirectionManager().start(offset, end);
         final int to = mLayout.getScrollDirectionManager().end(offset, end);
@@ -332,7 +334,7 @@ final class PassiveSceneReconciler<Cell> {
 
     boolean resolvePassiveSceneClip(final Rect out) {
         if (!mSceneIsolated || mLayout.mCells.isEmpty()) return false;
-        final int offset = mLayout.getOffset();
+        final int offset = mLayout.mWindow.offset();
         final int end = offset + mLayout.getCellSize(mLayout.mCells.get(0));
         final int from = mLayout.getScrollDirectionManager().start(offset, end);
         final int to = mLayout.getScrollDirectionManager().end(offset, end);
@@ -352,7 +354,7 @@ final class PassiveSceneReconciler<Cell> {
     private void releasePassiveScratch(final ArrayList<Cell> scratch, final int usedSize) {
         final int clearLimit = Math.min(usedSize, scratch.size());
         for (int index = 0; index < clearLimit; index++) scratch.set(index, null);
-        if (mPassiveScratch == null && isPassive() && !mLayout.isDetached()) {
+        if (mPassiveScratch == null && isPassive() && !mLayout.mDetached) {
             mPassiveScratch = scratch;
         }
     }
@@ -368,7 +370,7 @@ final class PassiveSceneReconciler<Cell> {
 
     private void releasePassiveOutgoing(final ArrayList<Cell> outgoing) {
         outgoing.clear();
-        if (mPassiveOutgoing == null && isPassive() && !mLayout.isDetached()) {
+        if (mPassiveOutgoing == null && isPassive() && !mLayout.mDetached) {
             mPassiveOutgoing = outgoing;
         }
     }
@@ -378,7 +380,7 @@ final class PassiveSceneReconciler<Cell> {
         final int count = mLayout.getCellCount();
         final int first = mPassiveWindow.first();
         final int size = mPassiveWindow.size();
-        final AdapterViewHandler host = mLayout.cellHost();
+        final AdapterViewHandler host = mLayout.mCellHost;
         final int expectedBindingGen = mLayout.bindingGeneration();
         final ArrayList<Cell> scratch = acquirePassiveScratch(size);
         final ArrayList<Cell> outgoing = acquirePassiveOutgoing();
@@ -386,7 +388,7 @@ final class PassiveSceneReconciler<Cell> {
         boolean resized = false;
         try {
             final int oldCount = mLayout.mCells.size();
-            final int oldStart = mLayout.getStartCellPosition();
+            final int oldStart = mLayout.mWindow.startCellPosition();
             int retainedCount = 0;
             int lastTarget = -1;
             for (int index = 0; index < oldCount; index++) {
@@ -449,9 +451,9 @@ final class PassiveSceneReconciler<Cell> {
                         incomingWraps);
                 if (!isPassivePassValid(generation, clearCount, host)) return PassiveChange.NONE;
             }
-            mLayout.setStartCellPosition(first);
+            mLayout.mWindow.setStartCellPosition(first);
             final int windowStart = mPassiveWindow.start();
-            mLayout.setOffset(windowStart);
+            mLayout.mWindow.setOffset(windowStart);
             int start = windowStart;
             int childIndex = 0;
             int ordinal = first;
@@ -478,7 +480,7 @@ final class PassiveSceneReconciler<Cell> {
                     }
                     mLayout.mCells.add(index, cell);
                 }
-                final AttachmentMeasurer rows = mLayout.attachmentMeasurer();
+                final AttachmentMeasurer rows = mLayout.mAttachmentMeasurer;
                 final boolean translate = retained != null && !mSceneNeedsLayout;
                 final int displacement = translate ? start - mLayout.getPlacedSceneStart(cell) : 0;
                 final PassiveChange entry =
@@ -526,7 +528,7 @@ final class PassiveSceneReconciler<Cell> {
                 ordinal++;
                 if (ordinal == count) ordinal = 0;
             }
-            mLayout.setNextCellOffset(start);
+            mLayout.mWindow.setNextCellOffset(start);
             mLayout.mLayoutCellCount = size;
             return resized
                     ? PassiveChange.RESIZED
@@ -574,7 +576,7 @@ final class PassiveSceneReconciler<Cell> {
             final int displacement) {
         final long generation = mSceneGeometry.generation();
         final int clears = mPassiveClearCount;
-        final AdapterViewHandler host = mLayout.cellHost();
+        final AdapterViewHandler host = mLayout.mCellHost;
         if (!rows.isMultiViewCellLayout()) {
             if (mLayout.getCellViewCount(cell) == 0) return PassiveChange.NONE;
             final View row = mLayout.getCellView(cell, 0);
@@ -700,17 +702,16 @@ final class PassiveSceneReconciler<Cell> {
             }
             views.clearInViewport(view);
             if (mLayout.bindingGeneration() != expectedBindingGen) {
-                if (mLayout.isDetached()) views.discard(view);
+                if (mLayout.mDetached) views.discard(view);
                 else views.recycle(view);
             } else if (incomingFirst >= 0) {
                 final int evictionPos =
-                        mLayout.prefetchCoordinator().hasPassivePrefetchScenes()
+                        mLayout.mPrefetch.hasPassivePrefetchScenes()
                                 ? views.getPrefetchEvictionPosition()
                                 : LayoutManager.INVALID_POSITION;
                 final boolean protectVictim =
                         evictionPos != LayoutManager.INVALID_POSITION
-                                && mLayout.prefetchCoordinator()
-                                        .isInPassivePrefetchScenes(evictionPos);
+                                && mLayout.mPrefetch.isInPassivePrefetchScenes(evictionPos);
                 views.recyclePassiveOutgoing(
                         view, incomingFirst, incomingLast, incomingWraps, protectVictim);
             } else {

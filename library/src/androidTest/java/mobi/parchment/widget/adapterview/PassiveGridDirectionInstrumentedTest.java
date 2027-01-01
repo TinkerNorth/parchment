@@ -153,12 +153,12 @@ public final class PassiveGridDirectionInstrumentedTest {
         mount(mBack);
         final LayoutManager<Group> layout = mBack.sceneLayout();
         // Seed only the known LTR maximum so the first lookup needs no second binding.
-        layout.sceneGeometry().observe(0, FIXED);
+        layout.mPassive.sceneGeometry().observe(0, FIXED);
         final int start = -SHORT - (vertical ? 0 : (FIXED - SHORT) / 2);
         place(start);
         assertEquals(1, mBack.getChildCount());
         final Item fixed = item(mBack, 0);
-        final Item clipped = (Item) layout.drawnScene(0).getView(1);
+        final Item clipped = (Item) layout.mPassive.drawnScene(0).getView(1);
         assertEquals(2, mBack.getAdapter().mBinds);
         assertNull(layout.getViewForPosition(1));
         assertNull(clipped.getParent());
@@ -170,7 +170,7 @@ public final class PassiveGridDirectionInstrumentedTest {
         assertNull(clipped.getParent());
         assertEquals(0, clipped.mAttaches);
         assertEquals(LONG, extent(clipped));
-        assertEquals(LONG, layout.sceneGeometry().extent(0));
+        assertEquals(LONG, layout.mPassive.sceneGeometry().extent(0));
         place(start);
         assertSame(fixed, item(mBack, 0));
         assertSame(clipped, item(mBack, 1));
@@ -310,7 +310,7 @@ public final class PassiveGridDirectionInstrumentedTest {
                 assertEquals(label, color(inset, position), pixel);
             }
         }
-        assertEquals(band, plane.sceneLayout().sceneGeometry().extent(first / 2));
+        assertEquals(band, plane.sceneLayout().mPassive.sceneGeometry().extent(first / 2));
     }
 
     private static int color(final int top, final int position) {

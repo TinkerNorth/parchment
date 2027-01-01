@@ -41,7 +41,8 @@ final class CollectionConfigAndStateCoordinator {
 
     void onConfigurationChanged(@Nullable final Configuration newConfig) {
         mHost.mFramePipeline.mTelemetry.onDisplayConfigurationChanged();
-        mHost.onHostConfigurationChanged();
+        if (mHost.mSystemEnvironmentHub != null)
+            mHost.mSystemEnvironmentHub.onConfigurationChanged();
         if (newConfig == null) {
             return;
         }
@@ -66,15 +67,15 @@ final class CollectionConfigAndStateCoordinator {
         if (layout != null) {
             layout.clearCellContainerPool();
         }
-        if (!mHost.framePipeline().isInLayoutFrame() && !mHost.isInCollectionLayoutPass()) {
-            mHost.detachedHost().finishDetachedViews();
+        if (!mHost.mFramePipeline.isInLayoutFrame() && !mHost.isInCollectionLayoutPass()) {
+            mHost.mDetachedHost.finishDetachedViews();
         }
     }
 
     Parcelable onSaveInstanceState(final Parcelable superState) {
         final LayoutManager<?> layoutManager = mHost.mAdapterViewInitializer.getLayoutManager();
         final Parcelable layout = layoutManager.onSaveInstanceState(superState);
-        final CheckedItems checked = mHost.checkedItems();
+        final CheckedItems checked = mHost.mCheckedItems;
         if (checked == null) return layout;
         final CheckedIds snapshot = checked.snapshot();
         return new CheckedItemsState(layout, snapshot);
@@ -107,18 +108,18 @@ final class CollectionConfigAndStateCoordinator {
         final AdapterViewManager recycler = initializer.getAdapterViewManager();
         mHost.mBoundCachePreserver.clearPreAttachFlags();
         mHost.mTouchCoordinator.resetOnConfigurationChange();
-        mHost.prefetchCoordinator().cancelPrefetch();
+        mHost.mPrefetchCoordinator.cancelPrefetch();
         mHost.mFramePipeline.mTelemetry.discardFlingLayers(true);
         final ItemTransitions transitions = mHost.mItemTransitions;
         if (transitions != null) {
             transitions.cancel();
         }
         if (layout != null) {
-            layout.setDragAdmissionMargins(0, 0);
-            layout.clearSettlingLandingZone();
-            layout.clearPlannedCandidates();
-            layout.clearPassivePrefetchScenes();
-            if (!mHost.mPassive && layout.hasDrawnCells()) {
+            layout.mWindow.setDragAdmissionMargins(0, 0);
+            layout.mPrefetch.clearSettlingLandingZone();
+            layout.mPrefetch.clearPlannedCandidates();
+            layout.mPrefetch.clearPassivePrefetchScenes();
+            if (!mHost.mPassive && !layout.mCells.isEmpty()) {
                 layout.beginGridReflow();
                 if (recycler != null) {
                     recycler.onConfigurationChanged();
@@ -137,8 +138,8 @@ final class CollectionConfigAndStateCoordinator {
         } else if (recycler != null) {
             recycler.onConfigurationChanged();
         }
-        if (!mHost.framePipeline().isInLayoutFrame() && !mHost.isInCollectionLayoutPass()) {
-            mHost.detachedHost().finishDetachedViews();
+        if (!mHost.mFramePipeline.isInLayoutFrame() && !mHost.isInCollectionLayoutPass()) {
+            mHost.mDetachedHost.finishDetachedViews();
         }
         notifyParallaxHostDirty();
         mHost.requestLayoutForCollection();
@@ -146,7 +147,7 @@ final class CollectionConfigAndStateCoordinator {
     }
 
     private void notifyParallaxHostDirty() {
-        mHost.sceneDataChanged();
+        if (mHost.mSceneHost != null) mHost.mSceneHost.onSceneDataChanged();
         final ViewParent parent = mHost.getParent();
         if (parent instanceof ParallaxStage) {
             final ParallaxStage stage = (ParallaxStage) parent;

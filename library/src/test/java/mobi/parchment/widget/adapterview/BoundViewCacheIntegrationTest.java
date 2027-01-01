@@ -176,7 +176,7 @@ public final class BoundViewCacheIntegrationTest {
         // Advance until only tile 0 is drawn and tiles 1 and 2 enter on the next -8px step.
         for (int frame = 0; frame < 15; frame++) {
             host.scrollForInput(-8);
-            grid.getLayoutManager().prefetchAdjacent(-8, Long.MAX_VALUE);
+            grid.getLayoutManager().mPrefetch.prefetchAdjacent(-8, Long.MAX_VALUE);
         }
         host.scrollForInput(-8);
 
@@ -203,7 +203,7 @@ public final class BoundViewCacheIntegrationTest {
         final int bindsBefore = tiles.mBinds;
 
         // Belady-OPT selects mBound[1] (pos=61, victim != 0) as donor, keeping sibling (pos=2).
-        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        manager.mPrefetch.prefetchAdjacent(-8, Long.MAX_VALUE);
         assertThat(tiles.mCreates).isEqualTo(createsBefore);
         assertThat(tiles.mBinds - bindsBefore).isOne();
 
@@ -309,7 +309,7 @@ public final class BoundViewCacheIntegrationTest {
         // First-time display of prefetched cold items must NOT promote them to Main.
         jumpVerticalList(list, 100, viewport);
         for (int step = 0; step < 30; step++) {
-            manager.prefetchAdjacent(-ITEM_EXTENT, Long.MAX_VALUE);
+            manager.mPrefetch.prefetchAdjacent(-ITEM_EXTENT, Long.MAX_VALUE);
             host.scrollForInput(-ITEM_EXTENT);
         }
         assertThat(list.getFirstVisiblePosition()).isEqualTo(130);
@@ -408,8 +408,8 @@ public final class BoundViewCacheIntegrationTest {
         final int revForwardDisp = listLayout.getFrameDisplacement();
         assertThat(revForwardDisp).isLessThan(0);
         final int revNextPos = list.getLastVisiblePosition() + 1;
-        assertThat(listLayout.adjacentPosition(revForwardDisp)).isEqualTo(revNextPos);
-        listLayout.prefetchAdjacent(revForwardDisp, Long.MAX_VALUE);
+        assertThat(listLayout.mPrefetch.adjacentPosition(revForwardDisp)).isEqualTo(revNextPos);
+        listLayout.mPrefetch.prefetchAdjacent(revForwardDisp, Long.MAX_VALUE);
         assertThat(boundPositions(listRecycler)).contains(revNextPos);
 
         listHost.scrollForInput(-ITEM_EXTENT);
@@ -417,8 +417,8 @@ public final class BoundViewCacheIntegrationTest {
         final int revBackwardDisp = listLayout.getFrameDisplacement();
         assertThat(revBackwardDisp).isGreaterThan(0);
         final int revPrevPos = list.getFirstVisiblePosition() - 1;
-        assertThat(listLayout.adjacentPosition(revBackwardDisp)).isEqualTo(revPrevPos);
-        listLayout.prefetchAdjacent(revBackwardDisp, Long.MAX_VALUE);
+        assertThat(listLayout.mPrefetch.adjacentPosition(revBackwardDisp)).isEqualTo(revPrevPos);
+        listLayout.mPrefetch.prefetchAdjacent(revBackwardDisp, Long.MAX_VALUE);
         assertThat(boundPositions(listRecycler)).contains(revPrevPos);
 
         // 2. Horizontal RTL ListView (setUseLogicalDirection(true) + LAYOUT_DIRECTION_RTL) keeps
@@ -460,8 +460,8 @@ public final class BoundViewCacheIntegrationTest {
         final int rtlForwardDisp = rtlListLayout.getFrameDisplacement();
         assertThat(rtlForwardDisp).isLessThan(0);
         final int rtlNextPos = rtlList.getLastVisiblePosition() + 1;
-        assertThat(rtlListLayout.adjacentPosition(rtlForwardDisp)).isEqualTo(rtlNextPos);
-        rtlListLayout.prefetchAdjacent(rtlForwardDisp, Long.MAX_VALUE);
+        assertThat(rtlListLayout.mPrefetch.adjacentPosition(rtlForwardDisp)).isEqualTo(rtlNextPos);
+        rtlListLayout.mPrefetch.prefetchAdjacent(rtlForwardDisp, Long.MAX_VALUE);
         assertThat(boundPositions(rtlListRecycler)).contains(rtlNextPos);
 
         rtlListHost.scrollForInput(-(ITEM_EXTENT / 2));
@@ -469,8 +469,8 @@ public final class BoundViewCacheIntegrationTest {
         final int rtlBackwardDisp = rtlListLayout.getFrameDisplacement();
         assertThat(rtlBackwardDisp).isGreaterThan(0);
         final int rtlPrevPos = rtlList.getFirstVisiblePosition() - 1;
-        assertThat(rtlListLayout.adjacentPosition(rtlBackwardDisp)).isEqualTo(rtlPrevPos);
-        rtlListLayout.prefetchAdjacent(rtlBackwardDisp, Long.MAX_VALUE);
+        assertThat(rtlListLayout.mPrefetch.adjacentPosition(rtlBackwardDisp)).isEqualTo(rtlPrevPos);
+        rtlListLayout.mPrefetch.prefetchAdjacent(rtlBackwardDisp, Long.MAX_VALUE);
         assertThat(boundPositions(rtlListRecycler)).contains(rtlPrevPos);
 
         // 3. RTL MaskedCarouselView maps positive displacement to forward (+1), prefetches
@@ -514,9 +514,9 @@ public final class BoundViewCacheIntegrationTest {
         // Forward prefetch in RTL MaskedCarouselView must target lastVisible + 1.
         final int carouselForwardDisp = carouselLayout.getFrameDisplacement();
         assertThat(carouselForwardDisp).isLessThan(0);
-        assertThat(carouselLayout.adjacentPosition(carouselForwardDisp))
+        assertThat(carouselLayout.mPrefetch.adjacentPosition(carouselForwardDisp))
                 .isEqualTo(lastAfterForward + 1);
-        carouselLayout.prefetchAdjacent(carouselForwardDisp, Long.MAX_VALUE);
+        carouselLayout.mPrefetch.prefetchAdjacent(carouselForwardDisp, Long.MAX_VALUE);
         assertThat(boundPositions(carouselRecycler)).contains(lastAfterForward + 1);
 
         // Reversing by one step brings back the immediate closest card (2) with 0 binds and exact
@@ -532,9 +532,9 @@ public final class BoundViewCacheIntegrationTest {
 
         final int carouselBackwardDisp = carouselLayout.getFrameDisplacement();
         assertThat(carouselBackwardDisp).isGreaterThan(0);
-        assertThat(carouselLayout.adjacentPosition(carouselBackwardDisp))
+        assertThat(carouselLayout.mPrefetch.adjacentPosition(carouselBackwardDisp))
                 .isEqualTo(carousel.getFirstVisiblePosition() - 1);
-        carouselLayout.prefetchAdjacent(carouselBackwardDisp, Long.MAX_VALUE);
+        carouselLayout.mPrefetch.prefetchAdjacent(carouselBackwardDisp, Long.MAX_VALUE);
         assertThat(boundPositions(carouselRecycler))
                 .contains(carousel.getFirstVisiblePosition() - 1);
     }
@@ -1021,8 +1021,8 @@ public final class BoundViewCacheIntegrationTest {
         assertThat(grid.getLastVisiblePosition()).isEqualTo(11);
 
         // Prefetch entering item 12 into mBound (capacity = 2) before row [8..11] exits.
-        assertThat(layout.adjacentPosition(-ITEM_EXTENT)).isEqualTo(12);
-        layout.prefetchAdjacent(-ITEM_EXTENT, Long.MAX_VALUE);
+        assertThat(layout.mPrefetch.adjacentPosition(-ITEM_EXTENT)).isEqualTo(12);
+        layout.mPrefetch.prefetchAdjacent(-ITEM_EXTENT, Long.MAX_VALUE);
         assertThat(boundPositions(recycler)).contains(12);
         final List<?> boundEntries = recycler.boundEntriesForTest();
         View prefetched12 = null;
@@ -1061,7 +1061,7 @@ public final class BoundViewCacheIntegrationTest {
         // Advance slightly into forward motion and set landing zone [8..14] so prefetched 9 and 10
         // carry TIER_LANDING protection in mBound (capacity 2).
         host.scrollForInput(-33);
-        layout.setSettlingLandingZone(8, 14);
+        layout.mPrefetch.setSettlingLandingZone(8, 14);
         assertThat(recycler.prefetch(list, 9, 0, 0, Long.MAX_VALUE)).isTrue();
         assertThat(recycler.prefetch(list, 10, 0, 0, Long.MAX_VALUE)).isTrue();
         assertThat(boundPositions(recycler)).containsExactlyInAnyOrder(9, 10);

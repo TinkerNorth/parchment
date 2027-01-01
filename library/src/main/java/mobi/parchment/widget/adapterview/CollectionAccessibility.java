@@ -57,10 +57,10 @@ final class CollectionAccessibility {
                         mView.isMultiSelectEnabled()
                                 ? CollectionInfo.SELECTION_MODE_MULTIPLE
                                 : CollectionInfo.SELECTION_MODE_SINGLE));
-        final boolean forward = mView.isEnabled() && mView.canScrollInDirection(1);
-        final boolean backward = mView.isEnabled() && mView.canScrollInDirection(-1);
+        final boolean forward = mView.isEnabled() && mView.mInputRouter.canScrollInDirection(1);
+        final boolean backward = mView.isEnabled() && mView.mInputRouter.canScrollInDirection(-1);
         info.setScrollable(forward || backward);
-        final boolean reversed = mLayout.accessibilityForwardDirection() < 0;
+        final boolean reversed = mLayout.axisDelta(1) < 0;
         setAction(info, AccessibilityAction.ACTION_SCROLL_FORWARD, reversed ? backward : forward);
         setAction(info, AccessibilityAction.ACTION_SCROLL_BACKWARD, reversed ? forward : backward);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -80,10 +80,8 @@ final class CollectionAccessibility {
     }
 
     int direction(final int action) {
-        if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-            return mLayout.accessibilityForwardDirection();
-        if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
-            return -mLayout.accessibilityForwardDirection();
+        if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) return mLayout.axisDelta(1);
+        if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) return -mLayout.axisDelta(1);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             final boolean vertical = mLayout.isVerticalScroll();
             if (action

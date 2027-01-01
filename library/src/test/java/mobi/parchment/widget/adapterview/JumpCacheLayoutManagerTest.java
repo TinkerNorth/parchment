@@ -78,13 +78,14 @@ public final class JumpCacheLayoutManagerTest {
         mGrid.setItemViewCacheSize(2);
         moveFrames(-8, 15);
         final LayoutManager<?> manager = mGrid.getLayoutManager();
-        assertThat(manager.adjacentPosition(-8)).isEqualTo(LayoutManager.INVALID_POSITION);
+        assertThat(manager.mPrefetch.adjacentPosition(-8))
+                .isEqualTo(LayoutManager.INVALID_POSITION);
         final AbstractAdapterView<?, ?> host = mGrid;
         host.scrollForInput(-8);
-        assertThat(manager.adjacentPosition(-8)).isOne();
+        assertThat(manager.mPrefetch.adjacentPosition(-8)).isOne();
         final int beforePrefetch = mTiles.mBinds;
-        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
-        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        manager.mPrefetch.prefetchAdjacent(-8, Long.MAX_VALUE);
+        manager.mPrefetch.prefetchAdjacent(-8, Long.MAX_VALUE);
         assertThat(mTiles.mBinds - beforePrefetch).isOne();
         assertThat(manager.getViewForPosition(1)).isNull();
         host.scrollForInput(-8);
@@ -102,9 +103,9 @@ public final class JumpCacheLayoutManagerTest {
         enterPairOnNextStep();
         final LayoutManager<?> manager = mGrid.getLayoutManager();
         final int before = mTiles.mBinds;
-        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        manager.mPrefetch.prefetchAdjacent(-8, Long.MAX_VALUE);
         assertThat(mTiles.mBinds - before).isEqualTo(2);
-        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        manager.mPrefetch.prefetchAdjacent(-8, Long.MAX_VALUE);
         assertThat(mTiles.mBinds - before).isEqualTo(2);
         assertThat(manager.getViewForPosition(1)).isNull();
         assertThat(manager.getViewForPosition(2)).isNull();
@@ -120,8 +121,8 @@ public final class JumpCacheLayoutManagerTest {
         enterPairOnNextStep();
         final int before = mTiles.mBinds;
         final LayoutManager<?> manager = mGrid.getLayoutManager();
-        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
-        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        manager.mPrefetch.prefetchAdjacent(-8, Long.MAX_VALUE);
+        manager.mPrefetch.prefetchAdjacent(-8, Long.MAX_VALUE);
         assertThat(mTiles.mBinds - before).isOne();
     }
 
@@ -137,7 +138,7 @@ public final class JumpCacheLayoutManagerTest {
         recycler.recycleDetached(sibling);
         recycler.recycleDetached(recycler.getView(mGrid, NEAR, spec, spec));
         final int before = mTiles.mBinds;
-        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        manager.mPrefetch.prefetchAdjacent(-8, Long.MAX_VALUE);
         // Kinematic Belady-OPT evicts far NEAR instead of entering sibling 2, prefetching 1 early.
         assertThat(mTiles.mBinds - before).isOne();
         assertThat(manager.getViewForPosition(1)).isNull();
@@ -159,7 +160,7 @@ public final class JumpCacheLayoutManagerTest {
         final View sibling = recycler.getView(mGrid, 2, spec, spec);
         recycler.recycleDetached(sibling);
         final int before = mTiles.mBinds;
-        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        manager.mPrefetch.prefetchAdjacent(-8, Long.MAX_VALUE);
         assertThat(mTiles.mBinds).isEqualTo(before);
         ((AbstractAdapterView<?, ?>) mGrid).scrollForInput(-8);
         assertThat(mTiles.mBinds - before).isOne();
@@ -180,10 +181,10 @@ public final class JumpCacheLayoutManagerTest {
         final int before = mTiles.mBinds;
         final LayoutManager<?> manager = mGrid.getLayoutManager();
         mGrid.setItemPrefetchCount(0);
-        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        manager.mPrefetch.prefetchAdjacent(-8, Long.MAX_VALUE);
         assertThat(mTiles.mBinds).isEqualTo(before);
         mGrid.setItemPrefetchEnabled(true);
-        manager.prefetchAdjacent(-8, Long.MAX_VALUE);
+        manager.mPrefetch.prefetchAdjacent(-8, Long.MAX_VALUE);
         assertThat(mTiles.mBinds - before).isOne();
     }
 
@@ -200,7 +201,7 @@ public final class JumpCacheLayoutManagerTest {
     private void enterPairOnNextStep() {
         moveFrames(-8, 15);
         ((AbstractAdapterView<?, ?>) mGrid).scrollForInput(-8);
-        assertThat(mGrid.getLayoutManager().adjacentPosition(-8)).isOne();
+        assertThat(mGrid.getLayoutManager().mPrefetch.adjacentPosition(-8)).isOne();
     }
 
     @Test
@@ -222,7 +223,7 @@ public final class JumpCacheLayoutManagerTest {
         final AbstractAdapterView<?, ?> host = mGrid;
         for (int frame = 0; frame < count; frame++) {
             host.scrollForInput(displacement);
-            mGrid.getLayoutManager().prefetchAdjacent(displacement, Long.MAX_VALUE);
+            mGrid.getLayoutManager().mPrefetch.prefetchAdjacent(displacement, Long.MAX_VALUE);
         }
     }
 

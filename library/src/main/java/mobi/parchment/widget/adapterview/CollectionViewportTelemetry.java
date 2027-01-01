@@ -113,7 +113,7 @@ final class CollectionViewportTelemetry {
 
     ThermalGovernor.Tier updateThermalTierAndApplyPrefetch() {
         final ThermalGovernor.Tier tier = mThermalGovernor.update(mPipeline.nowFrameTimeNanos());
-        mHost.prefetchCoordinator().applyEffectivePrefetchCount(tier, false);
+        mHost.mPrefetchCoordinator.applyEffectivePrefetchCount(tier, false);
         return tier;
     }
 
@@ -124,7 +124,7 @@ final class CollectionViewportTelemetry {
                 foregroundTier != null && foregroundTier.ordinal() > localTier.ordinal()
                         ? foregroundTier
                         : localTier;
-        mHost.prefetchCoordinator().applyEffectivePrefetchCount(effectiveTier, false);
+        mHost.mPrefetchCoordinator.applyEffectivePrefetchCount(effectiveTier, false);
         return effectiveTier;
     }
 
@@ -139,7 +139,7 @@ final class CollectionViewportTelemetry {
         if (mHost.isAttachedToWindow()) {
             attachThermalGovernor();
         }
-        mHost.prefetchCoordinator().applyEffectivePrefetchCount(mThermalGovernor.tier(), false);
+        mHost.mPrefetchCoordinator.applyEffectivePrefetchCount(mThermalGovernor.tier(), false);
     }
 
     void installFrameRateControllerForTest(final FrameRateController controller) {
@@ -221,7 +221,7 @@ final class CollectionViewportTelemetry {
                 config != null && config.isEnabled() ? new HapticDetentController(config) : null;
         mLastHapticSnapItem =
                 mHasScrollLayout
-                        ? mHost.sceneLayout().currentScrollItem()
+                        ? mHost.sceneLayout().mMetrics.currentScrollItem()
                         : AdapterView.INVALID_POSITION;
         mLastHapticScrollNanos = 0L;
     }
@@ -323,11 +323,11 @@ final class CollectionViewportTelemetry {
         final ScrollState state = mHost.currentScrollState();
         commitScrollItems(state);
         if (mHapticDetentController != null && !mHost.mPassive && mHasScrollLayout) {
-            mLastHapticSnapItem = mHost.sceneLayout().currentScrollItem();
+            mLastHapticSnapItem = mHost.sceneLayout().mMetrics.currentScrollItem();
         }
-        if (mHost.prefetchCoordinator().hasSubscribers()
-                || mHost.prefetchCoordinator().effectivePrefetchCount() > 0) {
-            mHost.prefetchCoordinator().refreshWorkingRangeNow(mThermalGovernor.tier());
+        if (mHost.mPrefetchCoordinator.hasSubscribers()
+                || mHost.mPrefetchCoordinator.effectivePrefetchCount() > 0) {
+            mHost.mPrefetchCoordinator.refreshWorkingRangeNow(mThermalGovernor.tier());
         }
     }
 
@@ -361,7 +361,7 @@ final class CollectionViewportTelemetry {
     void removeChildFromFlingCache(final View view) {
         if (mFlingLayerCache != null && mFlingLayerCache.removeChild(view)) {
             if (mPipeline.isInLayoutFrame()) {
-                mHost.markChildrenChanged();
+                mHost.mChildrenChanged = true;
             } else {
                 mHost.invalidate();
             }
@@ -375,7 +375,7 @@ final class CollectionViewportTelemetry {
         final boolean discarded = mFlingLayerCache.deactivateAndDiscard(clearSlots);
         if (discarded) {
             if (mPipeline.isInLayoutFrame()) {
-                mHost.markChildrenChanged();
+                mHost.mChildrenChanged = true;
             } else {
                 mHost.invalidate();
             }
@@ -402,7 +402,7 @@ final class CollectionViewportTelemetry {
                         mHost.mPassive,
                         mHost.getLayerType() == View.LAYER_TYPE_SOFTWARE);
         if (discarded) {
-            mHost.markChildrenChanged();
+            mHost.mChildrenChanged = true;
         }
     }
 
@@ -563,7 +563,7 @@ final class CollectionViewportTelemetry {
     ScrollItemState getScrollItemState() {
         if (!mHasScrollLayout || mHost.mPassive) return ScrollItemState.EMPTY;
         final LayoutManager<?> layout = mHost.sceneLayout();
-        final int current = layout.currentScrollItem();
+        final int current = layout.mMetrics.currentScrollItem();
         if (current == AdapterView.INVALID_POSITION) return ScrollItemState.EMPTY;
         final AdapterAnimator animator = mHost.mAdapterViewInitializer.getChildTouchListener();
         final int target = animator.itemTarget(current);
@@ -580,7 +580,7 @@ final class CollectionViewportTelemetry {
         if (state == ScrollState.idle) {
             mLastSettledItem =
                     mHasScrollLayout
-                            ? mHost.sceneLayout().currentScrollItem()
+                            ? mHost.sceneLayout().mMetrics.currentScrollItem()
                             : AdapterView.INVALID_POSITION;
         }
     }
@@ -598,7 +598,7 @@ final class CollectionViewportTelemetry {
         if (controller == null || mHost.mPassive || !mHasScrollLayout) {
             return;
         }
-        final int current = mHost.sceneLayout().currentScrollItem();
+        final int current = mHost.sceneLayout().mMetrics.currentScrollItem();
         if (current == AdapterView.INVALID_POSITION) {
             mLastHapticSnapItem = AdapterView.INVALID_POSITION;
             mLastHapticScrollNanos = 0L;

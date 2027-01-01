@@ -102,7 +102,7 @@ public final class FlingLayerCacheTest {
 
         assertThat(list.isFlingLayerCachingEnabled()).isFalse();
         assertThat(list.getCachedFlingLayerCount()).isZero();
-        assertThat(host(list).flingLayerCacheForTest()).isNull();
+        assertThat(host(list).mFramePipeline.mTelemetry.flingLayerCache()).isNull();
 
         startFastFling(list, -3000f);
         drawWithRealRecordingCanvas(list);
@@ -129,8 +129,8 @@ public final class FlingLayerCacheTest {
         bitmap.recycle();
 
         assertThat(list.getCachedFlingLayerCount()).isZero();
-        assertThat(host(list).flingLayerCacheForTest().isSupported()).isFalse();
-        assertThat(host(list).flingLayerCacheForTest().isActive()).isFalse();
+        assertThat(host(list).mFramePipeline.mTelemetry.flingLayerCache().isSupported()).isFalse();
+        assertThat(host(list).mFramePipeline.mTelemetry.flingLayerCache().isActive()).isFalse();
 
         // Direct null-factory cache fast-returns without observer work or caching.
         final FlingLayerCache unsupported = new FlingLayerCache(mActivity, null);
@@ -163,12 +163,18 @@ public final class FlingLayerCacheTest {
         list.setFlingLayerCachingEnabled(true);
 
         assertThat(list.getCachedFlingLayerCount()).isZero();
-        assertThat(host(list).needsParentRedrawOnMove(Build.VERSION_CODES.VANILLA_ICE_CREAM))
+        assertThat(
+                        host(list)
+                                .mFramePipeline
+                                .needsParentRedrawOnMove(Build.VERSION_CODES.VANILLA_ICE_CREAM))
                 .isFalse();
 
         startFastFling(list, -3000f);
-        assertThat(host(list).flingLayerCacheForTest().isActive()).isTrue();
-        assertThat(host(list).needsParentRedrawOnMove(Build.VERSION_CODES.VANILLA_ICE_CREAM))
+        assertThat(host(list).mFramePipeline.mTelemetry.flingLayerCache().isActive()).isTrue();
+        assertThat(
+                        host(list)
+                                .mFramePipeline
+                                .needsParentRedrawOnMove(Build.VERSION_CODES.VANILLA_ICE_CREAM))
                 .isTrue();
 
         final int visibleCount = list.getChildCount();
@@ -193,10 +199,10 @@ public final class FlingLayerCacheTest {
         final CountingRow retainedRow = (CountingRow) list.getChildAt(list.getChildCount() - 1);
         final int retainedInitialTop = retainedRow.getTop();
         final int retainedDrawsBefore = retainedRow.mDrawCount;
-        long nextFrameNanos = host(list).currentFrameTimeNanos() + FRAME_60HZ_NANOS;
+        long nextFrameNanos = host(list).mFramePipeline.currentFrameTimeNanos() + FRAME_60HZ_NANOS;
         for (int frame = 0; frame < 3; frame++) {
             host(list)
-                    .vsyncSchedulerForTest()
+                    .mVsyncScheduler
                     .dispatchFrameForTest(
                             nextFrameNanos, nextFrameNanos, nextFrameNanos + 8_000_000L);
             drawWithRealRecordingCanvas(list);
@@ -221,7 +227,9 @@ public final class FlingLayerCacheTest {
         final Bitmap swBmp = Bitmap.createBitmap(VIEWPORT_W, VIEWPORT_H, Bitmap.Config.ARGB_8888);
         assertThat(
                         host(list)
-                                .flingLayerCacheForTest()
+                                .mFramePipeline
+                                .mTelemetry
+                                .flingLayerCache()
                                 .drawChildCached(
                                         new Canvas(swBmp), list.getChildAt(0), 0f, 0f, true))
                 .isFalse();
@@ -233,7 +241,9 @@ public final class FlingLayerCacheTest {
         assertThat(cachedBeforeFakeHw).isGreaterThan(0);
         assertThat(
                         host(list)
-                                .flingLayerCacheForTest()
+                                .mFramePipeline
+                                .mTelemetry
+                                .flingLayerCache()
                                 .drawChildCached(
                                         new FakeHardwareCanvas(), list.getChildAt(0), 0f, 0f, true))
                 .isFalse();
@@ -464,7 +474,9 @@ public final class FlingLayerCacheTest {
         mount(carousel, VIEWPORT_W, 200);
         carousel.setFlingLayerCachingEnabled(true);
         host(carousel)
-                .flingLayerCacheForTest()
+                .mFramePipeline
+                .mTelemetry
+                .flingLayerCache()
                 .updateMotionState(
                         AdapterAnimator.State.flinging,
                         2000f,
@@ -642,9 +654,10 @@ public final class FlingLayerCacheTest {
         assertThat(retainedBody).isNotNull();
         final int bodyTopBefore = retainedBody.getTop();
         final int bodyDrawsBefore = retainedBody.mDrawCount;
-        final long nextFrameNanos = host(grid).currentFrameTimeNanos() + FRAME_60HZ_NANOS;
+        final long nextFrameNanos =
+                host(grid).mFramePipeline.currentFrameTimeNanos() + FRAME_60HZ_NANOS;
         host(grid)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(nextFrameNanos, nextFrameNanos, nextFrameNanos + 8_000_000L);
         drawWithRealRecordingCanvas(grid);
         assertThat(retainedBody.getParent()).isSameAs(grid);
@@ -702,9 +715,9 @@ public final class FlingLayerCacheTest {
                             final AbstractAdapterView<?, ?> view, final ScrollState scrollState) {}
                 });
 
-        long frameNanos = host(list).currentFrameTimeNanos() + FRAME_60HZ_NANOS;
+        long frameNanos = host(list).mFramePipeline.currentFrameTimeNanos() + FRAME_60HZ_NANOS;
         host(list)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(frameNanos, frameNanos, frameNanos + 8_000_000L);
         assertThat(listenerPhase[0]).isEqualTo(1);
         drawWithRealRecordingCanvas(list);
@@ -716,7 +729,7 @@ public final class FlingLayerCacheTest {
         // Second frame: explicit row.invalidate() inside layoutFrameInternal also is NOT swallowed.
         frameNanos += FRAME_60HZ_NANOS;
         host(list)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(frameNanos, frameNanos, frameNanos + 8_000_000L);
         assertThat(listenerPhase[0]).isEqualTo(2);
         drawWithRealRecordingCanvas(list);
@@ -839,16 +852,16 @@ public final class FlingLayerCacheTest {
         activateAndCache(list);
         setWindowVisibility(list, View.GONE);
         assertThat(list.getCachedFlingLayerCount()).isZero();
-        assertThat(host(list).flingLayerCacheForTest().isActive()).isFalse();
+        assertThat(host(list).mFramePipeline.mTelemetry.flingLayerCache().isActive()).isFalse();
 
-        long frameNanos = host(list).currentFrameTimeNanos() + FRAME_60HZ_NANOS;
+        long frameNanos = host(list).mFramePipeline.currentFrameTimeNanos() + FRAME_60HZ_NANOS;
         for (int frame = 0; frame < 2; frame++) {
             host(list)
-                    .vsyncSchedulerForTest()
+                    .mVsyncScheduler
                     .dispatchFrameForTest(frameNanos, frameNanos, frameNanos + 8_000_000L);
             drawWithRealRecordingCanvas(list);
             assertThat(list.getCachedFlingLayerCount()).isZero();
-            assertThat(host(list).flingLayerCacheForTest().isActive()).isFalse();
+            assertThat(host(list).mFramePipeline.mTelemetry.flingLayerCache().isActive()).isFalse();
             frameNanos += FRAME_60HZ_NANOS;
         }
         setWindowVisibility(list, View.VISIBLE);
@@ -857,16 +870,16 @@ public final class FlingLayerCacheTest {
         activateAndCache(list);
         list.setEnabled(false);
         assertThat(list.getCachedFlingLayerCount()).isZero();
-        assertThat(host(list).flingLayerCacheForTest().isActive()).isFalse();
+        assertThat(host(list).mFramePipeline.mTelemetry.flingLayerCache().isActive()).isFalse();
 
-        frameNanos = host(list).currentFrameTimeNanos() + FRAME_60HZ_NANOS;
+        frameNanos = host(list).mFramePipeline.currentFrameTimeNanos() + FRAME_60HZ_NANOS;
         for (int frame = 0; frame < 2; frame++) {
             host(list)
-                    .vsyncSchedulerForTest()
+                    .mVsyncScheduler
                     .dispatchFrameForTest(frameNanos, frameNanos, frameNanos + 8_000_000L);
             drawWithRealRecordingCanvas(list);
             assertThat(list.getCachedFlingLayerCount()).isZero();
-            assertThat(host(list).flingLayerCacheForTest().isActive()).isFalse();
+            assertThat(host(list).mFramePipeline.mTelemetry.flingLayerCache().isActive()).isFalse();
             frameNanos += FRAME_60HZ_NANOS;
         }
 
@@ -988,10 +1001,22 @@ public final class FlingLayerCacheTest {
         drawWithRealRecordingCanvas(list);
         assertThat(child1.mTriggered).isTrue();
         assertThat(list.getCachedFlingLayerCount()).isEqualTo(totalVisible - 2);
-        assertThat(host(list).flingLayerCacheForTest().pendingDeferredDiscardCount()).isEqualTo(1);
+        assertThat(
+                        host(list)
+                                .mFramePipeline
+                                .mTelemetry
+                                .flingLayerCache()
+                                .pendingDeferredDiscardCount())
+                .isEqualTo(1);
 
         shadowOf(Looper.getMainLooper()).idle();
-        assertThat(host(list).flingLayerCacheForTest().pendingDeferredDiscardCount()).isZero();
+        assertThat(
+                        host(list)
+                                .mFramePipeline
+                                .mTelemetry
+                                .flingLayerCache()
+                                .pendingDeferredDiscardCount())
+                .isZero();
     }
 
     @Test
@@ -1067,18 +1092,23 @@ public final class FlingLayerCacheTest {
 
         // 9. ThermalGovernor.Tier.SEVERE discards and suppresses until cooled.
         final MutableThermalSource thermalSource = new MutableThermalSource();
-        host(list).installThermalGovernorForTest(new ThermalGovernor(thermalSource));
+        host(list)
+                .mFramePipeline
+                .mTelemetry
+                .installThermalGovernorForTest(new ThermalGovernor(thermalSource));
         activateAndCache(list);
         thermalSource.mStatus = ThermalGovernor.STATUS_SEVERE;
         ShadowSystemClock.advanceBy(Duration.ofSeconds(2));
-        assertThat(host(list).updateThermalTier()).isEqualTo(ThermalGovernor.Tier.SEVERE);
+        assertThat(host(list).mFramePipeline.mTelemetry.updateThermalTierAndApplyPrefetch())
+                .isEqualTo(ThermalGovernor.Tier.SEVERE);
         assertThat(list.getCachedFlingLayerCount()).isZero();
         startFastFling(list, -3000f);
         drawWithRealRecordingCanvas(list);
         assertThat(list.getCachedFlingLayerCount()).isZero();
         thermalSource.mStatus = ThermalGovernor.STATUS_NONE;
         ShadowSystemClock.advanceBy(Duration.ofSeconds(2));
-        assertThat(host(list).updateThermalTier()).isEqualTo(ThermalGovernor.Tier.NOMINAL);
+        assertThat(host(list).mFramePipeline.mTelemetry.updateThermalTierAndApplyPrefetch())
+                .isEqualTo(ThermalGovernor.Tier.NOMINAL);
 
         // 10. ANIMATOR_DURATION_SCALE == 0 live via ContentObserver + pre-attach.
         activateAndCache(list);
@@ -1164,18 +1194,18 @@ public final class FlingLayerCacheTest {
         assertThat(beforeChildRemoval).isGreaterThanOrEqualTo(2);
         final View firstChild = list.getChildAt(0);
         final View secondChild = list.getChildAt(1);
-        host(list).detachViewForLayout(firstChild);
+        host(list).mDetachedHost.detachViewForLayout(firstChild, RemovalReason.SCROLL_OFF);
         assertThat(list.getCachedFlingLayerCount()).isEqualTo(beforeChildRemoval - 1);
         list.removeViewInAdapterView(secondChild);
         assertThat(list.getCachedFlingLayerCount()).isEqualTo(beforeChildRemoval - 2);
-        host(list).finishDetachedViews();
+        host(list).mDetachedHost.finishDetachedViews();
         mountLayout(list);
 
         // 15. onDetachedFromWindow() discards everything and clears slots cleanly.
         activateAndCache(list);
         mRoot.removeView(list);
         assertThat(list.getCachedFlingLayerCount()).isZero();
-        assertThat(host(list).flingLayerCacheForTest()).isNull();
+        assertThat(host(list).mFramePipeline.mTelemetry.flingLayerCache()).isNull();
 
         // Re-attaching re-creates cache cleanly.
         mount(list, VIEWPORT_W, VIEWPORT_H);
@@ -1183,13 +1213,13 @@ public final class FlingLayerCacheTest {
         assertThat(list.getCachedFlingLayerCount()).isGreaterThan(0);
 
         // 16. Natural fling deceleration below 250 dp/s exits and leaves 0 VRAM at rest.
-        long frameNanos = host(list).currentFrameTimeNanos() + FRAME_60HZ_NANOS;
+        long frameNanos = host(list).mFramePipeline.currentFrameTimeNanos() + FRAME_60HZ_NANOS;
         int steps = 0;
         while (host(list).currentScrollState() != ScrollState.idle && steps < 400) {
             host(list)
-                    .vsyncSchedulerForTest()
+                    .mVsyncScheduler
                     .dispatchFrameForTest(frameNanos, frameNanos, frameNanos + 8_000_000L);
-            if (host(list).flingLayerCacheForTest().isActive()) {
+            if (host(list).mFramePipeline.mTelemetry.flingLayerCache().isActive()) {
                 drawWithRealRecordingCanvas(list);
             }
             frameNanos += FRAME_60HZ_NANOS;
@@ -1197,7 +1227,7 @@ public final class FlingLayerCacheTest {
         }
         assertThat(host(list).currentScrollState()).isEqualTo(ScrollState.idle);
         assertThat(list.getCachedFlingLayerCount()).isZero();
-        assertThat(host(list).flingLayerCacheForTest().isActive()).isFalse();
+        assertThat(host(list).mFramePipeline.mTelemetry.flingLayerCache().isActive()).isFalse();
     }
 
     private static AbstractAdapterView<?, ?> host(final AbstractAdapterView<?, ?> view) {
@@ -1226,18 +1256,14 @@ public final class FlingLayerCacheTest {
 
     private void startFastFling(final ProbeListView view, final float velocityPxPerSec) {
         view.mTouchListener.fling(0f, velocityPxPerSec, false);
-        final long nowNanos = host(view).currentFrameTimeNanos() + FRAME_60HZ_NANOS;
-        host(view)
-                .vsyncSchedulerForTest()
-                .dispatchFrameForTest(nowNanos, nowNanos, nowNanos + 8_000_000L);
+        final long nowNanos = host(view).mFramePipeline.currentFrameTimeNanos() + FRAME_60HZ_NANOS;
+        host(view).mVsyncScheduler.dispatchFrameForTest(nowNanos, nowNanos, nowNanos + 8_000_000L);
     }
 
     private void startFastFling(final ProbeGridPatternView view, final float velocityPxPerSec) {
         view.mTouchListener.fling(0f, velocityPxPerSec, false);
-        final long nowNanos = host(view).currentFrameTimeNanos() + FRAME_60HZ_NANOS;
-        host(view)
-                .vsyncSchedulerForTest()
-                .dispatchFrameForTest(nowNanos, nowNanos, nowNanos + 8_000_000L);
+        final long nowNanos = host(view).mFramePipeline.currentFrameTimeNanos() + FRAME_60HZ_NANOS;
+        host(view).mVsyncScheduler.dispatchFrameForTest(nowNanos, nowNanos, nowNanos + 8_000_000L);
     }
 
     private static void drawWithRealRecordingCanvas(final View view) {

@@ -36,33 +36,36 @@ final class LayoutStateRestorer<Cell> {
     Parcelable onSaveInstanceState(final Parcelable parcelable) {
         if (mLayout.isPassive()) return new LayoutManagerState<>(parcelable, 0, 0);
         if (mPendingRestore != null) return mPendingRestore.withSuperState(parcelable);
-        if (mLayout.hasPendingJump()) mLayout.applyPendingJump(mLayout.cellHost(), false);
+        if (mLayout.mRequests.hasPendingJump())
+            mLayout.mRequests.applyPendingJump(mLayout.mCellHost, false);
         if (!mLayout.mAdapterViewManager.hasStableIds()
                 && !mLayout.savesItemPositionAnchor()
-                && !mLayout.hasUndrawnSelection()) {
-            return new LayoutManagerState<>(parcelable, mLayout.getOffset(), savedStartCell());
+                && !mLayout.mRequests.hasUndrawnSelection()) {
+            return new LayoutManagerState<>(parcelable, mLayout.mWindow.offset(), savedStartCell());
         }
         return savedItemState(parcelable, false);
     }
 
     private int savedStartCell() {
-        return mLayout.windowDriver().isFirstLayout() && mLayout.windowDriver().isStackFromEnd()
+        return mLayout.mWindow.isFirstLayout() && mLayout.mWindow.isStackFromEnd()
                 ? LayoutManager.INVALID_POSITION
-                : mLayout.getStartCellPosition();
+                : mLayout.mWindow.startCellPosition();
     }
 
     StableLayoutManagerState captureShelfState() {
         final Parcelable empty = View.BaseSavedState.EMPTY_STATE;
         if (mPendingRestore != null) return mPendingRestore.withSuperState(empty);
-        if (mLayout.hasPendingJump()) mLayout.applyPendingJump(mLayout.cellHost(), false);
+        if (mLayout.mRequests.hasPendingJump())
+            mLayout.mRequests.applyPendingJump(mLayout.mCellHost, false);
         return savedItemState(empty, true);
     }
 
     StableLayoutManagerState captureViewportState() {
         final Parcelable empty = View.BaseSavedState.EMPTY_STATE;
         if (mPendingRestore != null) return mPendingRestore.withSuperState(empty);
-        if (mLayout.hasPendingJump()) mLayout.applyPendingJump(mLayout.cellHost(), false);
-        return savedItemState(empty, mLayout.focusCoordinator().isBoundShelf());
+        if (mLayout.mRequests.hasPendingJump())
+            mLayout.mRequests.applyPendingJump(mLayout.mCellHost, false);
+        return savedItemState(empty, mLayout.mFocus.isBoundShelf());
     }
 
     private StableLayoutManagerState savedItemState(
@@ -70,8 +73,8 @@ final class LayoutStateRestorer<Cell> {
         final boolean drawn = !mLayout.mCells.isEmpty();
         final Cell first = drawn ? mLayout.mCells.get(0) : null;
         final boolean adaptiveAnchor = drawn && mLayout.savesItemPositionAnchor();
-        final LayoutUpdateCoordinator<Cell> updates = mLayout.updateCoordinator();
-        final FocusRestoreCoordinator<Cell> focusCoord = mLayout.focusCoordinator();
+        final LayoutUpdateCoordinator<Cell> updates = mLayout.mUpdates;
+        final FocusRestoreCoordinator<Cell> focusCoord = mLayout.mFocus;
         final UpdateTarget visibleFocus = adaptiveAnchor ? updates.visibleGridFocus() : null;
         final UpdateTarget focus;
         if (shelf) {
@@ -92,22 +95,21 @@ final class LayoutStateRestorer<Cell> {
         final int offset =
                 adaptiveAnchor
                         ? mLayout.getPlacedSceneStart(anchorCell)
-                        : drawn ? mLayout.getCellStart(anchorCell) : mLayout.getOffset();
+                        : drawn ? mLayout.getCellStart(anchorCell) : mLayout.mWindow.offset();
         final UpdateTarget selection =
                 new UpdateTarget(
-                        mLayout.getSelectedPosition(),
-                        mLayout.requestCoordinator().selectedIdBoxed());
+                        mLayout.getSelectedPosition(), mLayout.mRequests.selectedIdBoxed());
         final int descendantId =
                 shelf
                         ? focusCoord.shelfDescendantId()
                         : drawn
                                 ? focusCoord.focusedDescendantId()
                                 : focusCoord.focusedDescendantIdState();
-        if (mLayout.hasUndrawnSelection()) {
+        if (mLayout.mRequests.hasUndrawnSelection()) {
             return StableLayoutManagerState.beforeLayout(
                     parcelable,
                     savedSnapOffset(),
-                    mLayout.getStartCellPosition(),
+                    mLayout.mWindow.startCellPosition(),
                     selection,
                     focus,
                     descendantId);
@@ -118,17 +120,17 @@ final class LayoutStateRestorer<Cell> {
 
     void restoreShelfState(final StableLayoutManagerState state, final boolean restoreFocus) {
         mLayout.discardReflowAnchor();
-        mLayout.clearPendingJump();
-        mLayout.focusCoordinator().clearShelfFocus();
-        mLayout.focusCoordinator().setRestoreShelfFocus(restoreFocus);
-        mLayout.windowDriver().resetTransientMotionState();
-        mLayout.requestCoordinator().resetDrawnSelection();
-        mLayout.selectPosition(LayoutManager.INVALID_POSITION);
+        mLayout.mRequests.clearPendingJump();
+        mLayout.mFocus.clearShelfFocus();
+        mLayout.mFocus.setRestoreShelfFocus(restoreFocus);
+        mLayout.mWindow.resetTransientMotionState();
+        mLayout.mRequests.resetDrawnSelection();
+        mLayout.mRequests.selectPosition(LayoutManager.INVALID_POSITION);
         if (state == null) {
             mLayout.releaseDrawnCells();
-            mLayout.updateCoordinator().clearUpdateTargets();
+            mLayout.mUpdates.clearUpdateTargets();
             mPendingRestore = null;
-            mLayout.windowDriver().resetWindowOrigin();
+            mLayout.mWindow.resetWindowOrigin();
         } else {
             onRestoreInstanceState(state);
         }
@@ -137,20 +139,20 @@ final class LayoutStateRestorer<Cell> {
 
     void retireShelfState() {
         mPendingRestore = null;
-        mLayout.focusCoordinator().setFocusTarget(null);
-        mLayout.focusCoordinator().clearShelfFocus();
+        mLayout.mFocus.setFocusTarget(null);
+        mLayout.mFocus.clearShelfFocus();
     }
 
     void onRestoreInstanceState(final Parcelable parcelable) {
         if (mLayout.isPassive() || !(parcelable instanceof LayoutManagerState)) return;
         mLayout.discardReflowAnchor();
-        mLayout.clearPendingJump();
-        mLayout.snapEngine().clearAlignmentTarget();
-        mLayout.requestCoordinator().clearDeferredSelection();
+        mLayout.mRequests.clearPendingJump();
+        mLayout.mSnap.clearAlignmentTarget();
+        mLayout.mRequests.clearDeferredSelection();
         final LayoutManagerState<?> state = (LayoutManagerState<?>) parcelable;
         final boolean replacingDrawnRows = !mLayout.mCells.isEmpty();
         mLayout.releaseDrawnCells();
-        mLayout.updateCoordinator().clearUpdateTargets();
+        mLayout.mUpdates.clearUpdateTargets();
         restoreViewportStart(state);
         mPendingRestore =
                 state instanceof StableLayoutManagerState ? (StableLayoutManagerState) state : null;
@@ -163,16 +165,16 @@ final class LayoutStateRestorer<Cell> {
         if (size <= 0 || mLayout.mLayoutCellCount <= 0) return start;
         final int extent = Math.round(mLayout.mLayoutSize / mLayout.mLayoutCellCount);
         if (extent <= 0 || extent > size) return start;
-        final int snap = mLayout.snapEngine().absoluteSnapPosition(size, extent, Move.none);
+        final int snap = mLayout.mSnap.absoluteSnapPosition(size, extent, Move.none);
         return snap < start || snap >= size + start ? start : snap;
     }
 
     private void restoreViewportStart(final LayoutManagerState<?> state) {
-        mLayout.setOffset(state.getOffset());
+        mLayout.mWindow.setOffset(state.getOffset());
         final int start = state.getStartCellPosition();
         final boolean firstLayout = start == LayoutManager.INVALID_POSITION;
-        mLayout.windowDriver().setFirstLayout(firstLayout);
-        mLayout.setStartCellPosition(firstLayout || start < 0 ? 0 : start);
+        mLayout.mWindow.setFirstLayout(firstLayout);
+        mLayout.mWindow.setStartCellPosition(firstLayout || start < 0 ? 0 : start);
     }
 
     void restoreWhenDataArrives() {
@@ -204,12 +206,12 @@ final class LayoutStateRestorer<Cell> {
             return;
         }
         mPendingRestore = null;
-        mLayout.snapEngine().setAlignmentTarget(selected.getPosition());
-        mLayout.setStartCellPosition(cell);
-        mLayout.windowDriver().setFirstLayout(false);
-        mLayout.setOffset(mLayout.getStartSizePadding());
-        mLayout.updateCoordinator().setUpdateAnchor(selected);
-        final FocusRestoreCoordinator<Cell> focusCoord = mLayout.focusCoordinator();
+        mLayout.mSnap.setAlignmentTarget(selected.getPosition());
+        mLayout.mWindow.setStartCellPosition(cell);
+        mLayout.mWindow.setFirstLayout(false);
+        mLayout.mWindow.setOffset(mLayout.getStartSizePadding());
+        mLayout.mUpdates.setUpdateAnchor(selected);
+        final FocusRestoreCoordinator<Cell> focusCoord = mLayout.mFocus;
         if (focusCoord.isBoundShelf()) {
             focusCoord.setShelfFocus(focus, focus == null ? View.NO_ID : state.descendantId());
         } else {
@@ -218,8 +220,7 @@ final class LayoutStateRestorer<Cell> {
                     focus == null ? View.NO_ID : state.descendantId());
         }
         final Long id = selected.getId();
-        mLayout.requestCoordinator()
-                .applySelection(selected.getPosition(), id != null, id == null ? 0L : id);
+        mLayout.mRequests.applySelection(selected.getPosition(), id != null, id == null ? 0L : id);
     }
 
     private void restoreDrawnState(final StableLayoutManagerState state) {
@@ -227,8 +228,8 @@ final class LayoutStateRestorer<Cell> {
         final int swap = views.adapterSwapGeneration();
         final int generation = mLayout.bindingGeneration();
         restoreViewportStart(state);
-        final LayoutUpdateCoordinator<Cell> updates = mLayout.updateCoordinator();
-        final FocusRestoreCoordinator<Cell> focusCoord = mLayout.focusCoordinator();
+        final LayoutUpdateCoordinator<Cell> updates = mLayout.mUpdates;
+        final FocusRestoreCoordinator<Cell> focusCoord = mLayout.mFocus;
         updates.setUpdateAnchor(state.anchor());
         focusCoord.setFocusTarget(state.focus());
         focusCoord.setFocusedDescendantIdState(state.descendantId());
@@ -251,7 +252,7 @@ final class LayoutStateRestorer<Cell> {
                     || generation != mLayout.bindingGeneration()) {
                 return;
             }
-            mLayout.setStartCellPosition(cell);
+            mLayout.mWindow.setStartCellPosition(cell);
         } else {
             updates.remapUpdateTargets(null);
         }
@@ -264,12 +265,11 @@ final class LayoutStateRestorer<Cell> {
         if (!canFinishRestore(state, swap, generation, resolved)) return;
         mPendingRestore = null;
         if (selected == null) {
-            mLayout.selectPosition(LayoutManager.INVALID_POSITION);
+            mLayout.mRequests.selectPosition(LayoutManager.INVALID_POSITION);
             return;
         }
         final Long id = selected.getId();
-        mLayout.requestCoordinator()
-                .applySelection(selected.getPosition(), id != null, id == null ? 0L : id);
+        mLayout.mRequests.applySelection(selected.getPosition(), id != null, id == null ? 0L : id);
     }
 
     private boolean canFinishRestore(

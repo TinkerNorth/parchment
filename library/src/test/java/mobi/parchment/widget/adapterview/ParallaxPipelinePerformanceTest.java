@@ -102,10 +102,18 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(childMutationCount(background.mCounters)).isZero();
 
         // API < 23 boundary check: pre-Marshmallow always requires parent redraw on move.
-        assertThat(host(background).needsParentRedrawOnMove(Build.VERSION_CODES.LOLLIPOP)).isTrue();
-        assertThat(host(background).needsParentRedrawOnMove(Build.VERSION_CODES.LOLLIPOP_MR1))
+        assertThat(
+                        host(background)
+                                .mFramePipeline
+                                .needsParentRedrawOnMove(Build.VERSION_CODES.LOLLIPOP))
                 .isTrue();
-        assertThat(host(background).needsParentRedrawOnMove(Build.VERSION_CODES.M)).isFalse();
+        assertThat(
+                        host(background)
+                                .mFramePipeline
+                                .needsParentRedrawOnMove(Build.VERSION_CODES.LOLLIPOP_MR1))
+                .isTrue();
+        assertThat(host(background).mFramePipeline.needsParentRedrawOnMove(Build.VERSION_CODES.M))
+                .isFalse();
 
         // Clip change on continuous plane -> must invalidate parent.
         background.setPadding(0, 10, 0, 10);
@@ -127,7 +135,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(background.getChildAt(0).getTop()).isEqualTo(-20);
         assertThat(childMutationCount(background.mCounters)).isZero();
         assertThat(background.mCounters.mInvalidates).isPositive();
-        assertThat(host(background).needsParentRedrawOnMove(Build.VERSION_CODES.M)).isTrue();
+        assertThat(host(background).mFramePipeline.needsParentRedrawOnMove(Build.VERSION_CODES.M))
+                .isTrue();
         mRoot.removeView(stage);
 
         // Circular seam reorder without child add/remove -> must invalidate parent.
@@ -410,8 +419,8 @@ public final class ParallaxPipelinePerformanceTest {
         host(plane).placeScene(0, 0, false, true, 100);
         assertPositions(plane, 0, 1, 2);
         final LayoutManager<?> layout = plane.sceneLayout();
-        final List<?> scratchAfterFirst = layout.passiveScratchForTest();
-        final List<?> outgoingAfterFirst = layout.passiveOutgoingForTest();
+        final List<?> scratchAfterFirst = layout.mPassive.passiveScratchForTest();
+        final List<?> outgoingAfterFirst = layout.mPassive.passiveOutgoingForTest();
         assertThat(scratchAfterFirst).isNotNull();
         assertThat(outgoingAfterFirst).isNotNull().isEmpty();
         assertAllNull(scratchAfterFirst);
@@ -428,8 +437,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertPositions(plane, 2, 3, 4);
 
         // Scratch containers are reused across frames with zero retained references.
-        final List<?> scratchAfterLoop = layout.passiveScratchForTest();
-        final List<?> outgoingAfterLoop = layout.passiveOutgoingForTest();
+        final List<?> scratchAfterLoop = layout.mPassive.passiveScratchForTest();
+        final List<?> outgoingAfterLoop = layout.mPassive.passiveOutgoingForTest();
         assertThat(scratchAfterLoop).isSameAs(scratchAfterFirst);
         assertThat(outgoingAfterLoop).isSameAs(outgoingAfterFirst);
         assertThat(outgoingAfterFirst).isEmpty();
@@ -459,8 +468,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(listenerCalls[0]).isPositive();
         assertThat(plane.getChildCount()).isZero();
         assertThat(detachedViews(plane)).isEmpty();
-        assertThat(layout.passiveOutgoingForTest()).isEmpty();
-        assertAllNull(layout.passiveScratchForTest());
+        assertThat(layout.mPassive.passiveOutgoingForTest()).isEmpty();
+        assertAllNull(layout.mPassive.passiveScratchForTest());
 
         // Re-entrant adapter replacement inside getView mid-placeScene drops the stale frame
         // with zero leaked views or detached entries.
@@ -473,8 +482,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(plane.getAdapter()).isSameAs(replacement);
         assertThat(plane.getChildCount()).isZero();
         assertThat(detachedViews(plane)).isEmpty();
-        assertThat(layout.passiveOutgoingForTest()).isEmpty();
-        assertAllNull(layout.passiveScratchForTest());
+        assertThat(layout.mPassive.passiveOutgoingForTest()).isEmpty();
+        assertAllNull(layout.mPassive.passiveScratchForTest());
 
         // Exception thrown mid-placeScene after temporarily detaching an outgoing view still
         // finalizes all detached views and clears scratch state in finally.
@@ -488,8 +497,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(detachedViews(plane)).isEmpty();
         assertThat(exitingBeforeThrow.isAttachedToWindow()).isFalse();
         assertThat(exitingBeforeThrow.getParent()).isNull();
-        assertThat(layout.passiveOutgoingForTest()).isEmpty();
-        assertAllNull(layout.passiveScratchForTest());
+        assertThat(layout.mPassive.passiveOutgoingForTest()).isEmpty();
+        assertAllNull(layout.mPassive.passiveScratchForTest());
         mRoot.removeView(plane);
     }
 
@@ -598,8 +607,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(plane.getChildCount()).isZero();
         assertThat(detachedViews(plane)).isEmpty();
         assertThat(attachedEntries(plane)).isEmpty();
-        assertThat(layout.passiveOutgoingForTest()).isEmpty();
-        assertAllNull(layout.passiveScratchForTest());
+        assertThat(layout.mPassive.passiveOutgoingForTest()).isEmpty();
+        assertAllNull(layout.mPassive.passiveScratchForTest());
         host(plane).placeScene(4, -45, false, true, 100);
         assertPositions(plane, 4, 0, 1, 2);
         assertThat(plane.getChildAt(0).getTop()).isEqualTo(-45);
@@ -616,8 +625,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(plane.getChildCount()).isZero();
         assertThat(detachedViews(plane)).isEmpty();
         assertThat(attachedEntries(plane)).isEmpty();
-        assertThat(layout.passiveOutgoingForTest()).isEmpty();
-        assertAllNull(layout.passiveScratchForTest());
+        assertThat(layout.mPassive.passiveOutgoingForTest()).isEmpty();
+        assertAllNull(layout.mPassive.passiveScratchForTest());
         host(plane).placeScene(1, -45, false, true, 100);
         assertPositions(plane, 1, 2, 3, 4);
         assertThat(plane.getChildAt(0).getTop()).isEqualTo(-45);
@@ -632,8 +641,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(plane.getChildCount()).isZero();
         assertThat(detachedViews(plane)).isEmpty();
         assertThat(attachedEntries(plane)).isEmpty();
-        assertThat(layout.passiveOutgoingForTest()).isEmpty();
-        assertAllNull(layout.passiveScratchForTest());
+        assertThat(layout.mPassive.passiveOutgoingForTest()).isEmpty();
+        assertAllNull(layout.mPassive.passiveScratchForTest());
         host(plane).placeScene(0, -45, false, true, 100);
         assertPositions(plane, 0, 1, 2, 3);
         assertThat(plane.getChildAt(0).getTop()).isEqualTo(-45);
@@ -754,8 +763,8 @@ public final class ParallaxPipelinePerformanceTest {
         assertThat(detachedViews(background)).isEmpty();
         assertThat(attachedEntries(background)).isEmpty();
         assertThat(boundCache(background)).isEmpty();
-        final List<?> scratch = layout.passiveScratchForTest();
-        final List<?> outgoing = layout.passiveOutgoingForTest();
+        final List<?> scratch = layout.mPassive.passiveScratchForTest();
+        final List<?> outgoing = layout.mPassive.passiveOutgoingForTest();
         assertThat(scratch).isNull();
         assertThat(outgoing).isNull();
         for (final LifecycleCard card : cards) {
@@ -1165,14 +1174,16 @@ public final class ParallaxPipelinePerformanceTest {
         host(foreground).scrollForInput(-20);
         assertThat(background.getChildAt(0).getTop()).isEqualTo(topBefore - 10);
         assertThat(childMutationCount(background.mCounters)).isZero();
-        assertThat(host(background).needsParentRedrawOnMove(Build.VERSION_CODES.M)).isTrue();
+        assertThat(host(background).mFramePipeline.needsParentRedrawOnMove(Build.VERSION_CODES.M))
+                .isTrue();
         assertThat(background.mCounters.mInvalidates).isPositive();
 
         background.setVerticalScrollBarEnabled(false);
         background.resetCounters();
         host(foreground).scrollForInput(-20);
         assertThat(childMutationCount(background.mCounters)).isZero();
-        assertThat(host(background).needsParentRedrawOnMove(Build.VERSION_CODES.M)).isFalse();
+        assertThat(host(background).mFramePipeline.needsParentRedrawOnMove(Build.VERSION_CODES.M))
+                .isFalse();
         assertThat(background.mCounters.mInvalidates).isZero();
         mRoot.removeView(stage);
     }
@@ -1188,7 +1199,7 @@ public final class ParallaxPipelinePerformanceTest {
     }
 
     private static List<?> detachedViews(final AbstractAdapterView<?, ?> view) {
-        return view.detachedViewsForTest();
+        return view.mDetachedHost.detachedViewsForTest();
     }
 
     private static Map<?, ?> attachedEntries(final AbstractAdapterView<?, ?> view) {

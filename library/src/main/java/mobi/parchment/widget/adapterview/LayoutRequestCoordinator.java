@@ -132,10 +132,6 @@ final class LayoutRequestCoordinator<Cell> {
         return mPendingJumpHost;
     }
 
-    void setPendingJumpHostForTest(final AdapterViewHandler host) {
-        mPendingJumpHost = host;
-    }
-
     void resetDrawnSelection() {
         mDrawnSelection = LayoutManager.INVALID_POSITION;
     }
@@ -161,7 +157,7 @@ final class LayoutRequestCoordinator<Cell> {
     }
 
     boolean hasUndrawnSelection() {
-        final int target = mLayout.snapEngine().alignmentTarget();
+        final int target = mLayout.mSnap.alignmentTarget();
         return target != LayoutManager.INVALID_POSITION
                 && target == mLayout.getSelectedPosition()
                 && mLayout.mCells.isEmpty();
@@ -174,7 +170,7 @@ final class LayoutRequestCoordinator<Cell> {
 
     boolean pendingJumpReplacesCells() {
         if (!hasPendingJump()) return false;
-        if (mLayout.snapEngine().hasExplicitReadingLine() || mLayout.usesSpatialPlacement()) {
+        if (mLayout.mSnap.hasExplicitReadingLine() || mLayout.usesSpatialPlacement()) {
             return !mLayout.isPositionDrawn(mPendingJumpPosition);
         }
         return true;
@@ -218,9 +214,9 @@ final class LayoutRequestCoordinator<Cell> {
         }
         final int nextSelection = selected.getPosition();
         if (hasUndrawnSelection()) {
-            mLayout.snapEngine().setAlignmentTarget(nextSelection);
+            mLayout.mSnap.setAlignmentTarget(nextSelection);
             if (nextSelection != LayoutManager.INVALID_POSITION) {
-                mLayout.setStartCellPosition(mLayout.getCellPosition(nextSelection));
+                mLayout.mWindow.setStartCellPosition(mLayout.getCellPosition(nextSelection));
             }
         }
         if (nextSelection == LayoutManager.INVALID_POSITION
@@ -246,8 +242,8 @@ final class LayoutRequestCoordinator<Cell> {
         if (!manager.isAdapterSwapCurrent(swap)) return false;
         final boolean empty = manager.isEmpty();
         if (!manager.isAdapterSwapCurrent(swap)) return false;
-        final SnapAndReadingLineEngine<Cell> snap = mLayout.snapEngine();
-        final WindowLayoutDriver<Cell> window = mLayout.windowDriver();
+        final SnapAndReadingLineEngine<Cell> snap = mLayout.mSnap;
+        final WindowLayoutDriver<Cell> window = mLayout.mWindow;
         if (empty) {
             snap.clearAlignmentTarget();
             window.resetWindowOrigin();
@@ -270,7 +266,7 @@ final class LayoutRequestCoordinator<Cell> {
         if (mLayout.savesItemPositionAnchor()) {
             final Long id = mLayout.stableIdAt(clamped);
             if (!manager.isAdapterSwapCurrent(swap)) return false;
-            mLayout.updateCoordinator().setUpdateAnchor(new UpdateTarget(clamped, id));
+            mLayout.mUpdates.setUpdateAnchor(new UpdateTarget(clamped, id));
         }
         if (!window.isStackFromEnd()
                 && !snap.hasExplicitReadingLine()
@@ -375,7 +371,7 @@ final class LayoutRequestCoordinator<Cell> {
         }
         if (!selectAndCheckRequest(position, request)) return;
         cancelReveal();
-        mLayout.stateRestorer().clearPendingRestore();
+        mLayout.mState.clearPendingRestore();
         schedulePendingJump(position, true, adapterViewHandler);
     }
 
@@ -418,14 +414,14 @@ final class LayoutRequestCoordinator<Cell> {
     void holdViewport() {
         clearReveal();
         clearPendingJump();
-        mLayout.updateCoordinator().consumeTailFollow();
+        mLayout.mUpdates.consumeTailFollow();
         mHoldingReveal = true;
-        mLayout.windowDriver().clearHeldCellAndJumpStop();
-        mLayout.snapEngine().clearAlignmentTarget();
+        mLayout.mWindow.clearHeldCellAndJumpStop();
+        mLayout.mSnap.clearAlignmentTarget();
     }
 
     void syncPendingLandingZone() {
-        final LayoutPrefetchCoordinator<Cell> prefetch = mLayout.prefetchCoordinator();
+        final LayoutPrefetchCoordinator<Cell> prefetch = mLayout.mPrefetch;
         if (hasPendingJump()) {
             mLayout.mAdapterViewManager.setBoundCacheLandingZone(
                     mPendingJumpPosition, mPendingJumpPosition);
@@ -487,7 +483,7 @@ final class LayoutRequestCoordinator<Cell> {
         final UpdateTarget reveal = mDeferredReveal;
         if (mHasSelectedId && !resolveSelection(null)) return false;
         final int generation = mLayout.bindingGeneration();
-        if (!mLayout.focusCoordinator().applyDeferredFocusLookup()) return false;
+        if (!mLayout.mFocus.applyDeferredFocusLookup()) return false;
         if (generation != mLayout.bindingGeneration() && mHasSelectedId) return false;
         mDeferredReveal = null;
         if (mPendingReveal == reveal) remapReveal(null);
@@ -495,7 +491,7 @@ final class LayoutRequestCoordinator<Cell> {
     }
 
     void commitReveal() {
-        mLayout.updateCoordinator().setUpdateAnchor(mPendingReveal);
+        mLayout.mUpdates.setUpdateAnchor(mPendingReveal);
         mPendingReveal = null;
         syncPendingLandingZone();
     }
@@ -508,8 +504,8 @@ final class LayoutRequestCoordinator<Cell> {
         final UpdateTarget target = mPendingReveal;
         final int position = target.getPosition();
         final View drawn = mLayout.getViewForPosition(position);
-        mLayout.windowDriver().clearHeldCellAndJumpStop();
-        mLayout.snapEngine().clearAlignmentTarget();
+        mLayout.mWindow.clearHeldCellAndJumpStop();
+        mLayout.mSnap.clearAlignmentTarget();
         mHoldingReveal = true;
         final Integer edge = mRevealEdge;
         if (drawn != null && edge == null) {
@@ -521,8 +517,7 @@ final class LayoutRequestCoordinator<Cell> {
         final View focused = mRevealPrepared ? null : mViewGroup.getFocusedChild();
         final UpdateTarget focus =
                 focused == null ? null : UpdateTarget.forDrawnView(focused, mLayout);
-        final int descendant =
-                focused == null ? View.NO_ID : mLayout.focusCoordinator().focusedDescendantId();
+        final int descendant = focused == null ? View.NO_ID : mLayout.mFocus.focusedDescendantId();
         int cell = mLayout.getCellPosition(position);
         long offset;
         if (edge == null) {
@@ -575,9 +570,7 @@ final class LayoutRequestCoordinator<Cell> {
         final boolean overlapReveal = mLayout.getViewForPosition(position) != null;
         final int nextOffset = LayoutManager.drawingCoordinate(offset);
         final long targetCellIndex =
-                overlapReveal
-                        ? mLayout.snapEngine().getCellIndexOf(cell)
-                        : LayoutManager.INVALID_POSITION;
+                overlapReveal ? mLayout.mSnap.getCellIndexOf(cell) : LayoutManager.INVALID_POSITION;
         final boolean canDiscardLeading =
                 overlapReveal
                         && nextOffset <= 0
@@ -594,27 +587,26 @@ final class LayoutRequestCoordinator<Cell> {
                         : adjacentJumpTargetPosition(position);
         if (generation != mLayout.bindingGeneration()
                 || mPendingReveal != target
-                || !mLayout.updateCoordinator()
-                        .regroupDrawnRows(
-                                null,
-                                overlapReveal,
-                                true,
-                                overlapReveal,
-                                discardBeforeCellIndex,
-                                adjacentJumpTarget)
+                || !mLayout.mUpdates.regroupDrawnRows(
+                        null,
+                        overlapReveal,
+                        true,
+                        overlapReveal,
+                        discardBeforeCellIndex,
+                        adjacentJumpTarget)
                 || mPendingReveal != target) {
             mLayout.postRequestLayout();
             return 0;
         }
-        mLayout.updateCoordinator().clearAnchorsOnly();
+        mLayout.mUpdates.clearAnchorsOnly();
         if (!mRevealPrepared) {
             mRevealPrepared = true;
-            mLayout.focusCoordinator().setFocusTarget(focus);
-            mLayout.focusCoordinator().setFocusedDescendantIdState(descendant);
+            mLayout.mFocus.setFocusTarget(focus);
+            mLayout.mFocus.setFocusedDescendantIdState(descendant);
         }
-        mLayout.setStartCellPosition(cell);
-        mLayout.setOffset(nextOffset);
-        mLayout.windowDriver().setFirstLayout(false);
+        mLayout.mWindow.setStartCellPosition(cell);
+        mLayout.mWindow.setOffset(nextOffset);
+        mLayout.mWindow.setFirstLayout(false);
         return 0;
     }
 
@@ -682,7 +674,7 @@ final class LayoutRequestCoordinator<Cell> {
         if (position == LayoutManager.INVALID_POSITION) clearMissingSelection();
         else mLayout.mSelectedPositionManager.setSelectedPosition(position);
         if (!isSelectionRequestCurrent(selection)) return;
-        mLayout.snapEngine().setAlignmentTarget(position);
+        mLayout.mSnap.setAlignmentTarget(position);
         clearPendingJump();
         mLayout.releaseDrawnCells();
         mViewGroup.requestLayout();
@@ -731,16 +723,15 @@ final class LayoutRequestCoordinator<Cell> {
                 if (!mLayout.isPositionDrawn(position)) {
                     mLayout.discardReflowAnchor();
                     mLayout.bringCellIntoLayout(position);
-                    mLayout.updateCoordinator()
-                            .setUpdateAnchor(
-                                    new UpdateTarget(position, mLayout.stableIdAt(position)));
-                    mLayout.focusCoordinator().setFocusTarget(null);
-                    mLayout.windowDriver().setFirstLayout(false);
-                    mLayout.windowDriver().markStopOwedToJump();
+                    mLayout.mUpdates.setUpdateAnchor(
+                            new UpdateTarget(position, mLayout.stableIdAt(position)));
+                    mLayout.mFocus.setFocusTarget(null);
+                    mLayout.mWindow.setFirstLayout(false);
+                    mLayout.mWindow.markStopOwedToJump();
                 }
                 return;
             }
-            if (!insideLayout && mLayout.attachmentMeasurer() != null) {
+            if (!insideLayout && mLayout.mAttachmentMeasurer != null) {
                 mLayout.mAdapterViewManager.beginSceneBindings();
                 try {
                     jumpToPosition(jumpHost, position, bindingsAreCurrent, false);
@@ -752,7 +743,7 @@ final class LayoutRequestCoordinator<Cell> {
             } else {
                 jumpToPosition(jumpHost, position, bindingsAreCurrent, insideLayout);
             }
-            mLayout.windowDriver().markStopOwedToJump();
+            mLayout.mWindow.markStopOwedToJump();
         } finally {
             syncPendingLandingZone();
         }
@@ -764,16 +755,15 @@ final class LayoutRequestCoordinator<Cell> {
             final boolean bindingsAreCurrent,
             final boolean insideLayout) {
         final int size = mLayout.getSizeInsidePadding(mViewGroup);
-        final SnapAndReadingLineEngine<Cell> snap = mLayout.snapEngine();
+        final SnapAndReadingLineEngine<Cell> snap = mLayout.mSnap;
         if (snap.hasExplicitReadingLine() || mLayout.mCells.isEmpty()) {
             snap.setAlignmentTarget(position);
             if (!mLayout.isPositionDrawn(position)) {
                 mLayout.bringCellIntoLayout(position);
-                mLayout.windowDriver().setFirstLayout(false);
+                mLayout.mWindow.setFirstLayout(false);
                 if (mLayout.savesItemPositionAnchor()) {
-                    mLayout.updateCoordinator()
-                            .setUpdateAnchor(
-                                    new UpdateTarget(position, mLayout.stableIdAt(position)));
+                    mLayout.mUpdates.setUpdateAnchor(
+                            new UpdateTarget(position, mLayout.stableIdAt(position)));
                 }
             }
             return;
@@ -784,7 +774,7 @@ final class LayoutRequestCoordinator<Cell> {
                         == LayoutManager.INVALID_POSITION) {
             return;
         }
-        mLayout.updateCoordinator().clearRuntimeAnchor();
+        mLayout.mUpdates.clearRuntimeAnchor();
         final boolean targetHasDrawnView = mLayout.getViewForPosition(position) != null;
         final boolean sameWindow =
                 insideLayout
@@ -809,14 +799,13 @@ final class LayoutRequestCoordinator<Cell> {
         final long targetCellIndex =
                 sameWindow ? snap.getCellIndexOf(nextStartCell) : LayoutManager.INVALID_POSITION;
 
-        mLayout.setOffset(nextOffset);
-        mLayout.setStartCellPosition(nextStartCell);
-        mLayout.updateCoordinator()
-                .setUpdateAnchor(
-                        mLayout.savesItemPositionAnchor()
-                                ? new UpdateTarget(position, mLayout.stableIdAt(position))
-                                : null);
-        mLayout.focusCoordinator().setFocusTarget(null);
+        mLayout.mWindow.setOffset(nextOffset);
+        mLayout.mWindow.setStartCellPosition(nextStartCell);
+        mLayout.mUpdates.setUpdateAnchor(
+                mLayout.savesItemPositionAnchor()
+                        ? new UpdateTarget(position, mLayout.stableIdAt(position))
+                        : null);
+        mLayout.mFocus.setFocusTarget(null);
 
         if (sameWindow) {
             recycleCellsForSameWindowJump(adapterViewHandler, targetCellIndex, nextOffset);
@@ -895,7 +884,7 @@ final class LayoutRequestCoordinator<Cell> {
     }
 
     int getJumpCellOffset(final int position, final Cell outgoingCell) {
-        final AttachmentMeasurer rows = mLayout.attachmentMeasurer();
+        final AttachmentMeasurer rows = mLayout.mAttachmentMeasurer;
         final boolean grid = rows != null && rows.isMultiViewCellLayout();
         if (grid || mLayout.hasVariableCellMembership()) {
             return getRegroupedJumpOffset(position, outgoingCell, grid);
@@ -912,16 +901,16 @@ final class LayoutRequestCoordinator<Cell> {
         final SnapPosition snap = mLayout.getEffectiveSnapPosition();
         if (snap == SnapPosition.start || snap == SnapPosition.onScreen) return start;
         final int cellPosition = mLayout.getCellPosition(position);
-        final long index = mLayout.snapEngine().getCellIndexOf(cellPosition);
+        final long index = mLayout.mSnap.getCellIndexOf(cellPosition);
         final int generation = mLayout.bindingGeneration();
         final int outgoingSize = mLayout.getCellSize(outgoing);
         final int incomingSize;
-        if (mLayout.snapEngine().isDrawn(index)) {
+        if (mLayout.mSnap.isDrawn(index)) {
             final Cell incoming = mLayout.mCells.get((int) index);
             if (grid) mLayout.measure(incoming, mViewGroup);
             incomingSize = mLayout.getCellSize(incoming);
         } else {
-            incomingSize = mLayout.passiveReconciler().measureScene(cellPosition, grid);
+            incomingSize = mLayout.mPassive.measureScene(cellPosition, grid);
         }
         if (grid && generation != mLayout.bindingGeneration()) {
             throw new AdapterViewManager.StaleSceneBinding();
@@ -931,7 +920,7 @@ final class LayoutRequestCoordinator<Cell> {
     }
 
     private int getRedrawOffset(final int position, final View outgoingView) {
-        final SnapAndReadingLineEngine<Cell> snap = mLayout.snapEngine();
+        final SnapAndReadingLineEngine<Cell> snap = mLayout.mSnap;
         if (!snap.needsIncomingViewForRedrawOffset()) {
             return snap.redrawOffset(null, outgoingView);
         }

@@ -177,7 +177,7 @@ public final class ShelfFocusTransferTest {
             mRan = true;
             final ViewGroup row = (ViewGroup) host.sceneLayout().getViewForPosition(2);
             assertThat(row.getChildAt(0).requestFocus()).isTrue();
-            host.focusItem(1, View.FOCUS_UP);
+            host.mFocusCoordinator.focusItem(1, View.FOCUS_UP, false, true);
         }
 
         @Override

@@ -65,7 +65,7 @@ final class LayoutPrefetchCoordinator<Cell> {
             mSettlingLandingFirst = LayoutManager.INVALID_POSITION;
             mSettlingLandingLast = LayoutManager.INVALID_POSITION;
         }
-        mLayout.syncPendingLandingZone();
+        mLayout.mRequests.syncPendingLandingZone();
     }
 
     void clearSettlingLandingZone() {
@@ -75,7 +75,7 @@ final class LayoutPrefetchCoordinator<Cell> {
         }
         mSettlingLandingFirst = LayoutManager.INVALID_POSITION;
         mSettlingLandingLast = LayoutManager.INVALID_POSITION;
-        mLayout.syncPendingLandingZone();
+        mLayout.mRequests.syncPendingLandingZone();
     }
 
     void setPlannedCandidates(final ScrollTrajectoryPredictor predictor) {
@@ -109,7 +109,7 @@ final class LayoutPrefetchCoordinator<Cell> {
     boolean collectUpcomingMedia(
             final int direction, final Adapter adapter, final MediaForecastSubscription sink) {
         final int generation = mLayout.bindingGeneration();
-        final long command = mLayout.viewportRequest();
+        final long command = mLayout.mRequests.viewportRequest();
         if (mLayout.mCells.isEmpty()
                 || !adapter.hasStableIds()
                 || generation != mLayout.bindingGeneration()) {
@@ -124,7 +124,8 @@ final class LayoutPrefetchCoordinator<Cell> {
         int previous = LayoutManager.INVALID_POSITION;
         for (int i = 0; i < 2; i++) {
             final int position = mLayout.upcomingPosition(displacement, end, previous);
-            if (generation != mLayout.bindingGeneration() || command != mLayout.viewportRequest()) {
+            if (generation != mLayout.bindingGeneration()
+                    || command != mLayout.mRequests.viewportRequest()) {
                 return false;
             }
             if (position < 0
@@ -134,15 +135,18 @@ final class LayoutPrefetchCoordinator<Cell> {
                 break;
             }
             final long id = adapter.getItemId(position);
-            if (generation != mLayout.bindingGeneration() || command != mLayout.viewportRequest()) {
+            if (generation != mLayout.bindingGeneration()
+                    || command != mLayout.mRequests.viewportRequest()) {
                 return false;
             }
             final int width = mLayout.mediaDimension(position, true);
-            if (generation != mLayout.bindingGeneration() || command != mLayout.viewportRequest()) {
+            if (generation != mLayout.bindingGeneration()
+                    || command != mLayout.mRequests.viewportRequest()) {
                 return false;
             }
             final int height = mLayout.mediaDimension(position, false);
-            if (generation != mLayout.bindingGeneration() || command != mLayout.viewportRequest()) {
+            if (generation != mLayout.bindingGeneration()
+                    || command != mLayout.mRequests.viewportRequest()) {
                 return false;
             }
             sink.offer(position, id, width, height);
@@ -225,9 +229,9 @@ final class LayoutPrefetchCoordinator<Cell> {
         if (mLayout.mCells.size() >= count) return LayoutManager.INVALID_POSITION;
         final int cell =
                 mLayout.boundCacheScrollDirection(displacement) > 0
-                        ? mLayout.windowDriver().getNextCellPosition()
-                        : mLayout.windowDriver()
-                                .decrementCellPosition(mLayout.getStartCellPosition());
+                        ? mLayout.mWindow.getNextCellPosition()
+                        : mLayout.mWindow.decrementCellPosition(
+                                mLayout.mWindow.startCellPosition());
         if (cell < 0 || cell >= count) return LayoutManager.INVALID_POSITION;
         final int position = mLayout.getFirstAdapterPositionInCell(cell);
         return position < mLayout.getAdapterCount() ? position : LayoutManager.INVALID_POSITION;
@@ -307,8 +311,8 @@ final class LayoutPrefetchCoordinator<Cell> {
                 LayoutManager.floorDiv(startDeltaPx - firstCellStartRel, avgCellStep);
         final long lastCellDelta =
                 LayoutManager.floorDiv(effectiveEnd - firstCellStartRel, avgCellStep);
-        final long rawFirstCell = (long) mLayout.getStartCellPosition() + firstCellDelta;
-        final long rawLastCell = (long) mLayout.getStartCellPosition() + lastCellDelta;
+        final long rawFirstCell = (long) mLayout.mWindow.startCellPosition() + firstCellDelta;
+        final long rawLastCell = (long) mLayout.mWindow.startCellPosition() + lastCellDelta;
         return resolveCellIntervalToPositions(
                 rawFirstCell, rawLastCell, cellCount, count, outFirstLast);
     }
@@ -361,9 +365,9 @@ final class LayoutPrefetchCoordinator<Cell> {
         if (adapterScrollDirection >= 0) {
             final int viewportEnd =
                     mLayout.getScrollDirectionManager().getViewGroupLaidOutSize(mViewGroup);
-            return Math.max(0, mLayout.getNextCellOffset() - viewportEnd);
+            return Math.max(0, mLayout.mWindow.nextCellOffset() - viewportEnd);
         }
-        return Math.max(0, mLayout.getCellSpacing() - mLayout.getOffset());
+        return Math.max(0, mLayout.getCellSpacing() - mLayout.mWindow.offset());
     }
 
     boolean shouldSchedulePrefetch(final int displacement) {
@@ -544,7 +548,8 @@ final class LayoutPrefetchCoordinator<Cell> {
                     return;
                 }
                 final int scene = scenes[sceneIndex];
-                if (scene < 0 || scene >= cellCount || mLayout.drawnScene(scene) != null) continue;
+                if (scene < 0 || scene >= cellCount || mLayout.mPassive.drawnScene(scene) != null)
+                    continue;
                 final int firstPos = Math.max(0, mLayout.getFirstAdapterPositionInCell(scene));
                 final int lastPos =
                         Math.min(adapterCount - 1, mLayout.getLastAdapterPositionInCell(scene));
@@ -686,10 +691,10 @@ final class LayoutPrefetchCoordinator<Cell> {
     }
 
     private boolean approachingAdjacentCell(final int displacement) {
-        if (displacement > 0) return (long) mLayout.getOffset() + displacement > 0;
+        if (displacement > 0) return (long) mLayout.mWindow.offset() + displacement > 0;
         final int viewportEnd =
                 mLayout.getScrollDirectionManager().getViewGroupLaidOutSize(mViewGroup);
-        return (long) mLayout.getNextCellOffset() + displacement <= viewportEnd;
+        return (long) mLayout.mWindow.nextCellOffset() + displacement <= viewportEnd;
     }
 
     private boolean prefetchPosition(final int position, final long deadline) {

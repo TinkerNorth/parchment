@@ -960,16 +960,13 @@ public class AnimationFrameSchedulingTest {
                                             detached.getChildAt(0).getLeft());
                     mContent.addView(detached, new FrameLayout.LayoutParams(VIEW_SIZE, VIEW_SIZE));
                     scheduledImmediatelyAfterAttach[0] =
-                            ((AbstractAdapterView<?, ?>) detached)
-                                    .vsyncSchedulerForTest()
-                                    .isScheduled();
+                            ((AbstractAdapterView<?, ?>) detached).mVsyncScheduler.isScheduled();
                 });
 
         idleMainLooper();
 
         assertThat(scheduledImmediatelyAfterAttach[0]).isTrue();
-        assertThat(((AbstractAdapterView<?, ?>) detached).vsyncSchedulerForTest().isScheduled())
-                .isFalse();
+        assertThat(((AbstractAdapterView<?, ?>) detached).mVsyncScheduler.isScheduled()).isFalse();
         assertThat(detached.mFramesRun).isEqualTo(0);
         assertThat(detached.getChildAt(0).getLeft()).isEqualTo(55);
         assertThat(firstChildLeftAtNextFrame[0]).isEqualTo(55);
@@ -991,8 +988,7 @@ public class AnimationFrameSchedulingTest {
 
         detached.mGestureListener.onDown(down());
         detached.mGestureListener.onScroll(down(), moveTo(155f), 45f, 0f);
-        assertThat(((AbstractAdapterView<?, ?>) detached).vsyncSchedulerForTest().isScheduled())
-                .isFalse();
+        assertThat(((AbstractAdapterView<?, ?>) detached).mVsyncScheduler.isScheduled()).isFalse();
         assertThat(detached.mLayoutRequests).isEqualTo(0);
 
         final boolean[] attachedDuringLayout = {false};
@@ -1023,8 +1019,7 @@ public class AnimationFrameSchedulingTest {
                             layoutRequestsRightAfterAttach[0] = detached.mLayoutRequests;
                             scheduledRightAfterAttach[0] =
                                     ((AbstractAdapterView<?, ?>) detached)
-                                            .vsyncSchedulerForTest()
-                                            .isScheduled();
+                                            .mVsyncScheduler.isScheduled();
                         }
                     }
                 };
@@ -1039,8 +1034,7 @@ public class AnimationFrameSchedulingTest {
         assertThat(scheduledRightAfterAttach[0]).isTrue();
         assertThat(detached.mLayoutRequests).isEqualTo(0);
         assertThat(detached.mFramesRun).isEqualTo(1);
-        assertThat(((AbstractAdapterView<?, ?>) detached).vsyncSchedulerForTest().isScheduled())
-                .isFalse();
+        assertThat(((AbstractAdapterView<?, ?>) detached).mVsyncScheduler.isScheduled()).isFalse();
         assertThat(detached.getChildAt(0).getLeft()).isEqualTo(55);
     }
 

@@ -124,7 +124,7 @@ final class CollectionTouchCoordinator {
         mTouchPredictionEnabled = enabled;
         if (!enabled) {
             mTouchPredictionController.reset();
-            mHost.framePipeline().clearDragPredictionAndInvalidateIfNeeded();
+            mHost.mFramePipeline.clearDragPredictionAndInvalidateIfNeeded();
             flushPendingCoalescedDrag();
             mUnbufferedRequestedThisGesture = false;
         }
@@ -186,7 +186,7 @@ final class CollectionTouchCoordinator {
         if (action == MotionEvent.ACTION_DOWN) {
             mChildDisallowsIntercept = false;
             mHost.mGenericScroll.reset();
-            mHost.focusCoordinator().cancelTabReveal();
+            mHost.mFocusCoordinator.cancelTabReveal();
         }
         if (mDiscardTouchUntilDown) {
             if (action != MotionEvent.ACTION_DOWN) return true;
@@ -208,7 +208,7 @@ final class CollectionTouchCoordinator {
     boolean onTouchEvent(final MotionEvent event) {
         if (mHost.mPassive || !mHost.isEnabled()) return false;
         final int action = event.getActionMasked();
-        final CollectionFramePipeline pipeline = mHost.framePipeline();
+        final CollectionFramePipeline pipeline = mHost.mFramePipeline;
         final boolean wasMovingBeforeTouchEnd =
                 !mDispatchingTouch
                         && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
@@ -299,7 +299,7 @@ final class CollectionTouchCoordinator {
         if (disallowIntercept) {
             mDisallowInterceptThisGesture = true;
             mTouchPredictionController.reset();
-            mHost.framePipeline().clearDragPredictionAndInvalidateIfNeeded();
+            mHost.mFramePipeline.clearDragPredictionAndInvalidateIfNeeded();
             flushPendingCoalescedDrag();
         }
     }
@@ -350,9 +350,9 @@ final class CollectionTouchCoordinator {
         }
         mTouchPredictionController.reset();
         mHasCoalescedDragPending = false;
-        mHost.framePipeline().clearStagedDragPrediction();
-        mHost.sceneLayout().setDragAdmissionMargins(0, 0);
-        mHost.framePipeline().clearDragPredictionAndInvalidateIfNeeded();
+        mHost.mFramePipeline.clearStagedDragPrediction();
+        mHost.sceneLayout().mWindow.setDragAdmissionMargins(0, 0);
+        mHost.mFramePipeline.clearDragPredictionAndInvalidateIfNeeded();
         listener.clearPendingScrollDisplacement();
         if (mDispatchingTouch) {
             mDiscardTouchUntilDown = true;
@@ -376,7 +376,7 @@ final class CollectionTouchCoordinator {
         mInterceptTarget = null;
         final ChildTouchGestureListener listener =
                 mHost.mAdapterViewInitializer.getChildTouchListener();
-        final CollectionFramePipeline pipeline = mHost.framePipeline();
+        final CollectionFramePipeline pipeline = mHost.mFramePipeline;
         final boolean wasMoving =
                 mHost.currentScrollState() != ScrollState.idle
                         || mHasCoalescedDragPending
@@ -391,15 +391,15 @@ final class CollectionTouchCoordinator {
             pipeline.mTelemetry.markMovingForWorkloadHint();
         }
         releasePreSlopDisallow();
-        mHost.prefetchCoordinator().cancelPrefetch();
+        mHost.mPrefetchCoordinator.cancelPrefetch();
         mTouchPredictionController.reset();
         mHasCoalescedDragPending = false;
         pipeline.clearStagedDragPrediction();
-        mHost.sceneLayout().setDragAdmissionMargins(0, 0);
+        mHost.sceneLayout().mWindow.setDragAdmissionMargins(0, 0);
         pipeline.clearDragPredictionAndInvalidateIfNeeded();
         pipeline.mTelemetry.discardFlingLayers(false);
         mHost.extensions().dispatchHostEvent(reason);
-        mHost.nestedDrag().stopFling();
+        mHost.mNestedDrag.stopFling();
         listener.clearPendingScrollDisplacement();
         listener.discreteScroll(0);
         if (activeGesture) {
@@ -441,7 +441,7 @@ final class CollectionTouchCoordinator {
                         : null;
         final boolean hadCoalescedPending = mHasCoalescedDragPending;
         final boolean hadAdmissionMargins =
-                layoutManager != null && layoutManager.hasDragAdmissionMargins();
+                layoutManager != null && layoutManager.mWindow.hasDragAdmissionMargins();
         mHasCoalescedDragPending = false;
         if (!hadCoalescedPending && !hadAdmissionMargins) {
             return;
@@ -466,7 +466,8 @@ final class CollectionTouchCoordinator {
             return;
         }
         if (hadAdmissionMargins) {
-            if (mHost.isAttachedToWindow() && (mHost.isLaidOut() || mHost.hasDrawnCells())) {
+            if (mHost.isAttachedToWindow()
+                    && (mHost.isLaidOut() || !mHost.sceneLayout().mCells.isEmpty())) {
                 final boolean previousFlushing = mFlushingCoalescedDrag;
                 mFlushingCoalescedDrag = true;
                 try {
@@ -475,8 +476,8 @@ final class CollectionTouchCoordinator {
                     mFlushingCoalescedDrag = previousFlushing;
                 }
             } else {
-                mHost.framePipeline().clearStagedDragPrediction();
-                layoutManager.setDragAdmissionMargins(0, 0);
+                mHost.mFramePipeline.clearStagedDragPrediction();
+                layoutManager.mWindow.setDragAdmissionMargins(0, 0);
             }
         }
     }
@@ -484,8 +485,8 @@ final class CollectionTouchCoordinator {
     void flushAdmissionMarginsForStopScroll(final LayoutManager<?> layout) {
         final boolean previousFlushing = mFlushingCoalescedDrag;
         mFlushingCoalescedDrag = true;
-        mHost.framePipeline().clearStagedDragPrediction();
-        layout.setDragAdmissionMargins(0, 0);
+        mHost.mFramePipeline.clearStagedDragPrediction();
+        layout.mWindow.setDragAdmissionMargins(0, 0);
         try {
             mHost.mFramePipeline.layoutTouchDrag();
         } finally {
@@ -496,7 +497,7 @@ final class CollectionTouchCoordinator {
 
     void clearDragPredictionOnNestedConsumption() {
         mTouchPredictionController.reset();
-        mHost.framePipeline().clearDragPredictionAndInvalidateIfNeeded();
+        mHost.mFramePipeline.clearDragPredictionAndInvalidateIfNeeded();
     }
 
     float computeRawDragPredictionOffset(
@@ -507,18 +508,18 @@ final class CollectionTouchCoordinator {
         if (!mTouchPredictionEnabled
                 || mHost.mMotionHost.mSpatialHost.mItemMotionPolicy != null
                 || mHost.mPassive
-                || mHost.hasSceneHost()
+                || mHost.mSceneHost != null
                 || !mPointerDown
                 || mFlushingCoalescedDrag
                 || layoutManager == null
                 || !layoutManager.supportsSubpixelCanvasTranslation()
                 || mHost.edges().isActive()
-                || mHost.nestedDrag().hasNestedParent()
-                || mHost.nestedDrag().wasParentConsumedThisGesture()
+                || mHost.mNestedDrag.hasNestedParent()
+                || mHost.mNestedDrag.wasParentConsumedThisGesture()
                 || mDisallowInterceptThisGesture
                 || mMultiPointerThisGesture
                 || thermalTier == ThermalGovernor.Tier.SEVERE
-                || mHost.hasActiveGestureDropTarget()
+                || (mHost.mItemGestures != null && mHost.mItemGestures.hasActiveDropTarget())
                 || mHost.getVisibility() != View.VISIBLE
                 || !mHost.isShown()) {
             return 0f;
@@ -530,7 +531,7 @@ final class CollectionTouchCoordinator {
                         : TouchPredictionController.safeAddNanos(
                                 frameTimeNanos, frameIntervalNanos);
         final float density = mHost.getResources().getDisplayMetrics().density;
-        final ScrollTrajectoryPredictor predictor = mHost.trajectoryPredictor();
+        final ScrollTrajectoryPredictor predictor = mHost.mTrajectoryPredictor;
         return mTouchPredictionController.computePredictionOffset(
                 frameTimeNanos,
                 targetPresentationNanos,
@@ -550,7 +551,7 @@ final class CollectionTouchCoordinator {
         }
         final int motionDir = rawPrediction > 0f ? 1 : -1;
         final int remainingHeadroomPx =
-                layoutManager.getRemainingDragHeadroomPxForStaging(motionDir, animationId);
+                layoutManager.mMetrics.getRemainingDragHeadroomPxForStaging(motionDir, animationId);
         return clampToHeadroom(rawPrediction, remainingHeadroomPx);
     }
 
@@ -570,12 +571,12 @@ final class CollectionTouchCoordinator {
                 || !mTouchPredictionEnabled
                 || mHost.mMotionHost.mSpatialHost.mItemMotionPolicy != null
                 || mHost.mPassive
-                || mHost.hasSceneHost()
+                || mHost.mSceneHost != null
                 || !mPointerDown
                 || mFlushingCoalescedDrag
                 || mHost.edges().isActive()
-                || mHost.nestedDrag().hasNestedParent()
-                || mHost.nestedDrag().wasParentConsumedThisGesture()
+                || mHost.mNestedDrag.hasNestedParent()
+                || mHost.mNestedDrag.wasParentConsumedThisGesture()
                 || mDisallowInterceptThisGesture
                 || mMultiPointerThisGesture) {
             return 0f;
@@ -592,7 +593,7 @@ final class CollectionTouchCoordinator {
 
     private boolean dispatchCollectionTouch(final MotionEvent event) {
         final int action = event.getActionMasked();
-        final CollectionFramePipeline pipeline = mHost.framePipeline();
+        final CollectionFramePipeline pipeline = mHost.mFramePipeline;
         final boolean wasMovingBeforeTouchEnd =
                 (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP)
                         && (mHost.currentScrollState() != ScrollState.idle
@@ -631,8 +632,8 @@ final class CollectionTouchCoordinator {
         }
         if (action == MotionEvent.ACTION_DOWN) {
             if (mHost.isEnabled()) {
-                mHost.nestedDrag().start();
-                if (mHost.nestedDrag().hasNestedParent()) {
+                mHost.mNestedDrag.start();
+                if (mHost.mNestedDrag.hasNestedParent()) {
                     mTouchPredictionController.reset();
                 } else {
                     maybeClaimScopedHorizontalPreSlopDisallow(event);
@@ -654,7 +655,7 @@ final class CollectionTouchCoordinator {
                 mMultiPointerThisGesture = false;
                 mUnbufferedRequestedThisGesture = false;
                 mHasLastTouchCrossAxis = false;
-                mHost.nestedDrag().resetGestureState();
+                mHost.mNestedDrag.resetGestureState();
                 mHost.stopNestedScroll();
                 pipeline.mTelemetry.onIdleFrameRate();
             }
@@ -665,7 +666,7 @@ final class CollectionTouchCoordinator {
     }
 
     private void beginTouchDownState(final MotionEvent event) {
-        final CollectionFramePipeline pipeline = mHost.framePipeline();
+        final CollectionFramePipeline pipeline = mHost.mFramePipeline;
         final boolean wasIdle = mHost.currentScrollState() == ScrollState.idle;
         releasePreSlopDisallow();
         mPointerDown = true;
@@ -674,8 +675,8 @@ final class CollectionTouchCoordinator {
         mUnbufferedRequestedThisGesture = false;
         mHasCoalescedDragPending = false;
         mHasLastTouchCrossAxis = false;
-        mHost.nestedDrag().resetGestureState();
-        mHost.trajectoryPredictor().reset();
+        mHost.mNestedDrag.resetGestureState();
+        mHost.mTrajectoryPredictor.reset();
         mTouchPredictionController.reset();
         pipeline.onTouchDown(wasIdle);
     }
@@ -684,7 +685,7 @@ final class CollectionTouchCoordinator {
         releasePreSlopDisallow();
         mMultiPointerThisGesture = true;
         mTouchPredictionController.reset();
-        mHost.framePipeline().clearDragPredictionAndInvalidateIfNeeded();
+        mHost.mFramePipeline.clearDragPredictionAndInvalidateIfNeeded();
         flushPendingCoalescedDrag();
     }
 
@@ -699,20 +700,20 @@ final class CollectionTouchCoordinator {
         mHasLastTouchCrossAxis = false;
         mInterceptTarget = null;
         mChildCanScrollIntercept = false;
-        mHost.nestedDrag().resetGestureState();
+        mHost.mNestedDrag.resetGestureState();
         if (releaseEdgesAndNested) {
             mHost.edges().release();
             mHost.stopNestedScroll();
         }
         if (mHost.currentScrollState() == ScrollState.idle) {
-            mHost.framePipeline()
-                    .onTouchMotionSettledAtRest(wasMovingBeforeTouchEnd, releaseEdgesAndNested);
+            mHost.mFramePipeline.onTouchMotionSettledAtRest(
+                    wasMovingBeforeTouchEnd, releaseEdgesAndNested);
         }
     }
 
     private boolean observeGesture(final MotionEvent event) {
         if (!mDispatchingTouch || !mGestureObserved) {
-            mGestureConsumed = mHost.nestedDrag().observe(mHost.mAdapterViewInitializer, event);
+            mGestureConsumed = mHost.mNestedDrag.observe(mHost.mAdapterViewInitializer, event);
             mGestureObserved = true;
         }
         return mGestureConsumed;
@@ -721,10 +722,10 @@ final class CollectionTouchCoordinator {
     private boolean canCoalesceTouchDrag() {
         return mTouchPredictionEnabled
                 && !mHost.mPassive
-                && !mHost.hasSceneHost()
+                && mHost.mSceneHost == null
                 && mHost.isAttachedToWindow()
-                && mHost.nestedDrag() != null
-                && !mHost.nestedDrag().hasNestedParent()
+                && mHost.mNestedDrag != null
+                && !mHost.mNestedDrag.hasNestedParent()
                 && !mDisallowInterceptThisGesture
                 && !mMultiPointerThisGesture;
     }
@@ -733,10 +734,10 @@ final class CollectionTouchCoordinator {
         if (mUnbufferedRequestedThisGesture
                 || !mTouchPredictionEnabled
                 || mHost.mPassive
-                || mHost.hasSceneHost()
+                || mHost.mSceneHost != null
                 || mDisallowInterceptThisGesture
                 || mMultiPointerThisGesture
-                || mHost.nestedDrag().hasNestedParent()
+                || mHost.mNestedDrag.hasNestedParent()
                 || event.getPointerCount() != 1) {
             return;
         }
@@ -745,14 +746,14 @@ final class CollectionTouchCoordinator {
     }
 
     private void recordTouchPredictionSample(final MotionEvent event) {
-        if (mHost.hasSceneHost() || mHost.nestedDrag().hasNestedParent()) {
+        if (mHost.mSceneHost != null || mHost.mNestedDrag.hasNestedParent()) {
             return;
         }
         final boolean vertical = mHost.sceneLayout().isVerticalScroll();
         mLastTouchCrossAxisPx = vertical ? event.getX(0) : event.getY(0);
         mHasLastTouchCrossAxis = true;
-        mTouchPredictionController.recordMotionEvent(event, vertical, mHost.trajectoryPredictor());
-        final float activePrediction = mHost.framePipeline().dragPredictionOffset();
+        mTouchPredictionController.recordMotionEvent(event, vertical, mHost.mTrajectoryPredictor);
+        final float activePrediction = mHost.mFramePipeline.dragPredictionOffset();
         if (activePrediction != 0f) {
             final float lastRawDelta = mTouchPredictionController.lastRawDeltaPx();
             final boolean microReversal =
@@ -761,7 +762,7 @@ final class CollectionTouchCoordinator {
                     mTouchPredictionController.isHoldStale(
                             mTouchPredictionController.lastSampleTimeNanos());
             if (microReversal || holdStale) {
-                mHost.framePipeline().clearDragPredictionAndInvalidateIfNeeded();
+                mHost.mFramePipeline.clearDragPredictionAndInvalidateIfNeeded();
             }
         }
     }

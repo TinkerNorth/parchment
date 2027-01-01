@@ -161,8 +161,8 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final LayoutManager<?> zeroLayout = layout(zeroStepList.mLayout);
         assertThat(zeroLayout.getFlingSnapAdjustment(zeroStepList, 500)).isEqualTo(-500);
         assertThat(zeroLayout.getFlingSnapAdjustment(zeroStepList, -500)).isEqualTo(500);
-        assertThat(zeroLayout.projectedScrollItem(zeroStepList, 500)).isEqualTo(0);
-        final int zeroNegativeProjected = zeroLayout.projectedScrollItem(zeroStepList, -500);
+        assertThat(zeroLayout.mSnap.projectedScrollItem(zeroStepList, 500)).isEqualTo(0);
+        final int zeroNegativeProjected = zeroLayout.mSnap.projectedScrollItem(zeroStepList, -500);
         assertThat(zeroNegativeProjected).isBetween(0, 9);
         assertThat(zeroLayout.getMagneticSnapAdjustment(zeroStepList, 500, 100f)).isEqualTo(-500);
         assertThat(zeroLayout.getMagneticSnapAdjustment(zeroStepList, -500, -100f)).isEqualTo(500);
@@ -177,9 +177,10 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final int firstDrawnPos =
                 negativeStepList.getPositionForView(negativeStepList.getChildAt(0));
         assertThat(negativeLayout.getFlingSnapAdjustment(negativeStepList, 500)).isEqualTo(-500);
-        assertThat(negativeLayout.projectedScrollItem(negativeStepList, 500))
+        assertThat(negativeLayout.mSnap.projectedScrollItem(negativeStepList, 500))
                 .isEqualTo(firstDrawnPos);
-        assertThat(negativeLayout.projectedScrollItem(negativeStepList, -500)).isBetween(0, 9);
+        assertThat(negativeLayout.mSnap.projectedScrollItem(negativeStepList, -500))
+                .isBetween(0, 9);
     }
 
     @Test
@@ -188,7 +189,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
                 ConfigurableListView.create(
                         mActivity, new ListConfig(true, true, SnapPosition.center, 0, true));
         final LayoutManager<?> lm = layout(list.mLayout);
-        lm.alignCircularItems();
+        lm.mSnap.alignCircularItems();
         list.setAdapter(new FixedExtentAdapter(mActivity, 1_000_000, VIEWPORT_W, 300));
         // Viewport height 200, single 300px cell centered at [-50, 250].
         mount(list, VIEWPORT_W, 200);
@@ -368,7 +369,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         list.mTouchListener.fling(0f, -2400f, false);
         final long negFrameNanos = list.mTouchListener.nowNanos() + FRAME_60HZ_NANOS;
         host(list)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(negFrameNanos, negFrameNanos, negFrameNanos + 8_000_000L);
         assertThat(policy.mLastPose.getScrollVelocityPxPerSecond()).isLessThan(0f);
 
@@ -376,13 +377,13 @@ public final class CoreAbstractViewLayoutHardeningTest {
         list.mTouchListener.fling(0f, 2400f, false);
         final long posFrameNanos = list.mTouchListener.nowNanos() + FRAME_60HZ_NANOS;
         host(list)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(posFrameNanos, posFrameNanos, posFrameNanos + 8_000_000L);
         assertThat(policy.mLastPose.getScrollVelocityPxPerSecond()).isGreaterThan(0f);
 
         // Active touch drag (State.scrolling) reads signed velocity from ScrollTrajectoryPredictor.
         list.mTouchListener.onAnimationStopped();
-        final ScrollTrajectoryPredictor predictor = host(list).trajectoryPredictor();
+        final ScrollTrajectoryPredictor predictor = host(list).mTrajectoryPredictor;
         predictor.reset();
         final long t0 = 1_000_000_000L;
         predictor.observeDrag(-20, t0);
@@ -473,7 +474,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
 
         final RecordingArrTarget arrTarget = new RecordingArrTarget();
         final FrameRateController controller = new FrameRateController(arrTarget);
-        host(list).installFrameRateControllerForTest(controller);
+        host(list).mFramePipeline.mTelemetry.installFrameRateControllerForTest(controller);
 
         final View firstChild = list.getChildAt(0);
         assertThat(firstChild).isNotNull();
@@ -513,7 +514,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         assertThat(donorA).isNotNull();
         assertThat(donorA.isAttachedToWindow()).isTrue();
         layout(listA.mLayout).mCells.remove(0);
-        host(listA).detachViewForLayout(donorA);
+        host(listA).mDetachedHost.detachViewForLayout(donorA, RemovalReason.SCROLL_OFF);
         listA.mRecycler.clearInViewport(donorA);
         listA.mRecycler.recycleDetached(donorA);
         assertThat(listA.mRecycler.boundCount()).isEqualTo(1);
@@ -550,7 +551,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final View donorB = listB.getChildAt(0);
         assertThat(donorB).isNotNull();
         layout(listB.mLayout).mCells.remove(0);
-        host(listB).detachViewForLayout(donorB);
+        host(listB).mDetachedHost.detachViewForLayout(donorB, RemovalReason.SCROLL_OFF);
         listB.mRecycler.clearInViewport(donorB);
         listB.mRecycler.recycleDetached(donorB);
 
@@ -582,9 +583,9 @@ public final class CoreAbstractViewLayoutHardeningTest {
 
         final ViewTreeObserver windowVto = mRoot.getViewTreeObserver();
         // Enter parent BoundViewCache so onDetachedFromWindow preserves children without destroy().
-        AbstractAdapterView.enterParentBoundCache(grid);
+        ParentBoundCachePreserver.enterParentBoundCache(grid);
         mRoot.removeView(grid);
-        assertThat(host(grid).isPreservedInParentBoundCache()).isTrue();
+        assertThat(host(grid).mBoundCachePreserver.isPreserved()).isTrue();
         assertThat(grid.isAttachedToWindow()).isFalse();
 
         // While detached, window VTO pre-draw ticks must NOT touch PinnedHeadingZ or

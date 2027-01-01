@@ -111,13 +111,13 @@ public final class PassiveListAdmissionInstrumentedTest {
         mount(Phase.NONE);
         // A stale first extent includes both positions in the window. On binding, the
         // explicit RTL first row fills the viewport and the second row just misses it.
-        final SceneGeometry<?> geometry = mLayout.sceneGeometry();
+        final SceneGeometry<?> geometry = mLayout.mPassive.sceneGeometry();
         geometry.observe(0, SHORT);
         geometry.observe(1, HEIGHT);
         mPlane.placeScene(0, 0, false, false, LINE);
         assertEquals(1, mPlane.getChildCount());
         assertVisible((Row) mPlane.getChildAt(0), 0, 0);
-        final Row second = (Row) mLayout.drawnScene(1);
+        final Row second = (Row) mLayout.mPassive.drawnScene(1);
         assertNotNull(second);
         assertEquals(2, mRows.mBinds);
         assertNull(second.getParent());
@@ -179,7 +179,7 @@ public final class PassiveListAdmissionInstrumentedTest {
         assertEquals(1, mRows.mBinds);
         assertEquals(0, mPlane.getChildCount());
         assertEquals(0, mViews.viewportCount());
-        assertNull(mLayout.drawnScene(0));
+        assertNull(mLayout.mPassive.drawnScene(0));
         assertEquals(0, stale.mLayouts);
         assertEquals(phase == Phase.ADD || phase == Phase.MEASURE ? 1 : 0, stale.mAttaches);
         assertRetired(stale);

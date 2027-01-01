@@ -55,7 +55,7 @@ final class SpatialMotionHost {
             resetAllItemMotion(previous);
         }
         mItemMotionPolicy = policy;
-        mHost.transformArbiter().setHasBaseMotionWriter(policy != null);
+        mHost.mTransformArbiter.setHasBaseMotionWriter(policy != null);
         if (policy == null) {
             if (mItemMotionPreference != null) {
                 if (mHost.isAttachedToWindow()) {
@@ -74,8 +74,8 @@ final class SpatialMotionHost {
         } else {
             mItemMotionPreference.onChange(false);
         }
-        mHost.framePipeline().setSubpixelOffset(0f);
-        mHost.framePipeline().clearDragPredictionAndInvalidateIfNeeded();
+        mHost.mFramePipeline.setSubpixelOffset(0f);
+        mHost.mFramePipeline.clearDragPredictionAndInvalidateIfNeeded();
         applyItemMotionPolicyIfNeeded();
         mHost.invalidate();
     }
@@ -87,7 +87,7 @@ final class SpatialMotionHost {
     boolean isMotionCulledChildIndex(final int childCount, final int childIndex) {
         return mHasMotionCulling
                 && mMotionChildCount == childCount
-                && mHost.transformArbiter().isChildHiddenIndex(childCount, childIndex);
+                && mHost.mTransformArbiter.isChildHiddenIndex(childCount, childIndex);
     }
 
     boolean needsParentRedrawForMotion() {
@@ -147,7 +147,7 @@ final class SpatialMotionHost {
 
     void onChildRemoved(final View view) {
         mMotionChildCount = 0;
-        mHost.transformArbiter().releaseLeasesForTarget(view);
+        mHost.mTransformArbiter.releaseLeasesForTarget(view);
         if (mItemMotionPolicy != null) {
             mItemMotionPolicy.reset(view);
         }
@@ -156,7 +156,7 @@ final class SpatialMotionHost {
     void applyItemMotionPolicyIfNeeded() {
         final ItemMotionPolicy policy = mItemMotionPolicy;
         if (policy == null || mHost.mAdapterViewInitializer == null) return;
-        final ChildTransformArbiter arbiter = mHost.transformArbiter();
+        final ChildTransformArbiter arbiter = mHost.mTransformArbiter;
         final int count = mHost.getChildCount();
         if (count == 0) {
             mLastSkippedPinnedHeading = null;
@@ -506,7 +506,7 @@ final class SpatialMotionHost {
             return 0f;
         }
         if (touchListener.getState() == AdapterAnimator.State.scrolling) {
-            final ScrollTrajectoryPredictor predictor = mHost.trajectoryPredictor();
+            final ScrollTrajectoryPredictor predictor = mHost.mTrajectoryPredictor;
             return predictor != null ? (float) predictor.dragVelocityPxPerSec() : 0f;
         }
         return touchListener.currentSignedVelocityPxPerSec();

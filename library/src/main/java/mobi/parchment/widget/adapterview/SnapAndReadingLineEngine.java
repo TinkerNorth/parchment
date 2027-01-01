@@ -157,8 +157,7 @@ final class SnapAndReadingLineEngine<Cell> {
             return SnapPosition.onScreen;
         }
         final SnapPosition requested = mAttributes.getSnapPosition();
-        if (mLayout.windowDriver().useLogicalDirection()
-                && mLayout.windowDriver().isReverseLayout()) {
+        if (mLayout.mWindow.useLogicalDirection() && mLayout.mWindow.isReverseLayout()) {
             if (requested == SnapPosition.start) return SnapPosition.end;
             if (requested == SnapPosition.end) return SnapPosition.start;
         }
@@ -321,7 +320,7 @@ final class SnapAndReadingLineEngine<Cell> {
 
     int getViewPagerScrollDistance(final Move move) {
         if (mLayout.mCells.isEmpty()) return 0;
-        final int animDisp = mLayout.windowDriver().animationDisplacement();
+        final int animDisp = mLayout.mWindow.animationDisplacement();
         return move == Move.forward
                 ? -mLayout.mViewPageDistanceForward - animDisp
                 : mLayout.mViewPageDistanceBack - animDisp;
@@ -348,9 +347,9 @@ final class SnapAndReadingLineEngine<Cell> {
             final ViewGroup viewGroup, final int displacement, final float velocityPxPerSec) {
         final List<Cell> cells = mLayout.mCells;
         if (cells.isEmpty()
-                || mLayout.hasPendingReveal()
-                || (displacement == 0 && mLayout.requestCoordinator().isHoldingReveal())
-                || mLayout.hasPendingJump()) {
+                || mLayout.mRequests.hasPendingReveal()
+                || (displacement == 0 && mLayout.mRequests.isHoldingReveal())
+                || mLayout.mRequests.hasPendingJump()) {
             return 0;
         }
         final SnapStrategyPort<Cell> snapInterface =
@@ -549,7 +548,7 @@ final class SnapAndReadingLineEngine<Cell> {
 
     int projectedScrollItem(final ViewGroup host, final int displacement) {
         if (mLayout.mCells.isEmpty()) return LayoutManager.INVALID_POSITION;
-        if (displacement == 0) return mLayout.currentScrollItem();
+        if (displacement == 0) return mLayout.mMetrics.currentScrollItem();
         return projectedSnap(host, displacement, true);
     }
 
@@ -563,7 +562,7 @@ final class SnapAndReadingLineEngine<Cell> {
         final Cell lastCell = cells.get(cells.size() - 1);
         final int firstDistance = getSnapToPixelDistance(size, firstCell, fittedSize);
         final int lastDistance = getSnapToPixelDistance(size, lastCell, fittedSize);
-        final int startCellPosition = mLayout.getStartCellPosition();
+        final int startCellPosition = mLayout.mWindow.startCellPosition();
 
         if (mMaxFlingItems > 0) {
             final long rawCellIndex;
@@ -690,14 +689,16 @@ final class SnapAndReadingLineEngine<Cell> {
     }
 
     private int getCellsBeforeFirst() {
-        return mAttributes.isCircularScroll() ? Integer.MAX_VALUE : mLayout.getStartCellPosition();
+        return mAttributes.isCircularScroll()
+                ? Integer.MAX_VALUE
+                : mLayout.mWindow.startCellPosition();
     }
 
     private int getCellsAfterLast() {
         if (mAttributes.isCircularScroll()) return Integer.MAX_VALUE;
         return mLayout.getCellCount()
                 - 1
-                - (mLayout.getStartCellPosition() + mLayout.mCells.size() - 1);
+                - (mLayout.mWindow.startCellPosition() + mLayout.mCells.size() - 1);
     }
 
     boolean isPositionDrawn(final int position) {
@@ -782,7 +783,7 @@ final class SnapAndReadingLineEngine<Cell> {
     }
 
     long getCellIndexOf(final int cellPosition) {
-        final long start = mLayout.getStartCellPosition();
+        final long start = mLayout.mWindow.startCellPosition();
         if (mAttributes.isCircularScroll()) {
             return Math.floorMod((long) cellPosition - start, (long) mLayout.getCellCount());
         }
@@ -790,9 +791,9 @@ final class SnapAndReadingLineEngine<Cell> {
     }
 
     int snapTo(final ViewGroup viewGroup) {
-        if (mLayout.hasPendingReveal()
-                || mLayout.requestCoordinator().isHoldingReveal()
-                || mLayout.hasPendingJump()) {
+        if (mLayout.mRequests.hasPendingReveal()
+                || mLayout.mRequests.isHoldingReveal()
+                || mLayout.mRequests.hasPendingJump()) {
             return 0;
         }
         if (!mLayout.isSnapToPosition()) return 0;
@@ -827,7 +828,7 @@ final class SnapAndReadingLineEngine<Cell> {
         final int lastPosition = mLayout.getLastPositionInDrawnCell(cell);
         if (firstPosition <= selectedPosition && selectedPosition <= lastPosition) return;
         if (mLayout.usesViewportTiles()) {
-            mLayout.selectPosition(mLayout.getRepresentativePosition(cell));
+            mLayout.mRequests.selectPosition(mLayout.getRepresentativePosition(cell));
         } else {
             mLayout.setSelected(mLayout.getView(cell));
         }

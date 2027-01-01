@@ -80,7 +80,7 @@ final class HardwarePlaneEligibility {
         if (MotionSettings.isAnimatorGloballyDisabled()) {
             return false;
         }
-        if (background.currentThermalTier() == ThermalGovernor.Tier.SEVERE
+        if (background.mFramePipeline.mTelemetry.currentThermalTier() == ThermalGovernor.Tier.SEVERE
                 || stage.isForegroundThermallySevere()) {
             return false;
         }

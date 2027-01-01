@@ -107,18 +107,19 @@ public class AdapterViewSurfaceTest {
     public void aTerminalFlingFrameAbsorbsTheSpeedAtTheBoundaryAfterEarlierTravel() {
         final EdgeRecorder recorder = new EdgeRecorder();
         final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, null);
-        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        final ScrollAnimator scroll =
+                host.mAdapterViewInitializer.getChildTouchListener().scrollAnimator();
         final long now = scroll.nowNanos();
         final long end = now + scroll.remainingDurationNanos(now);
         final double speed = scroll.predictVelocityAtNanos(0L);
         final double target = scroll.predictOffsetAtNanos(end);
         final long first = now + 8_000_000L;
-        host.vsyncSchedulerForTest().dispatchFrameForTest(first, first, 0L);
+        host.mVsyncScheduler.dispatchFrameForTest(first, first, 0L);
         assertThat(host.getChildAt(0).getTop()).isBetween(-69, -1);
         assertThat(recorder.mEdges).isEmpty();
 
-        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
-        host.vsyncSchedulerForTest().dispatchFrameForTest(end + 1, end + 1, 0L);
+        host.mVsyncScheduler.dispatchFrameForTest(end, end, 0L);
+        host.mVsyncScheduler.dispatchFrameForTest(end + 1, end + 1, 0L);
         assertThat(host.getChildAt(0).getTop()).isZero();
         assertThat(recorder.mEdges).containsExactly(Gravity.TOP);
         assertThat(recorder.mEffect.mAbsorptions).isOne();
@@ -135,11 +136,12 @@ public class AdapterViewSurfaceTest {
         final EdgeRecorder recorder = new EdgeRecorder();
         final EdgeParent parent = new EdgeParent(false);
         final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, parent);
-        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        final ScrollAnimator scroll =
+                host.mAdapterViewInitializer.getChildTouchListener().scrollAnimator();
         scroll.setFinalOffset(250);
         final double speed = scroll.predictVelocityAtNanos(0L);
         final long end = scroll.nowNanos() + 3_000_000_000L;
-        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+        host.mVsyncScheduler.dispatchFrameForTest(end, end, 0L);
 
         assertThat(parent.mChild).isEqualTo(-70);
         assertThat(parent.mRemainder).isEqualTo(-160);
@@ -163,10 +165,11 @@ public class AdapterViewSurfaceTest {
                         view.smoothScrollToPosition(12);
                     }
                 });
-        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        final ScrollAnimator scroll =
+                host.mAdapterViewInitializer.getChildTouchListener().scrollAnimator();
         scroll.setFinalOffset(250);
         final long end = scroll.nowNanos() + 3_000_000_000L;
-        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+        host.mVsyncScheduler.dispatchFrameForTest(end, end, 0L);
 
         assertThat(host.currentScrollState()).isEqualTo(ScrollState.settling);
     }
@@ -176,8 +179,10 @@ public class AdapterViewSurfaceTest {
         final EdgeRecorder recorder = new EdgeRecorder();
         final EdgeParent parent = new EdgeParent(true);
         final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, parent);
-        final long end = host.scrollAnimatorOracle().nowNanos() + 3_000_000_000L;
-        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+        final long end =
+                host.mAdapterViewInitializer.getChildTouchListener().scrollAnimator().nowNanos()
+                        + 3_000_000_000L;
+        host.mVsyncScheduler.dispatchFrameForTest(end, end, 0L);
         assertThat(parent.mChild).isEqualTo(-70);
         assertThat(parent.mRemainder).isNegative();
         assertThat(recorder.mEdges).isEmpty();
@@ -235,10 +240,11 @@ public class AdapterViewSurfaceTest {
     public void aFlingEndingExactlyAtTheBoundaryHasNoExcessToAbsorb() {
         final EdgeRecorder recorder = new EdgeRecorder();
         final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, null);
-        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        final ScrollAnimator scroll =
+                host.mAdapterViewInitializer.getChildTouchListener().scrollAnimator();
         scroll.setFinalOffset(70);
         final long end = scroll.nowNanos() + 3_000_000_000L;
-        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+        host.mVsyncScheduler.dispatchFrameForTest(end, end, 0L);
         assertThat(host.getChildAt(0).getTop()).isZero();
         assertThat(recorder.mEdges).isEmpty();
     }
@@ -262,10 +268,11 @@ public class AdapterViewSurfaceTest {
                     public void onSceneDataChanged() {}
                 },
                 false);
-        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        final ScrollAnimator scroll =
+                host.mAdapterViewInitializer.getChildTouchListener().scrollAnimator();
         scroll.setFinalOffset(70);
         final long end = scroll.nowNanos() + 3_000_000_000L;
-        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+        host.mVsyncScheduler.dispatchFrameForTest(end, end, 0L);
 
         assertThat(host.getChildAt(0).getTop()).isZero();
         assertThat(recorder.mEdges).isEmpty();
@@ -290,10 +297,11 @@ public class AdapterViewSurfaceTest {
                     public void onSceneDataChanged() {}
                 },
                 false);
-        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        final ScrollAnimator scroll =
+                host.mAdapterViewInitializer.getChildTouchListener().scrollAnimator();
         scroll.setFinalOffset(250);
         final long end = scroll.nowNanos() + 3_000_000_000L;
-        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+        host.mVsyncScheduler.dispatchFrameForTest(end, end, 0L);
 
         assertThat(host.getChildAt(0).getTop()).isEqualTo(-10);
         assertThat(recorder.mEdges).isEmpty();
@@ -303,9 +311,11 @@ public class AdapterViewSurfaceTest {
     public void aDataChangeThatStopsTheFlingBeforeTheLastFrameDoesNotHitAnEdge() {
         final EdgeRecorder recorder = new EdgeRecorder();
         final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, null);
-        final long end = host.scrollAnimatorOracle().nowNanos() + 3_000_000_000L;
+        final long end =
+                host.mAdapterViewInitializer.getChildTouchListener().scrollAnimator().nowNanos()
+                        + 3_000_000_000L;
         ((BaseAdapter) host.getAdapter()).notifyDataSetChanged();
-        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+        host.mVsyncScheduler.dispatchFrameForTest(end, end, 0L);
         layOut(host);
 
         assertThat(host.getChildAt(0).getTop()).isEqualTo(-70);
@@ -316,10 +326,11 @@ public class AdapterViewSurfaceTest {
     public void aSnapDoesNotReuseTheSpeedOfTheFlingItReplaced() {
         final EdgeRecorder recorder = new EdgeRecorder();
         final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, null);
-        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        final ScrollAnimator scroll =
+                host.mAdapterViewInitializer.getChildTouchListener().scrollAnimator();
         scroll.snapTo(200);
         final long end = scroll.nowNanos() + 3_000_000_000L;
-        host.vsyncSchedulerForTest().dispatchFrameForTest(end, end, 0L);
+        host.mVsyncScheduler.dispatchFrameForTest(end, end, 0L);
         assertThat(host.getChildAt(0).getTop()).isZero();
         assertThat(recorder.mEdges).isEmpty();
     }
@@ -328,11 +339,12 @@ public class AdapterViewSurfaceTest {
     public void aLiveSplineStillUsesTheSpeedAtTheSampledTime() {
         final EdgeRecorder recorder = new EdgeRecorder();
         final AbstractAdapterView<?, ?> host = flingTowardTop(recorder, null);
-        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        final ScrollAnimator scroll =
+                host.mAdapterViewInitializer.getChildTouchListener().scrollAnimator();
         final long now = scroll.nowNanos();
         final long frame = now + scroll.remainingDurationNanos(now) - 1L;
         final int speed = Math.round((float) scroll.predictVelocityAtNanos(frame));
-        host.vsyncSchedulerForTest().dispatchFrameForTest(frame, frame, 0L);
+        host.mVsyncScheduler.dispatchFrameForTest(frame, frame, 0L);
         assertThat(host.getChildAt(0).getTop()).isZero();
         assertThat(recorder.mEdges).containsExactly(Gravity.TOP);
         assertThat(recorder.mEffect.mAbsorptions).isOne();
@@ -350,12 +362,13 @@ public class AdapterViewSurfaceTest {
         view.setEdgeEffectFactory(recorder);
         view.getGestureListener().onFling(null, null, 0f, -2400f);
         view.getGestureListener().onUp();
-        final ScrollAnimator scroll = host.scrollAnimatorOracle();
+        final ScrollAnimator scroll =
+                host.mAdapterViewInitializer.getChildTouchListener().scrollAnimator();
         final long now = scroll.nowNanos();
         final long frame = now + scroll.remainingDurationNanos(now);
         final double speed = -scroll.predictVelocityAtNanos(0);
         final double total = -scroll.predictOffsetAtNanos(frame);
-        host.vsyncSchedulerForTest().dispatchFrameForTest(frame, frame, 0L);
+        host.mVsyncScheduler.dispatchFrameForTest(frame, frame, 0L);
         assertThat(recorder.mEdges).containsExactly(Gravity.BOTTOM);
         assertThat(recorder.mEffect.mAbsorptions).isOne();
         assertThat(recorder.mEffect.mAbsorbed)

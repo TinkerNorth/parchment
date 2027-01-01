@@ -278,15 +278,16 @@ public final class MovementLayoutManagerTest {
     @Test
     public void prefetchPredictsTheFirstUnattachedPositionInTheScrollDirection() {
         final CountingListView list = list(R.layout.counting_circular_list_view, LENGTH, BREADTH);
-        assertThat(list.mLayoutManager.adjacentPosition(-8)).isEqualTo(5);
-        assertThat(list.mLayoutManager.adjacentPosition(8)).isEqualTo(mAdapter.getCount() - 1);
-        assertThat(list.mLayoutManager.adjacentPosition(0))
+        assertThat(list.mLayoutManager.mPrefetch.adjacentPosition(-8)).isEqualTo(5);
+        assertThat(list.mLayoutManager.mPrefetch.adjacentPosition(8))
+                .isEqualTo(mAdapter.getCount() - 1);
+        assertThat(list.mLayoutManager.mPrefetch.adjacentPosition(0))
                 .isEqualTo(LayoutManager.INVALID_POSITION);
         final CountingListView finite = list(R.layout.counting_list_view, LENGTH, BREADTH);
-        assertThat(finite.mLayoutManager.adjacentPosition(8))
+        assertThat(finite.mLayoutManager.mPrefetch.adjacentPosition(8))
                 .isEqualTo(LayoutManager.INVALID_POSITION);
         finite.setAdapter(null);
-        assertThat(finite.mLayoutManager.adjacentPosition(-8))
+        assertThat(finite.mLayoutManager.mPrefetch.adjacentPosition(-8))
                 .isEqualTo(LayoutManager.INVALID_POSITION);
     }
 

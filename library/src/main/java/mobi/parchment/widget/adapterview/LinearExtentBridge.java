@@ -18,6 +18,6 @@ public final class LinearExtentBridge {
      * @return whether the active observer will repeat the geometry hook after dispatch
      */
     public static boolean deferPrepend(final LayoutManager<?> layout, final int count) {
-        return !layout.isPassive() && layout.sharedObserver().deferPrepend(count);
+        return !layout.isPassive() && layout.mObserver.deferPrepend(count);
     }
 }

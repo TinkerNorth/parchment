@@ -124,7 +124,8 @@ public final class MillionItemConfigAndTrimSoakTest {
         list.clearRecycledViews();
         assertThat(recycler.boundEntriesForTest()).isEmpty();
         assertThat(totalScrapCount(recycler)).isZero();
-        assertThat(((AbstractAdapterView<?, ?>) list).detachedViewsForTest()).isEmpty();
+        assertThat(((AbstractAdapterView<?, ?>) list).mDetachedHost.detachedViewsForTest())
+                .isEmpty();
 
         // Scroll after trim must keep rendering cleanly without crashes.
         list.scrollByPixels(-3_000);
@@ -242,16 +243,16 @@ public final class MillionItemConfigAndTrimSoakTest {
         list.setOnHierarchyChangeListener(null);
 
         assertThat(reentrantCalls[0]).isGreaterThan(0);
-        assertThat(host.framePipeline().isInLayoutFrame()).isFalse();
-        assertThat(host.detachedHost().isFinishingDetachedViews()).isFalse();
-        assertThat(host.detachedViewsForTest()).isEmpty();
+        assertThat(host.mFramePipeline.isInLayoutFrame()).isFalse();
+        assertThat(host.mDetachedHost.isFinishingDetachedViews()).isFalse();
+        assertThat(host.mDetachedHost.detachedViewsForTest()).isEmpty();
         assertThat(list.getChildCount()).isGreaterThan(0);
 
         // A clean trim at rest empties all pools and leaves zero dangling detached views.
         list.clearRecycledViews();
         assertThat(recycler.boundEntriesForTest()).isEmpty();
         assertThat(totalScrapCount(recycler)).isZero();
-        assertThat(host.detachedViewsForTest()).isEmpty();
+        assertThat(host.mDetachedHost.detachedViewsForTest()).isEmpty();
     }
 
     @Test

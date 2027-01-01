@@ -86,7 +86,7 @@ public class LayoutManagerExtensionTest {
         final AbstractAdapterView<?, ?> host = mList;
         final View heading = mList.mManager.getViewForPosition(0);
         mList.mManager.mHeading = heading;
-        host.applySubpixelOffsetForTest(0.25f);
+        host.mFramePipeline.setSubpixelOffset(0.25f);
         mList.drawChild(new Canvas(), heading, 0L);
         assertThat(mList.mManager.mHeadingOffset).isEqualTo(0.25f);
     }

@@ -104,14 +104,14 @@ public final class ShelfStateStore {
             final AbstractAdapterView<A, ?> shelf,
             final A adapter,
             final boolean preserveRecycledViews) {
-        final Binding old = shelf.shelfBinding();
+        final Binding old = shelf.mShelfBinding;
         if (old != null) {
             if (old.mEntry == mEntries.get(key) && old.mReady && shelf.getAdapter() == adapter) {
                 touch(old.mEntry);
                 return;
             }
             old.store().detaching(shelf);
-            if (shelf.shelfBinding() != old) return;
+            if (shelf.mShelfBinding != old) return;
         }
         final Entry entry = entry(key);
         final Binding binding = new Binding(this, entry);
@@ -119,7 +119,7 @@ public final class ShelfStateStore {
         shelf.beginShelfBindLayoutCoalescing();
         try {
             shelf.installShelfAdapter(binding, adapter, preserveRecycledViews);
-            if (shelf.shelfBinding() != binding || mEntries.get(key) != entry) return;
+            if (shelf.mShelfBinding != binding || mEntries.get(key) != entry) return;
             binding.mReady = true;
             if (shelf.isAttachedToWindow()) {
                 attaching(shelf);
@@ -143,7 +143,7 @@ public final class ShelfStateStore {
         final LongSparseArray<Entry> live = mEntries.clone();
         for (int i = 0; i < live.size(); i++) {
             final AbstractAdapterView<?, ?> owner = live.valueAt(i).owner();
-            if (owner != null) capture(owner, owner.shelfBinding());
+            if (owner != null) capture(owner, owner.mShelfBinding);
         }
         if (mFocusedKey != null) {
             final Entry focused = mEntries.get(mFocusedKey);
@@ -221,15 +221,14 @@ public final class ShelfStateStore {
     }
 
     void attaching(final AbstractAdapterView<?, ?> shelf) {
-        final Binding binding = shelf.shelfBinding();
+        final Binding binding = shelf.mShelfBinding;
         if (!current(binding)) return;
         final Entry entry = binding.mEntry;
         final AbstractAdapterView<?, ?> old = entry.owner();
         if (old == shelf) return;
         if (old != null) {
-            capture(old, old.shelfBinding());
-            if (entry.owner() != old || shelf.shelfBinding() != binding || !current(binding))
-                return;
+            capture(old, old.mShelfBinding);
+            if (entry.owner() != old || shelf.mShelfBinding != binding || !current(binding)) return;
         }
         entry.mOwner = new WeakReference<>(shelf);
         touch(entry);
@@ -238,20 +237,20 @@ public final class ShelfStateStore {
                 binding.mPrepared
                         && binding.mPreparedState == entry.mState
                         && (!binding.mFromDetach
-                                || !shelf.hasDrawnCells()
-                                || shelf.isPreservedInParentBoundCache())
+                                || shelf.sceneLayout().mCells.isEmpty()
+                                || shelf.mBoundCachePreserver.isPreserved())
                         && (entry.mState == null
                                 || shelf.getCount() > 0
-                                || shelf.hasPendingShelfRestore());
+                                || shelf.sceneLayout().mState.hasPendingRestore());
         binding.mPrepared = false;
         binding.mPreparedState = null;
         binding.mFromDetach = false;
         if (!prepared) shelf.restoreShelfState(entry.mState, ownsFocus(shelf));
-        else if (ownsFocus(shelf)) shelf.restoreShelfFocus();
+        else if (ownsFocus(shelf)) shelf.sceneLayout().mFocus.restoreShelfFocus();
     }
 
     void detaching(final AbstractAdapterView<?, ?> shelf) {
-        final Binding binding = shelf.shelfBinding();
+        final Binding binding = shelf.mShelfBinding;
         if (!owns(shelf, binding)) return;
         capture(shelf, binding);
         if (owns(shelf, binding)) {
@@ -264,7 +263,7 @@ public final class ShelfStateStore {
     }
 
     void focused(final AbstractAdapterView<?, ?> shelf) {
-        final Binding binding = shelf.shelfBinding();
+        final Binding binding = shelf.mShelfBinding;
         if (owns(shelf, binding)) {
             mFocusedKey = binding.mEntry.mKey;
             touch(binding.mEntry);
@@ -272,7 +271,7 @@ public final class ShelfStateStore {
     }
 
     boolean ownsFocus(final AbstractAdapterView<?, ?> shelf) {
-        final Binding binding = shelf.shelfBinding();
+        final Binding binding = shelf.mShelfBinding;
         return owns(shelf, binding) && mFocusedKey != null && mFocusedKey == binding.mEntry.mKey;
     }
 
@@ -280,7 +279,7 @@ public final class ShelfStateStore {
         if (!owns(shelf, binding) || binding.mCapturing) return;
         binding.mCapturing = true;
         try {
-            final StableLayoutManagerState state = shelf.captureShelfState();
+            final StableLayoutManagerState state = shelf.sceneLayout().mState.captureShelfState();
             if (owns(shelf, binding)) {
                 setState(binding.mEntry, state);
                 touch(binding.mEntry);
@@ -293,7 +292,7 @@ public final class ShelfStateStore {
 
     private boolean owns(final AbstractAdapterView<?, ?> shelf, final Binding binding) {
         return current(binding)
-                && binding == shelf.shelfBinding()
+                && binding == shelf.mShelfBinding
                 && binding.mEntry.owner() == shelf;
     }
 
