@@ -1,4 +1,4 @@
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from fnmatch import fnmatchcase
 from io import StringIO
 from pathlib import Path
@@ -13,7 +13,9 @@ from ci_scope import (
     check_root_markdown_hygiene,
     classify_scope,
     is_docs_only_path,
+    is_host_only_path,
     main,
+    scope_flags,
 )
 
 BASE, HEAD, MERGE = ("a" * 40, "b" * 40, "c" * 40)
@@ -64,12 +66,62 @@ class ChangeScopeTest(unittest.TestCase):
         )
         self.assertEqual("docs-only", self.classify(records))
 
+    def test_pure_jvm_and_host_tooling_paths_classify_as_host_only(self):
+        doc_edit = change("docs/USAGE.md")
+        self.assertTrue(is_host_only_path("docs/USAGE.md"))
+        self.assertEqual("docs-only", self.classify(doc_edit))
+
+        host_paths = (
+            "layout-compiler/src/main/java/mobi/parchment/layoutcompiler/LayoutCompiler.java",
+            "layout-compiler/src/test/java/mobi/parchment/layoutcompiler/LayoutCompilerTest.java",
+            "layout-compiler/src/test/resources/fixture.xml",
+            "lint/src/main/java/mobi/parchment/lint/Detector.java",
+            "lint/src/test/java/mobi/parchment/lint/DetectorTest.java",
+            "lint/src/main/resources/META-INF/services/com.android.tools.lint.client.api.IssueRegistry",
+            "scripts/foo.py",
+            "scripts/check_compose_apk.py",
+            "scripts/check_version_consistency.py",
+            "scripts/run_python_coverage.py",
+            "scripts/parchment_verify/archives.py",
+            "scripts/dokka_2_4_0_bookmarks.json",
+            "checks/ci/python-tools.txt",
+            "ruff.toml",
+            ".github/dependabot.yml",
+        )
+        for path in host_paths:
+            with self.subTest(path=path):
+                self.assertFalse(is_docs_only_path(path))
+                self.assertTrue(is_host_only_path(path))
+                self.assertEqual("host-only", self.classify(change(path)))
+                self.assertEqual("host-only", self.classify(doc_edit + change(path)))
+
+        combined = doc_edit + b"".join(change(path) for path in host_paths)
+        self.assertEqual("host-only", self.classify(combined))
+
+        # Any executable mode change or rename on a host-only path must still fail closed.
+        self.assertEqual("android", self.classify(change("scripts/foo.py", "100644 100755")))
+        self.assertEqual("android", self.classify(change("scripts/foo.py", "000000 100755", "A")))
+        self.assertEqual("android", self.classify(change("scripts/old.py", kind="R100") + b"scripts/new.py\0"))
+
+        # Mixing host-only paths with any Android/build/scope file must fail closed.
+        host_edit = change("lint/src/main/java/mobi/parchment/lint/Detector.java")
+        for android_path in (
+            "library/src/main/java/mobi/parchment/Adapter.java",
+            "scripts/ci_scope.py",
+            ".github/workflows/android-ci.yml",
+            "lint/build.gradle.kts",
+            "layout-compiler/build.gradle.kts",
+        ):
+            with self.subTest(mixed_with=android_path):
+                self.assertEqual("android", self.classify(host_edit + change(android_path)))
+
     def test_workflows_gradle_scripts_code_and_ambiguous_paths_require_android_checks(self):
         doc_edit = change("docs/USAGE.md")
         for path in (
             ".github/workflows/android-ci.yml",
             ".github/workflows/website.yml",
-            ".github/dependabot.yml",
+            ".github/workflows/codeql.yml",
+            ".github/workflows/security.yml",
             ".githooks/pre-commit",
             ".security/allowlist.yaml",
             ".gitignore",
@@ -82,18 +134,38 @@ class ChangeScopeTest(unittest.TestCase):
             "gradlew.bat",
             "gradle/libs.versions.toml",
             "gradle/wrapper/gradle-wrapper.jar",
+            "build-logic/src/main/kotlin/Convention.kt",
+            "layout-compiler/build.gradle.kts",
+            "layout-compiler/gradle.lockfile",
+            "layout-compiler/settings.gradle.kts",
+            "layout-compiler/src/build.gradle.kts",
+            "lint/build.gradle.kts",
+            "lint/gradle.lockfile",
+            "lint/settings.gradle.kts",
+            "lint/src/build.gradle.kts",
+            "checks/ci/script.sh",
+            "checks/ci/build.gradle.kts",
             "scripts/ci_scope.py",
             "scripts/android-gates.sh",
             "scripts/android_reports.py",
-            "scripts/check_compose_apk.py",
+            "scripts/stage-release.sh",
+            "scripts/gradle-with-maven-retry.sh",
+            "scripts/recover-emulator-launcher.sh",
+            "scripts/record-input-windows.sh",
             "scripts/check_showcase_apk.py",
             "scripts/check_showcase_launch.py",
-            "scripts/check_version_consistency.py",
+            "scripts/verify_process_death.py",
+            "scripts/parchment_verify/__init__.py",
+            "scripts/parchment_verify/source_lex.py",
+            "scripts/custom.sh",
             "library/src/main/java/mobi/parchment/Adapter.java",
             "library/gradle.lockfile",
             "recyclerview/README.md",
             "recyclerview/src/main/java/Foo.java",
             "adpf/src/androidTest/java/mobi/parchment/adpf/AdpfInstrumentedTest.java",
+            "compose/src/main/java/mobi/parchment/compose/Shelf.kt",
+            "compose-native/src/main/java/mobi/parchment/compose/lazy/State.kt",
+            "coroutines/src/main/java/mobi/parchment/coroutines/ScrollAwait.kt",
             "sample/src/main/res/drawable/a.webp",
             "benchmark/README.md",
             "benchmark/scripts/suite.py",
@@ -132,14 +204,18 @@ class ChangeScopeTest(unittest.TestCase):
             "website/src/Bad.xml",
             "website/public/script.sh",
             "docs/../library/Adapter.java",
+            "lint/src/../build.gradle.kts",
             "/docs/USAGE.md",
+            "/lint/src/Foo.java",
             "docs//USAGE.md",
             "docs/./USAGE.md",
             "website/src/styles/bad\nname.css",
+            "scripts/bad\nname.py",
             "unknown-top-level.txt",
         ):
             with self.subTest(path=path):
                 self.assertFalse(is_docs_only_path(path))
+                self.assertFalse(is_host_only_path(path))
                 self.assertEqual("android", self.classify(doc_edit + change(path)))
 
     def test_empty_malformed_mode_changed_or_rename_records_require_android_checks(self):
@@ -161,7 +237,7 @@ class ChangeScopeTest(unittest.TestCase):
                 self.assertEqual("android", self.classify(records))
 
     def test_non_pull_request_events_and_invalid_git_state_always_run_full_checks(self):
-        for event in ("push", "workflow_dispatch", "schedule", "release", "pull_request_target", ""):
+        for event in ("push", "merge_group", "workflow_dispatch", "schedule", "release", "pull_request_target", ""):
             with self.subTest(event=event), patch("ci_scope.git") as command:
                 self.assertEqual("android", classify_scope(event, MERGE, BASE, HEAD))
                 command.assert_not_called()
@@ -208,45 +284,138 @@ class ChangeScopeTest(unittest.TestCase):
         self.assertIn("--no-ext-diff", recorded[1])
         self.assertIn("--ignore-submodules=none", recorded[1])
 
+    def test_cli_classify_and_check_build_emit_exact_flags_and_reject_bad_usage(self):
+        self.assertEqual(("false", "false"), scope_flags("docs-only"))
+        self.assertEqual(("true", "false"), scope_flags("host-only"))
+        self.assertEqual(("true", "true"), scope_flags("android"))
+
+        for event, records, expected in (
+            (
+                "pull_request",
+                change("docs/USAGE.md"),
+                "scope=docs-only\nrun_android=false\nrun_emulators=false\n",
+            ),
+            (
+                "pull_request",
+                change("lint/src/main/java/mobi/parchment/lint/Detector.java"),
+                "scope=host-only\nrun_android=true\nrun_emulators=false\n",
+            ),
+            (
+                "pull_request",
+                change("library/src/main/java/mobi/parchment/Adapter.java"),
+                "scope=android\nrun_android=true\nrun_emulators=true\n",
+            ),
+            (
+                "merge_group",
+                change("lint/src/main/java/mobi/parchment/lint/Detector.java"),
+                "scope=android\nrun_android=true\nrun_emulators=true\n",
+            ),
+        ):
+            with self.subTest(event=event, expected=expected):
+                env = {
+                    "GITHUB_EVENT_NAME": event,
+                    "GITHUB_SHA": MERGE,
+                    "BASE_SHA": BASE,
+                    "HEAD_SHA": HEAD,
+                }
+                output = StringIO()
+                with (
+                    patch.dict("os.environ", env, clear=True),
+                    patch("ci_scope.git", side_effect=[PARENTS, records]),
+                    redirect_stdout(output),
+                ):
+                    main(["classify"])
+                self.assertEqual(expected, output.getvalue())
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "README.md").write_text("# Clean\n", encoding="utf-8")
+            base_env = {
+                "GITHUB_EVENT_NAME": "pull_request",
+                "CLASSIFICATION": "success",
+                "SCOPE": "docs-only",
+                "RUN_ANDROID": "false",
+            }
+            with patch("ci_scope.Path.cwd", return_value=root):
+                with patch.dict("os.environ", base_env, clear=True):
+                    main(["check-build"])
+                with patch.dict("os.environ", {**base_env, "RUN_EMULATORS": "false"}, clear=True):
+                    main(["check-build"])
+                with patch.dict("os.environ", {**base_env, "RUN_EMULATORS": "true"}, clear=True):
+                    with self.assertRaises(ValueError):
+                        main(["check-build"])
+
+        with patch.dict("os.environ", {"GITHUB_EVENT_NAME": "pull_request"}, clear=True):
+            with self.assertRaises(SystemExit):
+                main(["unknown"])
+
     def test_build_and_instrumented_gates_enforce_exact_scope_contracts(self):
         check_build_gate("pull_request", "success", "docs-only", "false")
+        check_build_gate("pull_request", "success", "docs-only", "false", "false")
         for bad in (
             ("push", "success", "docs-only", "false"),
+            ("merge_group", "success", "docs-only", "false"),
             ("pull_request", "failure", "docs-only", "false"),
-            ("pull_request", "success", "android", "true"),
+            ("pull_request", "success", "host-only", "true", "false"),
+            ("pull_request", "success", "android", "true", "true"),
             ("pull_request", "success", "docs-only", "true"),
+            ("pull_request", "success", "docs-only", "false", "true"),
+            ("pull_request", "success", "docs-only", "false", ""),
             ("pull_request", "success", "", "false"),
         ):
             with self.subTest(build=bad), self.assertRaises(ValueError):
                 check_build_gate(*bad)
 
-        check_instrumented_gate("pull_request", "success", "docs-only", "false", "skipped")
-        check_instrumented_gate("pull_request", "success", "android", "true", "success")
-        check_instrumented_gate("push", "success", "android", "true", "success")
-        check_instrumented_gate("workflow_dispatch", "success", "android", "true", "success")
+        check_instrumented_gate("pull_request", "success", "docs-only", "false", "false", "skipped")
+        check_instrumented_gate("pull_request", "success", "host-only", "true", "false", "skipped")
+        check_instrumented_gate("pull_request", "success", "android", "true", "true", "success")
+        check_instrumented_gate("push", "success", "android", "true", "true", "success")
+        check_instrumented_gate("merge_group", "success", "android", "true", "true", "success")
+        check_instrumented_gate("workflow_dispatch", "success", "android", "true", "true", "success")
         for bad in (
-            ("pull_request", "failure", "docs-only", "false", "skipped"),
-            ("pull_request", "success", "", "false", "skipped"),
-            ("pull_request", "success", "docs-only", "true", "skipped"),
-            ("pull_request", "success", "docs-only", "false", "success"),
-            ("pull_request", "success", "docs-only", "false", "failure"),
-            ("pull_request", "success", "android", "true", "skipped"),
-            ("pull_request", "success", "android", "true", "failure"),
-            ("pull_request", "success", "android", "true", "cancelled"),
-            ("push", "success", "docs-only", "false", "skipped"),
-            ("push", "success", "android", "true", "failure"),
+            ("pull_request", "failure", "docs-only", "false", "false", "skipped"),
+            ("pull_request", "failure", "host-only", "true", "false", "skipped"),
+            ("pull_request", "success", "", "false", "false", "skipped"),
+            ("pull_request", "success", "docs-only", "true", "false", "skipped"),
+            ("pull_request", "success", "docs-only", "false", "true", "skipped"),
+            ("pull_request", "success", "docs-only", "false", "false", "success"),
+            ("pull_request", "success", "docs-only", "false", "false", "failure"),
+            ("pull_request", "success", "host-only", "false", "false", "skipped"),
+            ("pull_request", "success", "host-only", "true", "true", "skipped"),
+            ("pull_request", "success", "host-only", "true", "false", "success"),
+            ("pull_request", "success", "host-only", "true", "false", "failure"),
+            ("pull_request", "success", "host-only", "true", "false", "cancelled"),
+            ("pull_request", "success", "android", "true", "false", "success"),
+            ("pull_request", "success", "android", "true", "true", "skipped"),
+            ("pull_request", "success", "android", "true", "true", "failure"),
+            ("pull_request", "success", "android", "true", "true", "cancelled"),
+            ("push", "success", "docs-only", "false", "false", "skipped"),
+            ("push", "success", "host-only", "true", "false", "skipped"),
+            ("push", "success", "android", "true", "true", "failure"),
+            ("merge_group", "success", "docs-only", "false", "false", "skipped"),
+            ("merge_group", "success", "host-only", "true", "false", "skipped"),
+            ("merge_group", "success", "android", "true", "true", "skipped"),
+            ("merge_group", "success", "android", "true", "true", "failure"),
         ):
             with self.subTest(instrumented=bad), self.assertRaises(ValueError):
                 check_instrumented_gate(*bad)
 
     def test_build_requires_all_applicable_results_and_only_expected_skips(self):
         jobs = ("HOST_BUILD", "CONSUMERS", "STAGE", "REHEARSAL", "INVENTORY")
-        for event, scope, run, required in (
-            ("pull_request", "android", "true", jobs),
-            ("push", "android", "true", ("HOST_BUILD", "CONSUMERS")),
-            ("pull_request", "docs-only", "false", ("HOST_BUILD",)),
+        for event, scope, run, emulators, required in (
+            ("pull_request", "android", "true", "true", jobs),
+            ("pull_request", "host-only", "true", "false", jobs),
+            ("push", "android", "true", "true", ("HOST_BUILD", "CONSUMERS")),
+            ("merge_group", "android", "true", "true", ("HOST_BUILD", "CONSUMERS")),
+            ("pull_request", "docs-only", "false", "false", ("HOST_BUILD",)),
         ):
-            context = dict(GITHUB_EVENT_NAME=event, CLASSIFICATION="success", SCOPE=scope, RUN_ANDROID=run)
+            context = dict(
+                GITHUB_EVENT_NAME=event,
+                CLASSIFICATION="success",
+                SCOPE=scope,
+                RUN_ANDROID=run,
+                RUN_EMULATORS=emulators,
+            )
             context.update({job: "success" if job in required else "skipped" for job in jobs})
             with patch.dict("os.environ", context, clear=True):
                 main(["check-results"])
@@ -259,11 +428,31 @@ class ChangeScopeTest(unittest.TestCase):
                             with self.assertRaisesRegex(ValueError, job):
                                 main(["check-results"])
 
+        for event in ("push", "merge_group"):
+            for scope, run in (("docs-only", "false"), ("host-only", "true")):
+                context = dict(
+                    GITHUB_EVENT_NAME=event,
+                    CLASSIFICATION="success",
+                    SCOPE=scope,
+                    RUN_ANDROID=run,
+                    RUN_EMULATORS="false",
+                    HOST_BUILD="success",
+                    CONSUMERS="success" if scope == "host-only" else "skipped",
+                    STAGE="skipped",
+                    REHEARSAL="skipped",
+                    INVENTORY="skipped",
+                )
+                with self.subTest(disallowed_event=event, scope=scope):
+                    with patch.dict("os.environ", context, clear=True):
+                        with self.assertRaisesRegex(ValueError, "Only pull requests"):
+                            main(["check-results"])
+
     def test_required_build_collects_parallel_jobs_even_on_failure(self):
         workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
         gate = workflow.split("  build:\n", 1)[1]
         self.assertIn("needs: [changes, host, consumers, stage, rehearsal, inventory]", gate)
         self.assertIn("if: ${{ always() && !cancelled() }}", gate)
+        self.assertIn("RUN_EMULATORS: ${{ needs.changes.outputs.run_emulators }}", gate)
         for job in ("host", "consumers", "stage", "rehearsal", "inventory"):
             variable = "HOST_BUILD" if job == "host" else job.upper()
             self.assertIn(variable + ": ${{ needs." + job + ".result }}", gate)
@@ -272,33 +461,56 @@ class ChangeScopeTest(unittest.TestCase):
 
     def test_instrumented_check_requires_distinct_immutable_shard_ids(self):
         context = dict(
-            GITHUB_EVENT_NAME="pull_request", CLASSIFICATION="success",
-            SCOPE="android", RUN_ANDROID="true", DEVICES="success",
+            GITHUB_EVENT_NAME="pull_request",
+            CLASSIFICATION="success",
+            SCOPE="android",
+            RUN_ANDROID="true",
+            RUN_EMULATORS="true",
+            DEVICES="success",
         )
         valid_ids = {f"SHARD_{i}": str(17457551001 + i) for i in range(6)}
-        with patch.dict("os.environ", context, clear=True):
-            with self.assertRaisesRegex(ValueError, "6 distinct shard artifact IDs"):
-                main(["check"])
-            for missing_idx in range(6):
-                partial = {k: v for k, v in valid_ids.items() if k != f"SHARD_{missing_idx}"}
-                with self.subTest(missing=missing_idx), patch.dict("os.environ", partial):
+        for command in ("check-instrumented", "check"):
+            with self.subTest(command=command), patch.dict("os.environ", context, clear=True):
+                with self.assertRaisesRegex(ValueError, "6 distinct shard artifact IDs"):
+                    main([command])
+                for missing_idx in range(6):
+                    partial = {k: v for k, v in valid_ids.items() if k != f"SHARD_{missing_idx}"}
+                    with self.subTest(missing=missing_idx), patch.dict("os.environ", partial):
+                        with self.assertRaisesRegex(ValueError, "artifact"):
+                            main([command])
+                for bad_value in ("", "0", "01", "1,2", "2x", "2\n"):
+                    mutated = dict(valid_ids, SHARD_3=bad_value)
+                    with self.subTest(bad_value=bad_value), patch.dict("os.environ", mutated):
+                        with self.assertRaisesRegex(ValueError, "artifact"):
+                            main([command])
+                duplicate = dict(valid_ids, SHARD_5=valid_ids["SHARD_0"])
+                with patch.dict("os.environ", duplicate):
                     with self.assertRaisesRegex(ValueError, "artifact"):
-                        main(["check"])
-            for bad_value in ("", "0", "01", "1,2", "2x", "2\n"):
-                mutated = dict(valid_ids, SHARD_3=bad_value)
-                with self.subTest(bad_value=bad_value), patch.dict("os.environ", mutated):
-                    with self.assertRaisesRegex(ValueError, "artifact"):
-                        main(["check"])
-            duplicate = dict(valid_ids, SHARD_5=valid_ids["SHARD_0"])
-            with patch.dict("os.environ", duplicate):
-                with self.assertRaisesRegex(ValueError, "artifact"):
-                    main(["check"])
-            with patch.dict("os.environ", valid_ids):
-                main(["check"])
-                with patch.dict("os.environ", DEVICES="failure"), self.assertRaisesRegex(ValueError, "emulator"):
-                    main(["check"])
-            with patch.dict("os.environ", SCOPE="docs-only", RUN_ANDROID="false", DEVICES="skipped"):
-                main(["check"])
+                        main([command])
+                with patch.dict("os.environ", valid_ids):
+                    main([command])
+                    with patch.dict("os.environ", GITHUB_EVENT_NAME="merge_group"):
+                        main([command])
+                    with patch.dict("os.environ", DEVICES="failure"), self.assertRaisesRegex(ValueError, "emulator"):
+                        main([command])
+                with patch.dict(
+                    "os.environ", SCOPE="docs-only", RUN_ANDROID="false", RUN_EMULATORS="false", DEVICES="skipped"
+                ):
+                    main([command])
+                with patch.dict(
+                    "os.environ", SCOPE="host-only", RUN_ANDROID="true", RUN_EMULATORS="false", DEVICES="skipped"
+                ):
+                    main([command])
+                with patch.dict(
+                    "os.environ",
+                    GITHUB_EVENT_NAME="merge_group",
+                    SCOPE="host-only",
+                    RUN_ANDROID="true",
+                    RUN_EMULATORS="false",
+                    DEVICES="skipped",
+                ):
+                    with self.assertRaisesRegex(ValueError, "Only pull requests"):
+                        main([command])
 
     def test_workflow_downloads_each_matrix_upload_by_id_even_on_reruns(self):
         workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
@@ -572,9 +784,14 @@ class ChangeScopeTest(unittest.TestCase):
     def test_android_and_website_workflows_enforce_hardening_invariants(self):
         android_yml = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
         for snippet in (
+            "  merge_group:\n",
+            "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
             "  changes:\n",
+            "run_emulators: ${{ steps.scope.outputs.run_emulators }}",
             "python3 -I scripts/ci_scope.py classify",
-            'git diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- scripts/ci_scope.py',
+            'git diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- scripts/ci_scope.py .github/workflows/android-ci.yml',
+            "printf 'scope=android\\nrun_android=true\\nrun_emulators=true\\n'",
+            "elif [[ \"$SCOPE\" == host-only ]]; then",
             "  build:\n",
             "python3 -I scripts/ci_scope.py check-build",
             "python3 -I scripts/check_version_consistency.py",
@@ -593,6 +810,8 @@ class ChangeScopeTest(unittest.TestCase):
             "checks/mosaic-trial/build/reports/tests/",
             "scripts/stage-release.sh",
             "  devices:\n",
+            "needs.changes.outputs.run_emulators != 'false' || "
+            "(needs.changes.outputs.scope != 'docs-only' && needs.changes.outputs.scope != 'host-only')",
             "shard: [0, 1, 2, 3, 4, 5]",
             "if: matrix.shard == 0\n"
             "        run: scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose "
@@ -611,7 +830,9 @@ class ChangeScopeTest(unittest.TestCase):
             "  instrumented:\n",
             "name: Instrumented tests (emulator)",
             "if: ${{ always() && !cancelled() }}",
-            "python3 -I scripts/ci_scope.py check",
+            "RUN_EMULATORS: ${{ needs.changes.outputs.run_emulators }}",
+            "python3 -I scripts/ci_scope.py check-instrumented",
+            "if: needs.changes.outputs.scope != 'docs-only' && needs.changes.outputs.scope != 'host-only'",
             "python3 -I scripts/android_reports.py",
             "name: instrumented-test-results\n",
             "  stage:\n",
@@ -638,6 +859,13 @@ class ChangeScopeTest(unittest.TestCase):
 
         version_yml = (REPO_ROOT / ".github/workflows/version-consistency.yml").read_text(encoding="utf-8")
         self.assertIn("python3 -I -B scripts/check_compatibility_matrix.py", version_yml)
+        self.assertIn("  merge_group:\n", version_yml)
+
+        for workflow_name in ("android-ci.yml", "codeql.yml", "security.yml"):
+            text = (REPO_ROOT / ".github/workflows" / workflow_name).read_text(encoding="utf-8")
+            with self.subTest(merge_queue_workflow=workflow_name):
+                self.assertIn("  merge_group:\n", text)
+                self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text)
 
         website_yml = (REPO_ROOT / ".github/workflows/website.yml").read_text(encoding="utf-8")
         for snippet in (
@@ -688,7 +916,7 @@ class ChangeScopeTest(unittest.TestCase):
                 capture_output=True,
                 check=True,
             )
-            self.assertIn("scope=docs-only", unisolated.stdout)
+            self.assertEqual("scope=docs-only\nrun_android=false\nrun_emulators=false\n", unisolated.stdout)
 
             isolated = subprocess.run(
                 ["python3", "-I", "scripts/ci_scope.py", "classify"],
@@ -698,7 +926,7 @@ class ChangeScopeTest(unittest.TestCase):
                 capture_output=True,
                 check=True,
             )
-            self.assertEqual("scope=android\nrun_android=true\n", isolated.stdout)
+            self.assertEqual("scope=android\nrun_android=true\nrun_emulators=true\n", isolated.stdout)
 
 
 if __name__ == "__main__":
