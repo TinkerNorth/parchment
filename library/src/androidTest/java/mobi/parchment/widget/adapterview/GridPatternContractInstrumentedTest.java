@@ -256,7 +256,12 @@ public final class GridPatternContractInstrumentedTest {
         assertRestsForwardOnStartSnap(settled, VERTICAL_VIEWPORT);
         final PaintedPixels pixels = harness.paint();
         assertTrue(
-                "Expected painted cells after dynamic mutation drag",
+                "Expected painted cells after dynamic mutation drag (center=0x"
+                        + Integer.toHexString(
+                                pixels.colourAt(pixels.width() / 2, pixels.height() / 2))
+                        + ", children="
+                        + settled.children()
+                        + ")",
                 pixels.countOfColour(CELL_COLOUR) > 0);
     }
 
@@ -322,7 +327,12 @@ public final class GridPatternContractInstrumentedTest {
         assertTrue("Expected laid-out pattern children", children.count() > 0);
         final PaintedPixels pixels = harness.paint();
         assertTrue(
-                "Expected Canvas draw to paint pattern cells",
+                "Expected Canvas draw to paint pattern cells (center=0x"
+                        + Integer.toHexString(
+                                pixels.colourAt(pixels.width() / 2, pixels.height() / 2))
+                        + ", children="
+                        + children
+                        + ")",
                 pixels.countOfColour(CELL_COLOUR) > 0);
     }
 
@@ -350,6 +360,7 @@ public final class GridPatternContractInstrumentedTest {
 
         @Override
         public void setUp(final GridPatternView<BaseAdapter> view) {
+            ParchmentViewHarness.excludeDefaultFocusHighlight(view);
             mDefinitions.defineOn(view, mVertical);
         }
     }
