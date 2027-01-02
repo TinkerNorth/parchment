@@ -9,6 +9,7 @@ import sys
 
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 SHARD_COUNT = 6
+VALID_SCOPES = frozenset({"android", "host-only", "docs-only"})
 PLAIN_FILE_META = re.compile(
     rb":(?:100644 100644 [0-9a-f]+ [0-9a-f]+ M|"
     rb"000000 100644 [0-9a-f]+ [0-9a-f]+ A|"
@@ -32,6 +33,31 @@ EXACT_DOCS_ONLY_PATHS = frozenset(
     }
 )
 
+EXACT_HOST_ONLY_PATHS = frozenset(
+    {
+        "ruff.toml",
+        ".github/dependabot.yml",
+        "lint/src/main/resources/META-INF/services/com.android.tools.lint.client.api.IssueRegistry",
+    }
+)
+
+EXCLUDED_HOST_ONLY_PATHS = frozenset(
+    {
+        "scripts/ci_scope.py",
+        "scripts/android_reports.py",
+        "scripts/android-gates.sh",
+        "scripts/stage-release.sh",
+        "scripts/gradle-with-maven-retry.sh",
+        "scripts/recover-emulator-launcher.sh",
+        "scripts/record-input-windows.sh",
+        "scripts/check_showcase_launch.py",
+        "scripts/check_showcase_apk.py",
+        "scripts/verify_process_death.py",
+        "scripts/parchment_verify/__init__.py",
+        "scripts/parchment_verify/source_lex.py",
+    }
+)
+
 ISSUE_TEMPLATE_EXTENSIONS = frozenset({".md", ".yml"})
 DOCS_EXTENSIONS = frozenset({".md", ".png", ".webp", ".svg", ".jpg", ".jpeg", ".gif"})
 WEBSITE_SRC_EXTENSIONS = frozenset(
@@ -40,6 +66,9 @@ WEBSITE_SRC_EXTENSIONS = frozenset(
 WEBSITE_PUBLIC_EXTENSIONS = frozenset(
     {".svg", ".webp", ".png", ".mp4", ".gif", ".jpg", ".jpeg", ".ico", ".txt", ".json"}
 )
+JVM_HOST_SOURCE_EXTENSIONS = frozenset({".java", ".kt", ".xml"})
+HOST_SCRIPT_EXTENSIONS = frozenset({".py", ".json"})
+CHECKS_CI_EXTENSIONS = frozenset({".txt", ".toml", ".json", ".md"})
 
 
 def git(*args):
@@ -72,10 +101,38 @@ def is_docs_only_path(path):
     return bool(WEBSITE_TEST_FILE.fullmatch(path))
 
 
+def is_host_only_path(path):
+    if not _is_safe_relative_path(path):
+        return False
+    if is_docs_only_path(path):
+        return True
+    if path in EXCLUDED_HOST_ONLY_PATHS:
+        return False
+    if path in EXACT_HOST_ONLY_PATHS:
+        return True
+    suffix = Path(path).suffix.lower()
+    if path.startswith(("layout-compiler/src/", "lint/src/")):
+        return suffix in JVM_HOST_SOURCE_EXTENSIONS
+    if path.startswith("scripts/"):
+        return suffix in HOST_SCRIPT_EXTENSIONS
+    if path.startswith("checks/ci/"):
+        return suffix in CHECKS_CI_EXTENSIONS
+    return False
+
+
+def scope_flags(scope):
+    if scope == "docs-only":
+        return "false", "false"
+    if scope == "host-only":
+        return "true", "false"
+    return "true", "true"
+
+
 def classify_diff_records(raw):
     fields = raw.split(b"\0")
     if len(fields) < 3 or len(fields) % 2 != 1 or fields[-1]:
         return "android"
+    all_docs_only = True
     for index in range(0, len(fields) - 1, 2):
         meta = fields[index]
         raw_path = fields[index + 1]
@@ -86,8 +143,10 @@ def classify_diff_records(raw):
         except UnicodeDecodeError:
             return "android"
         if not is_docs_only_path(path):
-            return "android"
-    return "docs-only"
+            all_docs_only = False
+            if not is_host_only_path(path):
+                return "android"
+    return "docs-only" if all_docs_only else "host-only"
 
 
 def classify_scope(event, merge, base, head):
@@ -114,33 +173,40 @@ def classify_scope(event, merge, base, head):
     return classify_diff_records(raw)
 
 
-def check_build_gate(event, classification, scope, run_android):
+def check_build_gate(event, classification, scope, run_android, run_emulators=None):
     if event != "pull_request":
         raise ValueError("Only pull requests qualify for the docs-only build fast path")
-    if classification != "success" or scope != "docs-only" or run_android != "false":
+    if (
+        classification != "success"
+        or scope != "docs-only"
+        or run_android != "false"
+        or (run_emulators is not None and run_emulators != "false")
+    ):
         raise ValueError(
             f"Invalid docs-only build state: classification={classification}, "
-            f"scope={scope}, run_android={run_android}"
+            f"scope={scope}, run_android={run_android}, run_emulators={run_emulators}"
         )
 
 
-def check_scope(event, classification, scope, run_android):
-    if classification != "success" or scope not in {"android", "docs-only"}:
+def check_scope(event, classification, scope, run_android, run_emulators):
+    if classification != "success" or scope not in VALID_SCOPES:
         raise ValueError("Change classification did not finish successfully")
-    expected_run_android = "false" if scope == "docs-only" else "true"
+    expected_run_android, expected_run_emulators = scope_flags(scope)
     if run_android != expected_run_android:
         raise ValueError(f"Mismatched run_android={run_android} for scope={scope}")
-    if scope == "docs-only" and event != "pull_request":
-        raise ValueError("Only pull requests qualify for the docs-only exception")
+    if run_emulators != expected_run_emulators:
+        raise ValueError(f"Mismatched run_emulators={run_emulators} for scope={scope}")
+    if scope != "android" and event != "pull_request":
+        raise ValueError(f"Only pull requests qualify for the {scope} exception")
 
 
-def check_build_results(event, classification, scope, run_android, results):
-    check_scope(event, classification, scope, run_android)
-    android = scope == "android"
-    rehearsal = event == "pull_request" and android
+def check_build_results(event, classification, scope, run_android, run_emulators, results):
+    check_scope(event, classification, scope, run_android, run_emulators)
+    android_build = scope != "docs-only"
+    rehearsal = event == "pull_request" and android_build
     required = {
         "HOST_BUILD": True,
-        "CONSUMERS": android,
+        "CONSUMERS": android_build,
         "STAGE": rehearsal,
         "REHEARSAL": rehearsal,
         "INVENTORY": rehearsal,
@@ -152,9 +218,9 @@ def check_build_results(event, classification, scope, run_android, results):
             raise ValueError(f"Expected {job}={expected} for {event} scope={scope}, got {result}")
 
 
-def check_instrumented_gate(event, classification, scope, run_android, devices):
-    check_scope(event, classification, scope, run_android)
-    expected_devices = "skipped" if scope == "docs-only" else "success"
+def check_instrumented_gate(event, classification, scope, run_android, run_emulators, devices):
+    check_scope(event, classification, scope, run_android, run_emulators)
+    expected_devices = "success" if scope == "android" else "skipped"
     if devices != expected_devices:
         raise ValueError(f"Unexpected emulator result {devices} for scope={scope}")
 
@@ -181,15 +247,17 @@ def main(argv=None):
             os.getenv("BASE_SHA", ""),
             os.getenv("HEAD_SHA", ""),
         )
-        run_android = "false" if scope == "docs-only" else "true"
+        run_android, run_emulators = scope_flags(scope)
         print(f"scope={scope}")
         print(f"run_android={run_android}")
+        print(f"run_emulators={run_emulators}")
     elif args == ["check-build"]:
         check_build_gate(
             event,
             os.environ["CLASSIFICATION"],
             os.environ["SCOPE"],
             os.environ["RUN_ANDROID"],
+            os.getenv("RUN_EMULATORS"),
         )
         check_root_markdown_hygiene(Path.cwd())
     elif args == ["check-results"]:
@@ -198,14 +266,16 @@ def main(argv=None):
             os.environ["CLASSIFICATION"],
             os.environ["SCOPE"],
             os.environ["RUN_ANDROID"],
+            os.environ["RUN_EMULATORS"],
             os.environ,
         )
-    elif args == ["check"]:
+    elif args in (["check"], ["check-instrumented"]):
         check_instrumented_gate(
             event,
             os.environ["CLASSIFICATION"],
             os.environ["SCOPE"],
             os.environ["RUN_ANDROID"],
+            os.environ["RUN_EMULATORS"],
             os.environ["DEVICES"],
         )
         if os.environ["SCOPE"] == "android":
@@ -214,7 +284,7 @@ def main(argv=None):
             if len(set(ids)) != SHARD_COUNT or not all(re.fullmatch(r"[1-9][0-9]*", value) for value in ids):
                 raise ValueError(f"Expected {SHARD_COUNT} distinct shard artifact IDs")
     else:
-        sys.exit("Usage: ci_scope.py classify|check-build|check-results|check")
+        sys.exit("Usage: ci_scope.py classify|check-build|check-results|check-instrumented")
 
 
 if __name__ == "__main__":

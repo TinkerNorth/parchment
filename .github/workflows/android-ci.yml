@@ -5,10 +5,11 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  merge_group:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -21,6 +22,7 @@ jobs:
     outputs:
       scope: ${{ steps.scope.outputs.scope }}
       run_android: ${{ steps.scope.outputs.run_android }}
+      run_emulators: ${{ steps.scope.outputs.run_emulators }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,10 +38,10 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]] \
             && [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] \
-            && git diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- scripts/ci_scope.py; then
+            && git diff --quiet --no-ext-diff "$BASE_SHA" HEAD -- scripts/ci_scope.py .github/workflows/android-ci.yml; then
             python3 -I scripts/ci_scope.py classify >> "$GITHUB_OUTPUT"
           else
-            printf 'scope=android\nrun_android=true\n' >> "$GITHUB_OUTPUT"
+            printf 'scope=android\nrun_android=true\nrun_emulators=true\n' >> "$GITHUB_OUTPUT"
           fi
 
       - name: Explain the routing decision
@@ -48,6 +50,8 @@ jobs:
         run: |
           if [[ "$SCOPE" == docs-only ]]; then
             echo 'Verified docs/website-only pull request. Skipping heavy Android build, release rehearsal, and emulator shards; Documentation site, Version consistency, Security, and CodeQL workflows still run.' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$SCOPE" == host-only ]]; then
+            echo 'Verified pure-JVM/host-only pull request. Running full Android host build, isolated consumer contracts, and release rehearsal; skipping the six API 35 emulator shards.' >> "$GITHUB_STEP_SUMMARY"
           else
             echo 'Full Android validation including host build, strict Javadoc/archive checks, release rehearsal (PRs), and all six API 35 emulator shards.' >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -256,7 +260,7 @@ jobs:
   devices:
     name: API 35 shard ${{ matrix.shard }}
     needs: changes
-    if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
+    if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.run_emulators != 'false' || (needs.changes.outputs.scope != 'docs-only' && needs.changes.outputs.scope != 'host-only')) }}
     outputs:
       shard_0: ${{ steps.report_ids.outputs.shard_0 }}
       shard_1: ${{ steps.report_ids.outputs.shard_1 }}
@@ -438,6 +442,7 @@ jobs:
           CLASSIFICATION: ${{ needs.changes.result }}
           SCOPE: ${{ needs.changes.outputs.scope }}
           RUN_ANDROID: ${{ needs.changes.outputs.run_android }}
+          RUN_EMULATORS: ${{ needs.changes.outputs.run_emulators }}
           DEVICES: ${{ needs.devices.result }}
           SHARD_0: ${{ needs.devices.outputs.shard_0 }}
           SHARD_1: ${{ needs.devices.outputs.shard_1 }}
@@ -445,56 +450,62 @@ jobs:
           SHARD_3: ${{ needs.devices.outputs.shard_3 }}
           SHARD_4: ${{ needs.devices.outputs.shard_4 }}
           SHARD_5: ${{ needs.devices.outputs.shard_5 }}
-        run: python3 -I scripts/ci_scope.py check
+        run: |
+          python3 -I scripts/ci_scope.py check-instrumented
+          if [[ "$SCOPE" == docs-only ]]; then
+            echo 'Docs-only PR verified; skipped API 35 emulator shards.' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$SCOPE" == host-only ]]; then
+            echo 'Host-only PR verified; skipped API 35 emulator shards (full host build, isolated consumers, and release rehearsal still run).' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Download shard 0 JUnit XML
-        if: needs.changes.outputs.scope != 'docs-only'
+        if: needs.changes.outputs.scope != 'docs-only' && needs.changes.outputs.scope != 'host-only'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.devices.outputs.shard_0 }}
           path: ${{ runner.temp }}/reports/device-xml-0
 
       - name: Download shard 1 JUnit XML
-        if: needs.changes.outputs.scope != 'docs-only'
+        if: needs.changes.outputs.scope != 'docs-only' && needs.changes.outputs.scope != 'host-only'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.devices.outputs.shard_1 }}
           path: ${{ runner.temp }}/reports/device-xml-1
 
       - name: Download shard 2 JUnit XML
-        if: needs.changes.outputs.scope != 'docs-only'
+        if: needs.changes.outputs.scope != 'docs-only' && needs.changes.outputs.scope != 'host-only'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.devices.outputs.shard_2 }}
           path: ${{ runner.temp }}/reports/device-xml-2
 
       - name: Download shard 3 JUnit XML
-        if: needs.changes.outputs.scope != 'docs-only'
+        if: needs.changes.outputs.scope != 'docs-only' && needs.changes.outputs.scope != 'host-only'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.devices.outputs.shard_3 }}
           path: ${{ runner.temp }}/reports/device-xml-3
 
       - name: Download shard 4 JUnit XML
-        if: needs.changes.outputs.scope != 'docs-only'
+        if: needs.changes.outputs.scope != 'docs-only' && needs.changes.outputs.scope != 'host-only'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.devices.outputs.shard_4 }}
           path: ${{ runner.temp }}/reports/device-xml-4
 
       - name: Download shard 5 JUnit XML
-        if: needs.changes.outputs.scope != 'docs-only'
+        if: needs.changes.outputs.scope != 'docs-only' && needs.changes.outputs.scope != 'host-only'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.devices.outputs.shard_5 }}
           path: ${{ runner.temp }}/reports/device-xml-5
 
       - name: Require every API 35 test exactly once
-        if: needs.changes.outputs.scope != 'docs-only'
+        if: needs.changes.outputs.scope != 'docs-only' && needs.changes.outputs.scope != 'host-only'
         run: python3 -I scripts/android_reports.py "$RUNNER_TEMP/reports" "$RUNNER_TEMP/combined.xml" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload verified combined instrumented test XML
-        if: needs.changes.outputs.scope != 'docs-only'
+        if: needs.changes.outputs.scope != 'docs-only' && needs.changes.outputs.scope != 'host-only'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: instrumented-test-results
@@ -590,6 +601,7 @@ jobs:
           CLASSIFICATION: ${{ needs.changes.result }}
           SCOPE: ${{ needs.changes.outputs.scope }}
           RUN_ANDROID: ${{ needs.changes.outputs.run_android }}
+          RUN_EMULATORS: ${{ needs.changes.outputs.run_emulators }}
           HOST_BUILD: ${{ needs.host.result }}
           CONSUMERS: ${{ needs.consumers.result }}
           STAGE: ${{ needs.stage.result }}
