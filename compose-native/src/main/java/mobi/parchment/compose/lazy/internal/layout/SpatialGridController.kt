@@ -10,8 +10,6 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsContext
@@ -27,9 +25,10 @@ import mobi.parchment.compose.lazy.internal.core.DeferredJumps
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
 import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
-import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
+import mobi.parchment.compose.lazy.internal.focus.ItemNode
+import mobi.parchment.compose.lazy.internal.focus.SpatialCellSemanticsHost
 import mobi.parchment.engine.SpatialIndexEngine
 
 internal class SpatialGridController(
@@ -37,13 +36,17 @@ internal class SpatialGridController(
     private val providerState: State<PatternItemProvider>,
     scope: CoroutineScope,
     graphicsContext: GraphicsContext?,
-) : BaseParchmentLayoutController(state, scope, graphicsContext) {
+) : BaseParchmentLayoutController(state, scope, graphicsContext),
+    SpatialCellSemanticsHost {
     private var config: SpatialGridConfig? = null
     private var flags: SpatialGridFlags = SpatialGridFlags(PaddingValues(), false, false, false, false)
-    private var engine: SpatialIndexEngine? by mutableStateOf(null, neverEqualPolicy())
+    private var engine: SpatialIndexEngine? = null
     private var surfaceCache: SpatialSurfaceCache? = null
+    private var previousWidthCache: SpatialSurfaceCache? = null
+    private var semanticsNodes: ArrayList<ItemNode>? = null
     private var pendingSilentShift: Long = 0L
-    private var resetPrefetch: Boolean = false
+    private var prefetchAction: Int = 0
+    private var refreshSemantics: Boolean = false
     private var lastPaddingTotalPx: Int = 0
     private var lastMeasureCommandGeneration: Int = 0
     private var extraFocusStart: Int = -1
@@ -81,6 +84,55 @@ internal class SpatialGridController(
             CollectionItemInfo(spatial.itemRow(index), 1, spatial.itemLane(index), 1)
         } else {
             super.collectionItemInfo(index)
+        }
+    }
+
+    override fun syncCellSemantics(
+        node: ItemNode,
+        attached: Boolean,
+    ): CollectionItemInfo? {
+        if (!attached) {
+            val list = semanticsNodes
+            val slot = node.semanticsSlot
+            if (list != null && slot in list.indices && list[slot] === node) {
+                val last = list.removeAt(list.lastIndex)
+                if (slot < list.size) {
+                    list[slot] = last
+                    last.semanticsSlot = slot
+                }
+            }
+            node.semanticsSlot = -1
+            node.reportedRow = -1
+            node.reportedColumn = -1
+            return null
+        }
+        val idx = node.item.index
+        val spatial = engine
+        val packed = spatial != null && idx < spatial.packedCount()
+        val row = if (packed) spatial.itemRow(idx) else idx
+        val col = if (packed) spatial.itemLane(idx) else 0
+        node.reportedRow = row
+        node.reportedColumn = col
+        if (node.semanticsSlot < 0) {
+            val list = semanticsNodes ?: ArrayList<ItemNode>().also { semanticsNodes = it }
+            node.semanticsSlot = list.size
+            list.add(node)
+        }
+        return CollectionItemInfo(row, 1, col, 1)
+    }
+
+    override fun dispose() {
+        super.dispose()
+        previousWidthCache = null
+        val list = semanticsNodes
+        if (list != null) {
+            for (i in list.indices) {
+                val node = list[i]
+                node.semanticsSlot = -1
+                node.reportedRow = -1
+                node.reportedColumn = -1
+            }
+            list.clear()
         }
     }
 
@@ -192,8 +244,9 @@ internal class SpatialGridController(
             if (provider.itemCount == 0) {
                 lineCount = 0
                 breadthUnits = 1
-                if (surfaceCache != null) engine = null
+                engine = null
                 surfaceCache = null
+                previousWidthCache = null
             }
             return layout(viewportSize.width, viewportSize.height) {}
         }
@@ -230,22 +283,23 @@ internal class SpatialGridController(
         breadth: Int,
     ): SpatialIndexEngine {
         val cached = surfaceCache
+        val previousEngine = engine
         val provider = frame.provider
         val reusable = canReuseSpatialSurface(cached, currentConfig, provider, breadth)
         val resolveResult: ExtentResolveResult
         var geometryOnly = false
+        var repacked = false
         val built =
             if (reusable) {
-                resetPrefetch = false
+                prefetchAction = 0
                 resolveResult = ExtentResolveResult(ExtentReuseMode.UNCHANGED)
                 checkNotNull(cached).engine
             } else if (cached != null && isSameSpatialGeometry(cached, currentConfig, breadth)) {
+                previousWidthCache = null
                 val packed = cached.engine.packedCount()
-                resolveResult = updateCachedSpatialEngine(cached, provider)
-                val repacked = cached.engine.packedCount() < packed
-                resetPrefetch = !resolveResult.isReusable || repacked
-                // Same engine, new rows and lanes. Notify tiles still observing the previous cells.
-                if (repacked) engine = cached.engine
+                resolveResult = cached.update(provider, state.anchor)
+                repacked = cached.engine.packedCount() < packed
+                prefetchAction = if (!resolveResult.isReusable || repacked) 1 else 0
                 surfaceCache =
                     SpatialSurfaceCache(
                         engine = cached.engine,
@@ -257,8 +311,6 @@ internal class SpatialGridController(
                     )
                 cached.engine
             } else {
-                // A width change invalidates tile coordinates, but the snapshot still owns its
-                // keys and the ratios already read from the same lookup.
                 val unchanged = cached?.takeIf { it.matchesData(provider) }
                 geometryOnly = unchanged != null
                 resolveResult =
@@ -267,45 +319,25 @@ internal class SpatialGridController(
                     } else {
                         (cached?.boundary ?: PrependAnchorCore.EMPTY_BOUNDARY).afterRebuild(provider, state.anchor)
                     }
-                resetPrefetch = cached != null
-                val ratios =
-                    if (unchanged != null && unchanged.config.aspectRatios === currentConfig.aspectRatios) {
-                        unchanged.ratios
+                val reusableRatios = unchanged?.takeIf { it.config.aspectRatios === currentConfig.aspectRatios }
+                prefetchAction =
+                    if (reusableRatios != null) {
+                        -1
+                    } else if (cached != null) {
+                        1
                     } else {
-                        SpatialRatioCache(currentConfig.aspectRatios)
+                        0
                     }
-                val created = buildSpatialEngine(currentConfig, breadth, ratios)
-                engine = created
-                surfaceCache =
-                    SpatialSurfaceCache(
-                        engine = created,
-                        config = currentConfig,
-                        itemCount = provider.itemCount,
-                        snapshot = provider.snapshot,
-                        boundary = unchanged?.boundary ?: PrependAnchorCore.capture(provider),
-                        ratios = ratios,
-                    )
-                created
+                val nextCache =
+                    resolveRebuiltSpatialSurface(currentConfig, provider, breadth, unchanged, previousWidthCache)
+                previousWidthCache = reusableRatios?.takeIf { it.engine.widthPx() > 0 }
+                engine = nextCache.engine
+                surfaceCache = nextCache
+                nextCache.engine
             }
+        refreshSemantics = previousEngine != null && (previousEngine !== built || repacked)
         pendingSilentShift = restoreSpatialOffset(state, frame, built, resolveResult.forRestore(state), geometryOnly)
         return built
-    }
-
-    private fun updateCachedSpatialEngine(
-        cached: SpatialSurfaceCache,
-        provider: PatternItemProvider,
-    ): ExtentResolveResult {
-        val footerCount = PrependAnchorCore.detectAppendFooterCount(provider, cached.boundary, state.anchor)
-        if (footerCount >= 0) {
-            val limit = cached.itemCount - footerCount
-            val firstChanged = cached.ratios.validatePrefix(limit)
-            cached.engine.invalidateFrom(firstChanged)
-            val mode = if (firstChanged < limit) ExtentReuseMode.REBUILT else ExtentReuseMode.APPENDED
-            return ExtentResolveResult(mode)
-        }
-        cached.ratios.clear()
-        cached.engine.invalidateFrom(0)
-        return cached.boundary.afterRebuild(provider, state.anchor)
     }
 
     private fun LazyLayoutMeasureScope.placeSpatialTiles(
@@ -328,10 +360,10 @@ internal class SpatialGridController(
             measureVisibleSpatialTiles(indexEngine, visibleCount, queryOffset)
             placeExtrasAndPinned(focusRange, pinned, indexEngine, queryOffset)
         }
-        val firstPos = frame.firstPos
-        val firstTop = frame.firstTop
-        val lastPos = frame.lastPos
-
+        if (refreshSemantics) {
+            refreshSemantics = false
+            frame.syncSemanticsCells(semanticsNodes, indexEngine, focusRange, pinned)
+        }
         val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
         val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
         lastMeasureCommandGeneration = jumpGeneration
@@ -342,37 +374,13 @@ internal class SpatialGridController(
         val clampedDelta = scrollDelta.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         val shift = IntOffset(0, if (flags.reverseLayout) clampedDelta else -clampedDelta)
         prepareItemAnimation(state, animator, shift)
-        recordSpatialState(state, frame, firstPos, firstTop, frame.infos)
-
-        if (resetPrefetch) prefetcher.invalidateConstraints()
-        if (!flags.isInspection && firstPos >= 0) {
-            val window =
-                PrefetchWindow(
-                    scrollDelta = prefetcher.motion.delta(state),
-                    firstVisible = firstPos,
-                    lastVisible = lastPos,
-                    itemCount = frame.provider.itemCount,
-                    initialBind = isInitialBind,
-                )
-            prefetcher.update(window, state.prefetchConfig) { pos ->
-                indexEngine.tileConstraints(pos, frame.provider.itemCount)
-            }
-        } else {
-            prefetcher.cancelAll()
-        }
-        updateCollectionDimensions(indexEngine, frame.provider.itemCount)
+        recordSpatialState(state, frame, frame.firstPos, frame.firstTop, frame.infos)
+        frame.updatePrefetch(prefetcher, state, indexEngine, isInitialBind, prefetchAction)
+        val complete = indexEngine.packedCount() == frame.provider.itemCount
+        lineCount = if (complete) indexEngine.knownRowCount() else -1
+        breadthUnits = if (complete || config?.isMasonry == true) indexEngine.columnCount() else -1
         return layoutItems(state, frame.viewportSize, frame.infos) {
             LayoutPlacementCore.placeAnimatedItems(this, frame.placed, animator)
         }
-    }
-
-    private fun updateCollectionDimensions(
-        indexEngine: SpatialIndexEngine,
-        itemCount: Int,
-    ) {
-        // Packing mutates the same engine. Compose uses -1 for a dimension that is still unknown.
-        val complete = indexEngine.packedCount() == itemCount
-        lineCount = if (complete) indexEngine.knownRowCount() else -1
-        breadthUnits = if (complete || config?.isMasonry == true) indexEngine.columnCount() else -1
     }
 }

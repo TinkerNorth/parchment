@@ -79,8 +79,40 @@ public final class SpatialIndexEngine {
             final int horizontalGapPx,
             final int verticalGapPx,
             @Nullable final TileExtentLimit limit) {
+        return masonry(ratios, widthPx, columns, horizontalGapPx, verticalGapPx, limit, 0);
+    }
+
+    /**
+     * Creates a masonry index with a host-specific height limit and an initial backing-array
+     * capacity hint to avoid repeated array reallocations when repacking a known prefix.
+     *
+     * @param ratios optional aspect ratio provider
+     * @param widthPx nonnegative content breadth in pixels
+     * @param columns positive requested column count
+     * @param horizontalGapPx nonnegative inter-column gap in pixels
+     * @param verticalGapPx nonnegative vertical gap between stacked tiles in pixels
+     * @param limit immutable host limit, or null for the default Android measured size
+     * @param initialCapacity expected packed item count hint ({@code <= 0} uses default capacity)
+     * @return configured masonry index
+     */
+    @NonNull
+    public static SpatialIndexEngine masonry(
+            @Nullable final AspectRatioLookup ratios,
+            final int widthPx,
+            final int columns,
+            final int horizontalGapPx,
+            final int verticalGapPx,
+            @Nullable final TileExtentLimit limit,
+            final int initialCapacity) {
         final MasonryKernel kernel =
-                new MasonryKernel(ratios, widthPx, columns, horizontalGapPx, verticalGapPx, limit);
+                new MasonryKernel(
+                        ratios,
+                        widthPx,
+                        columns,
+                        horizontalGapPx,
+                        verticalGapPx,
+                        limit,
+                        initialCapacity);
         return new SpatialIndexEngine(kernel, widthPx);
     }
 

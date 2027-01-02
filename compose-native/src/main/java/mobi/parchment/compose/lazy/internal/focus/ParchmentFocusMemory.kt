@@ -32,7 +32,8 @@ import mobi.parchment.compose.lazy.ParchmentState
 /** One bounded, layout-local pin. Pinning a nested shelf's parent would retain every visited row. */
 internal class ParchmentFocusMemory {
     private var target: ItemNode? = null
-    private var focused: ItemNode? = null
+
+    @JvmField internal var focused: ItemNode? = null
     private var morphTarget: ItemNode? = null
 
     @JvmField var focusedKey: Any? = null
@@ -40,6 +41,8 @@ internal class ParchmentFocusMemory {
     @JvmField var pendingMorphHandoff: Any? = null
 
     @JvmField var pendingHeader: Long? = null
+
+    @JvmField var restorationKey: Any? = null
     private var before = 0L
     private var after = 0
     private var reveal: Job? = null
@@ -48,6 +51,9 @@ internal class ParchmentFocusMemory {
     var key: Any? by mutableStateOf(null)
         private set
 
+    val hasActivePlacementWatch: Boolean
+        get() = pendingHeader != null || pendingMorphHandoff != null || restorationKey != null
+
     fun pin(index: Int): IntArray {
         if (pinned.isEmpty() || pinned[0] != index) pinned = intArrayOf(index)
         return pinned
@@ -55,7 +61,9 @@ internal class ParchmentFocusMemory {
 
     fun setRestorationEnabled(value: Boolean) {
         enabled = value
-        key = if (value) focusedKey else null
+        val nextKey = if (value) focusedKey else null
+        restorationKey = nextKey
+        key = nextKey
         target = if (value) focused else null
     }
 
@@ -70,6 +78,7 @@ internal class ParchmentFocusMemory {
             focusedKey = itemKey
             focused = node
             if (enabled) {
+                restorationKey = itemKey
                 key = itemKey
                 target = node
             }
@@ -111,7 +120,8 @@ internal class ParchmentFocusMemory {
         itemKey: Any,
         node: ItemNode,
     ) {
-        if (itemKey == pendingHeader) {
+        val header = pendingHeader
+        if (header != null && itemKey == header) {
             node.coroutineScope.launch {
                 if (node.isAttached && itemKey == pendingHeader) {
                     pendingHeader = null
@@ -119,8 +129,10 @@ internal class ParchmentFocusMemory {
                 }
             }
         }
-        if (itemKey == pendingMorphHandoff) morphTarget = node
-        if (enabled && itemKey == key) target = node
+        val morph = pendingMorphHandoff
+        if (morph != null && itemKey == morph) morphTarget = node
+        val restore = restorationKey
+        if (restore != null && itemKey == restore) target = node
     }
 
     fun cancelMorphHandoff() {
@@ -242,7 +254,7 @@ internal class ParchmentScrollFocusRestorerNode(
     }
 }
 
-private fun FocusEnterExitScope.useFallback(fallback: FocusRequester) {
+internal fun FocusEnterExitScope.useFallback(fallback: FocusRequester) {
     when (fallback) {
         FocusRequester.Default -> Unit
         FocusRequester.Cancel -> cancelFocusChange()
