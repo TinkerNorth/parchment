@@ -6,4 +6,4 @@ The list saves its primary selection separately from [the rows you check](/next/
 
 ## Selection and animated scrolling
 
-In the [list tests](../library/src/test/java/mobi/parchment/widget/adapterview/ImmediateRevealTest.java), snapping is off and position 1 is selected. The list has prefetched row 40 but hasn’t drawn it. Call `scrollToPositionWithOffset(27, 39)` and then `setSelection(40)`. The list keeps position 1 selected and places row 27 exactly 39 pixels from the padded top. If you start `smoothScrollToPosition(27, completion)` instead, selecting the undrawn row during the animation reports `REPLACED` to `completion`.
+In the [list tests](../library/src/test/motion/java/mobi/parchment/widget/adapterview/ImmediateRevealTest.java), snapping is off and position 1 is selected. The list has prefetched row 40 but hasn’t drawn it. Call `scrollToPositionWithOffset(27, 39)` and then `setSelection(40)`. The list keeps position 1 selected and places row 27 exactly 39 pixels from the padded top. If you start `smoothScrollToPosition(27, completion)` instead, selecting the undrawn row during the animation reports `REPLACED` to `completion`.
