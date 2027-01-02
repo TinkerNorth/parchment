@@ -14,6 +14,7 @@ import android.view.PixelCopy;
 import android.view.View;
 import android.widget.FrameLayout;
 import java.io.File;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -148,6 +149,51 @@ public final class CaptureFramesTest {
             assertThat(CaptureHooks.shouldHideChrome(activity)).isTrue();
             assertThat(CaptureHooks.attachSpatial(activity, stage, null, null, false)).isNull();
         }
+    }
+
+    @Test
+    public void captureIdAndOutputDirRejectPathTraversalAndLogInjection() throws Exception {
+        final File root = mFolder.getRoot();
+        assertThat(CaptureWalkHarness.sanitizeCaptureId("scroll_01-a")).isEqualTo("scroll_01-a");
+        assertThat(CaptureWalkHarness.sanitizeCaptureId("")).isNull();
+        assertThat(CaptureWalkHarness.sanitizeCaptureId("../escape")).isNull();
+        assertThat(CaptureWalkHarness.sanitizeCaptureId("nested/dir")).isNull();
+        assertThat(CaptureWalkHarness.sanitizeCaptureId("nested\\dir")).isNull();
+        assertThat(CaptureWalkHarness.sanitizeCaptureId("bad\nid")).isNull();
+        assertThat(CaptureWalkHarness.sanitizeCaptureId("bad\rid")).isNull();
+
+        final File resolved = CaptureWalkHarness.resolveOutputDir(root, "scroll_01-a");
+        assertThat(resolved).isNotNull();
+        assertThat(resolved.getCanonicalPath())
+                .isEqualTo(new File(root.getCanonicalFile(), "scroll_01-a").getCanonicalPath());
+        assertThat(CaptureWalkHarness.resolveOutputDir(null, "scroll_01-a")).isNull();
+        assertThat(CaptureWalkHarness.resolveOutputDir(root, "")).isNull();
+        assertThat(CaptureWalkHarness.resolveOutputDir(root, "../escape")).isNull();
+        assertThat(CaptureWalkHarness.resolveOutputDir(root, "a/b")).isNull();
+        assertThat(CaptureWalkHarness.resolveOutputDir(root, "a\\b")).isNull();
+        assertThat(CaptureWalkHarness.resolveOutputDir(root, "bad\nid")).isNull();
+    }
+
+    @Test
+    public void parsePositionsBoundsInputsAndScrollScheduleAvoidsIntOverflow() {
+        assertThat(CaptureWalkHarness.parsePositions("0, 569, -120, 1138"))
+                .containsExactly(0, 569, -120, 1138);
+        assertThat(CaptureWalkHarness.parsePositions("100000001")).isEmpty();
+        assertThat(CaptureWalkHarness.parsePositions("-100000001")).isEmpty();
+        assertThat(CaptureWalkHarness.parsePositions(String.valueOf(Integer.MAX_VALUE))).isEmpty();
+        assertThat(CaptureWalkHarness.parsePositions(String.valueOf(Integer.MIN_VALUE))).isEmpty();
+        assertThat(CaptureWalkHarness.parsePositions("0, abc")).isEmpty();
+
+        final List<CaptureWalkHarness.FrameAction> actions =
+                CaptureWalkHarness.buildScrollSchedule(
+                        new int[] {Integer.MIN_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE}, 2, 0);
+        // initHold = 1, plus 2 segments * 2 steps
+        assertThat(actions).hasSize(5);
+        assertThat(actions.get(0).mTargetOffset).isEqualTo(Integer.MIN_VALUE);
+        assertThat(actions.get(1).mTargetOffset).isBetween(-1L, 0L);
+        assertThat(actions.get(2).mTargetOffset).isEqualTo(Integer.MAX_VALUE);
+        assertThat(actions.get(3).mTargetOffset).isBetween(-1L, 0L);
+        assertThat(actions.get(4).mTargetOffset).isEqualTo(Integer.MIN_VALUE);
     }
 
     private void drainWriter() throws Exception {

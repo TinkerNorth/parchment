@@ -24,6 +24,7 @@ import android.widget.LinearLayout;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -86,6 +87,10 @@ public final class CaptureWalkHarness implements CaptureHooks.Session {
     private static final int DEFAULT_STEPS = 40;
     private static final int DEFAULT_DECK_STEPS = 28;
     private static final int DEFAULT_HOLD = 12;
+    private static final int MAX_STEPS = 10_000;
+    private static final int MAX_HOLD = 10_000;
+    private static final int MIN_POSITION_PX = -100_000_000;
+    private static final int MAX_POSITION_PX = 100_000_000;
     private static final int MAX_ARTWORK_WAIT_FRAMES = 120;
     private static final int MAX_DECK_ANIM_WAIT_FRAMES = 90;
     private static final int INITIAL_SCROLL_CHUNK_PX = 240;
@@ -121,13 +126,14 @@ public final class CaptureWalkHarness implements CaptureHooks.Session {
             @Nullable final AbstractAdapterView<?, ?> scroller,
             @Nullable final CardDeckTouchController deckController,
             final String captureId,
+            final File outputDir,
             final List<FrameAction> actions) {
         mActivity = activity;
         mStage = stage;
         mScroller = scroller;
         mDeckController = deckController;
         mCaptureId = captureId;
-        mOutputDir = new File(activity.getFilesDir(), captureId);
+        mOutputDir = outputDir;
         mActions = actions;
         mFrames =
                 new CaptureFrames(
@@ -193,8 +199,14 @@ public final class CaptureWalkHarness implements CaptureHooks.Session {
         if (!hasCapture || captureId.startsWith("live")) {
             return null;
         }
-        if (!SAFE_CAPTURE_ID.matcher(captureId).matches()) {
-            Log.w(LOG_TAG, "Ignoring invalid capture id: " + captureId);
+        final String safeCaptureId = sanitizeCaptureId(captureId);
+        if (safeCaptureId == null) {
+            Log.w(LOG_TAG, "Ignoring invalid capture id");
+            return null;
+        }
+        final File outputDir = resolveOutputDir(activity.getFilesDir(), safeCaptureId);
+        if (outputDir == null) {
+            Log.w(LOG_TAG, "Ignoring invalid capture id");
             return null;
         }
         if (scroller == null) {
@@ -203,24 +215,72 @@ public final class CaptureWalkHarness implements CaptureHooks.Session {
 
         final List<FrameAction> actions;
         if (isCardDeck && deckController != null) {
-            final int steps = Math.max(1, intent.getIntExtra(EXTRA_STEPS, DEFAULT_DECK_STEPS));
-            final int hold = Math.max(0, intent.getIntExtra(EXTRA_HOLD, DEFAULT_HOLD));
+            final int steps =
+                    Math.min(
+                            MAX_STEPS,
+                            Math.max(1, intent.getIntExtra(EXTRA_STEPS, DEFAULT_DECK_STEPS)));
+            final int hold =
+                    Math.min(MAX_HOLD, Math.max(0, intent.getIntExtra(EXTRA_HOLD, DEFAULT_HOLD)));
             actions = buildCardDeckSchedule(steps, hold);
         } else {
             final int[] positions = parsePositions(intent.getStringExtra(EXTRA_POSITIONS));
             if (positions.length == 0) {
                 return null;
             }
-            final int steps = Math.max(1, intent.getIntExtra(EXTRA_STEPS, DEFAULT_STEPS));
-            final int hold = Math.max(0, intent.getIntExtra(EXTRA_HOLD, DEFAULT_HOLD));
+            final int steps =
+                    Math.min(
+                            MAX_STEPS, Math.max(1, intent.getIntExtra(EXTRA_STEPS, DEFAULT_STEPS)));
+            final int hold =
+                    Math.min(MAX_HOLD, Math.max(0, intent.getIntExtra(EXTRA_HOLD, DEFAULT_HOLD)));
             actions = buildScrollSchedule(positions, steps, hold);
         }
 
         final CaptureWalkHarness harness =
                 new CaptureWalkHarness(
-                        activity, stage, scroller, deckController, captureId, actions);
+                        activity,
+                        stage,
+                        scroller,
+                        deckController,
+                        safeCaptureId,
+                        outputDir,
+                        actions);
         harness.start();
         return harness;
+    }
+
+    @Nullable
+    static String sanitizeCaptureId(final String captureId) {
+        if (captureId.isEmpty()
+                || captureId.contains("..")
+                || captureId.contains("/")
+                || captureId.contains("\\")
+                || !SAFE_CAPTURE_ID.matcher(captureId).matches()) {
+            return null;
+        }
+        return captureId.replace('\r', '_').replace('\n', '_');
+    }
+
+    @Nullable
+    static File resolveOutputDir(@Nullable final File filesDir, final String captureId) {
+        if (filesDir == null
+                || captureId.isEmpty()
+                || captureId.contains("..")
+                || captureId.contains("/")
+                || captureId.contains("\\")
+                || !SAFE_CAPTURE_ID.matcher(captureId).matches()) {
+            return null;
+        }
+        final File candidate = new File(filesDir, captureId);
+        try {
+            final String baseCanonical = filesDir.getCanonicalPath();
+            final String targetCanonical = candidate.getCanonicalPath();
+            if (!targetCanonical.startsWith(baseCanonical + File.separator)) {
+                return null;
+            }
+            return new File(targetCanonical);
+        } catch (final IOException error) {
+            return null;
+        }
     }
 
     static int[] parsePositions(@Nullable final String raw) {
@@ -235,7 +295,11 @@ public final class CaptureWalkHarness implements CaptureHooks.Session {
                 continue;
             }
             try {
-                parsed.add(Integer.valueOf(Integer.parseInt(token)));
+                final int value = Integer.parseInt(token);
+                if (value < MIN_POSITION_PX || value > MAX_POSITION_PX) {
+                    return new int[0];
+                }
+                parsed.add(Integer.valueOf(value));
             } catch (final NumberFormatException ignored) {
                 return new int[0];
             }
@@ -255,12 +319,13 @@ public final class CaptureWalkHarness implements CaptureHooks.Session {
             actions.add(FrameAction.scrollTo(positions[0]));
         }
         for (int segment = 0; segment < positions.length - 1; segment++) {
-            final int start = positions[segment];
-            final int end = positions[segment + 1];
+            final long start = positions[segment];
+            final long end = positions[segment + 1];
+            final double delta = (double) end - (double) start;
             for (int step = 1; step <= steps; step++) {
                 final double t = (double) step / (double) steps;
                 final double eased = 0.5 * (1.0 - Math.cos(Math.PI * t));
-                final long target = Math.round(start + (end - start) * eased);
+                final long target = Math.round(start + delta * eased);
                 actions.add(FrameAction.scrollTo(target));
             }
             for (int held = 0; held < hold; held++) {
@@ -359,12 +424,12 @@ public final class CaptureWalkHarness implements CaptureHooks.Session {
             if (existing != null) {
                 for (int index = 0; index < existing.length; index++) {
                     if (existing[index].isFile() && !existing[index].delete()) {
-                        Log.w(LOG_TAG, "Could not delete old frame " + existing[index].getName());
+                        Log.w(LOG_TAG, "Could not delete old frame");
                     }
                 }
             }
         } else if (!mOutputDir.mkdirs()) {
-            Log.w(LOG_TAG, "Could not create capture dir " + mOutputDir.getAbsolutePath());
+            Log.w(LOG_TAG, "Could not create capture dir");
         }
     }
 
