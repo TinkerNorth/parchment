@@ -12,9 +12,10 @@ import sys
 import time
 import uuid
 
-import compare_baseline as gate
-import suite
-from benchmark_schema import (
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import compare_baseline as gate  # noqa: E402
+import suite  # noqa: E402
+from benchmark_schema import (  # noqa: E402
     CAROUSEL as CAROUSEL,
     CORE,
     COVER as COVER,
