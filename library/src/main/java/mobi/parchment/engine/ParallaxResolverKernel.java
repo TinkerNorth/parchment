@@ -3,10 +3,7 @@
 
 package mobi.parchment.engine;
 
-/**
- * Pure-JVM internal parallax pose resolver owned by {@link ParallaxProjectionEngine}, operating
- * with zero steady-state heap allocations.
- */
+/** Pure-JVM internal parallax pose resolver operating with zero steady-state heap allocations. */
 final class ParallaxResolverKernel {
     private static final double MAX_SUBPIXEL_SHIFT = 4611686018427387904.0;
 
@@ -63,13 +60,10 @@ final class ParallaxResolverKernel {
         long mAligned;
     }
 
-    int mScene;
+    final ParallaxContracts.StripState mStrip = new ParallaxContracts.StripState();
     int mForegroundFirstCell = -1;
     int mForegroundLastCell = -1;
-    long mStart;
-    double mSubpixel;
     boolean mIsolated;
-    boolean mWrap;
     int mReadingLine;
 
     private final Stop mLower = new Stop();
@@ -80,9 +74,9 @@ final class ParallaxResolverKernel {
     private final ParallaxStripBounder mBounder = new ParallaxStripBounder();
 
     private double mForegroundSubpixel;
-    private ParallaxProjectionEngine.Plane mForeground;
-    private ParallaxProjectionEngine.Plane mBackground;
-    private ParallaxProjectionEngine.Config mConfig;
+    private ParallaxContracts.PlaneSpec mForeground;
+    private ParallaxContracts.PlaneSpec mBackground;
+    private ParallaxContracts.ConfigData mConfig;
     private int mAlignment;
     private boolean mUseCustomAlignment;
     private boolean mReduced;
@@ -102,8 +96,8 @@ final class ParallaxResolverKernel {
         mForeground = null;
         mBackground = null;
         mConfig = null;
-        mWrap = false;
-        mSubpixel = 0.0;
+        mStrip.mWrap = false;
+        mStrip.mSubpixel = 0.0;
         mForegroundSubpixel = 0.0;
         mForegroundFirstCell = -1;
         mForegroundLastCell = -1;
@@ -123,7 +117,7 @@ final class ParallaxResolverKernel {
             final int cell;
             if (foregroundCell >= 0 && foregroundCell < foregroundCount) {
                 cell = foregroundCell;
-            } else if (mWrap) {
+            } else if (mStrip.mWrap) {
                 cell = floorMod(foregroundCell, foregroundCount);
             } else {
                 return -1;
@@ -131,40 +125,39 @@ final class ParallaxResolverKernel {
             final int target = targets[cell];
             return target >= 0 && target < backgroundCount ? target : -1;
         }
-        if (mConfig != null && mConfig.mSceneMapping != null) {
+        if (mConfig != null && mConfig.mHasSceneMapping) {
             return -1;
         }
         if (foregroundCell >= 0 && foregroundCell < backgroundCount) {
             return foregroundCell;
         }
-        if (mWrap) {
+        if (mStrip.mWrap) {
             return floorMod(foregroundCell, backgroundCount);
         }
         return -1;
     }
 
     boolean resolve(
-            final ParallaxProjectionEngine.Plane foreground,
+            final ParallaxContracts.PlaneSpec foreground,
             final Object foregroundToken,
             final int foregroundCell,
             final long foregroundStart,
             final double foregroundSubpixel,
             final int effectiveAlignment,
-            final ParallaxProjectionEngine.Plane background,
+            final ParallaxContracts.PlaneSpec background,
             final Object backgroundToken,
-            final ParallaxProjectionEngine.Config config,
+            final ParallaxContracts.ConfigData config,
             final boolean reducedMotion) {
         mForeground = foreground;
         mBackground = background;
         mConfig = config;
         mReduced = reducedMotion;
         mIsolated =
-                reducedMotion
-                        || config.mPresentation == ParallaxProjectionEngine.PRESENTATION_ONE_SCENE;
-        mWrap = foreground.circular() && config.mSeam == ParallaxProjectionEngine.SEAM_WRAP;
+                reducedMotion || config.mPresentation == ParallaxContracts.PRESENTATION_ONE_SCENE;
+        mStrip.mWrap = foreground.circular() && config.mSeam == ParallaxContracts.SEAM_WRAP;
         mAlignment = alignment(config.mAlignment, effectiveAlignment);
         mUseCustomAlignment =
-                config.mAlignment == ParallaxProjectionEngine.ALIGNMENT_SNAP
+                config.mAlignment == ParallaxContracts.ALIGNMENT_SNAP
                         && foreground.hasCustomAlignment();
         mReadingLine =
                 (int)
@@ -174,10 +167,10 @@ final class ParallaxResolverKernel {
                                 mAlignment,
                                 mUseCustomAlignment,
                                 foreground);
-        mScene = -1;
+        mStrip.mScene = -1;
         mForegroundFirstCell = -1;
         mForegroundLastCell = -1;
-        mSubpixel = 0.0;
+        mStrip.mSubpixel = 0.0;
         if (Double.isNaN(foregroundSubpixel) || Double.isInfinite(foregroundSubpixel)) {
             return false;
         }
@@ -216,7 +209,7 @@ final class ParallaxResolverKernel {
         }
         final int first = first(foregroundCell);
         final long fromFirst = distance(foreground, first, foregroundCell);
-        if (fromFirst == ParallaxProjectionEngine.UNKNOWN
+        if (fromFirst == ParallaxContracts.UNKNOWN
                 || !chapter(mAnchor, first, start - fromFirst, 0)) {
             return false;
         }
@@ -231,7 +224,7 @@ final class ParallaxResolverKernel {
         if ((mUpper.mPose == null || overlap) && !neighbors(1)) {
             return false;
         }
-        if (config.mEdges == ParallaxProjectionEngine.EDGES_ENDS_TOGETHER
+        if (config.mEdges == ParallaxContracts.EDGES_ENDS_TOGETHER
                 && !foreground.circular()
                 && !mIsolated
                 && !offerEndpoints(foregroundCell, start, effectiveAlignment)) {
@@ -240,8 +233,8 @@ final class ParallaxResolverKernel {
         if (!place()) {
             return false;
         }
-        if (!mIsolated && !ParallaxStripBounder.boundStrip(this, mBackground, mConfig)) {
-            mSubpixel = 0.0;
+        if (!mIsolated && !ParallaxStripBounder.boundStrip(mStrip, mBackground, mConfig)) {
+            mStrip.mSubpixel = 0.0;
             return false;
         }
         return true;
@@ -264,15 +257,15 @@ final class ParallaxResolverKernel {
 
     private static int alignment(final int requested, final int nativeSnap) {
         switch (requested) {
-            case ParallaxProjectionEngine.ALIGNMENT_START:
-                return ParallaxProjectionEngine.SNAP_START;
-            case ParallaxProjectionEngine.ALIGNMENT_END:
-                return ParallaxProjectionEngine.SNAP_END;
-            case ParallaxProjectionEngine.ALIGNMENT_CENTER:
-                return ParallaxProjectionEngine.SNAP_CENTER;
+            case ParallaxContracts.ALIGNMENT_START:
+                return ParallaxContracts.SNAP_START;
+            case ParallaxContracts.ALIGNMENT_END:
+                return ParallaxContracts.SNAP_END;
+            case ParallaxContracts.ALIGNMENT_CENTER:
+                return ParallaxContracts.SNAP_CENTER;
             default:
-                return nativeSnap == ParallaxProjectionEngine.SNAP_ON_SCREEN
-                        ? ParallaxProjectionEngine.SNAP_CENTER
+                return nativeSnap == ParallaxContracts.SNAP_ON_SCREEN
+                        ? ParallaxContracts.SNAP_CENTER
                         : nativeSnap;
         }
     }
@@ -282,23 +275,22 @@ final class ParallaxResolverKernel {
             final int viewport,
             final int alignment,
             final boolean useCustom,
-            final ParallaxProjectionEngine.Plane customSource) {
+            final ParallaxContracts.PlaneSpec customSource) {
         if (useCustom) {
             return -customSource.customAlignedStart(viewport, extent);
         }
         final long difference = extent - viewport;
-        if (alignment == ParallaxProjectionEngine.SNAP_START) {
+        if (alignment == ParallaxContracts.SNAP_START) {
             return 0L;
         }
-        if (alignment == ParallaxProjectionEngine.SNAP_END) {
+        if (alignment == ParallaxContracts.SNAP_END) {
             return difference;
         }
         return difference / 2L;
     }
 
     private boolean prepareMap(final Object foregroundToken, final Object backgroundToken) {
-        final ParallaxProjectionEngine.SceneMapping mapping = mConfig.mSceneMapping;
-        if (mapping == null) {
+        if (!mConfig.mHasSceneMapping) {
             if (mMapToken != null) {
                 clearMap();
             }
@@ -319,7 +311,7 @@ final class ParallaxResolverKernel {
         final int[] targets;
         try {
             targets =
-                    mapping.resolve(
+                    mConfig.resolveSceneMapping(
                             mForeground, mBackground, foregroundGeneration, backgroundGeneration);
         } catch (final RuntimeException changed) {
             if (foregroundGeneration == mForeground.generation()
@@ -354,7 +346,7 @@ final class ParallaxResolverKernel {
             last[i] = continues ? last[i + 1] : i;
         }
         mMapToken = mapToken;
-        mMapUsesKeys = mapping.usesKeys();
+        mMapUsesKeys = mConfig.mSceneMappingUsesKeys;
         mMappedForegroundToken = foregroundToken;
         mMappedBackgroundToken = backgroundToken;
         mForegroundGeneration = foregroundGeneration;
@@ -385,21 +377,16 @@ final class ParallaxResolverKernel {
     }
 
     private long distance(
-            final ParallaxProjectionEngine.Plane plane, final int first, final int last) {
+            final ParallaxContracts.PlaneSpec plane, final int first, final int last) {
         if (first == last) {
             return 0L;
         }
-        return plane.distance(
-                first, last, mConfig.mFallback == ParallaxProjectionEngine.FALLBACK_MEASURE);
+        return plane.distance(first, last, mConfig.mFallback == ParallaxContracts.FALLBACK_MEASURE);
     }
 
     private boolean chapter(final Chapter out, final int first, final long start, final int cycle) {
         return chapter(
-                out,
-                first,
-                start,
-                cycle,
-                mConfig.mFallback == ParallaxProjectionEngine.FALLBACK_MEASURE);
+                out, first, start, cycle, mConfig.mFallback == ParallaxContracts.FALLBACK_MEASURE);
     }
 
     private boolean chapter(
@@ -410,7 +397,7 @@ final class ParallaxResolverKernel {
             final boolean traverse) {
         final int last = last(first);
         final long dist = first == last ? 0L : mForeground.distance(first, last, traverse);
-        if (dist == ParallaxProjectionEngine.UNKNOWN) return false;
+        if (dist == ParallaxContracts.UNKNOWN) return false;
         final long lastExtent = mForeground.extent(last);
         if (lastExtent < 0L) return false;
         out.mFirst = first;
@@ -429,8 +416,7 @@ final class ParallaxResolverKernel {
                                 mUseCustomAlignment,
                                 mForeground);
         final boolean pan =
-                out.mExtent > viewport
-                        && mConfig.mInterior == ParallaxProjectionEngine.INTERIOR_PAN;
+                out.mExtent > viewport && mConfig.mInterior == ParallaxContracts.INTERIOR_PAN;
         out.mEntry = pan ? start : out.mAligned;
         out.mExit = pan ? start + out.mExtent - viewport : out.mAligned;
         return true;
@@ -549,9 +535,9 @@ final class ParallaxResolverKernel {
         final long travel = targetTravel(left.mTarget, right.mTarget, right.mCycle != left.mCycle);
         final long leftOffset = offset(left.mTarget, leftPose);
         final long rightOffset = offset(right.mTarget, rightPose);
-        if (travel != ParallaxProjectionEngine.UNKNOWN
-                && leftOffset != ParallaxProjectionEngine.UNKNOWN
-                && rightOffset != ParallaxProjectionEngine.UNKNOWN
+        if (travel != ParallaxContracts.UNKNOWN
+                && leftOffset != ParallaxContracts.UNKNOWN
+                && rightOffset != ParallaxContracts.UNKNOWN
                 && leftOffset != travel + rightOffset) {
             throw conflict(left.mFirst, right.mFirst);
         }
@@ -577,8 +563,8 @@ final class ParallaxResolverKernel {
         final long suffix = distance(mForeground, cell, last);
         final long firstExtent = mForeground.extent(0);
         final long lastExtent = mForeground.extent(last);
-        if (prefix == ParallaxProjectionEngine.UNKNOWN
-                || suffix == ParallaxProjectionEngine.UNKNOWN
+        if (prefix == ParallaxContracts.UNKNOWN
+                || suffix == ParallaxContracts.UNKNOWN
                 || firstExtent < 0L
                 || lastExtent < 0L) {
             return false;
@@ -647,7 +633,7 @@ final class ParallaxResolverKernel {
     private long offset(final int target, final Pose pose) {
         final long extent = mBackground.extent(target);
         if (extent < 0L) {
-            return ParallaxProjectionEngine.UNKNOWN;
+            return ParallaxContracts.UNKNOWN;
         }
         final long travel = extent - mBackground.viewport();
         if (pose == Pose.CONTENT_START) {
@@ -687,13 +673,13 @@ final class ParallaxResolverKernel {
             return false;
         }
         final long offset = offset(stop.mTarget, stop.mPose);
-        if (offset == ParallaxProjectionEngine.UNKNOWN) {
+        if (offset == ParallaxContracts.UNKNOWN) {
             return false;
         }
-        mScene = stop.mTarget;
+        mStrip.mScene = stop.mTarget;
         recordForegroundChapter(stop.mChapter);
-        mStart = -offset;
-        mSubpixel = 0.0;
+        mStrip.mStart = -offset;
+        mStrip.mSubpixel = 0.0;
         return true;
     }
 
@@ -713,9 +699,8 @@ final class ParallaxResolverKernel {
         final double fractionLo = mBounder.mFractionLo;
         final boolean seam = mLower.mCycle != mUpper.mCycle;
         final boolean transition = seam || mLower.mChapter != mUpper.mChapter;
-        if (transition && (mIsolated || (seam && !mWrap))) {
-            final boolean holdAcrossSeam =
-                    seam && mConfig.mSeam == ParallaxProjectionEngine.SEAM_HOLD;
+        if (transition && (mIsolated || (seam && !mStrip.mWrap))) {
+            final boolean holdAcrossSeam = seam && mConfig.mSeam == ParallaxContracts.SEAM_HOLD;
             final boolean reachedHandoff =
                     fraction > mConfig.mHandoff
                             || (fraction == mConfig.mHandoff && fractionLo >= 0.0);
@@ -741,13 +726,15 @@ final class ParallaxResolverKernel {
     int handoffScene(final int direction) {
         final int cell = adjacentCell(direction > 0);
         final int scene = cell < 0 ? -1 : target(cell);
-        return scene == mScene ? -1 : scene;
+        return scene == mStrip.mScene ? -1 : scene;
     }
 
     double handoffDistancePx(final int direction) {
         final boolean forward = direction > 0;
         final int cell = adjacentCell(forward);
-        if (cell < 0 || target(cell) < 0 || target(cell) == mScene) return Double.POSITIVE_INFINITY;
+        if (cell < 0 || target(cell) < 0 || target(cell) == mStrip.mScene) {
+            return Double.POSITIVE_INFINITY;
+        }
         final boolean seam = forward ? cell == 0 : mForegroundFirstCell == 0;
         final Stop active =
                 mLower.mPose != null && mLower.mChapter == mForegroundFirstCell ? mLower : mUpper;
@@ -773,9 +760,7 @@ final class ParallaxResolverKernel {
         }
         if (exit >= entry) return Double.POSITIVE_INFINITY;
         final double handoff =
-                seam && mConfig.mSeam == ParallaxProjectionEngine.SEAM_HOLD
-                        ? 1.0
-                        : mConfig.mHandoff;
+                seam && mConfig.mSeam == ParallaxContracts.SEAM_HOLD ? 1.0 : mConfig.mHandoff;
         final double offset = mBounder.handoffOffset(exit, entry, handoff, mForegroundSubpixel);
         return Math.max(0.0, forward ? offset : -offset);
     }
@@ -783,7 +768,7 @@ final class ParallaxResolverKernel {
     private long targetTravel(final int from, final int to, final boolean seam) {
         if (!seam) {
             if (from > to) {
-                return ParallaxProjectionEngine.UNKNOWN;
+                return ParallaxContracts.UNKNOWN;
             }
             return distance(mBackground, from, to);
         }
@@ -791,10 +776,10 @@ final class ParallaxResolverKernel {
         final long tail = distance(mBackground, from, last);
         final long finalExtent = mBackground.extent(last);
         final long head = distance(mBackground, 0, to);
-        if (tail == ParallaxProjectionEngine.UNKNOWN
-                || head == ParallaxProjectionEngine.UNKNOWN
+        if (tail == ParallaxContracts.UNKNOWN
+                || head == ParallaxContracts.UNKNOWN
                 || finalExtent < 0L) {
-            return ParallaxProjectionEngine.UNKNOWN;
+            return ParallaxContracts.UNKNOWN;
         }
         return tail + finalExtent + mBackground.spacing() + head;
     }
@@ -803,9 +788,9 @@ final class ParallaxResolverKernel {
         final long start = offset(mLower.mTarget, mLower.mPose);
         final long end = offset(mUpper.mTarget, mUpper.mPose);
         final long travel = targetTravel(mLower.mTarget, mUpper.mTarget, seam);
-        if (start == ParallaxProjectionEngine.UNKNOWN
-                || end == ParallaxProjectionEngine.UNKNOWN
-                || travel == ParallaxProjectionEngine.UNKNOWN) {
+        if (start == ParallaxContracts.UNKNOWN
+                || end == ParallaxContracts.UNKNOWN
+                || travel == ParallaxContracts.UNKNOWN) {
             return false;
         }
         final long span = travel + end - start;
@@ -816,30 +801,30 @@ final class ParallaxResolverKernel {
             if (mUpper.mPose == Pose.CONTENT_END) return hold(mUpper);
             throw conflict(mLower.mChapter, mUpper.mChapter);
         }
-        final boolean smooth = mConfig.mCurve == ParallaxProjectionEngine.CURVE_SMOOTHSTEP;
+        final boolean smooth = mConfig.mCurve == ParallaxContracts.CURVE_SMOOTHSTEP;
         final double t = smooth ? fraction * fraction * (3.0 - 2.0 * fraction) : fraction;
         final long progress;
         if (span == 0L) {
-            mSubpixel = 0.0;
+            mStrip.mSubpixel = 0.0;
             progress = 0L;
         } else if (!smooth && mForegroundSubpixel == 0.0) {
             progress =
                     mBounder.linearProgress(-mLower.mSource, mUpper.mSource - mLower.mSource, span);
-            mSubpixel = mBounder.mSubpixel;
+            mStrip.mSubpixel = mBounder.mSubpixel;
         } else {
             progress =
                     mBounder.fractionalProgress(
                             mLower.mSource, mUpper.mSource, mForegroundSubpixel, smooth, span);
-            mSubpixel = mBounder.mSubpixel;
+            mStrip.mSubpixel = mBounder.mSubpixel;
         }
         if (t <= 0.5) {
-            mScene = mLower.mTarget;
+            mStrip.mScene = mLower.mTarget;
             recordForegroundChapter(mLower.mChapter);
-            mStart = -start - progress;
+            mStrip.mStart = -start - progress;
         } else {
-            mScene = mUpper.mTarget;
+            mStrip.mScene = mUpper.mTarget;
             recordForegroundChapter(mUpper.mChapter);
-            mStart = travel - start - progress;
+            mStrip.mStart = travel - start - progress;
         }
         return true;
     }

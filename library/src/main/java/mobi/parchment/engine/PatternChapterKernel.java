@@ -629,7 +629,7 @@ class PatternChapterKernel {
         }
 
         public final MeasuredTemplate measure(
-                final PatternViewportEngine.Intervals[] geometries, final int spacing) {
+                final PatternIntervalKernel[] geometries, final int spacing) {
             return new MeasuredTemplate(this, geometries.clone(), spacing);
         }
 
@@ -718,7 +718,7 @@ class PatternChapterKernel {
             final long start,
             final long end,
             final int extent) {
-        return new PatternPinnedHeader(group, position, start, end, extent);
+        return new HeaderBounds(group, position, start, end, extent);
     }
 
     static final class Pixels extends PixelIndex<PatternSectionRange> {
@@ -738,10 +738,6 @@ class PatternChapterKernel {
 
         PatternIntervalKernel geometry(final int group) {
             return groupGeometry(group);
-        }
-
-        PatternPinnedHeader pinnedHeaderAt(final long leading) {
-            return (PatternPinnedHeader) headerAt(leading);
         }
     }
 

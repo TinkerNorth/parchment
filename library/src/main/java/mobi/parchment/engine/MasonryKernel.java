@@ -54,7 +54,7 @@ final class MasonryKernel extends SpatialKernel {
     private int[][] mStagedLaterPositions;
 
     MasonryKernel(
-            @Nullable final SpatialIndexEngine.AspectRatioLookup lookup,
+            @Nullable final RatioLookup lookup,
             final int contentWidth,
             final int columnCount,
             final int horizontalGap,

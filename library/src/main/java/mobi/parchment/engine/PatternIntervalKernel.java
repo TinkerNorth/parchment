@@ -10,6 +10,36 @@ import java.util.Comparator;
 
 /** Pure-JVM tile bounds, occupied extents, and centered interval tree for one pattern group. */
 class PatternIntervalKernel {
+    static class GroupGeometrySource {
+        final boolean mVertical;
+        final int mFixedExtent;
+        final int[] mTops;
+        final int[] mLefts;
+        final int[] mHeights;
+        final int[] mWidths;
+        final int mWidthUnits;
+        final int mHeightUnits;
+
+        GroupGeometrySource(
+                final boolean vertical,
+                final int fixedExtent,
+                final int[] tops,
+                final int[] lefts,
+                final int[] heights,
+                final int[] widths,
+                final int widthUnits,
+                final int heightUnits) {
+            mVertical = vertical;
+            mFixedExtent = fixedExtent;
+            mTops = tops;
+            mLefts = lefts;
+            mHeights = heights;
+            mWidths = widths;
+            mWidthUnits = widthUnits;
+            mHeightUnits = heightUnits;
+        }
+    }
+
     private static final int ONE_PIXEL = 1;
     private static final int LARGEST_SIZE = SpatialKernel.MAX_MEASURED_SIZE_PX;
     private static final int LAST_PIXEL = LARGEST_SIZE - ONE_PIXEL;
@@ -40,7 +70,7 @@ class PatternIntervalKernel {
     private final int[] mNodeSpanEnd;
 
     PatternIntervalKernel(
-            final PatternGroupKernel group,
+            final GroupGeometrySource group,
             final boolean vertical,
             final int breadth,
             final int spacing,
@@ -243,29 +273,51 @@ class PatternIntervalKernel {
     }
 
     private static MeasuredTile[] measureTiles(
-            final PatternGroupKernel group,
+            final GroupGeometrySource group,
             final boolean vertical,
             final int breadth,
             final int spacing,
             final float ratio,
             @Nullable final TileExtentLimit limit) {
-        final int count = group.itemCount();
+        final int count = group.mTops.length;
+        final int units = group.mVertical ? group.mWidthUnits : group.mHeightUnits;
+        final int fixedExtent = group.mFixedExtent;
         final MeasuredTile[] tiles = new MeasuredTile[count];
         int minimumLeft = vertical ? Integer.MAX_VALUE : 0;
         int minimumTop = vertical ? 0 : Integer.MAX_VALUE;
         int maximumRight = 0;
         int maximumBottom = 0;
         for (int index = 0; index < count; index++) {
-            final int itemLeft = group.tileLeft(index);
-            final int itemTop = group.tileTop(index);
-            final int itemWidth = group.tileWidth(index);
-            final int itemHeight = group.tileHeight(index);
-            final int left = group.pixelStart(breadth, spacing, ratio, vertical, itemLeft);
-            final int top = group.pixelStart(breadth, spacing, ratio, !vertical, itemTop);
+            final int itemLeft = group.mLefts[index];
+            final int itemTop = group.mTops[index];
+            final int itemWidth = group.mWidths[index];
+            final int itemHeight = group.mHeights[index];
+            final int left =
+                    pixelEdge(
+                            units, fixedExtent, breadth, spacing, ratio, vertical, itemLeft, true);
+            final int top =
+                    pixelEdge(
+                            units, fixedExtent, breadth, spacing, ratio, !vertical, itemTop, true);
             final int width =
-                    group.pixelSpan(breadth, spacing, ratio, vertical, itemLeft, itemWidth);
+                    pixelSpan(
+                            units,
+                            fixedExtent,
+                            breadth,
+                            spacing,
+                            ratio,
+                            vertical,
+                            itemLeft,
+                            itemWidth);
             final int height =
-                    group.pixelSpan(breadth, spacing, ratio, !vertical, itemTop, itemHeight);
+                    pixelSpan(
+                            units,
+                            fixedExtent,
+                            breadth,
+                            spacing,
+                            ratio,
+                            !vertical,
+                            itemTop,
+                            itemHeight);
             final int leftOffset = vertical ? offsetWithSpacing(left, spacing) : left;
             final int topOffset = vertical ? top : offsetWithSpacing(top, spacing);
             minimumLeft = Math.min(minimumLeft, leftOffset);

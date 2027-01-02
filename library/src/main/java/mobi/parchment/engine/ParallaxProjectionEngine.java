@@ -6,7 +6,12 @@ package mobi.parchment.engine;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RestrictTo;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Pure-JVM parallax camera/layer projection engine resolving committed background poses in
@@ -16,187 +21,86 @@ import java.util.Objects;
 public final class ParallaxProjectionEngine {
 
     /** Sentinel distance or offset indicating unavailable plane geometry. */
-    public static final long UNKNOWN = Long.MIN_VALUE;
+    public static final long UNKNOWN = ParallaxContracts.UNKNOWN;
 
     /** Presentation mode admitting intersecting neighboring scenes in a continuous strip. */
-    public static final int PRESENTATION_STRIP = 0;
+    public static final int PRESENTATION_STRIP = ParallaxContracts.PRESENTATION_STRIP;
 
     /** Presentation mode isolating only the single active background scene. */
-    public static final int PRESENTATION_ONE_SCENE = 1;
+    public static final int PRESENTATION_ONE_SCENE = ParallaxContracts.PRESENTATION_ONE_SCENE;
 
     /** Alignment following the foreground plane's effective snap alignment. */
-    public static final int ALIGNMENT_SNAP = 0;
+    public static final int ALIGNMENT_SNAP = ParallaxContracts.ALIGNMENT_SNAP;
 
     /** Alignment matching leading edges. */
-    public static final int ALIGNMENT_START = 1;
+    public static final int ALIGNMENT_START = ParallaxContracts.ALIGNMENT_START;
 
     /** Alignment matching centers. */
-    public static final int ALIGNMENT_CENTER = 2;
+    public static final int ALIGNMENT_CENTER = ParallaxContracts.ALIGNMENT_CENTER;
 
     /** Alignment matching trailing edges. */
-    public static final int ALIGNMENT_END = 3;
+    public static final int ALIGNMENT_END = ParallaxContracts.ALIGNMENT_END;
 
     /** Effective snap rule aligning leading edges. */
-    public static final int SNAP_START = 0;
+    public static final int SNAP_START = ParallaxContracts.SNAP_START;
 
     /** Effective snap rule aligning centers. */
-    public static final int SNAP_CENTER = 1;
+    public static final int SNAP_CENTER = ParallaxContracts.SNAP_CENTER;
 
     /** Effective snap rule aligning trailing edges. */
-    public static final int SNAP_END = 2;
+    public static final int SNAP_END = ParallaxContracts.SNAP_END;
 
     /** Effective snap rule representing on-screen / free-scroll alignment. */
-    public static final int SNAP_ON_SCREEN = 3;
+    public static final int SNAP_ON_SCREEN = ParallaxContracts.SNAP_ON_SCREEN;
 
     /** Finite-strip edge policy clamping background movement inside content bounds. */
-    public static final int EDGES_CONTENT = 0;
+    public static final int EDGES_CONTENT = ParallaxContracts.EDGES_CONTENT;
 
     /** Finite-strip edge policy permitting gutters beyond content bounds. */
-    public static final int EDGES_GUTTERS = 1;
+    public static final int EDGES_GUTTERS = ParallaxContracts.EDGES_GUTTERS;
 
     /** Finite-strip edge policy pairing foreground endpoints with finite background ends. */
-    public static final int EDGES_ENDS_TOGETHER = 2;
+    public static final int EDGES_ENDS_TOGETHER = ParallaxContracts.EDGES_ENDS_TOGETHER;
 
     /** Underfill placement gravity pinning a short strip to the leading edge. */
-    public static final int GRAVITY_START = 0;
+    public static final int GRAVITY_START = ParallaxContracts.GRAVITY_START;
 
     /** Underfill placement gravity centering a short strip in the viewport. */
-    public static final int GRAVITY_CENTER = 1;
+    public static final int GRAVITY_CENTER = ParallaxContracts.GRAVITY_CENTER;
 
     /** Underfill placement gravity pinning a short strip to the trailing edge. */
-    public static final int GRAVITY_END = 2;
+    public static final int GRAVITY_END = ParallaxContracts.GRAVITY_END;
 
     /** Geometry fallback policy using only locally available / indexed metadata. */
-    public static final int FALLBACK_LOCAL = 0;
+    public static final int FALLBACK_LOCAL = ParallaxContracts.FALLBACK_LOCAL;
 
     /** Geometry fallback policy allowing traversal/measurement of intervening cells. */
-    public static final int FALLBACK_MEASURE = 1;
+    public static final int FALLBACK_MEASURE = ParallaxContracts.FALLBACK_MEASURE;
 
     /** Circular seam policy wrapping the background continuously with the foreground. */
-    public static final int SEAM_WRAP = 0;
+    public static final int SEAM_WRAP = ParallaxContracts.SEAM_WRAP;
 
     /** Circular seam policy cutting directly between scenes at the handoff fraction. */
-    public static final int SEAM_CUT = 1;
+    public static final int SEAM_CUT = ParallaxContracts.SEAM_CUT;
 
     /** Circular seam policy holding the outgoing background across the seam. */
-    public static final int SEAM_HOLD = 2;
+    public static final int SEAM_HOLD = ParallaxContracts.SEAM_HOLD;
 
     /** Interior policy panning proportionally across oversized scenes. */
-    public static final int INTERIOR_PAN = 0;
+    public static final int INTERIOR_PAN = ParallaxContracts.INTERIOR_PAN;
 
     /** Interior policy registering one aligned landmark pose per scene. */
-    public static final int INTERIOR_LANDMARK = 1;
+    public static final int INTERIOR_LANDMARK = ParallaxContracts.INTERIOR_LANDMARK;
 
     /** Linear interpolation between consecutive scene landmarks. */
-    public static final int CURVE_LINEAR = 0;
+    public static final int CURVE_LINEAR = ParallaxContracts.CURVE_LINEAR;
 
     /** Cubic smoothstep interpolation between consecutive scene landmarks. */
-    public static final int CURVE_SMOOTHSTEP = 1;
+    public static final int CURVE_SMOOTHSTEP = ParallaxContracts.CURVE_SMOOTHSTEP;
 
     /** Pure-JVM abstraction of one foreground or background strip plane. */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    public interface Plane {
-        /**
-         * Returns the number of logical cells in this plane.
-         *
-         * @return nonnegative cell count
-         */
-        int count();
-
-        /**
-         * Returns the viewport extent along the scroll axis in pixels.
-         *
-         * @return viewport extent in pixels
-         */
-        int viewport();
-
-        /**
-         * Returns the spacing between consecutive cells in pixels.
-         *
-         * @return cell spacing in pixels
-         */
-        int spacing();
-
-        /**
-         * Returns whether this plane wraps circularly.
-         *
-         * @return {@code true} if circular
-         */
-        boolean circular();
-
-        /**
-         * Returns a monotonic generation token invalidated when cell keys or counts change.
-         *
-         * @return generation token
-         */
-        long generation();
-
-        /**
-         * Returns the stable key of logical {@code cell}.
-         *
-         * @param cell zero-based logical cell index
-         * @return stable scene key
-         */
-        long key(int cell);
-
-        /**
-         * Returns the pixel extent of logical {@code cell}, or a negative value if unknown.
-         *
-         * @param cell zero-based logical cell index
-         * @return cell extent in pixels, or negative when unknown
-         */
-        long extent(int cell);
-
-        /**
-         * Returns the start-to-start distance between two ordered cells, or {@link #UNKNOWN}.
-         *
-         * @param first earlier cell index
-         * @param last later cell index
-         * @param traverse {@code true} when fallback traversal/measurement is permitted
-         * @return pixel distance, or {@link #UNKNOWN}
-         */
-        long distance(int first, int last, boolean traverse);
-
-        /**
-         * Returns whether this plane defines a custom fractional reading-line alignment.
-         *
-         * @return {@code true} if {@link #customAlignedStart(int, long)} should be used
-         */
-        default boolean hasCustomAlignment() {
-            return false;
-        }
-
-        /**
-         * Computes the leading offset for a cell of {@code extent} inside {@code viewport} under
-         * the custom reading-line alignment.
-         *
-         * @param viewport viewport extent in pixels
-         * @param extent cell extent in pixels
-         * @return aligned leading offset in pixels
-         */
-        default long customAlignedStart(final int viewport, final long extent) {
-            return 0L;
-        }
-
-        /**
-         * Returns the effective snap rule used for content endpoints when unbounded.
-         *
-         * @param fallback default snap rule constant ({@code SNAP_*})
-         * @return resolved snap rule constant
-         */
-        default int boundAlignment(final int fallback) {
-            return fallback;
-        }
-
-        /**
-         * Returns whether finite endpoints clamp to content edges rather than reading lines.
-         *
-         * @return {@code true} when bounded to content edges
-         */
-        default boolean boundsToContent() {
-            return true;
-        }
-    }
+    public interface Plane extends ParallaxContracts.PlaneSpec {}
 
     /** Pure-JVM correspondence resolver between foreground and background planes. */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
@@ -231,18 +135,8 @@ public final class ParallaxProjectionEngine {
      * allocation when callers hold a single instance.
      */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    public static final class Config {
-        int mPresentation = PRESENTATION_STRIP;
-        int mAlignment = ALIGNMENT_SNAP;
-        int mEdges = EDGES_CONTENT;
-        int mUnderfill = GRAVITY_CENTER;
-        int mFallback = FALLBACK_LOCAL;
-        int mSeam = SEAM_WRAP;
-        int mInterior = INTERIOR_PAN;
-        int mCurve = CURVE_LINEAR;
-        double mHandoff = 0.5;
+    public static final class Config extends ParallaxContracts.ConfigData {
         @Nullable SceneMapping mSceneMapping;
-        @Nullable Object mSceneMapToken;
 
         /** Creates a configuration initialized to default continuous strip parallax settings. */
         public Config() {}
@@ -286,8 +180,26 @@ public final class ParallaxProjectionEngine {
             mCurve = curve;
             mHandoff = handoff;
             mSceneMapping = sceneMapping;
+            mHasSceneMapping = sceneMapping != null;
+            mSceneMappingUsesKeys = sceneMapping != null && sceneMapping.usesKeys();
             mSceneMapToken = sceneMapToken != null ? sceneMapToken : sceneMapping;
             return this;
+        }
+
+        @Override
+        @Nullable
+        int[] resolveSceneMapping(
+                final ParallaxContracts.PlaneSpec foreground,
+                final ParallaxContracts.PlaneSpec background,
+                final long foregroundGeneration,
+                final long backgroundGeneration) {
+            return mSceneMapping == null
+                    ? null
+                    : mSceneMapping.resolve(
+                            (Plane) foreground,
+                            (Plane) background,
+                            foregroundGeneration,
+                            backgroundGeneration);
         }
     }
 
@@ -439,7 +351,13 @@ public final class ParallaxProjectionEngine {
      */
     @NonNull
     public static SceneMapping mapByPosition(@NonNull final int[] targets) {
-        return ParallaxMappingKernel.byPosition(Objects.requireNonNull(targets, "targets"));
+        final int[] copy = Objects.requireNonNull(targets, "targets").clone();
+        for (int i = 0; i < copy.length; i++) {
+            if (copy[i] < -1) {
+                throw new IllegalArgumentException("Invalid scene ordinal " + copy[i]);
+            }
+        }
+        return new PositionalMapping(copy);
     }
 
     /**
@@ -453,9 +371,129 @@ public final class ParallaxProjectionEngine {
     @NonNull
     public static SceneMapping mapByKeys(
             @NonNull final long[] foregroundKeys, @NonNull final long[] pairedBackgroundKeys) {
-        return ParallaxMappingKernel.byKeys(
-                Objects.requireNonNull(foregroundKeys, "foregroundKeys"),
-                Objects.requireNonNull(pairedBackgroundKeys, "pairedBackgroundKeys"));
+        Objects.requireNonNull(foregroundKeys, "foregroundKeys");
+        Objects.requireNonNull(pairedBackgroundKeys, "pairedBackgroundKeys");
+        if (foregroundKeys.length != pairedBackgroundKeys.length) {
+            throw new IllegalArgumentException("Each foreground key needs a paired background key");
+        }
+        final Map<Long, Long> map = new HashMap<>(foregroundKeys.length);
+        for (int i = 0; i < foregroundKeys.length; i++) {
+            final Long key = Long.valueOf(foregroundKeys[i]);
+            if (map.put(key, Long.valueOf(pairedBackgroundKeys[i])) != null) {
+                throw new IllegalArgumentException("Duplicate foreground key " + foregroundKeys[i]);
+            }
+        }
+        return new KeyedMapping(map);
+    }
+
+    private static final class PositionalMapping implements SceneMapping {
+        private final int[] mPositions;
+
+        PositionalMapping(final int[] positions) {
+            mPositions = positions;
+        }
+
+        @Override
+        public boolean equals(final Object other) {
+            return this == other
+                    || (other instanceof PositionalMapping
+                            && Arrays.equals(mPositions, ((PositionalMapping) other).mPositions));
+        }
+
+        @Override
+        public int hashCode() {
+            return Arrays.hashCode(mPositions);
+        }
+
+        @Override
+        public boolean usesKeys() {
+            return false;
+        }
+
+        @Override
+        public int[] resolve(
+                @NonNull final Plane foreground,
+                @NonNull final Plane background,
+                final long foregroundGeneration,
+                final long backgroundGeneration) {
+            final ParallaxContracts.PlaneSpec fg = foreground;
+            final ParallaxContracts.PlaneSpec bg = background;
+            final int count = fg.count();
+            final int[] resolved = new int[count];
+            final int bgCount = bg.count();
+            for (int i = 0; i < count; i++) {
+                final int target = count == mPositions.length ? mPositions[i] : -1;
+                resolved[i] = target < bgCount ? target : -1;
+            }
+            return resolved;
+        }
+    }
+
+    private static final class KeyedMapping implements SceneMapping {
+        private static final int HASH_MULTIPLIER = 31;
+
+        private final Map<Long, Long> mKeys;
+
+        KeyedMapping(final Map<Long, Long> keys) {
+            mKeys = keys;
+        }
+
+        @Override
+        public boolean equals(final Object other) {
+            return this == other
+                    || (other instanceof KeyedMapping
+                            && mKeys.equals(((KeyedMapping) other).mKeys));
+        }
+
+        @Override
+        public int hashCode() {
+            return HASH_MULTIPLIER * mKeys.hashCode();
+        }
+
+        @Override
+        public boolean usesKeys() {
+            return true;
+        }
+
+        @Override
+        public int[] resolve(
+                @NonNull final Plane foreground,
+                @NonNull final Plane background,
+                final long foregroundGeneration,
+                final long backgroundGeneration) {
+            final ParallaxContracts.PlaneSpec fg = foreground;
+            final ParallaxContracts.PlaneSpec bg = background;
+            final int count = fg.count();
+            final int[] resolved = new int[count];
+            final int bgCount = bg.count();
+            final Map<Long, Integer> ordinals = new HashMap<>(bgCount);
+            for (int i = 0; i < bgCount; i++) {
+                final long key = bg.key(i);
+                if (bg.generation() != backgroundGeneration
+                        || fg.generation() != foregroundGeneration) {
+                    return null;
+                }
+                if (ordinals.put(Long.valueOf(key), Integer.valueOf(i)) != null) {
+                    throw new IllegalArgumentException("Duplicate background scene key " + key);
+                }
+            }
+            final Set<Long> seen = new HashSet<>(count);
+            for (int i = 0; i < count; i++) {
+                final long key = fg.key(i);
+                if (fg.generation() != foregroundGeneration
+                        || bg.generation() != backgroundGeneration) {
+                    return null;
+                }
+                final Long boxedKey = Long.valueOf(key);
+                if (!seen.add(boxedKey)) {
+                    throw new IllegalArgumentException("Duplicate foreground scene key " + key);
+                }
+                final Long desiredKey = mKeys.get(boxedKey);
+                final Integer target = ordinals.get(desiredKey);
+                resolved[i] = target == null ? -1 : target.intValue();
+            }
+            return resolved;
+        }
     }
 
     private final ParallaxResolverKernel mKernel = new ParallaxResolverKernel();
@@ -474,7 +512,7 @@ public final class ParallaxProjectionEngine {
      * @return scene ordinal, or {@code -1} when unresolved
      */
     public int scene() {
-        return mKernel.mScene;
+        return mKernel.mStrip.mScene;
     }
 
     /**
@@ -483,7 +521,7 @@ public final class ParallaxProjectionEngine {
      * @return leading start pixel offset
      */
     public long start() {
-        return mKernel.mStart;
+        return mKernel.mStrip.mStart;
     }
 
     /**
@@ -492,7 +530,7 @@ public final class ParallaxProjectionEngine {
      * @return subpixel residual in pixels
      */
     public double subpixel() {
-        return mKernel.mSubpixel;
+        return mKernel.mStrip.mSubpixel;
     }
 
     /**
@@ -510,7 +548,7 @@ public final class ParallaxProjectionEngine {
      * @return {@code true} when wrapping
      */
     public boolean isWrap() {
-        return mKernel.mWrap;
+        return mKernel.mStrip.mWrap;
     }
 
     /**

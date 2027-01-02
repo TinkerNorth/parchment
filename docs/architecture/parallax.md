@@ -27,7 +27,9 @@ the host policy into the engine configuration.
    The unit can be a row, a grid band or a pattern group with an empty visible
    band. The background can have different sizes and groupings.
 2. Resolve scene correspondence. Ordinal pairing uses cell indices.
-   [`ParallaxMappingKernel`](../../library/src/main/java/mobi/parchment/engine/ParallaxMappingKernel.java) supports explicit position and stable-key maps.
+   [`ParallaxProjectionEngine`](../../library/src/main/java/mobi/parchment/engine/ParallaxProjectionEngine.java) supports explicit position and stable-key maps via
+   `mapByPosition` and `mapByKeys`, sharing policy and strip contracts through
+   [`ParallaxContracts`](../../library/src/main/java/mobi/parchment/engine/ParallaxContracts.java).
    Several consecutive foreground cells can share a background chapter.
    Mapping reuse depends on the map, plane identities and generations.
 3. [`ParallaxResolverKernel`](../../library/src/main/java/mobi/parchment/engine/ParallaxResolverKernel.java) finds the surrounding alignment landmarks. Oversized

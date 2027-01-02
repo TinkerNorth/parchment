@@ -5,7 +5,7 @@ package mobi.parchment.engine;
 
 /**
  * Reusable zero-allocation exact progress, double-double subpixel accumulator, and strip-bound
- * evaluator owned by {@link ParallaxResolverKernel}.
+ * evaluator for parallax projection.
  */
 final class ParallaxStripBounder {
     private static final double SPLIT = 134217729.0;
@@ -201,9 +201,9 @@ final class ParallaxStripBounder {
     }
 
     static boolean boundStrip(
-            final ParallaxResolverKernel state,
-            final ParallaxProjectionEngine.Plane background,
-            final ParallaxProjectionEngine.Config config) {
+            final ParallaxContracts.StripState state,
+            final ParallaxContracts.PlaneSpec background,
+            final ParallaxContracts.ConfigData config) {
         final int viewport = background.viewport();
         final long extent = background.extent(state.mScene);
         if (extent < 0L) {
@@ -218,18 +218,18 @@ final class ParallaxStripBounder {
         final long underfillLimit = Math.max(0L, (long) viewport - gap);
         final long prefixLimit = Math.max(0L, state.mStart);
         long prefix = boundedDistance(background, config, 0, state.mScene, prefixLimit);
-        if (prefix == ParallaxProjectionEngine.UNKNOWN) {
+        if (prefix == ParallaxContracts.UNKNOWN) {
             return false;
         }
         final long suffixLimit = Math.max(underfillLimit - prefix, (long) viewport - state.mStart);
         final int last = background.count() - 1;
         final long suffix = boundedSuffix(background, config, state.mScene, last, suffixLimit);
-        if (suffix == ParallaxProjectionEngine.UNKNOWN) {
+        if (suffix == ParallaxContracts.UNKNOWN) {
             return false;
         }
         if (prefix + suffix <= underfillLimit && prefix > prefixLimit) {
             prefix = boundedDistance(background, config, 0, state.mScene, underfillLimit - suffix);
-            if (prefix == ParallaxProjectionEngine.UNKNOWN) {
+            if (prefix == ParallaxContracts.UNKNOWN) {
                 return false;
             }
         }
@@ -237,9 +237,9 @@ final class ParallaxStripBounder {
         if (length + gap <= viewport) {
             final long remaining = viewport - length;
             final long inset;
-            if (config.mUnderfill == ParallaxProjectionEngine.GRAVITY_START) {
+            if (config.mUnderfill == ParallaxContracts.GRAVITY_START) {
                 inset = 0L;
-            } else if (config.mUnderfill == ParallaxProjectionEngine.GRAVITY_END) {
+            } else if (config.mUnderfill == ParallaxContracts.GRAVITY_END) {
                 inset = remaining;
             } else {
                 inset = remaining / 2L;
@@ -248,7 +248,7 @@ final class ParallaxStripBounder {
             state.mStart = inset;
             state.mSubpixel = 0.0;
             state.mWrap = false;
-        } else if (!state.mWrap && config.mEdges != ParallaxProjectionEngine.EDGES_GUTTERS) {
+        } else if (!state.mWrap && config.mEdges != ParallaxContracts.EDGES_GUTTERS) {
             final long minStart = viewport - suffix;
             if (state.mStart < minStart || (state.mStart == minStart && state.mSubpixel < 0.0)) {
                 state.mStart = minStart;
@@ -262,8 +262,8 @@ final class ParallaxStripBounder {
     }
 
     private static long boundedDistance(
-            final ParallaxProjectionEngine.Plane background,
-            final ParallaxProjectionEngine.Config config,
+            final ParallaxContracts.PlaneSpec background,
+            final ParallaxContracts.ConfigData config,
             final int first,
             final int last,
             final long limit) {
@@ -271,14 +271,14 @@ final class ParallaxStripBounder {
             return 0L;
         }
         final long indexed = background.distance(first, last, false);
-        if (indexed != ParallaxProjectionEngine.UNKNOWN) {
+        if (indexed != ParallaxContracts.UNKNOWN) {
             return indexed;
         }
         long dist = 0L;
         for (int cell = last - 1; cell >= first && dist <= limit; cell--) {
             final long extent = background.extent(cell);
             if (extent < 0L) {
-                return ParallaxProjectionEngine.UNKNOWN;
+                return ParallaxContracts.UNKNOWN;
             }
             final long step = extent + background.spacing();
             if (step <= 0L) {
@@ -290,35 +290,35 @@ final class ParallaxStripBounder {
     }
 
     private static long boundedSuffix(
-            final ParallaxProjectionEngine.Plane background,
-            final ParallaxProjectionEngine.Config config,
+            final ParallaxContracts.PlaneSpec background,
+            final ParallaxContracts.ConfigData config,
             final int cell,
             final int last,
             final long limit) {
         final long extent = background.extent(cell);
         if (cell == last || extent < 0L) {
-            return extent < 0L ? ParallaxProjectionEngine.UNKNOWN : extent;
+            return extent < 0L ? ParallaxContracts.UNKNOWN : extent;
         }
         if (extent > limit) {
             return extent;
         }
         final long indexed = background.distance(cell, last, false);
-        if (indexed != ParallaxProjectionEngine.UNKNOWN) {
+        if (indexed != ParallaxContracts.UNKNOWN) {
             final long finalExtent = background.extent(last);
-            return finalExtent < 0L ? ParallaxProjectionEngine.UNKNOWN : indexed + finalExtent;
+            return finalExtent < 0L ? ParallaxContracts.UNKNOWN : indexed + finalExtent;
         }
         long length = extent;
         for (int i = cell + 1; i <= last && length <= limit; i++) {
             final long next = background.extent(i);
             if (next < 0L) {
-                return ParallaxProjectionEngine.UNKNOWN;
+                return ParallaxContracts.UNKNOWN;
             }
             final long step = background.spacing() + next;
             if (step <= 0L) {
                 final long full = measuredEdgeDistance(background, config, cell, last);
                 final long finalExtent = background.extent(last);
-                return full == ParallaxProjectionEngine.UNKNOWN || finalExtent < 0L
-                        ? ParallaxProjectionEngine.UNKNOWN
+                return full == ParallaxContracts.UNKNOWN || finalExtent < 0L
+                        ? ParallaxContracts.UNKNOWN
                         : full + finalExtent;
             }
             length += step;
@@ -327,12 +327,12 @@ final class ParallaxStripBounder {
     }
 
     private static long measuredEdgeDistance(
-            final ParallaxProjectionEngine.Plane background,
-            final ParallaxProjectionEngine.Config config,
+            final ParallaxContracts.PlaneSpec background,
+            final ParallaxContracts.ConfigData config,
             final int first,
             final int last) {
-        if (config.mFallback == ParallaxProjectionEngine.FALLBACK_LOCAL) {
-            return ParallaxProjectionEngine.UNKNOWN;
+        if (config.mFallback == ParallaxContracts.FALLBACK_LOCAL) {
+            return ParallaxContracts.UNKNOWN;
         }
         return background.distance(first, last, true);
     }

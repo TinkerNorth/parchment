@@ -22,15 +22,7 @@ public final class ExtentSumEngine {
 
     /** Callback supplying positive row steps ({@code extent + spacing}) on demand. */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    public interface StepSource {
-        /**
-         * Returns the positive row step at {@code position}, or {@code <= 0} when unavailable.
-         *
-         * @param position adapter item position
-         * @return positive step in pixels, or {@code <= 0}
-         */
-        long stepAt(int position);
-    }
+    public interface StepSource extends ExtentRunTree.StepReader {}
 
     /** Immutable summary snapshot of an {@link ExtentSumEngine} instance. */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
