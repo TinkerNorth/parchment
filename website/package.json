@@ -11,7 +11,7 @@
         "build": "astro build",
         "preview": "astro preview",
         "test": "node --test tests/*.test.mjs",
-        "test:coverage": "node -e 'import(\"node:fs\").then((fs) => fs.mkdirSync(\"coverage\", { recursive: true }))' && node --test --experimental-test-coverage --test-coverage-include='src/lib/**' --test-coverage-include='src/scripts/lab-runtime.js' --test-coverage-include='src/scripts/labs/lazy.js' --test-coverage-include='src/scripts/labs/modern.js' --test-coverage-include='src/scripts/labs/tv-focus-lab.js' --test-coverage-include-all --test-coverage-lines=90 --test-coverage-branches=73 --test-coverage-functions=95 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/*.test.mjs",
+        "test:coverage": "node -e 'import(\"node:fs\").then((fs) => fs.mkdirSync(\"coverage\", { recursive: true }))' && node --test --experimental-test-coverage --test-coverage-include='src/lib/**' --test-coverage-include='src/scripts/lab-runtime.js' --test-coverage-include='src/scripts/labs/lazy.js' --test-coverage-include='src/scripts/labs/modern.js' --test-coverage-include='src/scripts/labs/tv-focus-lab.js' --test-coverage-include-all --test-coverage-lines=97 --test-coverage-branches=92 --test-coverage-functions=98 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/*.test.mjs",
         "browser": "playwright test",
         "browser:webkit": "playwright test --browser=webkit tests/delivery.spec.mjs && playwright test --browser=webkit tests/website.spec.mjs --grep \"Next Compose\"",
         "smoke": "playwright test --config playwright.smoke.config.mjs",

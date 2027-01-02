@@ -1,0 +1,423 @@
+@media (max-width: 1160px) {
+    .wrap {
+        width: 92%;
+    }
+    .actions {
+        gap: 9px;
+    }
+    .button {
+        padding: 12px 16px;
+    }
+    .paths {
+        gap: 5%;
+    }
+}
+@media (max-width: 1120px) {
+    #find span,
+    #find kbd {
+        display: none;
+    }
+    #find {
+        padding: 8px;
+        background: none;
+        border: none;
+        color: var(--ink);
+    }
+    #find svg {
+        width: 21px;
+        height: 21px;
+    }
+    .brand {
+        font-size: 26px;
+    }
+    .brand img {
+        width: 32px;
+    }
+    nav {
+        gap: 14px;
+    }
+}
+@media (max-width: 1035px) {
+    .hero {
+        gap: 4%;
+    }
+    .intro h1 {
+        font-size: 6.3vw;
+    }
+    .controller button {
+        font-size: 12px;
+        padding: 9px;
+    }
+    .paths h2 {
+        font-size: 32px;
+    }
+    .columns {
+        grid-template-columns: 214px minmax(0, 1fr);
+        gap: 33px;
+    }
+}
+@media (max-width: 869px) {
+    :root {
+        --bar: 65px;
+    }
+    #menu {
+        display: flex;
+    }
+    nav {
+        display: none;
+    }
+    nav.show {
+        display: flex;
+        flex-direction: column;
+        position: absolute;
+        inset: var(--bar) 0 auto;
+        max-height: calc(100vh - var(--bar));
+        max-height: calc(100dvh - var(--bar));
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scroll-padding-block: 9px;
+        gap: 0;
+        background: var(--sheet);
+        padding: 9px 4%;
+        height: auto;
+        margin: 0;
+        border-bottom: 1px solid var(--rule);
+        box-shadow: 0 15px 25px #09313b10;
+    }
+    nav a {
+        flex-shrink: 0;
+        padding: 14px 0;
+        margin: 0;
+    }
+    .columns {
+        display: block;
+    }
+    .columns aside {
+        position: relative;
+        top: auto;
+        height: auto;
+        border: 0;
+        padding: 0;
+    }
+    aside summary {
+        display: flex;
+        border-bottom: 1px solid var(--rule);
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 0;
+        font-size: 14px;
+        font-weight: 600;
+    }
+    aside .topics {
+        padding: 16px 0;
+        max-height: 54vh;
+        overflow: auto;
+        border-bottom: 1px solid var(--rule);
+    }
+    .hero {
+        padding: 41px 0;
+    }
+    .intro h1 {
+        margin: 16px 0 18px;
+    }
+    .intro p {
+        font-size: 16px;
+    }
+    .actions {
+        margin-top: 23px;
+    }
+    .button {
+        padding: 11px 13px;
+        min-height: 44px;
+        font-size: 14px;
+        gap: 6px;
+    }
+    .controller button {
+        font-size: 12px;
+        padding: 9px 7px;
+    }
+    .controller button svg {
+        display: none;
+    }
+    .prevnext button svg {
+        display: block;
+    }
+    .paths {
+        grid-template-columns: 1fr;
+        gap: 35px;
+    }
+    .article,
+    .library {
+        padding-top: 30px;
+    }
+    .sampleGrid {
+        gap: 5%;
+    }
+    .scene {
+        aspect-ratio: 1.26;
+    }
+    .hero {
+        grid-template-columns: 1.07fr 1fr;
+    }
+    .foot {
+        font-size: 12px;
+    }
+    .walkthrough {
+        gap: 5%;
+    }
+}
+@media (max-width: 740px) {
+    .wrap {
+        width: 90%;
+    }
+    .hero {
+        grid-template-columns: 1fr;
+        gap: 34px;
+    }
+    .intro h1 {
+        font-size: clamp(46px, 10vw, 68px);
+    }
+    .intro p {
+        max-width: 497px;
+        font-size: 17px;
+    }
+    .scene {
+        aspect-ratio: 1.59;
+        gap: 6px;
+    }
+    .controller {
+        margin-top: 12px;
+    }
+    .controller button {
+        gap: 6px;
+        padding: 9px 11px;
+        font-size: 13px;
+    }
+    .controller button svg {
+        display: block;
+    }
+    .actions {
+        margin-top: 22px;
+    }
+    .button {
+        padding: 12px 17px;
+        font-size: 15px;
+    }
+    .shelf .paths {
+        padding: 33px 0 43px;
+    }
+    .paths p {
+        font-size: 14px;
+    }
+    .path small {
+        font-size: 13px;
+    }
+    .path {
+        gap: 13px;
+    }
+    .apiList,
+    .sampleGrid,
+    .walkthrough {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+    .sampleGrid,
+    .apiList {
+        gap: 0;
+    }
+    .deviceHolder {
+        position: static;
+        margin-top: 33px;
+    }
+    .device {
+        max-width: 258px;
+    }
+    .device img {
+        max-height: none;
+    }
+    .foot {
+        flex-direction: column;
+    }
+    .foot a {
+        margin: 0 12px 0 0;
+    }
+    .lab {
+        padding: 16px;
+    }
+    .lab strong {
+        font-size: 14px;
+    }
+    .lab .choices button {
+        padding: 8px 10px;
+    }
+    .article h1,
+    .library h1 {
+        font-size: 39px;
+    }
+    .article h2,
+    .library section h2 {
+        font-size: 27px;
+        margin-top: 25px;
+    }
+    .article .lab h2 {
+        margin-top: 0;
+    }
+    .lead {
+        font-size: 17px;
+    }
+    .filters select {
+        width: 100%;
+    }
+    .block pre {
+        font-size: 12px;
+    }
+    .topics a {
+        padding: 11px;
+    }
+    .choices button {
+        min-height: 40px;
+    }
+    .article {
+        font-size: 15px;
+    }
+    .walkthrough .device {
+        margin-top: 15px;
+    }
+}
+@media (max-width: 540px) {
+    .topbar {
+        gap: 7px;
+    }
+    .topbar > a.tool {
+        display: none;
+    }
+    .topbar .tool,
+    #find {
+        width: 32px;
+        padding: 6px 3px;
+        min-height: 40px;
+    }
+    .brand {
+        gap: 7px;
+        font-size: 24px;
+    }
+    .brand img {
+        width: 30px;
+    }
+    .scene {
+        aspect-ratio: 1.36;
+    }
+    .prevnext {
+        gap: 5px;
+    }
+    .controller button {
+        gap: 5px;
+        padding: 8px;
+    }
+    .controller {
+        gap: 5px;
+    }
+    .intro h1 {
+        font-size: 11.7vw;
+        line-height: 1.03;
+    }
+    .eyebrow {
+        font-size: 11px;
+    }
+    .intro p {
+        font-size: 16px;
+    }
+    .button {
+        font-size: 14px;
+        padding: 12px 13px;
+    }
+    .actions {
+        gap: 9px;
+    }
+    .button.primary {
+        gap: 9px;
+    }
+    .hero {
+        padding: 32px 0 30px;
+        gap: 27px;
+    }
+    .paths h2 {
+        font-size: 30px;
+    }
+    dialog {
+        padding: 17px;
+    }
+    .filters input {
+        width: 100%;
+    }
+}
+@media (max-width: 403px) {
+    .controller button svg {
+        display: none;
+    }
+    .prevnext button svg {
+        display: block;
+    }
+    .actions .button {
+        gap: 6px;
+        padding: 11px 12px;
+    }
+    .topbar {
+        gap: 4px;
+    }
+    .intro h1 {
+        font-size: 11.8vw;
+    }
+    .controller button {
+        padding: 9px 10px;
+    }
+}
+@media (max-width: 357px) {
+    .brand {
+        font-size: 21px;
+    }
+    .brand img {
+        width: 26px;
+    }
+    .topbar {
+        gap: 2px;
+    }
+    .actions .button {
+        padding: 12px 10px;
+        font-size: 13px;
+    }
+    .actions .button svg {
+        display: none;
+    }
+    #theme {
+        display: none;
+    }
+    .controller button {
+        padding: 8px;
+    }
+    .intro h1 {
+        font-size: 12.2vw;
+    }
+    .lab .choices {
+        flex-wrap: wrap;
+    }
+}
+@media (max-width: 740px) {
+    .block pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+    .block pre code {
+        overflow-wrap: anywhere;
+        word-break: break-word;
+    }
+    .version {
+        margin-left: 3px;
+    }
+    .controller button {
+        min-height: 39px;
+    }
+    .actions {
+        flex-wrap: wrap;
+    }
+}

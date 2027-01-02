@@ -1,0 +1,362 @@
+/* Demo 1: Snap vs Paging */
+.strip-stage {
+    position: relative;
+    height: 186px;
+    border-radius: 10px;
+    background: var(--stage-bg);
+    overflow: hidden;
+    touch-action: pan-y;
+    cursor: grab;
+    user-select: none;
+}
+.strip-stage:active {
+    cursor: grabbing;
+}
+.strip-track {
+    position: absolute;
+    inset: 14px 0;
+    display: flex;
+    align-items: stretch;
+    gap: 12px;
+    will-change: transform;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.strip-stage.dragging .strip-track {
+    transition: none;
+}
+.strip-card {
+    flex: 0 0 180px;
+    border-radius: 9px;
+    overflow: hidden;
+    position: relative;
+    background: var(--stage-surface);
+    border: 2px solid transparent;
+    display: flex;
+    flex-direction: column;
+}
+.strip-card[data-active="true"] {
+    border-color: var(--overlay-accent);
+}
+.strip-card img {
+    width: 100%;
+    height: 114px;
+    object-fit: cover;
+    pointer-events: none;
+}
+.strip-card figcaption {
+    padding: 6px 8px;
+    font-size: 12px;
+    line-height: 1.25;
+    color: var(--stage-ink);
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+}
+.strip-card figcaption small {
+    font-family: var(--mono);
+    color: var(--stage-muted);
+    flex: none;
+}
+.snap-center-line {
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-50%);
+    border-left: 2px dashed var(--overlay-accent);
+}
+.strip-stage .lab-overlay.top-left {
+    top: 8px;
+    left: 8px;
+}
+.strip-stage .lab-overlay.bottom-right {
+    bottom: 8px;
+    right: 8px;
+}
+
+/* Demo 2: Parallax On vs Off */
+.parallax-stage {
+    position: relative;
+    height: 224px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--stage-bg);
+    touch-action: pan-y;
+    cursor: grab;
+    user-select: none;
+}
+.parallax-bg {
+    position: absolute;
+    inset: 0 auto 0 0;
+    display: flex;
+    gap: 8px;
+    height: 100%;
+    width: max-content;
+    will-change: transform;
+    transition: transform 0.14s linear;
+}
+.parallax-bg img {
+    width: 198px;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.72;
+    pointer-events: none;
+}
+.parallax-fg {
+    position: absolute;
+    left: 16px;
+    right: 0;
+    bottom: 14px;
+    display: flex;
+    gap: 14px;
+    width: max-content;
+    will-change: transform;
+    transition: transform 0.14s linear;
+}
+.parallax-note {
+    width: 170px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: #102f33ee;
+    border: 1px solid #4c7478;
+    color: #fff9eb;
+}
+.parallax-note strong {
+    display: block;
+    font-size: 13px;
+    margin-bottom: 2px;
+}
+.parallax-note span {
+    display: block;
+    font-size: 12px;
+    color: #c5dad5;
+    line-height: 1.35;
+}
+.parallax-stage .lab-overlay.top-left {
+    top: 8px;
+    left: 8px;
+}
+.parallax-stage .lab-overlay.top-right {
+    top: 8px;
+    right: 8px;
+}
+
+/* Demo 3: Synchronized Scrubber */
+.scrubber-stage {
+    position: relative;
+    border-radius: 12px;
+    background: var(--stage-bg);
+    padding: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.scrubber-plane {
+    position: relative;
+    border-radius: 9px;
+    overflow: hidden;
+    background: var(--stage-surface);
+    border: 1px solid var(--stage-rule);
+}
+.scrubber-plane-label {
+    position: absolute;
+    top: 6px;
+    left: 8px;
+    z-index: 3;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: #102f33eb;
+    color: #fff9eb;
+    font: 11px/1.3 var(--mono);
+}
+.scrubber-bg-frame {
+    height: 116px;
+}
+.scrubber-fg-frame {
+    height: 84px;
+}
+.scrubber-strip {
+    display: flex;
+    gap: 10px;
+    height: 100%;
+    width: max-content;
+    padding: 8px;
+    align-items: center;
+    will-change: transform;
+    transition: transform 0.12s linear;
+}
+.scrubber-scene-tile {
+    width: 180px;
+    height: 100%;
+    border-radius: 7px;
+    overflow: hidden;
+    position: relative;
+    border: 2px solid transparent;
+}
+.scrubber-scene-tile[data-active="true"] {
+    border-color: var(--overlay-accent);
+}
+.scrubber-strip[data-presentation="one-scene"] {
+    width: 100%;
+    transition: none;
+}
+.scrubber-strip[data-presentation="one-scene"] .scrubber-scene-tile[data-active="false"] {
+    display: none;
+}
+.scrubber-strip[data-presentation="one-scene"] .scrubber-scene-tile {
+    width: 100%;
+}
+.scrubber-scene-tile img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.scrubber-scene-tile span {
+    position: absolute;
+    bottom: 6px;
+    left: 6px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: #102f33ee;
+    color: #fff9eb;
+    font: 11px var(--mono);
+}
+.scrubber-card {
+    width: 196px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: #102f33;
+    border: 1px solid #4c7478;
+    color: #fff9eb;
+}
+.scrubber-card strong {
+    display: block;
+    font-size: 13px;
+}
+.scrubber-card small {
+    display: block;
+    font-size: 11px;
+    color: #c5dad5;
+}
+.scrubber-needle {
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--overlay-accent);
+}
+.scrubber-stage .lab-overlay.bottom-right {
+    bottom: 10px;
+    right: 10px;
+}
+
+/* Demo 4: Adaptive 415 <-> 416 dp */
+.adaptive-tray {
+    position: relative;
+    background: var(--subtle);
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    padding: 16px 8px;
+    overflow: hidden;
+}
+.adaptive-window {
+    position: relative;
+    margin: 0 auto;
+    background: var(--soft);
+    border: 2px solid var(--key);
+    border-radius: 10px;
+    padding: 12px;
+    display: grid;
+    gap: 10px;
+    min-width: min(100%, 220px);
+    max-width: 100%;
+    transition: width 0.14s ease;
+}
+.adaptive-tile {
+    border: 2px solid transparent;
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--sheet);
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    min-width: 0;
+    width: 100%;
+}
+.adaptive-tile[aria-pressed="true"] {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
+}
+.adaptive-tile img {
+    width: 100%;
+    height: 76px;
+    object-fit: cover;
+}
+.adaptive-tile span {
+    padding: 5px 7px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+    width: 100%;
+}
+.adaptive-tile small {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+}
+.adaptive-tray .lab-overlay.top-right {
+    top: 8px;
+    right: 8px;
+}
+
+/* Demo 5: Masonry vs Justified */
+.gallery-canvas-wrap {
+    position: relative;
+    background: var(--subtle);
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    padding: 10px;
+    overflow: hidden;
+    min-height: 220px;
+}
+.gallery-canvas {
+    position: relative;
+    margin: 0 auto;
+    max-width: 100%;
+}
+.gallery-tile {
+    position: absolute;
+    margin: 0;
+    border-radius: 7px;
+    overflow: hidden;
+    background: var(--stage-surface);
+    border: 1px solid var(--rule);
+}
+.gallery-tile img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.gallery-tile figcaption {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    bottom: 4px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: #102f33e8;
+    color: #fff9eb;
+    font: 11px/1.25 var(--mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.gallery-canvas-wrap .lab-overlay.top-left {
+    top: 8px;
+    left: 8px;
+}

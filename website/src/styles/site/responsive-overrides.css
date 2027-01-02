@@ -1,0 +1,168 @@
+@media (max-width: 1240px) {
+    nav {
+        gap: 14px;
+    }
+    #find kbd {
+        display: none;
+    }
+}
+@media (max-width: 1140px) {
+    .intro h1 {
+        font-size: 6vw;
+    }
+}
+@media (max-width: 980px) {
+    nav {
+        gap: 10px;
+        font-size: 13px;
+        margin-left: 4px;
+    }
+    .topbar {
+        gap: 6px;
+    }
+    .topbar > a.tool {
+        display: none;
+    }
+    .brand {
+        font-size: 24px;
+    }
+    .button {
+        padding: 11px 12px;
+    }
+    .hero .actions {
+        flex-wrap: wrap;
+    }
+}
+@media (max-width: 869px) {
+    .topbar {
+        gap: 10px;
+    }
+    nav.show {
+        margin: 0;
+        gap: 0;
+    }
+    @media not (scripting: enabled) {
+        .topbar:has(#menu[hidden]) {
+            flex-wrap: wrap;
+            height: auto;
+            padding-top: 12px;
+            justify-content: space-between;
+        }
+        .topbar:has(#menu[hidden]) nav {
+            display: flex;
+            order: 2;
+            overflow-x: auto;
+            width: 100%;
+            gap: 18px;
+        }
+    }
+    .funding {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+    .funding a {
+        padding: 18px 24px;
+    }
+    .funding svg {
+        top: 21px;
+    }
+    .intro h1 {
+        font-size: 6.3vw;
+    }
+}
+@media (max-width: 740px) {
+    .intro h1 {
+        font-size: clamp(46px, 10vw, 68px);
+    }
+    .paths .block pre {
+        font-size: 12px;
+    }
+    .try {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 18px;
+    }
+    .support {
+        padding: 36px 0;
+    }
+    .support.full {
+        padding: 35px 0;
+    }
+    .funding a {
+        padding: 18px;
+    }
+    .funding svg {
+        right: 14px;
+    }
+    .support h2 {
+        font-size: 32px;
+    }
+    .foot {
+        font-size: 13px;
+    }
+    .lab button {
+        min-height: 44px;
+    }
+    #menu,
+    .controller button {
+        min-height: 42px;
+    }
+    .deviceHolder img.device {
+        max-height: 56vh;
+    }
+}
+@media (max-width: 540px) {
+    .topbar {
+        gap: 5px;
+    }
+    .version {
+        margin-left: 6px;
+    }
+    .intro h1 {
+        font-size: 11.7vw;
+    }
+    .actions .button {
+        font-size: 14px;
+    }
+    .actions .button.primary {
+        gap: 7px;
+    }
+    .version div {
+        left: auto;
+        right: -42px;
+    }
+    .version summary {
+        padding-left: 7px;
+    }
+    .version summary svg {
+        top: 6px;
+    }
+    .brand {
+        font-size: 24px;
+    }
+    .article .block pre {
+        white-space: pre-wrap;
+        word-break: normal;
+        overflow-wrap: anywhere;
+    }
+}
+@media (max-width: 370px) {
+    .brand {
+        font-size: 22px;
+    }
+    .actions .button {
+        font-size: 13px;
+        padding: 11px 10px;
+    }
+    .version {
+        margin-left: 1px;
+    }
+    .topbar {
+        gap: 3px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    * {
+        transition: none !important;
+    }
+}

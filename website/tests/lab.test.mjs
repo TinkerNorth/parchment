@@ -202,8 +202,20 @@ test("LAB_SECTIONS catalog avoids search-isolated terms iOS/iPhone/gif in metada
 });
 
 test("Every lab controller sets loading=lazy before Object.assign(..., artwork(...)) at every dynamic img site", () => {
+    const demoArtworkSites = new Set([
+        "gallery.js",
+        "gestures.js",
+        "nested-shelves.js",
+        "chapter-scrubber.js",
+    ]);
     const targets = [
-        { file: "../src/scripts/demos.js", expectedSites: 4 },
+        { file: "../src/scripts/demos.js", expectedSites: 0 },
+        ...readdirSync(new URL("../src/scripts/demos/", import.meta.url))
+            .filter((name) => name.endsWith(".js"))
+            .map((name) => ({
+                file: "../src/scripts/demos/" + name,
+                expectedSites: demoArtworkSites.has(name) ? 1 : 0,
+            })),
         { file: "../src/scripts/demos-next.js", expectedSites: 0 },
         ...readdirSync(new URL("../src/scripts/labs/", import.meta.url))
             .filter((name) => name.endsWith(".js"))

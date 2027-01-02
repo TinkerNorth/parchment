@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { test } from "node:test";
 import { nextRef, repo, stable } from "../src/lib/paths.mjs";
@@ -123,7 +123,12 @@ test("Stable Compose is release-only and preview uses the selected revision's Ko
 });
 
 test("Next stylesheet owns the twin, TV and gallery selectors at every breakpoint", () => {
-    const shared = readFileSync("src/styles/site.css", "utf8");
+    const shared = [
+        readFileSync("src/styles/site.css", "utf8"),
+        ...readdirSync("src/styles/site")
+            .filter((file) => file.endsWith(".css"))
+            .map((file) => readFileSync("src/styles/site/" + file, "utf8")),
+    ].join("\n");
     const selectors = [
         ".try-twins",
         ".twin-",
