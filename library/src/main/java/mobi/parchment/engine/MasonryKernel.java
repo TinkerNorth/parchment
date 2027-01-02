@@ -15,6 +15,7 @@ final class MasonryKernel extends SpatialKernel {
     private static final int CHECKPOINT_SHIFT = MasonryCheckpoints.CHECKPOINT_SHIFT;
     private static final int CHECKPOINT_MASK = MasonryCheckpoints.CHECKPOINT_MASK;
     private static final int MAX_CHECKPOINT_COLUMNS = MasonryCheckpoints.MAX_CHECKPOINT_COLUMNS;
+    private static final int MAX_INITIAL_CAPACITY = 1 << 20;
 
     private final int mColumns;
     private final int mHorizontalGap;
@@ -23,12 +24,13 @@ final class MasonryKernel extends SpatialKernel {
     private final int mWideColumns;
     private final int mMaxHeight;
     private final int mMaxWideHeight;
+    private final int mInitialLaneCapacity;
     private final MasonryCheckpoints mCheckpoints;
 
-    private long[] mTops = new long[INITIAL_CAPACITY];
-    private long[] mBottoms = new long[INITIAL_CAPACITY];
-    private int[] mLanes = new int[INITIAL_CAPACITY];
-    private int[] mRows = new int[INITIAL_CAPACITY];
+    private long[] mTops;
+    private long[] mBottoms;
+    private int[] mLanes;
+    private int[] mRows;
     private int mCount;
     private long mHeight;
     private int mRowCount;
@@ -60,6 +62,17 @@ final class MasonryKernel extends SpatialKernel {
             final int horizontalGap,
             final int verticalGap,
             @Nullable final TileExtentLimit limit) {
+        this(lookup, contentWidth, columnCount, horizontalGap, verticalGap, limit, 0);
+    }
+
+    MasonryKernel(
+            @Nullable final RatioLookup lookup,
+            final int contentWidth,
+            final int columnCount,
+            final int horizontalGap,
+            final int verticalGap,
+            @Nullable final TileExtentLimit limit,
+            final int initialCapacity) {
         super(lookup);
         if (columnCount < 1 || contentWidth < 0 || horizontalGap < 0 || verticalGap < 0) {
             throw new IllegalArgumentException("Invalid masonry grid dimensions");
@@ -75,6 +88,20 @@ final class MasonryKernel extends SpatialKernel {
         mMaxHeight = limit == null ? MAX_MEASURED_SIZE_PX : limit.maxExtentPx(mBaseWidth);
         mMaxWideHeight =
                 mWideColumns == 0 || limit == null ? mMaxHeight : limit.maxExtentPx(mBaseWidth + 1);
+        final int capacity =
+                mColumns == 0 || initialCapacity <= INITIAL_CAPACITY
+                        ? INITIAL_CAPACITY
+                        : Math.min(initialCapacity, MAX_INITIAL_CAPACITY);
+        mTops = new long[capacity];
+        mBottoms = new long[capacity];
+        mLanes = new int[capacity];
+        mRows = new int[capacity];
+        mInitialLaneCapacity =
+                capacity > INITIAL_CAPACITY
+                        ? Math.max(
+                                INITIAL_CAPACITY,
+                                Math.min(capacity, capacity / mColumns + INITIAL_CAPACITY))
+                        : INITIAL_CAPACITY;
     }
 
     @Override
@@ -743,7 +770,7 @@ final class MasonryKernel extends SpatialKernel {
     private void ensureLaterCapacity(final int lane, final int required) {
         final int[] positions = mLaterPositions[lane];
         if (positions == null) {
-            mLaterPositions[lane] = new int[Math.max(INITIAL_CAPACITY, required)];
+            mLaterPositions[lane] = new int[Math.max(mInitialLaneCapacity, required)];
         } else if (positions.length < required) {
             mLaterPositions[lane] =
                     Arrays.copyOf(

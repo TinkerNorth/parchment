@@ -178,6 +178,57 @@ public final class EngineSpiAllocationAndContractTest {
     }
 
     @Test
+    public void masonryInitialCapacityHintMatchesDefaultAndEliminatesGrowthCopies() {
+        final int count = 256;
+        final float[] ratios = new float[count];
+        for (int i = 0; i < count; i++) {
+            ratios[i] = (60 + (i * 37) % 121) / 100f;
+        }
+        final SpatialIndexEngine.AspectRatioLookup lookup = pos -> ratios[pos];
+        final SpatialIndexEngine baseline = SpatialIndexEngine.masonry(lookup, 840, 3, 21, 21);
+        final SpatialIndexEngine hinted =
+                SpatialIndexEngine.masonry(lookup, 840, 3, 21, 21, null, count);
+        baseline.ensurePosition(count - 1, count);
+        hinted.ensurePosition(count - 1, count);
+        assertEquals(baseline.packedCount(), hinted.packedCount());
+        assertEquals(baseline.totalExtent(), hinted.totalExtent());
+        assertEquals(baseline.knownRowCount(), hinted.knownRowCount());
+        for (int pos = 0; pos < count; pos++) {
+            assertEquals(baseline.itemStart(pos), hinted.itemStart(pos));
+            assertEquals(baseline.itemEnd(pos), hinted.itemEnd(pos));
+            assertEquals(baseline.itemCrossStart(pos), hinted.itemCrossStart(pos));
+            assertEquals(baseline.itemCrossSize(pos), hinted.itemCrossSize(pos));
+            assertEquals(baseline.itemLane(pos), hinted.itemLane(pos));
+            assertEquals(baseline.itemRow(pos), hinted.itemRow(pos));
+        }
+        final Runnable defaultPack =
+                () -> {
+                    final SpatialIndexEngine engine =
+                            SpatialIndexEngine.masonry(lookup, 840, 3, 21, 21);
+                    engine.ensurePosition(count - 1, count);
+                    sSink ^= engine.totalExtent();
+                };
+        final Runnable hintedPack =
+                () -> {
+                    final SpatialIndexEngine engine =
+                            SpatialIndexEngine.masonry(lookup, 840, 3, 21, 21, null, count);
+                    engine.ensurePosition(count - 1, count);
+                    sSink ^= engine.totalExtent();
+                };
+        defaultPack.run();
+        hintedPack.run();
+        final long defaultBytes = fewestAllocatedBytes(MEASUREMENT_TRIALS, defaultPack);
+        final long hintedBytes = fewestAllocatedBytes(MEASUREMENT_TRIALS, hintedPack);
+        assertTrue(
+                "Expected initialCapacity hint ("
+                        + hintedBytes
+                        + " B) to allocate strictly fewer bytes than default ("
+                        + defaultBytes
+                        + " B)",
+                hintedBytes < defaultBytes);
+    }
+
+    @Test
     public void masonryHeapPreservesTiesAndExclusiveEdgesAcrossPrefixRebuilds() {
         final int columns = 6;
         final int count = 384;

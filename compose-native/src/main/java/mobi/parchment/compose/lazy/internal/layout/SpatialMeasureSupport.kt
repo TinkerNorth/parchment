@@ -6,6 +6,7 @@ package mobi.parchment.compose.lazy.internal.layout
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
+import androidx.compose.ui.node.invalidateSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -23,6 +24,8 @@ import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
 import mobi.parchment.compose.lazy.internal.core.MeasuredTilePlacement
 import mobi.parchment.compose.lazy.internal.core.PackedTileLimit
+import mobi.parchment.compose.lazy.internal.core.ParchmentPrefetcher
+import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
@@ -30,8 +33,12 @@ import mobi.parchment.compose.lazy.internal.core.ResolvedPrependTarget
 import mobi.parchment.compose.lazy.internal.core.SnapshotBoundaryMeta
 import mobi.parchment.compose.lazy.internal.core.dispatchPrependEvent
 import mobi.parchment.compose.lazy.internal.core.setJumpOffset
+import mobi.parchment.compose.lazy.internal.focus.ItemNode
 import mobi.parchment.engine.SpatialIndexEngine
 import mobi.parchment.widget.adapterview.ItemAspectRatios
+
+private const val RESIZE_CAPACITY_MIN_MARGIN = 32
+private const val RESIZE_CAPACITY_GROWTH_SHIFT = 2
 
 internal class SpatialGridConfig(
     @JvmField val isMasonry: Boolean,
@@ -71,9 +78,9 @@ internal class SpatialMeasureFrame(
     @JvmField val padding: ResolvedContentPadding,
     @JvmField val flags: SpatialGridFlags,
 ) {
-    @JvmField val placed: MutableList<MeasuredTilePlacement> = ArrayList()
+    @JvmField var placed: ArrayList<MeasuredTilePlacement> = ArrayList(0)
 
-    @JvmField val infos: MutableList<ParchmentItemInfo> = ArrayList()
+    @JvmField var infos: ArrayList<ParchmentItemInfo> = ArrayList(0)
 
     @JvmField var animations: AnimationFrameContext? = null
 
@@ -117,6 +124,10 @@ internal class SpatialMeasureFrame(
         firstPos = -1
         firstTop = 0
         lastPos = -1
+        if (visibleCount > 0) {
+            placed = ArrayList(visibleCount)
+            infos = ArrayList(visibleCount)
+        }
         for (slot in 0 until visibleCount) {
             val pos = indexEngine.visiblePosition(slot)
             val width = indexEngine.itemCrossSize(pos)
@@ -178,6 +189,59 @@ internal class SpatialMeasureFrame(
             placed.add(MeasuredTilePlacement(provider.idAt(focusIndex), primary, posOffset, measured.extras))
         }
     }
+
+    fun syncSemanticsCells(
+        nodes: ArrayList<ItemNode>?,
+        indexEngine: SpatialIndexEngine,
+        focusRange: IntRange,
+        pinned: IntArray,
+    ) {
+        if (nodes.isNullOrEmpty()) return
+        val packedCount = indexEngine.packedCount()
+        var i = nodes.lastIndex
+        while (i >= 0) {
+            val limit = nodes.size
+            if (i >= limit) {
+                i = limit - 1
+                continue
+            }
+            val node = nodes[i--]
+            val idx = node.item.index
+            val targeted = idx in firstPos..lastPos || idx in focusRange || idx in pinned
+            if (node.isAttached && targeted && idx in 0 until provider.itemCount) {
+                val row = if (idx < packedCount) indexEngine.itemRow(idx) else idx
+                val col = if (idx < packedCount) indexEngine.itemLane(idx) else 0
+                if (row != node.reportedRow || col != node.reportedColumn) node.invalidateSemantics()
+            }
+        }
+    }
+
+    fun updatePrefetch(
+        prefetcher: ParchmentPrefetcher,
+        state: ParchmentState,
+        indexEngine: SpatialIndexEngine,
+        isInitialBind: Boolean,
+        prefetchAction: Int,
+    ) {
+        val scrollMotionDelta = prefetcher.motion.delta(state)
+        if (prefetchAction != 0) prefetcher.invalidateConstraints()
+        val deferResize = prefetchAction < 0 && !isInitialBind
+        if (flags.isInspection || firstPos < 0 || deferResize) {
+            prefetcher.cancelAll()
+            return
+        }
+        val window =
+            PrefetchWindow(
+                scrollDelta = scrollMotionDelta,
+                firstVisible = firstPos,
+                lastVisible = lastPos,
+                itemCount = provider.itemCount,
+                initialBind = isInitialBind,
+            )
+        prefetcher.update(window, state.prefetchConfig) { pos ->
+            indexEngine.tileConstraints(pos, provider.itemCount)
+        }
+    }
 }
 
 internal class SpatialSurfaceCache(
@@ -189,6 +253,23 @@ internal class SpatialSurfaceCache(
     @JvmField val ratios: SpatialRatioCache = SpatialRatioCache(config.aspectRatios),
 ) {
     fun matchesData(next: PatternItemProvider): Boolean = itemCount == next.itemCount && snapshot === next.snapshot
+
+    fun update(
+        provider: PatternItemProvider,
+        anchor: ParchmentAnchor?,
+    ): ExtentResolveResult {
+        val footerCount = PrependAnchorCore.detectAppendFooterCount(provider, boundary, anchor)
+        if (footerCount >= 0) {
+            val limit = itemCount - footerCount
+            val firstChanged = ratios.validatePrefix(limit)
+            engine.invalidateFrom(firstChanged)
+            val mode = if (firstChanged < limit) ExtentReuseMode.REBUILT else ExtentReuseMode.APPENDED
+            return ExtentResolveResult(mode)
+        }
+        ratios.clear()
+        engine.invalidateFrom(0)
+        return boundary.afterRebuild(provider, anchor)
+    }
 }
 
 internal fun SpatialIndexEngine.tileConstraints(
@@ -339,10 +420,44 @@ internal fun recordSpatialState(
     state.applyMeasureResult(info, if (firstPos >= 0) firstPos else 0, firstOffset, anchor, awaitPlacement = true)
 }
 
+internal fun resolveRebuiltSpatialSurface(
+    currentConfig: SpatialGridConfig,
+    provider: PatternItemProvider,
+    breadth: Int,
+    unchanged: SpatialSurfaceCache?,
+    prior: SpatialSurfaceCache?,
+): SpatialSurfaceCache {
+    val reusableRatios = unchanged?.takeIf { it.config.aspectRatios === currentConfig.aspectRatios }
+    if (reusableRatios != null && canReuseSpatialSurface(prior, currentConfig, provider, breadth)) {
+        return checkNotNull(prior)
+    }
+    val ratios = reusableRatios?.ratios ?: SpatialRatioCache(currentConfig.aspectRatios)
+    val prevPacked = reusableRatios?.engine?.packedCount() ?: 0
+    val initialCapacity =
+        if (prevPacked > 0 && provider.itemCount > 0) {
+            minOf(
+                provider.itemCount,
+                prevPacked + maxOf(RESIZE_CAPACITY_MIN_MARGIN, prevPacked ushr RESIZE_CAPACITY_GROWTH_SHIFT),
+            )
+        } else {
+            0
+        }
+    val created = buildSpatialEngine(currentConfig, breadth, ratios, initialCapacity)
+    return SpatialSurfaceCache(
+        engine = created,
+        config = currentConfig,
+        itemCount = provider.itemCount,
+        snapshot = provider.snapshot,
+        boundary = unchanged?.boundary ?: PrependAnchorCore.capture(provider),
+        ratios = ratios,
+    )
+}
+
 internal fun buildSpatialEngine(
     config: SpatialGridConfig,
     breadth: Int,
     ratios: SpatialRatioCache,
+    initialCapacity: Int,
 ): SpatialIndexEngine =
     if (config.isMasonry) {
         val lanes =
@@ -359,6 +474,7 @@ internal fun buildSpatialEngine(
             config.horizontalSpacingPx,
             config.verticalSpacingPx,
             PackedTileLimit,
+            initialCapacity,
         )
     } else {
         SpatialIndexEngine.justified(

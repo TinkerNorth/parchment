@@ -24,9 +24,11 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ParentDataModifierNode
 import androidx.compose.ui.node.SemanticsModifierNode
 import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateSemantics
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.heading
@@ -74,8 +76,15 @@ internal class ItemElement(
     }
 }
 
+internal interface SpatialCellSemanticsHost {
+    fun syncCellSemantics(
+        node: ItemNode,
+        attached: Boolean,
+    ): CollectionItemInfo?
+}
+
 internal class ItemNode(
-    private var item: ItemElement,
+    @JvmField internal var item: ItemElement,
 ) : Modifier.Node(),
     CompositionLocalConsumerModifierNode,
     FocusEventModifierNode,
@@ -86,24 +95,43 @@ internal class ItemNode(
     ParentDataModifierNode,
     SemanticsModifierNode {
     private var readingEditorBounds = false
-    private val memory get() = item.surface.scrollHostState.focusMemory
+
+    @JvmField internal var semanticsSlot: Int = -1
+
+    @JvmField internal var reportedRow: Int = -1
+
+    @JvmField internal var reportedColumn: Int = -1
 
     override fun onPlaced(coordinates: LayoutCoordinates) {
-        memory.onPlaced(item.key, this)
+        val focus = memory
+        if (focus.hasActivePlacementWatch) {
+            focus.onPlaced(item.key, this)
+        }
     }
 
     override fun onReset() {
+        if (semanticsSlot >= 0) {
+            (item.surface as? SpatialCellSemanticsHost)?.syncCellSemantics(this, attached = false)
+        }
         memory.detach(this)
     }
 
     override fun onDetach() {
+        if (semanticsSlot >= 0) {
+            (item.surface as? SpatialCellSemanticsHost)?.syncCellSemantics(this, attached = false)
+        }
         memory.detach(this)
     }
 
     fun update(next: ItemElement) {
-        val changed = item.surface !== next.surface || item.key != next.key
-        if (changed) memory.detach(this)
+        val surfaceChanged = item.surface !== next.surface
+        val indexChanged = item.index != next.index
+        if (surfaceChanged && semanticsSlot >= 0) {
+            (item.surface as? SpatialCellSemanticsHost)?.syncCellSemantics(this, attached = false)
+        }
+        if (surfaceChanged || item.key != next.key) memory.detach(this)
         item = next
+        if (isAttached && (surfaceChanged || indexChanged)) invalidateSemantics()
     }
 
     override fun Density.modifyParentData(parentData: Any?): Any? = item.measure ?: parentData
@@ -148,8 +176,15 @@ internal class ItemNode(
     override fun SemanticsPropertyReceiver.applySemantics() {
         val surface = item.surface
         if (item.index in 0 until surface.itemCount) {
-            collectionItemInfo = surface.collectionItemInfo(item.index)
+            collectionItemInfo =
+                (surface as? SpatialCellSemanticsHost)?.syncCellSemantics(this@ItemNode, attached = true)
+                    ?: surface.collectionItemInfo(item.index)
             if (surface.isHeading(item.index)) heading()
+        } else if (semanticsSlot >= 0) {
+            (surface as? SpatialCellSemanticsHost)?.syncCellSemantics(this@ItemNode, attached = false)
         }
     }
 }
+
+internal val ItemNode.memory: ParchmentFocusMemory
+    get() = item.surface.scrollHostState.focusMemory

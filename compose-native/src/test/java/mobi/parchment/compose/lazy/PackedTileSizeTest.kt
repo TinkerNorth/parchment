@@ -41,7 +41,7 @@ public class PackedTileSizeTest {
     private fun spatialEngine(
         config: SpatialGridConfig,
         breadth: Int,
-    ): SpatialIndexEngine = buildSpatialEngine(config, breadth, SpatialRatioCache(config.aspectRatios))
+    ): SpatialIndexEngine = buildSpatialEngine(config, breadth, SpatialRatioCache(config.aspectRatios), 0)
 
     @Test
     public fun masonryFitsEachLaneAndLeavesOrdinaryAndViewSizesAlone() {
@@ -232,9 +232,18 @@ public class PackedTileSizeTest {
         measure(initial)
         assertEquals(ParchmentWorkingRange(1, 2, 1), controller.prefetcher.currentWorkingRange)
         for (changed in listOf(narrow, long)) {
+            val deferSpatialReflow = controller is SpatialGridController && changed == narrow
             measure(changed)
+            if (deferSpatialReflow) {
+                assertEquals(ParchmentWorkingRange.Empty, controller.prefetcher.currentWorkingRange)
+                measure(changed)
+            }
             assertEquals(ParchmentWorkingRange(2, 2, 1), controller.prefetcher.currentWorkingRange)
             measure(initial)
+            if (deferSpatialReflow) {
+                assertEquals(ParchmentWorkingRange.Empty, controller.prefetcher.currentWorkingRange)
+                measure(initial)
+            }
             assertEquals(ParchmentWorkingRange(1, 2, 1), controller.prefetcher.currentWorkingRange)
         }
     }

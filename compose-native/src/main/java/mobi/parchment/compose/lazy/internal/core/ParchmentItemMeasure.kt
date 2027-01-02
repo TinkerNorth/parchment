@@ -29,12 +29,18 @@ internal class ParchmentItemMeasure :
         measurables: List<Measurable>,
         constraints: Constraints,
     ): MeasureResult {
-        empty = measurables.isEmpty()
-        val single = measurables.singleOrNull()
-        if (single != null) {
-            val child = single.measure(constraints)
-            animationSpec = extractItemAnimationSpec(child.parentData)
-            zIndex = extractZIndexProvider(child.parentData)
+        val count = measurables.size
+        empty = count == 0
+        if (count == 1) {
+            val child = measurables[0].measure(constraints)
+            val data = child.parentData
+            if (data != null) {
+                animationSpec = extractItemAnimationSpec(data)
+                zIndex = extractZIndexProvider(data)
+            } else {
+                animationSpec = null
+                zIndex = null
+            }
             return layout(child.width, child.height) { child.place(0, 0) }
         }
         val content =

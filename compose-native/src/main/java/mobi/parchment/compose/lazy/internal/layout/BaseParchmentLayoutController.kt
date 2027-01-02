@@ -227,7 +227,7 @@ internal abstract class BaseParchmentLayoutController(
 
 // Rebuilding the extent cache restores the saved key. Carry the current
 // input through that restore only when the child changes breadth during it.
-private fun ParchmentState.retainResizeInput(
+internal fun ParchmentState.retainResizeInput(
     measuredSize: IntSize,
     cross: Int,
     vertical: Boolean,
@@ -275,8 +275,11 @@ internal fun ParchmentLazyHost(
     bringIntoViewSpec: BringIntoViewSpec? = null,
 ) {
     FocusNav.BindResolver(state, controller)
-    val withBeyond =
-        modifier.then(ParchmentBeyondBoundsElement(controller, scrollOptions.orientation, scrollOptions.reverseLayout))
+    val beyondElement =
+        remember(controller, scrollOptions.orientation, scrollOptions.reverseLayout) {
+            ParchmentBeyondBoundsElement(controller, scrollOptions.orientation, scrollOptions.reverseLayout)
+        }
+    val withBeyond = modifier.then(beyondElement)
     val baseModifier =
         with(FocusNav) {
             withBeyond
@@ -288,19 +291,24 @@ internal fun ParchmentLazyHost(
                     leadingInsetPx = leadingInsetPx,
                 ).applySemantics(controller)
         }
-    val surfaceModifier =
-        if (extraModifier === Modifier) {
-            baseModifier.drawWithContent {
+    val drawModifier =
+        remember(controller) {
+            Modifier.drawWithContent {
                 check(controller.animator.frameRevision >= 0)
                 drawContent()
                 controller.animator.drawDisappearing(this)
             }
+        }
+    val surfaceModifier =
+        if (extraModifier === Modifier) {
+            baseModifier.then(drawModifier)
         } else {
             baseModifier.then(extraModifier)
         }
+    val itemProvider = remember(controller) { { controller.activeItemProvider } }
     CompositionLocalProvider(LocalParchmentSurface provides controller) {
         LazyLayout(
-            itemProvider = { controller.activeItemProvider },
+            itemProvider = itemProvider,
             modifier = surfaceModifier,
             prefetchState = controller.prefetcher.prefetchState,
             measurePolicy = controller,
