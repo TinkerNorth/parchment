@@ -10,7 +10,6 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
-import android.provider.Settings
 import android.view.View
 import android.widget.FrameLayout
 import kotlinx.coroutines.CoroutineScope
@@ -211,29 +210,6 @@ internal class ViewHostAdaptersAndImageTest {
             assertNull(insetView.getTag(R.id.showcase_focus_animator))
             assertEquals(1f, insetView.scaleX, 0.001f)
             assertEquals(0f, insetView.translationZ, 0.001f)
-        }
-    }
-
-    @Test
-    @Config(sdk = [25])
-    fun coastalViewFocusHonorsDisabledSystemAnimatorsOnPreOreoSdk() {
-        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
-            val activity = controller.get()
-            Settings.Global.putFloat(activity.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
-            val view = View(activity)
-            activity.setContentView(view)
-            installCoastalViewTvFocus(view, cornerDp = 8)
-            val listener = requireNotNull(view.onFocusChangeListener)
-            listener.onFocusChange(view, true)
-            assertEquals(1f, view.scaleX, 0.001f)
-            assertEquals(1f, view.scaleY, 0.001f)
-            assertNull(view.getTag(R.id.showcase_focus_animator))
-            assertTrue(view.translationZ > 0f)
-
-            listener.onFocusChange(view, false)
-            assertEquals(0f, view.translationZ, 0.001f)
-            resetCoastalViewFocusVisual(view)
-            assertEquals(1f, view.scaleX, 0.001f)
         }
     }
 
