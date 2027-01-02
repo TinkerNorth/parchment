@@ -70,6 +70,15 @@ class CodeQLConfigTest(unittest.TestCase):
         keys = set(re.findall(r"^\s*(?:-\s+)?([A-Za-z.\-]+):", _query_filters_block(), re.MULTILINE))
         self.assertEqual({"exclude", "id"}, keys)
 
+    def test_workflow_enforces_sarif_zero_new_alert_and_open_alert_gates(self) -> None:
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(text.count("output: sarif-results"), 2)
+        self.assertEqual(text.count("python3 -I scripts/check_codeql_sarif.py sarif-results"), 2)
+        self.assertIn("if: github.event_name != 'pull_request'", text)
+        self.assertIn("security-events: read", text)
+        self.assertIn("code-scanning/alerts?state=open&per_page=100", text)
+        self.assertIn("python3 -I scripts/check_codeql_sarif.py --check-open-alerts -", text)
+
 
 if __name__ == "__main__":
     unittest.main()

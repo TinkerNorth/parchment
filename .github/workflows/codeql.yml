@@ -56,6 +56,10 @@ jobs:
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: "/language:java-kotlin"
+          output: sarif-results
+
+      - name: Enforce zero-new-alert CodeQL SARIF gate
+        run: python3 -I scripts/check_codeql_sarif.py sarif-results
 
   analyze-cpp:
     name: Analyze (c-cpp)
@@ -91,3 +95,32 @@ jobs:
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: "/language:c-cpp"
+          output: sarif-results
+
+      - name: Enforce zero-new-alert CodeQL SARIF gate (c-cpp)
+        run: python3 -I scripts/check_codeql_sarif.py sarif-results
+
+  open-alerts:
+    name: Verify zero open CodeQL alerts
+    needs: [analyze, analyze-cpp]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify zero open CodeQL alerts on repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/${REPO}/code-scanning/alerts?state=open&per_page=100" \
+            | python3 -I scripts/check_codeql_sarif.py --check-open-alerts -
