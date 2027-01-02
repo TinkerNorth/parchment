@@ -168,21 +168,12 @@ internal data class PublicationArticleList(
         get() = items.size
 
     fun isEmpty(): Boolean = items.isEmpty()
-
-    operator fun get(index: Int): PublicationArticle = items[index]
 }
 
 @Immutable
 internal data class PublicationChapterList(
     val items: List<PublicationChapterGroup>,
-) {
-    val size: Int
-        get() = items.size
-
-    fun isEmpty(): Boolean = items.isEmpty()
-
-    operator fun get(index: Int): PublicationChapterGroup = items[index]
-}
+)
 
 @Immutable
 internal data class TravelNoteList(
@@ -190,8 +181,6 @@ internal data class TravelNoteList(
 ) {
     val size: Int
         get() = items.size
-
-    fun isEmpty(): Boolean = items.isEmpty()
 
     operator fun get(index: Int): TravelNote = items[index]
 }
@@ -227,8 +216,6 @@ internal data class PinnedIdSet(
     val size: Int
         get() = ids.size
 
-    fun isEmpty(): Boolean = ids.isEmpty()
-
     operator fun contains(id: Long): Boolean = id in ids
 }
 
@@ -251,8 +238,6 @@ internal data class HomeTopicList(
     val size: Int
         get() = items.size
 
-    fun isEmpty(): Boolean = items.isEmpty()
-
     operator fun get(index: Int): HomeTopicCardModel = items[index]
 }
 
@@ -262,8 +247,6 @@ internal data class ViewRowSpecList(
 ) {
     val size: Int
         get() = items.size
-
-    fun isEmpty(): Boolean = items.isEmpty()
 
     operator fun get(index: Int): ViewRowSpec = items[index]
 }

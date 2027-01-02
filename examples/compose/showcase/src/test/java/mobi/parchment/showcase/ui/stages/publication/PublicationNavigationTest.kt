@@ -72,6 +72,24 @@ internal class PublicationNavigationTest {
         compose.onNodeWithTag("g3:article_3001").assertIsDisplayed()
     }
 
+    @Test
+    fun millionSurveyAndErrorStateRenderAcrossAllEngines() {
+        start(ShowcaseEngine.PARCHMENT_NATIVE)
+        click("load:ready")
+        click("g3:jump_missing")
+        compose.onNodeWithTag("g3:status").assertTextContains("fallback:$MISSING_ARTICLE_ID", substring = true)
+        click("g3:jump_750k")
+        compose.onNodeWithTag("g3:status").assertTextContains("mode=1M", substring = true)
+        click("engine:view")
+        click("g3:million")
+        click("g3:million")
+        click("engine:foundation")
+        click("load:error")
+        click("load:ready")
+        click("stage:controls_close")
+        compose.waitForIdle()
+    }
+
     private fun start(engine: ShowcaseEngine) {
         val intent =
             Intent(ApplicationProvider.getApplicationContext(), ShowcaseActivity::class.java).apply {

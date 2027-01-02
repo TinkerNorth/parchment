@@ -133,7 +133,7 @@ private fun MediaCatalog(
     }
 }
 
-private fun mediaShortcut(key: Key): MediaToolbarAction? =
+internal fun mediaShortcut(key: Key): MediaToolbarAction? =
     when {
         key == Key.MediaPlayPause -> MediaToolbarAction.TOGGLE_PLAYBACK
         key == Key.MediaPlay -> MediaToolbarAction.PLAY
@@ -145,7 +145,7 @@ private fun mediaShortcut(key: Key): MediaToolbarAction? =
         else -> null
     }
 
-private fun mediaPoster(
+internal fun mediaPoster(
     session: MediaSession,
     clips: MediaClipList,
 ): MediaPosterSnapshot {
@@ -164,7 +164,7 @@ private fun mediaPoster(
     )
 }
 
-private fun mediaStatus(
+internal fun mediaStatus(
     session: MediaSession,
     engine: ShowcaseEngine,
     clipCount: Int,

@@ -124,7 +124,7 @@ internal fun StudioViewStage(
     }
 }
 
-private fun studioCarouselStyle(
+internal fun studioCarouselStyle(
     config: StudioPresentation,
     cornerRadius: Dp,
     density: androidx.compose.ui.unit.Density,

@@ -240,7 +240,7 @@ private fun SpatialViewDeckStage(
     }
 }
 
-private fun resolveViewMotionPolicy(mode: SpatialGalleryMode): SpatialMotionPolicy =
+internal fun resolveViewMotionPolicy(mode: SpatialGalleryMode): SpatialMotionPolicy =
     when (mode) {
         SpatialGalleryMode.COVER_FLOW_3D -> CardTransformPresets.coverFlow3D()
         SpatialGalleryMode.CYLINDRICAL_WHEEL -> CardTransformPresets.cylindricalWheel()
