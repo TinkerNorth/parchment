@@ -263,14 +263,6 @@ final class ThermalGovernor {
                 mMachine.tier(), suggestedNormalFrameRateHz(display), refreshRate);
     }
 
-    /**
-     * Returns the frame rate ceiling in Hz for the active tier given an optional suggested normal
-     * display frame rate.
-     */
-    float maxFrameRateHz(final float suggestedNormalHz) {
-        return ThermalPolicyMachine.maxFrameRateHz(mMachine.tier(), suggestedNormalHz);
-    }
-
     static float maxFrameRateHz(final Tier tier, final float suggestedNormalHz) {
         return ThermalPolicyMachine.maxFrameRateHz(fromTier(tier), suggestedNormalHz);
     }

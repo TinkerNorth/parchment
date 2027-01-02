@@ -24,8 +24,6 @@ import org.robolectric.annotation.Config;
 @Config(sdk = 34)
 public class ParentBoundCachePreserverTest {
 
-    private static final int EXACT_300 =
-            View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY);
     private static final int EXACT_200 =
             View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY);
     private static final int AT_MOST_300 =

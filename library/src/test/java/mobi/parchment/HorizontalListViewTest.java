@@ -697,11 +697,9 @@ public class HorizontalListViewTest {
 
         public class TestAdapter extends BaseAdapter {
 
-            private final int mAdapterSize = TEST_ADAPTER_COUNT;
-
             @Override
             public int getCount() {
-                return mAdapterSize;
+                return TEST_ADAPTER_COUNT;
             }
 
             @Override
