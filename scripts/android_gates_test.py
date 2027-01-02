@@ -38,6 +38,14 @@ class AndroidGatesTest(unittest.TestCase):
                 "with open('python_calls', 'a') as log: print('check_third_party', file=log)\n",
                 encoding="utf-8",
             )
+            (scripts / "check_test_hygiene.py").write_text(
+                "import sys\nwith open('python_calls', 'a') as log: print('check_test_hygiene ' + ' '.join(sys.argv[1:]), file=log)\n",
+                encoding="utf-8",
+            )
+            (scripts / "check_unused_bytecode.py").write_text(
+                "import sys\nwith open('python_calls', 'a') as log: print('check_unused_bytecode ' + ' '.join(sys.argv[1:]), file=log)\n",
+                encoding="utf-8",
+            )
             (scripts / "compose_visibility_integration.py").write_text(
                 "with open('python_calls', 'a') as log: print('compose_visibility', file=log)\n",
                 encoding="utf-8",
@@ -308,6 +316,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_kotlin_kdoc --strict --require-tags",
                 "check_compatibility_matrix",
                 "check_third_party",
+                "check_test_hygiene --check --source-only",
                 "benchmark_scripts_tests",
                 "allocation_tests",
                 "jvm_reports --core --coverage",
@@ -322,6 +331,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_aar_extras --aar recyclerview/build/outputs/aar/recyclerview-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar adpf/build/outputs/aar/adpf-release.aar --require-lint",
                 "check_footprint_budgets --check --module library --module recyclerview --module adpf --module layout-compiler --module lint",
+                "check_unused_bytecode --emit-index build/reports/bytecode/core-index.json.gz --scope core --require-all-modules",
                 "jvm_reports --compose --coverage",
                 "test_apk_checker",
                 "check_apk checks/mosaic-trial/build/outputs/apk/release/mosaic-trial-release.apk",
@@ -335,8 +345,11 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_compose_metrics compose-native/build/compose-metrics --archive compose-native/build/outputs/aar/parchment-compose-native-release.aar --allowlist checks/compose-metrics/allowlist.txt --require-complete",
                 "check_compose_metrics examples/compose/showcase/build/compose-metrics --include-non-public",
                 "check_footprint_budgets --check --module compose --module compose-native --module coroutines",
+                "check_unused_bytecode --emit-index build/reports/bytecode/compose-index.json.gz --scope compose --require-all-modules",
                 "verify_compose_native_consumer",
                 "verify_compose_consumer",
+                "check_unused_bytecode --check --index build/reports/bytecode/core-index.json.gz --index build/reports/bytecode/compose-index.json.gz",
+                "check_test_hygiene --check --require-bytecode --index build/reports/bytecode/core-index.json.gz --index build/reports/bytecode/compose-index.json.gz",
             ],
             python_calls,
         )
@@ -383,6 +396,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_kotlin_kdoc --strict --require-tags",
                 "check_compatibility_matrix",
                 "check_third_party",
+                "check_test_hygiene --check --source-only",
                 "benchmark_scripts_tests",
                 "allocation_tests",
                 "jvm_reports --core --coverage",

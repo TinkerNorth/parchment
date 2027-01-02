@@ -183,6 +183,7 @@ jobs:
           path: |
             build/reports/coverage/c-coverage.json
             build/reports/coverage/python-coverage.json
+            build/reports/bytecode/core-index.json.gz
             library/build/reports/coverage/test/debug/report.xml
             recyclerview/build/reports/coverage/test/debug/report.xml
             adpf/build/reports/coverage/test/debug/report.xml
@@ -282,6 +283,7 @@ jobs:
         with:
           name: coverage-compose
           path: |
+            build/reports/bytecode/compose-index.json.gz
             compose/build/reports/coverage/test/debug/report.xml
             compose-native/build/reports/coverage/test/debug/report.xml
             coroutines/build/reports/coverage/test/debug/report.xml
@@ -324,6 +326,18 @@ jobs:
             args+=(--diff-base "$BASE_SHA")
           fi
           python3 -I -B scripts/check_coverage.py "${args[@]}"
+
+      - name: Enforce bytecode dead-symbol gate across all modules
+        run: |
+          python3 -I -B scripts/check_unused_bytecode.py --check \
+            --index build/reports/bytecode/core-index.json.gz \
+            --index build/reports/bytecode/compose-index.json.gz
+
+      - name: Enforce full test-hygiene and method-doubling gate
+        run: |
+          python3 -I -B scripts/check_test_hygiene.py --check --require-bytecode \
+            --index build/reports/bytecode/core-index.json.gz \
+            --index build/reports/bytecode/compose-index.json.gz
 
   host:
     name: Android host build

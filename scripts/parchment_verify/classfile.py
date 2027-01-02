@@ -15,6 +15,19 @@ import struct
 from types import MappingProxyType
 from zipfile import BadZipFile, ZipFile
 
+from parchment_verify.classfile_bytecode import (
+    EMPTY_BYTECODE_REFS,  # noqa: F401
+    AnnotationEntry,  # noqa: F401
+    BytecodeRefs,  # noqa: F401
+    extract_descriptor_class_names,  # noqa: F401
+    parse_annotations_attribute,
+    parse_bootstrap_methods,
+    resolve_bootstrap_method,
+    resolve_methodref_tuple,
+    scan_code_refs,
+    unwrap_class_name,  # noqa: F401
+)
+
 ACC_PUBLIC = 0x0001
 ACC_PRIVATE = 0x0002
 ACC_PROTECTED = 0x0004
@@ -36,6 +49,9 @@ ACC_MODULE = 0x8000
 KOTLIN_METADATA_DESCRIPTOR = "Lkotlin/Metadata;"
 
 # org.jetbrains.kotlin.metadata.ProtoBuf$Visibility enum values (Flags.VISIBILITY = bits [3:1])
+# org.jetbrains.kotlin.metadata.deserialization.Flags.IS_INLINE for ProtoBuf.Function (bit 10)
+KOTLIN_FUNCTION_IS_INLINE_BIT = 1 << 10
+
 KOTLIN_VISIBILITY_BY_CODE: Mapping[int, str] = MappingProxyType(
     {
         0: "internal",
@@ -96,42 +112,6 @@ _KOTLIN_PREDEFINED_STRINGS: tuple[str, ...] = (
     "kotlin/collections/MutableListIterator",
 )
 
-_FIXED_OPCODE_LENGTHS: dict[int, int] = {
-    **{
-        op: 1
-        for r in (
-            range(0x00, 0x10),
-            range(0x1A, 0x36),
-            range(0x3B, 0x84),
-            range(0x85, 0x99),
-            range(0xAC, 0xB2),
-        )
-        for op in r
-    },
-    **{op: 1 for op in (0xBE, 0xBF, 0xC2, 0xC3)},
-    **{op: 2 for op in (0x10, 0x12, *range(0x15, 0x1A), *range(0x36, 0x3B), 0xA9, 0xBC)},
-    **{
-        op: 3
-        for op in (
-            0x11,
-            0x13,
-            0x14,
-            0x84,
-            *range(0x99, 0xA9),
-            *range(0xB2, 0xB9),
-            0xBB,
-            0xBD,
-            0xC0,
-            0xC1,
-            0xC6,
-            0xC7,
-        )
-    },
-    0xC5: 4,
-    **{op: 5 for op in (0xB9, 0xBA, 0xC8, 0xC9)},
-}
-_WIDE_SUB_OPCODES = frozenset((*range(0x15, 0x1A), *range(0x36, 0x3B), 0xA9))
-
 
 @dataclass(frozen=True)
 class KotlinMetadata:
@@ -149,10 +129,28 @@ class KotlinMetadata:
     non_public_method_names: frozenset[str]
     extra_string: str | None = None
     extra_int: int = 0
+    inline_methods: frozenset[tuple[str, str]] = frozenset()
+    inline_method_names: frozenset[str] = frozenset()
 
     @property
     def is_synthetic_class(self) -> bool:
         return self.kind == 3
+
+    def is_method_inline(self, name: str, descriptor: str) -> bool:
+        if (name, descriptor) in self.inline_methods:
+            return True
+        if name in self.inline_method_names:
+            return True
+        suffix = self.mangled_module_suffix
+        if suffix and name.endswith(suffix):
+            base = name[: -len(suffix)]
+            if (base, descriptor) in self.inline_methods or base in self.inline_method_names:
+                return True
+        if "-" in name:
+            base = name.split("-", 1)[0]
+            if base in self.inline_method_names:
+                return True
+        return False
 
     @property
     def mangled_module_suffix(self) -> str | None:
@@ -199,6 +197,7 @@ class ParsedField:
     descriptor: str
     signature: str | None
     constant_value: str | None
+    annotations: tuple[AnnotationEntry, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -209,6 +208,8 @@ class ParsedMethod:
     signature: str | None
     exceptions: tuple[str, ...]
     invokestatic_calls: frozenset[str] = frozenset()
+    bytecode_refs: BytecodeRefs = EMPTY_BYTECODE_REFS
+    annotations: tuple[AnnotationEntry, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -230,6 +231,7 @@ class ParsedClass:
     inner_classes: tuple[InnerClassEntry, ...]
     fields: tuple[ParsedField, ...]
     methods: tuple[ParsedMethod, ...]
+    annotations: tuple[AnnotationEntry, ...] = ()
 
     @property
     def has_kotlin_metadata(self) -> bool:
@@ -478,6 +480,8 @@ def _parse_function_proto(
     exact_methods: dict[tuple[str, str], str],
     method_names: dict[str, set[str]],
     non_public_names: set[str],
+    inline_methods: set[tuple[str, str]],
+    inline_names: set[str],
 ) -> bool:
     flags: int | None = None
     old_flags: int | None = None
@@ -500,6 +504,13 @@ def _parse_function_proto(
     _record_member_vis(exact_methods, method_names, non_public_names, resolved_name, jvm_desc, vis)
     if kotlin_name and kotlin_name != resolved_name and vis not in PUBLIC_KOTLIN_VISIBILITIES:
         non_public_names.add(kotlin_name)
+    if (effective_flags & KOTLIN_FUNCTION_IS_INLINE_BIT) != 0:
+        if resolved_name:
+            if jvm_desc:
+                inline_methods.add((resolved_name, jvm_desc))
+            inline_names.add(resolved_name)
+        if kotlin_name:
+            inline_names.add(kotlin_name)
     return vis in PUBLIC_KOTLIN_VISIBILITIES
 
 
@@ -682,6 +693,8 @@ def decode_kotlin_metadata(
     exact_methods: dict[tuple[str, str], str] = {}
     method_names: dict[str, set[str]] = {}
     non_public_names: set[str] = set()
+    inline_methods: set[tuple[str, str]] = set()
+    inline_names: set[str] = set()
     exact_fields: dict[tuple[str, str], str] = {}
     field_names: dict[str, set[str]] = {}
     module_name: str | None = None
@@ -698,7 +711,17 @@ def decode_kotlin_metadata(
                 _parse_constructor_proto(raw, sa, sb, resolver, exact_methods, method_names, non_public_names)
             elif f_num == 9 and w_type == 2:
                 sa, sb = val  # type: ignore[misc]
-                _parse_function_proto(raw, sa, sb, resolver, exact_methods, method_names, non_public_names)
+                _parse_function_proto(
+                    raw,
+                    sa,
+                    sb,
+                    resolver,
+                    exact_methods,
+                    method_names,
+                    non_public_names,
+                    inline_methods,
+                    inline_names,
+                )
             elif f_num == 10 and w_type == 2:
                 sa, sb = val  # type: ignore[misc]
                 _parse_property_proto(
@@ -723,7 +746,17 @@ def decode_kotlin_metadata(
             if f_num == 3 and w_type == 2:
                 saw_decl = True
                 sa, sb = val  # type: ignore[misc]
-                if _parse_function_proto(raw, sa, sb, resolver, exact_methods, method_names, non_public_names):
+                if _parse_function_proto(
+                    raw,
+                    sa,
+                    sb,
+                    resolver,
+                    exact_methods,
+                    method_names,
+                    non_public_names,
+                    inline_methods,
+                    inline_names,
+                ):
                     has_public = True
             elif f_num == 4 and w_type == 2:
                 saw_decl = True
@@ -758,6 +791,8 @@ def decode_kotlin_metadata(
         non_public_method_names=frozenset(non_public_names),
         extra_string=extra_string,
         extra_int=extra_int,
+        inline_methods=frozenset(inline_methods),
+        inline_method_names=frozenset(inline_names),
     )
 
 
@@ -845,6 +880,10 @@ def _parse_constant_pool(data: bytes, label: str) -> tuple[list[tuple[object, ..
                 cp[index] = (tag, ref1, ref2)
                 pos += 4
             elif tag == 15:  # MethodHandle
+                if pos + 3 > len(data):
+                    raise ValueError(f"{label} constant pool extends past EOF at cp[{index}]")
+                ref_kind, ref_index = struct.unpack_from(">BH", data, pos)
+                cp[index] = (15, ref_kind, ref_index)
                 pos += 3
             else:
                 raise ValueError(f"Unsupported constant pool tag {tag} in {label} at cp[{index}]")
@@ -981,69 +1020,18 @@ def _parse_kotlin_metadata_from_rva(
 
 
 def _resolve_methodref(cp: list[tuple[object, ...] | None], index: int, label: str) -> str:
-    entry = cp[index] if 0 < index < len(cp) else None
-    if entry is None or entry[0] not in (10, 11):
-        raise ValueError(f"{label} invalid invokestatic constant pool reference #{index}")
-    owner = _cp_class_name(cp, int(entry[1]), label)  # type: ignore[arg-type]
-    nat_idx = int(entry[2])  # type: ignore[arg-type]
-    nat = cp[nat_idx] if 0 < nat_idx < len(cp) else None
-    if nat is None or nat[0] != 12:
-        raise ValueError(f"{label} malformed method NameAndType reference #{index}")
-    name = _cp_utf8(cp, int(nat[1]), label)  # type: ignore[arg-type]
-    desc = _cp_utf8(cp, int(nat[2]), label)  # type: ignore[arg-type]
+    if not (0 < index < len(cp)) or cp[index] is None or cp[index][0] not in (10, 11):
+        raise ValueError(f"{label} invalid invokestatic reference #{index}")
+    owner, name, desc = resolve_methodref_tuple(cp, index, label)
     return f"{owner}.{name}:{desc}"
 
 
 def _scan_code_invokestatic(
     code: bytes, cp: list[tuple[object, ...] | None], calls: set[str], label: str
 ) -> None:
-    pc = 0
-    end = len(code)
-    while pc < end:
-        op = code[pc]
-        if op == 0xAA:  # tableswitch
-            base = pc + 1 + ((4 - ((pc + 1) % 4)) % 4)
-            if base + 12 > end:
-                raise ValueError(f"{label} truncated tableswitch bytecode")
-            _, low, high = struct.unpack_from(">iii", code, base)
-            if high < low:
-                raise ValueError(f"{label} invalid tableswitch bounds {low}..{high}")
-            pc = base + 12 + 4 * (high - low + 1)
-            if pc > end:
-                raise ValueError(f"{label} truncated tableswitch jump table")
-        elif op == 0xAB:  # lookupswitch
-            base = pc + 1 + ((4 - ((pc + 1) % 4)) % 4)
-            if base + 8 > end:
-                raise ValueError(f"{label} truncated lookupswitch bytecode")
-            _, npairs = struct.unpack_from(">ii", code, base)
-            if npairs < 0:
-                raise ValueError(f"{label} invalid lookupswitch pair count {npairs}")
-            pc = base + 8 + 8 * npairs
-            if pc > end:
-                raise ValueError(f"{label} truncated lookupswitch pairs")
-        elif op == 0xC4:  # wide
-            if pc + 2 > end:
-                raise ValueError(f"{label} truncated wide bytecode")
-            sub = code[pc + 1]
-            if sub == 0x84:
-                step = 6
-            elif sub in _WIDE_SUB_OPCODES:
-                step = 4
-            else:
-                raise ValueError(f"{label} unsupported wide sub-opcode 0x{sub:02x}")
-            if pc + step > end:
-                raise ValueError(f"{label} truncated wide operand")
-            pc += step
-        else:
-            step = _FIXED_OPCODE_LENGTHS.get(op)
-            if step is None:
-                raise ValueError(f"{label} unsupported JVM opcode 0x{op:02x}")
-            if pc + step > end:
-                raise ValueError(f"{label} truncated JVM instruction 0x{op:02x}")
-            if op == 0xB8:  # invokestatic
-                (method_ref,) = struct.unpack_from(">H", code, pc + 1)
-                calls.add(_resolve_methodref(cp, method_ref, label))
-            pc += step
+    payload = struct.pack(">HHI", 0, 0, len(code)) + code
+    invokestatic_calls, *_ = scan_code_refs(payload, 0, len(payload), cp, label)
+    calls.update(invokestatic_calls)
 
 
 def parse_classfile(
@@ -1051,6 +1039,7 @@ def parse_classfile(
     label: str = "<class>",
     *,
     parse_code: bool = False,
+    parse_annotations: bool = False,
 ) -> ParsedClass:
     """Parse JVM classfile bytes into full structural + Kotlin @Metadata representation."""
     cp, pos = _parse_constant_pool(data, label)
@@ -1075,6 +1064,7 @@ def parse_classfile(
             f_desc = _cp_utf8(cp, desc_idx, label)
             f_sig: str | None = None
             f_const: str | None = None
+            f_anns: list[AnnotationEntry] = []
             for _ in range(attr_count):
                 attr_name_idx, attr_len = struct.unpack_from(">HI", data, pos)
                 pos += 6
@@ -1087,6 +1077,11 @@ def parse_classfile(
                 elif attr_name == "ConstantValue":
                     (const_idx,) = struct.unpack_from(">H", data, pos)
                     f_const = _format_constant_value(cp, const_idx, f_desc, label)
+                elif parse_annotations and attr_name in (
+                    "RuntimeVisibleAnnotations",
+                    "RuntimeInvisibleAnnotations",
+                ):
+                    f_anns.extend(parse_annotations_attribute(data, pos, attr_len, cp, label))
                 pos += attr_len
             fields_out.append(
                 ParsedField(
@@ -1095,12 +1090,28 @@ def parse_classfile(
                     descriptor=f_desc,
                     signature=f_sig,
                     constant_value=f_const,
+                    annotations=tuple(f_anns),
                 )
             )
 
         (method_count,) = struct.unpack_from(">H", data, pos)
         pos += 2
-        methods_out: list[ParsedMethod] = []
+        raw_methods: list[
+            tuple[
+                int,
+                str,
+                str,
+                str | None,
+                tuple[str, ...],
+                set[str],
+                set[tuple[str, str, str]],
+                set[tuple[str, str, str]],
+                set[tuple[str, str, str]],
+                set[str],
+                set[int],
+                tuple[AnnotationEntry, ...],
+            ]
+        ] = []
         for _ in range(method_count):
             m_flags, name_idx, desc_idx, attr_count = struct.unpack_from(">HHHH", data, pos)
             pos += 8
@@ -1109,6 +1120,12 @@ def parse_classfile(
             m_sig: str | None = None
             m_exceptions: list[str] = []
             m_calls: set[str] = set()
+            m_method_refs: set[tuple[str, str, str]] = set()
+            m_field_reads: set[tuple[str, str, str]] = set()
+            m_field_writes: set[tuple[str, str, str]] = set()
+            m_class_refs: set[str] = set()
+            m_pending_bsm: set[int] = set()
+            m_anns: list[AnnotationEntry] = []
             for _ in range(attr_count):
                 attr_name_idx, attr_len = struct.unpack_from(">HI", data, pos)
                 pos += 6
@@ -1127,20 +1144,35 @@ def parse_classfile(
                         cursor += 2
                         m_exceptions.append(_cp_class_name(cp, ex_idx, label))
                 elif parse_code and attr_name == "Code":
-                    _max_stack, _max_locals, code_len = struct.unpack_from(">HHI", data, pos)
-                    code_start = pos + 8
-                    if code_start + code_len > attr_end:
-                        raise ValueError(f"{label} truncated Code attribute")
-                    _scan_code_invokestatic(data[code_start : code_start + code_len], cp, m_calls, label)
+                    calls, mrefs, freads, fwrites, crefs, pbsm = scan_code_refs(
+                        data, pos, attr_end, cp, label
+                    )
+                    m_calls.update(calls)
+                    m_method_refs.update(mrefs)
+                    m_field_reads.update(freads)
+                    m_field_writes.update(fwrites)
+                    m_class_refs.update(crefs)
+                    m_pending_bsm.update(pbsm)
+                elif parse_annotations and attr_name in (
+                    "RuntimeVisibleAnnotations",
+                    "RuntimeInvisibleAnnotations",
+                ):
+                    m_anns.extend(parse_annotations_attribute(data, pos, attr_len, cp, label))
                 pos = attr_end
-            methods_out.append(
-                ParsedMethod(
-                    access_flags=m_flags,
-                    name=m_name,
-                    descriptor=m_desc,
-                    signature=m_sig,
-                    exceptions=tuple(sorted(m_exceptions)),
-                    invokestatic_calls=frozenset(m_calls),
+            raw_methods.append(
+                (
+                    m_flags,
+                    m_name,
+                    m_desc,
+                    m_sig,
+                    tuple(sorted(m_exceptions)),
+                    m_calls,
+                    m_method_refs,
+                    m_field_reads,
+                    m_field_writes,
+                    m_class_refs,
+                    m_pending_bsm,
+                    tuple(m_anns),
                 )
             )
 
@@ -1149,6 +1181,8 @@ def parse_classfile(
         class_sig: str | None = None
         kotlin_metadata: KotlinMetadata | None = None
         inner_classes: list[InnerClassEntry] = []
+        bootstrap_methods: tuple[tuple[int, tuple[int, ...]], ...] = ()
+        class_anns: list[AnnotationEntry] = []
         for _ in range(class_attr_count):
             attr_name_idx, attr_len = struct.unpack_from(">HI", data, pos)
             pos += 6
@@ -1162,6 +1196,12 @@ def parse_classfile(
                 parsed_meta = _parse_kotlin_metadata_from_rva(data, pos, attr_len, cp, label)
                 if parsed_meta is not None:
                     kotlin_metadata = parsed_meta
+                if parse_annotations:
+                    class_anns.extend(parse_annotations_attribute(data, pos, attr_len, cp, label))
+            elif parse_annotations and attr_name == "RuntimeInvisibleAnnotations":
+                class_anns.extend(parse_annotations_attribute(data, pos, attr_len, cp, label))
+            elif parse_code and attr_name == "BootstrapMethods":
+                bootstrap_methods = parse_bootstrap_methods(data, pos, attr_len, label)
             elif attr_name == "InnerClasses":
                 (num,) = struct.unpack_from(">H", data, pos)
                 cursor = pos + 2
@@ -1180,6 +1220,58 @@ def parse_classfile(
                         )
                     )
             pos += attr_len
+
+        methods_out: list[ParsedMethod] = []
+        for (
+            m_flags,
+            m_name,
+            m_desc,
+            m_sig,
+            m_exceptions,
+            m_calls,
+            m_method_refs,
+            m_field_reads,
+            m_field_writes,
+            m_class_refs,
+            m_pending_bsm,
+            m_anns,
+        ) in raw_methods:
+            if parse_code and m_pending_bsm:
+                seen_bsm: set[int] = set()
+                for bsm_idx in m_pending_bsm:
+                    resolve_bootstrap_method(
+                        bsm_idx,
+                        bootstrap_methods,
+                        cp,
+                        m_method_refs,
+                        m_field_reads,
+                        m_field_writes,
+                        m_class_refs,
+                        label,
+                        seen_bsm,
+                    )
+            refs = (
+                BytecodeRefs(
+                    method_refs=frozenset(m_method_refs),
+                    field_reads=frozenset(m_field_reads),
+                    field_writes=frozenset(m_field_writes),
+                    class_refs=frozenset(m_class_refs),
+                )
+                if parse_code
+                else EMPTY_BYTECODE_REFS
+            )
+            methods_out.append(
+                ParsedMethod(
+                    access_flags=m_flags,
+                    name=m_name,
+                    descriptor=m_desc,
+                    signature=m_sig,
+                    exceptions=m_exceptions,
+                    invokestatic_calls=frozenset(m_calls),
+                    bytecode_refs=refs,
+                    annotations=m_anns,
+                )
+            )
     except (IndexError, struct.error) as error:
         raise ValueError(f"{label} truncated or malformed Java bytecode") from error
 
@@ -1193,6 +1285,7 @@ def parse_classfile(
         inner_classes=tuple(inner_classes),
         fields=tuple(fields_out),
         methods=tuple(methods_out),
+        annotations=tuple(class_anns),
     )
 
 
