@@ -53,6 +53,21 @@ public final class ItemExtentLimitTest {
         assertThat(mReads).isEqualTo(LIMIT);
     }
 
+    @Test
+    public void pendingScalarPatchesUpdateRemoveAndConsumeWithoutRescanDrift() {
+        final ItemExtentIndex index = index(10, false);
+        // Materialize row 0 only (step = 32 + 8 = 40), then record unmaterialized patches at 3 & 4.
+        assertThat(index.start(1)).isEqualTo(40L);
+        index.observeDrawn(3, 52);
+        index.observeDrawn(3, 52);
+        index.observeDrawn(3, 62);
+        index.observeDrawn(4, 72);
+        // Reverting row 4 back to reported extent (32) removes its pending patch.
+        index.observeDrawn(4, 32);
+        // Materializing through row 5 consumes patched row 3 (62 + 8 = 70) and reported row 4 (40).
+        assertThat(index.start(5)).isEqualTo(40L + 40L + 40L + 70L + 40L);
+    }
+
     private ItemExtentIndex index(final int count, final boolean circular) {
         final FrameLayout host = new FrameLayout(ApplicationProvider.getApplicationContext());
         final LayoutManagerAttributes attributes =

@@ -181,6 +181,40 @@ final class ThermalPolicyMachine {
         return true;
     }
 
+    /**
+     * Synchronously seeds a policy machine from a live shared hub's state so joining or sibling
+     * views inherit active degradation tiers and poll gates immediately without redundant IPCs.
+     */
+    void seedFrom(final ThermalPolicyMachine src) {
+        if (mAttached) {
+            mHeadroomListenerActive = src.mHeadroomListenerActive;
+            mStatusListenerActive = src.mStatusListenerActive;
+            mReceivedHeadroomPush = src.mReceivedHeadroomPush;
+            mReceivedStatusPush = src.mReceivedStatusPush;
+        }
+        if (src.mThresholdsCalibrated) {
+            mThresholdsCalibrated = true;
+            mModerateThreshold = src.mModerateThreshold;
+            mSevereThreshold = src.mSevereThreshold;
+        }
+        if (src.mHasPolledHeadroom) {
+            mHasPolledHeadroom = true;
+            mLastHeadroomPollNanos = src.mLastHeadroomPollNanos;
+        }
+        if (isValidHeadroom(src.mLastValidHeadroom)) {
+            mLastValidHeadroom = src.mLastValidHeadroom;
+        }
+        if (src.mHasPolledStatus) {
+            mHasPolledStatus = true;
+            mLastStatusPollNanos = src.mLastStatusPollNanos;
+            mLastThermalStatus = src.mLastThermalStatus;
+        }
+        if (src.mHasPolledHeadroom || src.mReceivedHeadroomPush || src.mHasPolledStatus) {
+            mTier = src.mTier;
+            evaluateTier();
+        }
+    }
+
     void applyThresholds(final Map<Integer, Float> thresholds) {
         float moderate = DEFAULT_MODERATE_THRESHOLD;
         float severeCandidate = DEFAULT_SEVERE_THRESHOLD;

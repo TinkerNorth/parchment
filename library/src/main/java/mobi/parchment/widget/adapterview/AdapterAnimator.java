@@ -418,26 +418,34 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
 
         final long command = mSeek.currentCommand();
         final int scrollDistance;
-        final int target;
-        if (mMagneticSnapPolicy != null) {
+        final boolean magneticSnap = mMagneticSnapPolicy != null;
+        final boolean focalSnap;
+        if (magneticSnap) {
             if (previousState != State.scrolling) {
                 mConsecutiveSnaps = 0;
                 return;
             }
             final int candidate = mLayoutManagerBridge.getMagneticSnapAdjustment(mViewGroup, 0, 0f);
             scrollDistance = mMagneticSnapPolicy.shouldCapture(candidate, 0f) ? candidate : 0;
-            target =
-                    mLayoutManagerBridge.hasFocalSnap()
-                            ? mLayoutManagerBridge.projectedFocalScrollItem(scrollDistance)
-                            : mLayoutManagerBridge.projectedScrollItem(mViewGroup, scrollDistance);
+            focalSnap = scrollDistance != 0 && mLayoutManagerBridge.hasFocalSnap();
         } else if (mLayoutManagerBridge.hasFocalSnap()) {
             scrollDistance = mLayoutManagerBridge.getFocalSnapDistance();
-            target = mLayoutManagerBridge.projectedFocalScrollItem(scrollDistance);
+            focalSnap = true;
         } else {
             scrollDistance = mLayoutManagerBridge.snapTo(mViewGroup);
-            target = mLayoutManagerBridge.projectedScrollItem(mViewGroup, 0);
+            focalSnap = false;
         }
         if (scrollDistance == 0 || !mSeek.isCurrentCommand(command)) {
+            mConsecutiveSnaps = 0;
+            return;
+        }
+
+        final int target =
+                focalSnap
+                        ? mLayoutManagerBridge.projectedFocalScrollItem(scrollDistance)
+                        : mLayoutManagerBridge.projectedScrollItem(
+                                mViewGroup, magneticSnap ? scrollDistance : 0);
+        if (!mSeek.isCurrentCommand(command)) {
             mConsecutiveSnaps = 0;
             return;
         }

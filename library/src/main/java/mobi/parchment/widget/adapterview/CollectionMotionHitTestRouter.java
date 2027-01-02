@@ -37,13 +37,13 @@ final class CollectionMotionHitTestRouter {
 
     private final AbstractAdapterView<?, ?> mHost;
     private final CollectionMotionAndDrawHost mMotionHost;
-    private final Matrix mMotionInverseMatrixScratch = new Matrix();
+    Matrix mMotionInverseMatrixScratch;
     private final float[] mMotionPointScratch = new float[4];
-    private final Matrix mMotionSpecularMatrix = new Matrix();
-    private final Rect mMotionOutlineRect = new Rect();
-    private final Rect mMotionClipRectScratch = new Rect();
-    private final Rect mMotionCanvasClipScratch = new Rect();
-    private final RectF mMotionLayerBoundsScratch = new RectF();
+    Matrix mMotionSpecularMatrix;
+    Rect mMotionOutlineRect;
+    Rect mMotionClipRectScratch;
+    Rect mMotionCanvasClipScratch;
+    RectF mMotionLayerBoundsScratch;
 
     private Paint mMotionOverlayPaint;
     private PorterDuffXfermode mMotionSrcAtopMode;
@@ -193,6 +193,20 @@ final class CollectionMotionHitTestRouter {
         }
     }
 
+    private Matrix inverseMatrixScratch() {
+        if (mMotionInverseMatrixScratch == null) {
+            mMotionInverseMatrixScratch = new Matrix();
+        }
+        return mMotionInverseMatrixScratch;
+    }
+
+    private Rect clipRectScratch() {
+        if (mMotionClipRectScratch == null) {
+            mMotionClipRectScratch = new Rect();
+        }
+        return mMotionClipRectScratch;
+    }
+
     @Nullable
     private View hitCandidateAt(
             final int effectiveCount, final int childIndex, final float x, final float y) {
@@ -200,7 +214,7 @@ final class CollectionMotionHitTestRouter {
         if (child == null
                 || (child.getVisibility() != View.VISIBLE && child.getAnimation() == null)
                 || !ViewHitTest.isPointInTransformedChild(
-                        mHost, child, x, y, mMotionInverseMatrixScratch, mMotionPointScratch)) {
+                        mHost, child, x, y, inverseMatrixScratch(), mMotionPointScratch)) {
             return null;
         }
         return child;
@@ -210,20 +224,21 @@ final class CollectionMotionHitTestRouter {
     View findDragTarget(final float x, final float y) {
         final View row =
                 ViewHitTest.findTopTransformedChild(
-                        mHost, x, y, null, false, mMotionInverseMatrixScratch, mMotionPointScratch);
+                        mHost, x, y, null, false, inverseMatrixScratch(), mMotionPointScratch);
         return row == null ? null : dragTarget(row, mMotionPointScratch[0], mMotionPointScratch[1]);
     }
 
     private View dragTarget(final View view, final float x, final float y) {
         if (!(view instanceof ViewGroup)) return view;
         final ViewGroup group = (ViewGroup) view;
+        final Matrix inverse = inverseMatrixScratch();
         View hit = null;
         for (int index = group.getChildCount() - 1; index >= 0; index--) {
             final View child = group.getChildAt(index);
             if (child == null
                     || child.getVisibility() != View.VISIBLE
                     || !ViewHitTest.isPointInTransformedChild(
-                            group, child, x, y, mMotionInverseMatrixScratch, mMotionPointScratch)) {
+                            group, child, x, y, inverse, mMotionPointScratch)) {
                 continue;
             }
             if (hit != null && canReceiveDown(hit, group)) return hit;
@@ -274,7 +289,7 @@ final class CollectionMotionHitTestRouter {
         if (ancestor != DragPath.AT_EDGE) return ancestor;
         // Android keeps the DOWN recipient when an animation moves its bounds before slop.
         if (!ViewHitTest.mapPointsToChild(
-                (View) parent, view, mMotionInverseMatrixScratch, mMotionPointScratch, 2)) {
+                (View) parent, view, inverseMatrixScratch(), mMotionPointScratch, 2)) {
             return DragPath.INVALID;
         }
         if (!view.isEnabled()) return DragPath.AT_EDGE;
@@ -504,10 +519,11 @@ final class CollectionMotionHitTestRouter {
             }
             transformed.offsetLocation(offsetX, offsetY);
             if (hasMatrix) {
-                if (!matrix.invert(mMotionInverseMatrixScratch)) {
+                final Matrix inverse = inverseMatrixScratch();
+                if (!matrix.invert(inverse)) {
                     return false;
                 }
-                transformed.transform(mMotionInverseMatrixScratch);
+                transformed.transform(inverse);
             }
             return isTouch
                     ? child.dispatchTouchEvent(transformed)
@@ -642,29 +658,32 @@ final class CollectionMotionHitTestRouter {
                 if (mMotionOutlineScratch == null) {
                     mMotionOutlineScratch = new Outline();
                 }
+                if (mMotionOutlineRect == null) {
+                    mMotionOutlineRect = new Rect();
+                }
+                final Rect outlineRect = mMotionOutlineRect;
                 mMotionOutlineScratch.setEmpty();
                 provider.getOutline(child, mMotionOutlineScratch);
                 final float outlineRadius = Api24Outline.getRadius(mMotionOutlineScratch);
-                final boolean hasRect =
-                        Api24Outline.getRect(mMotionOutlineScratch, mMotionOutlineRect);
-                if (hasRect && !mMotionOutlineRect.isEmpty()) {
+                final boolean hasRect = Api24Outline.getRect(mMotionOutlineScratch, outlineRect);
+                if (hasRect && !outlineRect.isEmpty()) {
                     final boolean matchesFullBounds =
-                            mMotionOutlineRect.left == 0
-                                    && mMotionOutlineRect.top == 0
-                                    && mMotionOutlineRect.right == width
-                                    && mMotionOutlineRect.bottom == height;
+                            outlineRect.left == 0
+                                    && outlineRect.top == 0
+                                    && outlineRect.right == width
+                                    && outlineRect.bottom == height;
                     if (child.getClipToOutline()) {
-                        drawLeft = mMotionOutlineRect.left;
-                        drawTop = mMotionOutlineRect.top;
-                        drawRight = mMotionOutlineRect.right;
-                        drawBottom = mMotionOutlineRect.bottom;
+                        drawLeft = outlineRect.left;
+                        drawTop = outlineRect.top;
+                        drawRight = outlineRect.right;
+                        drawBottom = outlineRect.bottom;
                         cornerRadius = Math.max(0f, outlineRadius);
                         directSrcOverEligible = true;
                     } else if (outlineRadius > 0f && matchesFullBounds) {
-                        drawLeft = mMotionOutlineRect.left;
-                        drawTop = mMotionOutlineRect.top;
-                        drawRight = mMotionOutlineRect.right;
-                        drawBottom = mMotionOutlineRect.bottom;
+                        drawLeft = outlineRect.left;
+                        drawTop = outlineRect.top;
+                        drawRight = outlineRect.right;
+                        drawBottom = outlineRect.bottom;
                         cornerRadius = Math.max(0f, outlineRadius);
                     }
                 }
@@ -685,10 +704,14 @@ final class CollectionMotionHitTestRouter {
                     false);
             return more;
         }
-        if (!computeMotionLayerBounds(canvas, child, mMotionLayerBoundsScratch)) {
+        if (mMotionLayerBoundsScratch == null) {
+            mMotionLayerBoundsScratch = new RectF();
+        }
+        final RectF layerBounds = mMotionLayerBoundsScratch;
+        if (!computeMotionLayerBounds(canvas, child, layerBounds)) {
             return mHost.superDrawChild(canvas, child, drawingTime);
         }
-        final int layerSave = canvas.saveLayer(mMotionLayerBoundsScratch, null);
+        final int layerSave = canvas.saveLayer(layerBounds, null);
         try {
             final boolean more = mHost.superDrawChild(canvas, child, drawingTime);
             drawMotionOverlay(
@@ -715,8 +738,9 @@ final class CollectionMotionHitTestRouter {
         if (width <= 0 || height <= 0) {
             return false;
         }
-        if (resolveChildClipBounds(child, mMotionClipRectScratch)) {
-            out.set(mMotionClipRectScratch);
+        final Rect clipRect = clipRectScratch();
+        if (resolveChildClipBounds(child, clipRect)) {
+            out.set(clipRect);
         } else {
             out.set(0f, 0f, width, height);
         }
@@ -736,12 +760,13 @@ final class CollectionMotionHitTestRouter {
             return false;
         }
         out.inset(-2f, -2f);
-        if (canvas.getClipBounds(mMotionCanvasClipScratch)) {
+        if (mMotionCanvasClipScratch == null) {
+            mMotionCanvasClipScratch = new Rect();
+        }
+        final Rect canvasClip = mMotionCanvasClipScratch;
+        if (canvas.getClipBounds(canvasClip)) {
             if (!out.intersect(
-                    mMotionCanvasClipScratch.left,
-                    mMotionCanvasClipScratch.top,
-                    mMotionCanvasClipScratch.right,
-                    mMotionCanvasClipScratch.bottom)) {
+                    canvasClip.left, canvasClip.top, canvasClip.right, canvasClip.bottom)) {
                 return false;
             }
         }
@@ -782,8 +807,9 @@ final class CollectionMotionHitTestRouter {
             if (matrix != null && !matrix.isIdentity()) {
                 canvas.concat(matrix);
             }
-            if (resolveChildClipBounds(child, mMotionClipRectScratch)) {
-                canvas.clipRect(mMotionClipRectScratch);
+            final Rect clipRect = clipRectScratch();
+            if (resolveChildClipBounds(child, clipRect)) {
+                canvas.clipRect(clipRect);
             }
             paint.setXfermode(useSrcAtop ? mMotionSrcAtopMode : null);
             if (dimAlpha > 0f) {
@@ -809,6 +835,9 @@ final class CollectionMotionHitTestRouter {
                                         new int[] {0xFFFFFFFF, 0x73FFFFFF, 0x00FFFFFF},
                                         new float[] {0f, 0.45f, 1f},
                                         Shader.TileMode.CLAMP);
+                    }
+                    if (mMotionSpecularMatrix == null) {
+                        mMotionSpecularMatrix = new Matrix();
                     }
                     mMotionSpecularMatrix.setScale(
                             Math.max(1f, drawRight - drawLeft), Math.max(1f, drawBottom - drawTop));
