@@ -17,11 +17,11 @@ import mobi.parchment.compose.lazy.ParchmentWorkingRange
 import mobi.parchment.compose.lazy.ParchmentWorkingRangeObserver
 
 internal class PrefetchWindow(
-    @JvmField val scrollDelta: Long,
-    @JvmField val firstVisible: Int,
-    @JvmField val lastVisible: Int,
-    @JvmField val itemCount: Int,
-    @JvmField val initialBind: Boolean = false,
+    @JvmField var scrollDelta: Long,
+    @JvmField var firstVisible: Int,
+    @JvmField var lastVisible: Int,
+    @JvmField var itemCount: Int,
+    @JvmField var initialBind: Boolean = false,
 ) {
     fun direction(
         previous: Int,
@@ -81,7 +81,10 @@ internal class ParchmentPrefetcher(
     private val activeHandles = MutableIntObjectMap<LazyLayoutPrefetchState.PrefetchHandle>()
     private val scratchEntered = MutableIntList()
     private val scratchExited = MutableIntList()
-    private var activeRange: ParchmentWorkingRange = ParchmentWorkingRange.Empty
+    private var rangeFirst = 0
+    private var rangeLast = -1
+    private var rangeDirection = 0
+    private var cachedRange: ParchmentWorkingRange? = ParchmentWorkingRange.Empty
     private var lastObserver: ParchmentWorkingRangeObserver? = null
     private var lastDirection = 0
     private var lastLookahead = -1
@@ -93,7 +96,17 @@ internal class ParchmentPrefetcher(
         get() = activeHandles.size
 
     val currentWorkingRange: ParchmentWorkingRange
-        get() = activeRange
+        get() =
+            cachedRange ?: run {
+                val materialized =
+                    if (rangeFirst > rangeLast) {
+                        ParchmentWorkingRange.Empty
+                    } else {
+                        ParchmentWorkingRange(rangeFirst, rangeLast, rangeDirection)
+                    }
+                cachedRange = materialized
+                materialized
+            }
 
     /** A complete measure can change coverage at rest, even with no change to child constraints. */
     fun onMeasure(
@@ -135,7 +148,7 @@ internal class ParchmentPrefetcher(
         previous?.onWorkingRangeChanged(empty, exited, ParchmentWorkingRange.Empty)
         if (activeHandles.isNotEmpty() && lastObserver == null) {
             lastObserver = observer
-            observer?.onWorkingRangeChanged(activeHandles.indicesArray(), empty, activeRange)
+            observer?.onWorkingRangeChanged(activeHandles.indicesArray(), empty, currentWorkingRange)
         }
     }
 
@@ -184,8 +197,11 @@ internal class ParchmentPrefetcher(
         val exited = if (observer != null) activeHandles.indicesArray() else empty
         activeHandles.forEachValue { it.cancel() }
         activeHandles.clear()
-        activeRange = ParchmentWorkingRange.Empty
-        observer?.onWorkingRangeChanged(empty, exited, activeRange)
+        rangeFirst = 0
+        rangeLast = -1
+        rangeDirection = 0
+        cachedRange = ParchmentWorkingRange.Empty
+        observer?.onWorkingRangeChanged(empty, exited, ParchmentWorkingRange.Empty)
     }
 
     private fun scheduleRange(
@@ -195,8 +211,7 @@ internal class ParchmentPrefetcher(
         remeasure: Boolean,
         constraintsFor: (Int) -> Constraints?,
     ) {
-        val unchanged =
-            activeRange.firstIndex == start && activeRange.lastIndex == end && activeRange.direction == direction
+        val unchanged = rangeFirst == start && rangeLast == end && rangeDirection == direction
         if (unchanged && !remeasure && activeHandles.size == end - start + 1) return
         scratchEntered.clear()
         scratchExited.clear()
@@ -279,14 +294,23 @@ internal class ParchmentPrefetcher(
         lastIndex: Int,
         direction: Int,
     ) {
-        val nextRange = activeRange.resolveWorkingRange(firstIndex, lastIndex, direction)
-        if (entered.isEmpty() && exited.isEmpty() && nextRange === activeRange) return
-        activeRange = nextRange
+        val isEmpty = firstIndex > lastIndex
+        val normFirst = if (isEmpty) 0 else firstIndex
+        val normLast = if (isEmpty) -1 else lastIndex
+        val normDir = if (isEmpty) 0 else direction
+        val rangeChanged = rangeFirst != normFirst || rangeLast != normLast || rangeDirection != normDir
+        if (entered.isEmpty() && exited.isEmpty() && !rangeChanged) return
+        if (rangeChanged) {
+            rangeFirst = normFirst
+            rangeLast = normLast
+            rangeDirection = normDir
+            cachedRange = if (isEmpty) ParchmentWorkingRange.Empty else null
+        }
         val observer = lastObserver ?: return
         val empty = LayoutPlacementCore.EmptyIntArray
         val enteredArray = if (entered.isEmpty()) empty else IntArray(entered.size) { entered[it] }
         val exitedArray = if (exited.isEmpty()) empty else IntArray(exited.size) { exited[it] }
-        observer.onWorkingRangeChanged(enteredArray, exitedArray, nextRange)
+        observer.onWorkingRangeChanged(enteredArray, exitedArray, currentWorkingRange)
     }
 }
 
@@ -295,24 +319,4 @@ private fun IntObjectMap<*>.indicesArray(): IntArray {
     var position = 0
     forEachKey { indices[position++] = it }
     return indices
-}
-
-private fun ParchmentWorkingRange.resolveWorkingRange(
-    firstIndex: Int,
-    lastIndex: Int,
-    direction: Int,
-): ParchmentWorkingRange {
-    val isEmpty = firstIndex > lastIndex
-    val normFirst = if (isEmpty) 0 else firstIndex
-    val normLast = if (isEmpty) -1 else lastIndex
-    val normDir = if (isEmpty) 0 else direction
-    val unchanged =
-        this.firstIndex == normFirst &&
-            this.lastIndex == normLast &&
-            this.direction == normDir
-    return when {
-        unchanged -> this
-        isEmpty -> ParchmentWorkingRange.Empty
-        else -> ParchmentWorkingRange(normFirst, normLast, normDir)
-    }
 }

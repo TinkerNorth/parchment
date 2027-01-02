@@ -25,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import mobi.parchment.compose.lazy.internal.core.CarouselPageSource
+import mobi.parchment.compose.lazy.internal.core.DwellCoordinator
 import mobi.parchment.compose.lazy.internal.core.PendingRestoreState
 import mobi.parchment.compose.lazy.internal.core.PendingScrollTarget
 import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
@@ -104,6 +105,7 @@ public class ParchmentState(
 
     internal var prediction: PendingRestoreState? = null
     private var attachedOwner: Any? = null
+    internal var sharedDwellCoordinator: DwellCoordinator? = null
     internal val scrollMutations = ScrollMutations(scrollEngine)
 
     /** First currently visible item index in the attached layout. */
@@ -398,7 +400,13 @@ internal class ScrollMutations(
     var interruption = 0
         private set
 
-    var inProgress: Boolean by mutableStateOf(false)
+    private val inProgressMutable = mutableStateOf(false)
+
+    @get:JvmSynthetic
+    val inProgressState: State<Boolean>
+        get() = inProgressMutable
+
+    var inProgress: Boolean by inProgressMutable
         private set
 
     val interruptible: Boolean

@@ -4,20 +4,23 @@
 package mobi.parchment.compose.lazy
 
 import android.os.SystemClock
-import androidx.collection.MutableLongObjectMap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.StateObject
+import androidx.compose.runtime.snapshots.StateRecord
+import androidx.compose.runtime.snapshots.readable
+import androidx.compose.runtime.snapshots.withCurrent
+import androidx.compose.runtime.snapshots.writable
 import androidx.compose.ui.platform.LocalInspectionMode
 import mobi.parchment.compose.lazy.internal.core.DwellEffect
-import mobi.parchment.compose.lazy.internal.core.DwellLayouts
+import mobi.parchment.compose.lazy.internal.core.DwellRegistration
 import mobi.parchment.compose.lazy.internal.core.DwellSample
 import mobi.parchment.compose.lazy.internal.core.NO_DEADLINE
 import mobi.parchment.compose.lazy.internal.core.numericHash
@@ -25,11 +28,13 @@ import mobi.parchment.compose.lazy.internal.core.numericHash
 private const val HASH_MULTIPLIER = 31
 private const val DEFAULT_VIEWABILITY_MIN_FRACTION = 0.5f
 private const val DEFAULT_VIEWABILITY_DWELL_MILLIS = 500L
-private const val MIN_COMPACT_KEYS = 4
+private const val INITIAL_ACTIVE_CAPACITY = 32
 private const val MAX_LINEAR_KEYS = 32
 private const val KEY_BITS = 5
 private const val KEY_MASK = (1L shl KEY_BITS) - 1
 private const val KEYS_PER_WORD = Long.SIZE_BITS / KEY_BITS
+private const val FLAG_SEEN = 1
+private const val FLAG_COMMITTED = 2
 
 /**
  * Lifecycle stage reported by [ParchmentViewabilityEvent].
@@ -144,43 +149,13 @@ public class ParchmentViewabilityConfig(
     }
 }
 
-private class TrackedViewabilityEntry(
-    @JvmField var index: Int,
-    @JvmField var enteredAtMillis: Long,
-    @JvmField var lastFraction: Float,
-    @JvmField var impressionCommitted: Boolean = false,
-    @JvmField var seenInPass: Boolean = true,
-)
-
-/** A pair of longs holds up to 24 five-bit offsets in the active map's iteration order. */
+/** A pair of longs holds up to 24 five-bit offsets in the active array's order. */
 private class PackedKeys(
     private val origin: Long,
-    active: MutableLongObjectMap<TrackedViewabilityEntry>,
+    private val first: Long,
+    private val second: Long,
+    private val membership: Int,
 ) : VisibleKeys() {
-    private val first: Long
-    private val second: Long
-    private val membership: Int
-
-    init {
-        var low = 0L
-        var high = 0L
-        var bits = 0
-        var index = 0
-        active.forEachKey { key ->
-            val offset = key - origin
-            bits = bits or (1 shl offset.toInt())
-            if (index < KEYS_PER_WORD) {
-                low = low or (offset shl (index * KEY_BITS))
-            } else {
-                high = high or (offset shl ((index - KEYS_PER_WORD) * KEY_BITS))
-            }
-            index++
-        }
-        first = low
-        second = high
-        membership = bits
-    }
-
     override val size: Int
         get() = membership.countOneBits()
 
@@ -198,48 +173,24 @@ private class PackedKeys(
     }
 }
 
-private fun visibleKeys(active: MutableLongObjectMap<TrackedViewabilityEntry>): Set<Long> {
-    var anchor = 0L
-    var fits = active.size >= MIN_COMPACT_KEYS
-    var first = true
-    var lowest = 0
-    var highest = 0
-    active.forEachKey { key ->
-        if (first) {
-            first = false
-            anchor = key
-        }
-        // Only use a difference that round-trips exactly, including across the Long boundary.
-        val offset = key - anchor
-        if (offset != offset.toByte().toLong()) fits = false
-        lowest = minOf(lowest, offset.toInt())
-        highest = maxOf(highest, offset.toInt())
-    }
-    return if (fits && active.size <= KEYS_PER_WORD * 2 && highest - lowest <= KEY_MASK) {
-        PackedKeys(anchor + lowest, active)
-    } else {
-        ArrayKeys(anchor, fits, active)
-    }
-}
-
 private class ArrayKeys(
     private val origin: Long,
     fits: Boolean,
-    active: MutableLongObjectMap<TrackedViewabilityEntry>,
+    source: LongArray,
+    count: Int,
 ) : VisibleKeys() {
     private val offsets: ByteArray?
     private val keys: LongArray?
 
     init {
-        var index = 0
         if (fits) {
             keys = null
-            offsets = ByteArray(active.size)
-            active.forEachKey { offsets[index++] = (it - origin).toByte() }
+            val bytes = ByteArray(count)
+            for (i in 0 until count) bytes[i] = (source[i] - origin).toByte()
+            offsets = bytes
         } else {
             offsets = null
-            keys = LongArray(active.size)
-            active.forEachKey { keys[index++] = it }
+            keys = source.copyOf(count)
         }
     }
 
@@ -289,6 +240,124 @@ private abstract class VisibleKeys : AbstractSet<Long>() {
     }
 }
 
+private class VisibleKeysRecord(
+    @JvmField var origin: Long,
+    @JvmField var first: Long,
+    @JvmField var second: Long,
+    @JvmField var membership: Int,
+    @JvmField var fallback: Set<Long>?,
+) : StateRecord() {
+    @Volatile
+    @JvmField
+    var cachedSet: Set<Long>? = null
+
+    override fun assign(value: StateRecord) {
+        val other = value as VisibleKeysRecord
+        origin = other.origin
+        first = other.first
+        second = other.second
+        membership = other.membership
+        fallback = other.fallback
+        cachedSet = other.cachedSet
+    }
+
+    override fun create(): StateRecord =
+        VisibleKeysRecord(origin, first, second, membership, fallback).also {
+            it.cachedSet = cachedSet
+        }
+
+    fun asSet(): Set<Long> {
+        val existing = fallback ?: cachedSet
+        return existing ?: PackedKeys(origin, first, second, membership).also { cachedSet = it }
+    }
+}
+
+private class VisibleKeysState : StateObject {
+    private var next = VisibleKeysRecord(0L, 0L, 0L, 0, emptySet())
+
+    override val firstStateRecord: StateRecord
+        get() = next
+
+    override fun prependStateRecord(value: StateRecord) {
+        next = value as VisibleKeysRecord
+    }
+
+    val value: Set<Long>
+        get() = next.readable(this).asSet()
+
+    fun update(
+        keys: LongArray,
+        count: Int,
+    ) {
+        when {
+            count == 0 ->
+                if (!next.withCurrent(this) { it.fallback === emptySet<Long>() }) {
+                    writeFallback(emptySet())
+                }
+            count > MAX_LINEAR_KEYS ->
+                writeFallback(buildSet(count) { for (i in 0 until count) add(keys[i]) })
+            else -> updateLinear(keys, count)
+        }
+    }
+
+    private fun writeFallback(set: Set<Long>) {
+        next.writable(this) {
+            origin = 0L
+            first = 0L
+            second = 0L
+            membership = 0
+            fallback = set
+            cachedSet = null
+        }
+    }
+
+    private fun updateLinear(
+        keys: LongArray,
+        count: Int,
+    ) {
+        val anchor = keys[0]
+        var fits = true
+        var lowest = 0
+        var highest = 0
+        for (i in 1 until count) {
+            // Only use a difference that round-trips exactly, including across the Long boundary.
+            val offset = keys[i] - anchor
+            if (offset != offset.toByte().toLong()) {
+                fits = false
+            } else {
+                val signed = offset.toInt()
+                if (signed < lowest) lowest = signed
+                if (signed > highest) highest = signed
+            }
+        }
+        if (fits && count <= KEYS_PER_WORD * 2 && highest - lowest <= KEY_MASK) {
+            val nextOrigin = anchor + lowest
+            var low = 0L
+            var high = 0L
+            var bits = 0
+            for (i in 0 until count) {
+                val offset = keys[i] - nextOrigin
+                bits = bits or (1 shl offset.toInt())
+                if (i < KEYS_PER_WORD) {
+                    low = low or (offset shl (i * KEY_BITS))
+                } else {
+                    high = high or (offset shl ((i - KEYS_PER_WORD) * KEY_BITS))
+                }
+            }
+            next.writable(this) {
+                origin = nextOrigin
+                first = low
+                second = high
+                membership = bits
+                fallback = null
+                cachedSet = null
+            }
+        } else {
+            writeFallback(ArrayKeys(anchor, fits, keys, count))
+        }
+    }
+}
+
 /**
  * Stateful viewability and impression tracker observing [ParchmentLayoutInfo] snapshots without
  * triggering item recompositions during scroll.
@@ -299,38 +368,22 @@ private abstract class VisibleKeys : AbstractSet<Long>() {
 public class ParchmentViewabilityTracker(
     private val config: ParchmentViewabilityConfig = ParchmentViewabilityConfig.Default,
 ) {
-    private val active = MutableLongObjectMap<TrackedViewabilityEntry>()
-
-    // Only private entries may be reused. Callers can retain events and key sets indefinitely.
-    private val available = arrayOfNulls<TrackedViewabilityEntry>(MAX_LINEAR_KEYS)
-    private var free = 0
-
-    private fun acquire(
-        index: Int,
-        nowMillis: Long,
-        fraction: Float,
-    ): TrackedViewabilityEntry {
-        if (free == 0) return TrackedViewabilityEntry(index, nowMillis, fraction)
-        val slot = --free
-        val entry = checkNotNull(available[slot])
-        available[slot] = null
-        entry.index = index
-        entry.enteredAtMillis = nowMillis
-        entry.lastFraction = fraction
-        entry.seenInPass = true
-        entry.impressionCommitted = false
-        return entry
-    }
+    private var activeKeys = LongArray(INITIAL_ACTIVE_CAPACITY)
+    private var activeIndices = IntArray(INITIAL_ACTIVE_CAPACITY)
+    private var activeEnteredAt = LongArray(INITIAL_ACTIVE_CAPACITY)
+    private var activeFractions = FloatArray(INITIAL_ACTIVE_CAPACITY)
+    private var activeFlags = ByteArray(INITIAL_ACTIVE_CAPACITY)
+    private var activeCount = 0
 
     private var activeKeysDirty = false
     private var sampling = false
     private var stoppedAt = NO_DEADLINE
-    private var visibleKeysState: Set<Long> by mutableStateOf(emptySet())
+    private val visibleKeysState = VisibleKeysState()
     private var committedCountState: Int by mutableIntStateOf(0)
 
     /** Snapshot-backed immutable set of stable item keys currently meeting viewability thresholds. */
     public val visibleKeys: Set<Long>
-        get() = visibleKeysState
+        get() = visibleKeysState.value
 
     /** Snapshot-backed total count of [ParchmentViewabilityEventType.IMPRESSION_COMMITTED] events emitted. */
     public val committedImpressionCount: Int
@@ -351,43 +404,46 @@ public class ParchmentViewabilityTracker(
         nowMillis: Long,
         onEvent: (ParchmentViewabilityEvent) -> Unit,
     ) {
-        active.forEachValue { entry ->
-            entry.seenInPass = false
-            entry.lastFraction = 0f
+        val seenClearMask = FLAG_SEEN.inv()
+        for (i in 0 until activeCount) {
+            activeFlags[i] = (activeFlags[i].toInt() and seenClearMask).toByte()
+            activeFractions[i] = 0f
         }
         val visible = info.visibleItemsInfo
         for (i in visible.indices) {
             val item = visible[i]
             val fraction = computeItemVisibleFraction(info, item)
-            val existing = active[item.key]
-            if (existing != null) {
-                existing.index = item.index
-                existing.lastFraction = fraction
-                if (fraction >= config.minVisibleFraction) existing.seenInPass = true
+            val slot = findSlot(item.key)
+            if (slot >= 0) {
+                activeIndices[slot] = item.index
+                activeFractions[slot] = fraction
+                if (fraction >= config.minVisibleFraction) {
+                    activeFlags[slot] = (activeFlags[slot].toInt() or FLAG_SEEN).toByte()
+                }
             } else if (fraction >= config.minVisibleFraction) {
-                active[item.key] = acquire(item.index, nowMillis, fraction)
+                addActive(item.key, item.index, nowMillis, fraction)
                 activeKeysDirty = true
-                val event = ParchmentViewabilityEventType.ENTERED
-                onEvent(ParchmentViewabilityEvent(event, item.index, item.key, fraction, 0L))
+                val entered = ParchmentViewabilityEventType.ENTERED
+                onEvent(ParchmentViewabilityEvent(entered, item.index, item.key, fraction, 0L))
                 if (stoppedAt != NO_DEADLINE) return
             }
         }
-        active.removeIf { key, entry ->
-            val exiting = !entry.seenInPass && stoppedAt == NO_DEADLINE
-            if (exiting) {
+        var slot = 0
+        while (slot < activeCount && stoppedAt == NO_DEADLINE) {
+            if (activeFlags[slot].toInt() and FLAG_SEEN == 0) {
+                val key = activeKeys[slot]
+                val index = activeIndices[slot]
+                val entered = activeEnteredAt[slot]
+                val fraction = activeFractions[slot]
+                removeAt(slot)
                 activeKeysDirty = true
-                onEvent(entry.exit(key, entry.lastFraction, nowMillis))
-                if (free < available.size) available[free++] = entry
+                onEvent(exitEvent(index, key, fraction, entered, nowMillis))
+            } else {
+                slot++
             }
-            exiting
         }
         if (activeKeysDirty && stoppedAt == NO_DEADLINE) {
-            visibleKeysState =
-                when {
-                    active.isEmpty() -> emptySet()
-                    active.size <= MAX_LINEAR_KEYS -> visibleKeys(active)
-                    else -> buildSet(active.size) { active.forEachKey { add(it) } }
-                }
+            visibleKeysState.update(activeKeys, activeCount)
             activeKeysDirty = false
         }
     }
@@ -415,19 +471,20 @@ public class ParchmentViewabilityTracker(
         onEvent: (ParchmentViewabilityEvent) -> Unit,
     ): Long {
         var soonest = NO_DEADLINE
-        active.forEach { key, entry ->
-            if (entry.impressionCommitted) return@forEach
-            val dwell = (nowMillis - entry.enteredAtMillis).coerceAtLeast(0L)
+        for (i in 0 until activeCount) {
+            val flagBits = activeFlags[i].toInt()
+            if (flagBits and FLAG_COMMITTED != 0) continue
+            val dwell = (nowMillis - activeEnteredAt[i]).coerceAtLeast(0L)
             val remaining = config.impressionDwellMillis - dwell
             if (remaining <= 0L) {
-                entry.impressionCommitted = true
+                activeFlags[i] = (flagBits or FLAG_COMMITTED).toByte()
                 committedCountState++
                 onEvent(
                     ParchmentViewabilityEvent(
                         ParchmentViewabilityEventType.IMPRESSION_COMMITTED,
-                        entry.index,
-                        key,
-                        entry.lastFraction,
+                        activeIndices[i],
+                        activeKeys[i],
+                        activeFractions[i],
                         dwell,
                     ),
                 )
@@ -450,28 +507,73 @@ public class ParchmentViewabilityTracker(
 
     private fun finishStop(onEvent: (ParchmentViewabilityEvent) -> Unit) {
         try {
-            active.forEach { key, entry -> onEvent(entry.exit(key, 0f, stoppedAt)) }
+            for (i in 0 until activeCount) {
+                onEvent(exitEvent(activeIndices[i], activeKeys[i], 0f, activeEnteredAt[i], stoppedAt))
+            }
         } finally {
-            active.clear()
-            visibleKeysState = emptySet()
+            activeCount = 0
+            visibleKeysState.update(activeKeys, 0)
             activeKeysDirty = false
             stoppedAt = NO_DEADLINE
         }
     }
 
-    private fun TrackedViewabilityEntry.exit(
+    private fun findSlot(key: Long): Int {
+        for (i in 0 until activeCount) {
+            if (activeKeys[i] == key) return i
+        }
+        return -1
+    }
+
+    private fun addActive(
         key: Long,
-        fraction: Float,
+        index: Int,
         nowMillis: Long,
-    ): ParchmentViewabilityEvent =
-        ParchmentViewabilityEvent(
-            ParchmentViewabilityEventType.EXITED,
-            index,
-            key,
-            fraction,
-            (nowMillis - enteredAtMillis).coerceAtLeast(0L),
-        )
+        fraction: Float,
+    ) {
+        val slot = activeCount
+        if (slot == activeKeys.size) {
+            val nextSize = activeKeys.size shl 1
+            activeKeys = activeKeys.copyOf(nextSize)
+            activeIndices = activeIndices.copyOf(nextSize)
+            activeEnteredAt = activeEnteredAt.copyOf(nextSize)
+            activeFractions = activeFractions.copyOf(nextSize)
+            activeFlags = activeFlags.copyOf(nextSize)
+        }
+        activeKeys[slot] = key
+        activeIndices[slot] = index
+        activeEnteredAt[slot] = nowMillis
+        activeFractions[slot] = fraction
+        activeFlags[slot] = FLAG_SEEN.toByte()
+        activeCount = slot + 1
+    }
+
+    private fun removeAt(slot: Int) {
+        val last = --activeCount
+        if (slot != last) {
+            activeKeys[slot] = activeKeys[last]
+            activeIndices[slot] = activeIndices[last]
+            activeEnteredAt[slot] = activeEnteredAt[last]
+            activeFractions[slot] = activeFractions[last]
+            activeFlags[slot] = activeFlags[last]
+        }
+    }
 }
+
+private fun exitEvent(
+    index: Int,
+    key: Long,
+    fraction: Float,
+    enteredAtMillis: Long,
+    nowMillis: Long,
+): ParchmentViewabilityEvent =
+    ParchmentViewabilityEvent(
+        ParchmentViewabilityEventType.EXITED,
+        index,
+        key,
+        fraction,
+        (nowMillis - enteredAtMillis).coerceAtLeast(0L),
+    )
 
 /**
  * Remembers a [ParchmentViewabilityTracker] observing applied layouts of [state] with exact dwell
@@ -492,7 +594,7 @@ public fun rememberParchmentViewabilityTracker(
     val latestOnEvent = rememberUpdatedState(onEvent)
     if (!LocalInspectionMode.current) {
         val sample = remember(tracker) { ViewabilitySample(tracker, latestOnEvent) }
-        DwellEffect(state, sample, onStop = sample::stop)
+        DwellEffect(state = state, sample = sample)
     }
     return tracker
 }
@@ -500,29 +602,28 @@ public fun rememberParchmentViewabilityTracker(
 private class ViewabilitySample(
     private val tracker: ParchmentViewabilityTracker,
     private val latestOnEvent: State<(ParchmentViewabilityEvent) -> Unit>,
-) : DwellSample,
+) : DwellSample(observesScroll = false, extraState = null, invalidationState = null),
     (ParchmentViewabilityEvent) -> Unit {
-    private var checkActive: (() -> Unit)? = null
+    private var registration: DwellRegistration? = null
 
-    override fun attach(
-        layouts: DwellLayouts,
-        checkActive: () -> Unit,
-    ) {
-        this.checkActive = checkActive
+    override fun attach(registration: DwellRegistration) {
+        this.registration = registration
     }
 
     override fun evaluate(
         layout: ParchmentLayoutInfo,
         nowMillis: Long,
+        unchangedAtDeadline: Boolean,
+        invalidationOnly: Boolean,
     ): Long = tracker.evaluateLayoutInfo(layout, nowMillis, this)
 
     override fun invoke(event: ParchmentViewabilityEvent) {
         latestOnEvent.value(event)
-        checkActive?.invoke()
+        registration?.checkActive()
     }
 
-    fun stop() {
-        checkActive = null
+    override fun stop() {
+        registration = null
         tracker.flushExits(SystemClock.uptimeMillis(), this)
     }
 }

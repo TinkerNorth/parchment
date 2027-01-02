@@ -353,16 +353,25 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
         val input = mutableStateOf(0)
         val received = mutableListOf<ParchmentLayoutInfo>()
         val sample =
-            DwellSample { layout, _ ->
-                received.add(layout)
-                if (layout === moved) {
-                    state.applyMeasureResult(original, 500, 0, null)
-                    Snapshot.sendApplyNotifications()
+            object : DwellSample(observesScroll = false, extraState = input, invalidationState = null) {
+                override fun evaluate(
+                    layout: ParchmentLayoutInfo,
+                    nowMillis: Long,
+                    unchangedAtDeadline: Boolean,
+                    invalidationOnly: Boolean,
+                ): Long {
+                    received.add(layout)
+                    if (layout === moved) {
+                        state.applyMeasureResult(original, 500, 0, null)
+                        Snapshot.sendApplyNotifications()
+                    }
+                    return NO_DEADLINE
                 }
-                NO_DEADLINE
+
+                override fun stop() = Unit
             }
         withLifecycleComposeHost(width = 200, height = 500, content = {
-            DwellEffect(state, sample, extraInput = { input.value }, onStop = {})
+            DwellEffect(state, sample)
         }) { host ->
             // Resume the focus collector first. Its callback restores the original layout before
             // the pending layout signal is consumed, so the layout collector must still deliver it.

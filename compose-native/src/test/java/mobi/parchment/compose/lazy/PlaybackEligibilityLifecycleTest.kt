@@ -4,6 +4,7 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.Lifecycle
@@ -300,6 +301,68 @@ internal class PlaybackEligibilityLifecycleTest : DwellLifecycleHarness() {
         gate.value = true
         advance()
         assertEquals(10_002L, focus.activePlaybackKey)
+    }
+
+    @Test
+    fun defaultEligibilitySkipsProviderReadsOnScreenAndObservesOffscreenWhenNeeded() {
+        val offscreen = mutableLongStateOf(10_005L)
+        val pins = StickyPinTracker()
+        var providerReads = 0
+        val provider =
+            derivedStateOf {
+                providerReads++
+                val next = offscreen.longValue
+                ListItemProvider.collect(pins) {
+                    items(count = 1_000, key = { if (it == 505) next else 9_500L + it }) { _ -> }
+                }
+            }
+        val controller = ListLayoutController(state, provider, pins, scope, null)
+        state.attach(controller, controller)
+        try {
+            val useCustom = mutableStateOf(false)
+            val config = ParchmentPlaybackFocusConfig(dwellMillis = 0L)
+            bind {
+                focus =
+                    if (useCustom.value) {
+                        rememberParchmentPlaybackFocusState(state, config, none)
+                    } else {
+                        rememberParchmentPlaybackFocusState(state, config)
+                    }
+            }
+            assertEquals(10_002L, focus.activePlaybackKey)
+            assertEquals(10_003L, focus.upcomingPlaybackKey)
+            // On-screen frames with default ALWAYS_PLAYABLE must never read activeSnapshot.
+            assertEquals(0, providerReads)
+
+            // Focus the last visible item (504) so upcoming must look offscreen at index 505.
+            focus.reportFocusedItem(504, 10_004L)
+            advance()
+            assertEquals(505, focus.upcomingPlaybackIndex)
+            assertEquals(10_005L, focus.upcomingPlaybackKey)
+            assertTrue(providerReads > 0)
+
+            // Updating the offscreen key while stationary must still invalidate and refresh.
+            offscreen.longValue = 20_005L
+            advance()
+            assertEquals(20_005L, focus.upcomingPlaybackKey)
+
+            // Clearing focus returns upcoming on-screen and stops reacting to offscreen changes.
+            focus.clearFocusedItem(10_004L)
+            advance()
+            assertEquals(10_003L, focus.upcomingPlaybackKey)
+            val readsAfterOnScreen = providerReads
+            offscreen.longValue = 30_005L
+            advance()
+            assertEquals(readsAfterOnScreen, providerReads)
+
+            // Switching from default ALWAYS_PLAYABLE to custom eligibility still updates while idle.
+            useCustom.value = true
+            advance()
+            assertIdle()
+        } finally {
+            state.detach(controller)
+            controller.dispose()
+        }
     }
 
     @Test

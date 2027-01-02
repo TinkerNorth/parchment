@@ -4,6 +4,7 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
@@ -13,6 +14,7 @@ import androidx.compose.ui.unit.IntSize
 import mobi.parchment.compose.lazy.internal.core.NO_DEADLINE
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -115,6 +117,62 @@ public class PlaybackAllocationAndOwnershipTest {
     }
 
     @Test
+    public fun detachedPlaybackFocusTargetDoesNotSpuriouslyReportFocusOnReuse() {
+        val state = ParchmentPlaybackFocusState(ParchmentPlaybackFocusConfig(dwellMillis = 0L))
+        val node = createFocusTargetNode(state, index = 504, key = 10_004L)
+        val focusEventNode = node as FocusEventModifierNode
+
+        focusEventNode.onFocusEvent(ControlFocus(true))
+        state.evaluate(frames.first(), 0f, 1, 500L, playable)
+        assertEquals(10_004L, state.activePlaybackKey)
+
+        node.onDetach()
+        val revisionAfterDetach = state.focusRevision
+
+        // Simulate SubcomposeLayout / LazyLayout node reuse with a different item target.
+        updateFocusTargetNode(node, state, index = 503, key = 10_003L)
+        assertEquals(revisionAfterDetach, state.focusRevision)
+
+        // Without focus, viewport-center item 10_002L wins instead of the reused node's 10_003L.
+        state.evaluate(frames.first(), 0f, 1, 600L, playable)
+        assertEquals(10_002L, state.activePlaybackKey)
+        assertEquals(10_003L, state.upcomingPlaybackKey)
+    }
+
+    @Test
+    public fun playbackSlotsPreserveFrozenSnapshotValuesAcrossHandoffAndClear() {
+        val state = ParchmentPlaybackFocusState(ParchmentPlaybackFocusConfig(dwellMillis = 0L))
+        state.evaluate(frames.first(), 0f, 1, 500L, playable)
+        assertEquals(10_002L, state.activePlaybackKey)
+        assertEquals(502, state.activePlaybackIndex)
+        assertEquals(10_003L, state.upcomingPlaybackKey)
+        assertEquals(503, state.upcomingPlaybackIndex)
+
+        val frozen = Snapshot.takeSnapshot()
+        try {
+            state.evaluate(playbackFrame(leadingKey = 20_000L), 0f, 1, 600L, playable)
+            assertEquals(20_002L, state.activePlaybackKey)
+            assertEquals(20_003L, state.upcomingPlaybackKey)
+
+            state.clearFocus()
+            assertNull(state.activePlaybackKey)
+            assertEquals(-1, state.activePlaybackIndex)
+            assertNull(state.upcomingPlaybackKey)
+            assertEquals(-1, state.upcomingPlaybackIndex)
+
+            frozen.enter {
+                assertEquals(10_002L, state.activePlaybackKey)
+                assertEquals(502, state.activePlaybackIndex)
+                assertTrue(state.isActive(10_002L))
+                assertEquals(10_003L, state.upcomingPlaybackKey)
+                assertEquals(503, state.upcomingPlaybackIndex)
+            }
+        } finally {
+            frozen.dispose()
+        }
+    }
+
+    @Test
     public fun overlappingExternalControlsEachHoldOnePauseThroughDetach() {
         val controller = ParchmentAutoPlayController(ParchmentState())
         val first = pauseNode(controller)
@@ -126,6 +184,27 @@ public class PlaybackAllocationAndOwnershipTest {
         assertTrue(controller.isPaused)
         second.node.onDetach()
         assertFalse(controller.isPaused)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun createFocusTargetNode(
+        state: ParchmentPlaybackFocusState,
+        index: Int,
+        key: Long,
+    ): Modifier.Node {
+        val element = Modifier.parchmentPlaybackFocusTarget(state, index, key) as ModifierNodeElement<Modifier.Node>
+        return element.create()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun updateFocusTargetNode(
+        node: Modifier.Node,
+        state: ParchmentPlaybackFocusState,
+        index: Int,
+        key: Long,
+    ) {
+        val element = Modifier.parchmentPlaybackFocusTarget(state, index, key) as ModifierNodeElement<Modifier.Node>
+        element.update(node)
     }
 
     private fun pauseNode(controller: ParchmentAutoPlayController): FocusEventModifierNode {
