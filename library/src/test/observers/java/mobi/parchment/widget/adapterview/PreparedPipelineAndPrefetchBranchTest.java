@@ -138,12 +138,16 @@ public class PreparedPipelineAndPrefetchBranchTest {
         }
     }
 
-    private static final class ContentAsyncRows extends BaseAdapter
-            implements ItemContentAdapter<String, String> {
+    private static final class QueuedWorkerExecutor implements Executor {
         final List<Runnable> mQueue = new ArrayList<>();
-        final Executor mExec = mQueue::add;
+
+        @Override
+        public void execute(final Runnable command) {
+            mQueue.add(command);
+        }
 
         void runAllOffMain() throws InterruptedException {
+            if (mQueue.isEmpty()) return;
             final List<Runnable> batch = new ArrayList<>(mQueue);
             mQueue.clear();
             final CountDownLatch latch = new CountDownLatch(1);
@@ -157,6 +161,15 @@ public class PreparedPipelineAndPrefetchBranchTest {
                             })
                     .start();
             assertTrue(latch.await(5, TimeUnit.SECONDS));
+        }
+    }
+
+    private static final class ContentAsyncRows extends BaseAdapter
+            implements ItemContentAdapter<String, String> {
+        final QueuedWorkerExecutor mExec = new QueuedWorkerExecutor();
+
+        void runAllOffMain() throws InterruptedException {
+            mExec.runAllOffMain();
         }
 
         @Override
@@ -219,6 +232,8 @@ public class PreparedPipelineAndPrefetchBranchTest {
             throws Exception {
         final SteppingManager mgr = new SteppingManager();
         final StagedAsyncRows staged = new StagedAsyncRows();
+        final QueuedWorkerExecutor stagedExec = new QueuedWorkerExecutor();
+        mgr.setStagedPrepareExecutorForTest(stagedExec);
         mgr.setAdapter(staged);
         mgr.setPrefetchCount(2);
         mgr.setItemViewCacheSize(3);
@@ -234,16 +249,20 @@ public class PreparedPipelineAndPrefetchBranchTest {
         mgr.prepareWorkerOnly(3, wSpec, hSpec);
         mgr.prepareWorkerOnly(4, wSpec, hSpec); // exercises acquireSlot capacity eviction!
 
-        // Partial pickup via getView while S1/S2 jobs are in-flight -> exercises
+        // Partial pickup via getView while S0 jobs are still in-flight -> exercises
         // pickupPreparedForObtain!
         final View obtained0 = mgr.getView(mRoot, 0, wSpec, hSpec);
         assertNotNull(obtained0);
+        final View obtained4 = mgr.getView(mRoot, 4, wSpec, hSpec);
+        assertNotNull(obtained4);
+        stagedExec.runAllOffMain();
 
         // Run multi-stage prefetchStep with tight deadlines so S1 -> S2 -> S3 -> S4 split cleanly!
         for (int pos = 1; pos <= 5; pos++) {
             for (int step = 0; step < 5; step++) {
                 final long deadline = mgr.mNow + 1_500_000L;
                 mgr.prefetchStep(mRoot, pos, wSpec, hSpec, deadline, true);
+                stagedExec.runAllOffMain();
             }
         }
         assertTrue(mgr.hasBoundCached(1) || mgr.hasBoundCached(2) || mgr.hasBoundCached(3));
@@ -251,6 +270,7 @@ public class PreparedPipelineAndPrefetchBranchTest {
         // Re-prefetch cached position with allowDisplayListWarmup=true ->
         // finishCachedPrefetchWarmup!
         mgr.prefetchStep(mRoot, 1, wSpec, hSpec, mgr.mNow + 5_000_000L, true);
+        mgr.prefetchStep(mRoot, 3, wSpec, hSpec, mgr.mNow + 5_000_000L, true);
         // Cancel outside working range & test hasPendingPreparedJob / nextPendingMeasurePosition /
         // cleanup!
         mgr.cancelPreparedJobsOutside(2, 3, 4, 4);
@@ -259,6 +279,7 @@ public class PreparedPipelineAndPrefetchBranchTest {
         mgr.hasPendingPreparedJob(true);
         mgr.cancelNonWarmupPreparedJob(2);
         mgr.cancelPreparedJob(3);
+        stagedExec.runAllOffMain();
 
         // 2. Now exercise ItemContentAdapter worker-only preparation & content-gated prefetchStep!
         final ContentAsyncRows content = new ContentAsyncRows();
@@ -280,19 +301,22 @@ public class PreparedPipelineAndPrefetchBranchTest {
     }
 
     @Test
-    public void
-            layoutPrefetchCoordinatorCoversPassiveScenesEvictionGuardsPlannedAndUpcomingMedia() {
+    public void layoutPrefetchCoordinatorCoversPassiveScenesEvictionGuardsPlannedAndUpcomingMedia()
+            throws Exception {
         final SharedTestViews.VerticalListView<BaseAdapter> list =
                 new SharedTestViews.VerticalListView<>(mActivity);
+        final AbstractAdapterView<?, ?> host = list;
+        final LayoutManager<?> lm = host.sceneLayout();
+        final LayoutPrefetchCoordinator<?> coord = lm.mPrefetch;
+        final QueuedWorkerExecutor stagedExec = new QueuedWorkerExecutor();
+        lm.mAdapterViewManager.setStagedPrepareExecutorForTest(stagedExec);
+
         final StagedAsyncRows adapter = new StagedAsyncRows();
         adapter.mCount = 16;
         list.setAdapter(adapter);
         list.setItemPrefetchCount(2);
         ParchmentViewTestFixtures.mountAndLayout(mRoot, list, 200, 300);
 
-        final AbstractAdapterView<?, ?> host = list;
-        final LayoutManager<?> lm = host.sceneLayout();
-        final LayoutPrefetchCoordinator<?> coord = lm.mPrefetch;
         lm.mAdapterViewManager.setItemViewCacheSize(2);
 
         // 1. collectUpcomingMedia forward & backward + resolveVisibleRange +
@@ -367,6 +391,8 @@ public class PreparedPipelineAndPrefetchBranchTest {
         final long farDeadline = ScrollAnimator.defaultNowNanos() + 200_000_000L;
         assertTrue(coord.shouldSchedulePrefetch(1));
         coord.prefetchAdjacent(1, farDeadline);
+        stagedExec.runAllOffMain();
+        coord.prefetchAdjacent(1, ScrollAnimator.defaultNowNanos() + 200_000_000L);
         coord.clearPlannedCandidates();
         coord.clearSettlingLandingZone();
 
@@ -380,9 +406,13 @@ public class PreparedPipelineAndPrefetchBranchTest {
         assertTrue(coord.shouldSchedulePrefetch(1));
         // Capacity = 2 triggers boundCapacity <= 2 branch on non-imminent scenes!
         coord.prefetchAdjacent(1, ScrollAnimator.defaultNowNanos() + 200_000_000L);
+        stagedExec.runAllOffMain();
+        coord.prefetchAdjacent(1, ScrollAnimator.defaultNowNanos() + 200_000_000L);
         // Increase capacity to 5 and run again so imminent + non-imminent +
         // wouldEvictHigherPriorityPassiveScene run!
         lm.mAdapterViewManager.setItemViewCacheSize(5);
+        coord.prefetchAdjacent(1, ScrollAnimator.defaultNowNanos() + 200_000_000L);
+        stagedExec.runAllOffMain();
         coord.prefetchAdjacent(1, ScrollAnimator.defaultNowNanos() + 200_000_000L);
         // Expired deadline returns early cleanly.
         coord.prefetchAdjacent(1, 0L);
@@ -390,6 +420,7 @@ public class PreparedPipelineAndPrefetchBranchTest {
         coord.setPassivePrefetchScenes(null, 0, 0);
         assertFalse(coord.hasPassivePrefetchScenes());
         coord.prefetchAdjacent(1, ScrollAnimator.defaultNowNanos() + 50_000_000L);
+        stagedExec.runAllOffMain();
         host.setSceneHost(null, false);
         assertEquals(16, adapter.getCount());
     }
