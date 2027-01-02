@@ -351,6 +351,11 @@ final class InputModalityArbiter {
         }
     }
 
+    /** Clears any pending sub-pixel scroll-axis remainder without resetting gamepad latch state. */
+    void clearScrollFraction() {
+        mScrollFraction = 0.0;
+    }
+
     void reset() {
         mScrollFraction = 0.0;
         mStickDirection = KEY_UNKNOWN;

@@ -165,8 +165,7 @@ final class LayoutBatchCompiler {
             final Path includedFileName = includedPath.getFileName();
             final String includedSource =
                     includedFileName != null ? includedFileName.toString() : includedName + ".xml";
-            return new ResolvedInclude(
-                    includedName, includedSource, LayoutXmlParser.parse(includedPath));
+            return new ResolvedInclude(includedSource, LayoutXmlParser.parse(includedPath));
         };
     }
 

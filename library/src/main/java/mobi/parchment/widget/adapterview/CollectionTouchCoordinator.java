@@ -199,6 +199,7 @@ final class CollectionTouchCoordinator {
         if (action == MotionEvent.ACTION_DOWN) {
             mChildDisallowsIntercept = false;
             mHost.mGenericScroll.reset();
+            mHost.mInputRouter.resetConfirmKeyState();
             mHost.mFocusCoordinator.cancelTabReveal();
         }
         if (mDiscardTouchUntilDown) {

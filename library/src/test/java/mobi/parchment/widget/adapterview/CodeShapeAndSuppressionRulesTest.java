@@ -288,7 +288,7 @@ public final class CodeShapeAndSuppressionRulesTest {
         final Map<String, Integer> map = new TreeMap<String, Integer>();
         map.put(
                 "library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java",
-                2674);
+                2672);
         map.put("library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java", 2825);
         return Collections.unmodifiableMap(map);
     }

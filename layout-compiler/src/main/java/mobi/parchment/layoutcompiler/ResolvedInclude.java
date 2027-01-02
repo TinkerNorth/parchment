@@ -5,12 +5,10 @@ package mobi.parchment.layoutcompiler;
 
 /** Resolved static {@code <include>} target layout tree and source metadata. */
 final class ResolvedInclude {
-    final String layoutName;
     final String sourceName;
     final XmlElement root;
 
-    ResolvedInclude(final String layoutName, final String sourceName, final XmlElement root) {
-        this.layoutName = layoutName;
+    ResolvedInclude(final String sourceName, final XmlElement root) {
         this.sourceName = sourceName;
         this.root = root;
     }

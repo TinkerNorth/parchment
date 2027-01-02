@@ -275,7 +275,7 @@ public final class ParserIndexAndModelCoverageTest {
                                 outerWithInclude,
                                 "outer.xml",
                                 "outer",
-                                (name, src, line) -> new ResolvedInclude(name, "part.xml", null)))
+                                (name, src, line) -> new ResolvedInclude("part.xml", null)))
                 .isInstanceOf(LayoutCompilationException.class)
                 .hasMessageContaining("was not found");
         assertThat(
@@ -283,8 +283,7 @@ public final class ParserIndexAndModelCoverageTest {
                                         outerWithInclude,
                                         "outer.xml",
                                         "outer",
-                                        (name, src, line) ->
-                                                new ResolvedInclude(name, null, partElem))
+                                        (name, src, line) -> new ResolvedInclude(null, partElem))
                                 .children
                                 .get(0)
                                 .sourceName)
@@ -294,8 +293,7 @@ public final class ParserIndexAndModelCoverageTest {
                                         outerWithInclude,
                                         "outer.xml",
                                         "outer",
-                                        (name, src, line) ->
-                                                new ResolvedInclude(name, "", partElem))
+                                        (name, src, line) -> new ResolvedInclude("", partElem))
                                 .children
                                 .get(0)
                                 .sourceName)

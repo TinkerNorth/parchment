@@ -18,16 +18,9 @@ final class GenericScrollInput implements Runnable {
     private final InputModalityArbiter mArbiter;
 
     GenericScrollInput(final AbstractAdapterView<?, ?> view, final boolean vertical) {
-        this(view, vertical, new InputModalityArbiter());
-    }
-
-    GenericScrollInput(
-            final AbstractAdapterView<?, ?> view,
-            final boolean vertical,
-            final InputModalityArbiter arbiter) {
         mView = view;
         mVertical = vertical;
-        mArbiter = arbiter;
+        mArbiter = new InputModalityArbiter();
     }
 
     InputModalityArbiter arbiter() {
@@ -228,6 +221,10 @@ final class GenericScrollInput implements Runnable {
         }
         final float flat = range.getFlat();
         return Float.isFinite(flat) && flat > 0f ? flat : 0f;
+    }
+
+    void clearScrollFraction() {
+        mArbiter.clearScrollFraction();
     }
 
     void reset() {
