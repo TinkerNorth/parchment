@@ -703,6 +703,7 @@ internal class NavigationRestoreTest {
         var followTail = 0
         var prepend: PrependAnchorOptions = PrependAnchorCore.DEFAULT_OPTIONS
         var extent = 96
+        var spacing = 0
         var estimates: Estimates? = null
         var circular = false
         var defer = false
@@ -775,7 +776,7 @@ internal class NavigationRestoreTest {
             when (controller) {
                 is ListLayoutController -> {
                     val flags = ListLayoutFlags(reverse, circular, prepend)
-                    val config = ListLayoutConfig(orientation, 0, estimates, followTail, padding, flags)
+                    val config = ListLayoutConfig(orientation, spacing, estimates, followTail, padding, flags)
                     controller.sync(config, clip = clip, inspection = false, disableAnimations = true)
                 }
                 is GridLayoutController ->

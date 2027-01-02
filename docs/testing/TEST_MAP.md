@@ -91,6 +91,24 @@ and [SpatialNavigationTest](../../compose-native/src/test/java/mobi/parchment/co
 For a page key received while a child has no measured width, start with
 [NativeNavigationRestoreTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeNavigationRestoreTest.kt).
 
+## Follow a moving release
+
+[NativeMovingReleaseTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeMovingReleaseTest.kt)
+checks each accepted fling step before the next frame, including a width or
+height change on the second callback. It also follows a list and shelf from
+a centered item through a missing prefix, a moving snap and the next
+fractional drag. The selected item should reach the center with either
+exact or estimated sizes. [EstimatedSnapTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/EstimatedSnapTest.kt)
+checks the selected key after a prepend, the six-item limit in both
+directions with uneven rows, and an RTL shelf with reduced motion or a
+delayed frame.
+
+[MeasuredSnapMotionTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/MeasuredSnapMotionTest.kt)
+checks the direction of every accepted step, including multiple steps in
+one delayed frame. At a newly measured edge, the parent should receive
+the remaining velocity. If the selected item moves during the spring,
+check the final key and the fraction available to the next drag.
+
 ## Check the first placement after a resize
 
 Open Custom Studio, recreate the activity and return to Home.
