@@ -548,18 +548,6 @@ public final class ParallaxGalleryActivity extends BaseSampleActivity {
         return mDepth.backdrop();
     }
 
-    CropParallaxPolicy cropParallaxPolicyForTest() {
-        return mCropParallaxPolicy;
-    }
-
-    boolean isDepthBackdropEnabledForTest() {
-        return mDepthBackdropEnabled;
-    }
-
-    boolean isCropParallaxEnabledForTest() {
-        return mCropParallaxEnabled;
-    }
-
     boolean isAdpfTornDownForTest() {
         return mAdpfSink == null && mAdpfHost == null;
     }

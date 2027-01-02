@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:parchment="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/cinema_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -78,7 +79,8 @@
         android:fillViewport="true"
         android:paddingStart="@dimen/suite_space_md"
         android:paddingEnd="@dimen/suite_space_md"
-        android:scrollbars="none">
+        android:scrollbars="none"
+        tools:ignore="UnusedIds">
 
         <LinearLayout
             android:layout_width="wrap_content"
@@ -144,7 +146,8 @@
         android:fillViewport="true"
         android:paddingStart="@dimen/suite_space_md"
         android:paddingEnd="@dimen/suite_space_md"
-        android:scrollbars="none">
+        android:scrollbars="none"
+        tools:ignore="UnusedIds">
 
         <LinearLayout
             android:layout_width="wrap_content"

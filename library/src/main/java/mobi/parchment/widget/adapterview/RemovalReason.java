@@ -14,8 +14,5 @@ final class RemovalReason {
     /** Child permanently torn down on adapter swap, clear, or host detach. */
     static final int DISCARD = 2;
 
-    /** Child removed while reconciling a passive parallax scene window. */
-    static final int PASSIVE_RECONCILE = 3;
-
     private RemovalReason() {}
 }

@@ -210,7 +210,7 @@ export const guideGroups = [
 export const bridgeInstallPattern =
     /(?:To install the published bridge[^]+?)?To try both\s+Maven artifacts locally,[^]+?same version as the core artifact\./;
 
-export const bridgeInstallReplacement =
+const bridgeInstallReplacement =
     "To use the AndroidX bridge in another project, [stage an isolated local build](/next/guides/start/#test-a-feature-from-your-own-app).";
 
 export const workingTreeDocs = [

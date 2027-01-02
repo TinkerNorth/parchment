@@ -30,7 +30,6 @@ final class CheckedItems extends CollectionHostExtension {
     private LongIntTable mChecked = new LongIntTable();
     private LongIntTable mRangeBase;
     private boolean mHasAnchor;
-    private long mAnchor;
     private int mAnchorPosition;
     private boolean mAwaitingRestore;
     private boolean mRestoreRequired;
@@ -191,10 +190,6 @@ final class CheckedItems extends CollectionHostExtension {
         }
         mHasAnchor = true;
         mAnchorPosition = anchorPosition;
-        mAnchor =
-                anchorPosition >= 0 && anchorPosition < count
-                        ? adapter.getItemId(anchorPosition)
-                        : 0L;
         changed();
         return mChecked.size();
     }
@@ -496,7 +491,6 @@ final class CheckedItems extends CollectionHostExtension {
         if (checked) mChecked.put(id, position);
         else mChecked.remove(id);
         mHasAnchor = true;
-        mAnchor = id;
         mAnchorPosition = position;
         changed();
     }
@@ -514,7 +508,6 @@ final class CheckedItems extends CollectionHostExtension {
     void endRange() {
         mRangeBase = null;
         mHasAnchor = false;
-        mAnchor = 0L;
     }
 
     private void selectAll() {
@@ -547,7 +540,6 @@ final class CheckedItems extends CollectionHostExtension {
         final int count = adapter.getCount();
         if (mRangeBase == null) {
             mRangeBase = additive ? mChecked.copy() : new LongIntTable();
-            mAnchor = start >= 0 && start < count ? adapter.getItemId(start) : 0L;
             mHasAnchor = true;
             mAnchorPosition = start;
         }

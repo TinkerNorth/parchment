@@ -25,14 +25,3 @@ internal const val COASTAL_NOPE_SURFACE_HEX: Long = 0xFF4A252AL
 internal const val COASTAL_NOPE_INK_HEX: Long = 0xFFEB999FL
 internal const val COASTAL_SUPER_SURFACE_HEX: Long = 0xFF22364CL
 internal const val COASTAL_SUPER_INK_HEX: Long = 0xFF88C0D0L
-
-internal const val COLOR_BG: Long = COASTAL_CANVAS_HEX
-internal const val COLOR_SURFACE: Long = COASTAL_SURFACE_HEX
-internal const val COLOR_SURFACE_ALT: Long = COASTAL_RAISED_HEX
-internal const val COLOR_BORDER: Long = COASTAL_OUTLINE_HEX
-internal const val COLOR_INK: Long = COASTAL_TEXT_HEX
-internal const val COLOR_MUTED: Long = COASTAL_MUTED_HEX
-internal const val COLOR_ACCENT: Long = COASTAL_ACCENT_HEX
-internal const val COLOR_ACCENT_SOFT: Long = COASTAL_RAISED_HEX
-internal const val COLOR_ERROR_BG: Long = COASTAL_ERROR_SURFACE_HEX
-internal const val COLOR_ERROR_INK: Long = COASTAL_ERROR_INK_HEX

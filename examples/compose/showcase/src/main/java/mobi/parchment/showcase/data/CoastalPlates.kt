@@ -84,24 +84,6 @@ private val allCoastalPlateMetas: List<CoastalPlateMeta> =
     )
 
 internal object CoastalPlates {
-    val SignalPoint: CoastalPlateMeta
-        get() = signalPointMeta
-
-    val FogArch: CoastalPlateMeta
-        get() = fogArchMeta
-
-    val SpruceReach: CoastalPlateMeta
-        get() = spruceReachMeta
-
-    val RedWharf: CoastalPlateMeta
-        get() = redWharfMeta
-
-    val NeedleSound: CoastalPlateMeta
-        get() = needleSoundMeta
-
-    val TidePool: CoastalPlateMeta
-        get() = tidePoolMeta
-
     val AllMeta: List<CoastalPlateMeta>
         get() = allCoastalPlateMetas
 

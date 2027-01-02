@@ -45,12 +45,11 @@ public final class InputModalityAndControllerFuzzTest {
     }
 
     private static final class InputCase implements SeedCase {
-        private static final int[] INTERRUPTIONS = {
-            HostLifecycleHub.EVENT_DETACHED,
-            HostLifecycleHub.EVENT_WINDOW_FOCUS_LOST,
-            HostLifecycleHub.EVENT_INTERACTION_CANCELLED,
-            HostLifecycleHub.EVENT_ADAPTER_REPLACED,
-            HostLifecycleHub.EVENT_DATASET_CHANGED
+        private static final int[] DIRECTIONAL_KEYS = {
+            InputModalityArbiter.KEY_DPAD_UP,
+            InputModalityArbiter.KEY_DPAD_DOWN,
+            InputModalityArbiter.KEY_DPAD_LEFT,
+            InputModalityArbiter.KEY_DPAD_RIGHT
         };
 
         @Override
@@ -58,52 +57,95 @@ public final class InputModalityAndControllerFuzzTest {
             final InputModalityArbiter input = new InputModalityArbiter();
             long now = 0L;
             for (int step = 0; step < steps; step++) {
-                now += random.nextInt(100);
+                now += random.nextInt(40);
                 final int op = random.nextInt(4);
-                final int event = INTERRUPTIONS[random.nextInt(INTERRUPTIONS.length)];
-                final boolean interrupt = random.nextInt(4) == 0 || step == steps - 1;
+                final boolean nested = random.nextInt(4) == 0 || step == steps - 1;
+                final boolean resetAfter = nested && random.nextBoolean();
                 random.recordOp(
-                        step, "input=" + op + " at=" + now + " cancel=" + (interrupt ? event : 0));
+                        step,
+                        "input="
+                                + op
+                                + " at="
+                                + now
+                                + " nested="
+                                + nested
+                                + " reset="
+                                + resetAfter);
                 final EffectTape tape;
                 switch (op) {
                     case 0:
-                        tape = input.onTouchDown(random.nextInt(5));
+                        tape =
+                                input.onJoystickMove(
+                                        (random.nextInt(3) - 1),
+                                        (random.nextInt(3) - 1),
+                                        (random.nextInt(5) - 2) * 0.45f,
+                                        (random.nextInt(5) - 2) * 0.45f,
+                                        0f,
+                                        0f,
+                                        random.nextBoolean() ? 0.8f : 0.1f,
+                                        random.nextBoolean() ? 0.8f : 0.1f,
+                                        now);
                         break;
                     case 1:
-                        tape =
-                                input.onConfirmKeyDown(
-                                        InputModalityArbiter.KEY_DPAD_CENTER, 0, false, 101L, step);
+                        input.markStickRepeatScheduled(random.nextBoolean());
+                        tape = input.onStickRepeatTick(random.nextBoolean(), random.nextBoolean());
                         break;
                     case 2:
-                        tape = input.onJoystickMove(0f, 1f, 0f, 0.85f, 0f, 0f, 0f, 0.8f, now);
-                        break;
-                    default:
                         tape =
-                                input.onDpadKey(
-                                        InputModalityArbiter.KEY_DPAD_DOWN,
-                                        true,
-                                        random.nextInt(4),
-                                        now,
+                                input.onScrollAxis(
+                                        random.nextInt(3),
+                                        100,
+                                        9,
+                                        (random.nextInt(7) - 3) * 0.4,
+                                        1.0f,
                                         random.nextBoolean());
                         break;
+                    default:
+                        {
+                            final int key =
+                                    DIRECTIONAL_KEYS[random.nextInt(DIRECTIONAL_KEYS.length)];
+                            input.recordNavigationOutcome(
+                                    InputModalityArbiter.SOURCE_DPAD,
+                                    key,
+                                    now,
+                                    random.nextBoolean());
+                            tape = input.onJoystickMove(0f, 1f, 0f, 0.85f, 0f, 0f, 0f, 0.8f, now);
+                            break;
+                        }
                 }
                 try {
-                    if (interrupt) {
-                        final int size = tape.size();
-                        final int first = tape.isEmpty() ? 0 : tape.op(0);
-                        input.swallowKeyUntilUp(InputModalityArbiter.KEY_DPAD_DOWN);
-                        input.onLifecycleEvent(event);
+                    final int size = tape.size();
+                    final int firstOp = size > 0 ? tape.op(0) : 0;
+                    final int firstArg0 = size > 0 ? tape.arg0(0) : 0;
+                    if (nested) {
+                        final EffectTape inner =
+                                input.onScrollAxis(
+                                        random.nextInt(3), 100, 9, 0.5, 2.0f, random.nextBoolean());
                         try {
                             assertEquals(2, input.reentrancyDepth());
-                            assertFalse(input.isTouchActive());
-                            assertFalse(input.hasActiveConfirmPress());
-                            assertFalse(input.isStickRepeatScheduled());
-                            assertEquals(InputModalityArbiter.KEY_UNKNOWN, input.stickDirection());
-                            assertEquals(InputModalityArbiter.KEY_UNKNOWN, input.swallowKeyCode());
+                            assertTrue(inner != tape);
+                            if (resetAfter) {
+                                input.reset();
+                                assertFalse(input.isStickRepeatScheduled());
+                                assertEquals(
+                                        InputModalityArbiter.KEY_UNKNOWN, input.stickDirection());
+                            }
                             assertEquals(size, tape.size());
-                            if (size > 0) assertEquals(first, tape.op(0));
+                            if (size > 0) {
+                                assertEquals(firstOp, tape.op(0));
+                                assertEquals(firstArg0, tape.arg0(0));
+                            }
                         } finally {
                             input.releaseTape();
+                        }
+                    }
+                    for (int i = 0; i < size; i++) {
+                        if (tape.op(i) == InputModalityArbiter.OP_NAVIGATE) {
+                            input.recordNavigationOutcome(
+                                    tape.arg1(i), tape.arg0(i), now, random.nextBoolean());
+                        } else if (tape.op(i) == InputModalityArbiter.OP_SCROLL_PIXELS) {
+                            input.recordScrollApplied(
+                                    tape.arg0(i), random.nextBoolean() ? tape.arg0(i) : 0);
                         }
                     }
                 } finally {
@@ -111,6 +153,9 @@ public final class InputModalityAndControllerFuzzTest {
                 }
                 assertEquals(0, input.reentrancyDepth());
             }
+            input.reset();
+            assertFalse(input.isStickRepeatScheduled());
+            assertEquals(InputModalityArbiter.KEY_UNKNOWN, input.stickDirection());
         }
     }
 

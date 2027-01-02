@@ -28,6 +28,17 @@
     <issue id="RtlHardcoded">
         <ignore path="src/debug/res/layout/compiler_grammar_widgets.xml" />
     </issue>
+    <!-- Prevent dead android:id attributes from accumulating in :sample layouts.
+         Debug-only layout-compiler grammar fixtures deliberately declare root IDs to verify
+         android:id codegen parity against LayoutInflater. -->
+    <issue id="UnusedIds" severity="error">
+        <ignore path="src/debug/res/layout/compiler_grammar_include_host.xml" />
+        <ignore path="src/debug/res/layout/compiler_grammar_neg_line_spacing.xml" />
+        <ignore path="src/debug/res/layout/compiler_grammar_text_rounding.xml" />
+        <ignore path="src/debug/res/layout/compiler_grammar_theme_attrs.xml" />
+        <ignore path="src/debug/res/layout/compiler_grammar_widgets.xml" />
+        <ignore path="src/debug/res/layout/compiler_grammar_zero_ta.xml" />
+    </issue>
     <!-- Debug-only 420dpi rounding fixture deliberately exercises literal dp on android:textSize. -->
     <issue id="SpUsage">
         <ignore path="src/debug/res/layout/compiler_grammar_text_rounding.xml" />

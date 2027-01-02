@@ -264,18 +264,6 @@ final class AsyncSubmissionMachine<T> {
         return position == null ? ListDiffEngine.INVALID_POSITION : position;
     }
 
-    List<T> currentItems() {
-        return mItems;
-    }
-
-    Map<Long, Integer> currentPositions() {
-        return mPositions;
-    }
-
-    long activeGeneration() {
-        return mActiveGeneration;
-    }
-
     private OutcomeListener takePendingListener() {
         final OutcomeListener listener = mPendingListener;
         mPendingListener = null;

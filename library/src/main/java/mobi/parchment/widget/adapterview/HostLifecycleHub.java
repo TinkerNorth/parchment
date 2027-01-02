@@ -30,9 +30,7 @@ final class HostLifecycleHub<Child> {
     static final int EVENT_GRID_REFLOW = 11;
 
     static final int REMOVAL_SCROLL_OFF = 0;
-    static final int REMOVAL_UPDATE_REBUILD = 1;
     static final int REMOVAL_TEARDOWN = 2;
-    static final int REMOVAL_PASSIVE_RECONCILE = 3;
 
     /** Listener receiving host lifecycle events without per-event object allocations. */
     interface Listener<Child> {

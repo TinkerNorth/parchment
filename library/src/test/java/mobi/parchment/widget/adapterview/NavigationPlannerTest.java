@@ -15,7 +15,7 @@ public final class NavigationPlannerTest {
         assertThat(NavigationPlanner.isPageOrBoundaryKey(InputModalityArbiter.KEY_BUTTON_R1))
                 .isTrue();
         assertThat(NavigationPlanner.isNavigationKey(InputModalityArbiter.KEY_MOVE_END)).isTrue();
-        assertThat(NavigationPlanner.isNavigationKey(InputModalityArbiter.KEY_ENTER)).isFalse();
+        assertThat(NavigationPlanner.isNavigationKey(66 /* KeyEvent.KEYCODE_ENTER */)).isFalse();
 
         assertThat(NavigationPlanner.focusDirection(InputModalityArbiter.KEY_DPAD_UP))
                 .isEqualTo(NavigationPlanner.FOCUS_UP);

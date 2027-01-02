@@ -67,7 +67,6 @@
                     android:textColor="@color/suite_gold" />
 
                 <TextView
-                    android:id="@+id/editorial_hero_title"
                     style="@style/SuiteHeading"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

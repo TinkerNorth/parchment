@@ -73,10 +73,6 @@ public final class EditorialChapterAdapter extends IncrementalAdapter
         return mChapter.mTitle;
     }
 
-    public int getArticleCount() {
-        return mChapter.mArticles.size();
-    }
-
     public boolean isExpanded() {
         return mExpanded;
     }

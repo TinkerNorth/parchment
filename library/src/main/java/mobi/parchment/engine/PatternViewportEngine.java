@@ -178,15 +178,6 @@ public final class PatternViewportEngine {
         }
 
         /**
-         * Returns the number of drawable tiles in this group.
-         *
-         * @return positive tile count
-         */
-        public int tileCount() {
-            return mKernel.itemCount();
-        }
-
-        /**
          * Returns the width of this group in grid units.
          *
          * @return width in grid units
@@ -810,26 +801,6 @@ public final class PatternViewportEngine {
     }
 
     /**
-     * Returns the group-local left coordinate for visible slot {@code slot}.
-     *
-     * @param slot zero-based visible slot index
-     * @return left coordinate in pixels
-     */
-    public int visibleLeft(final int slot) {
-        return mVisible.left(slot);
-    }
-
-    /**
-     * Returns the group-local top coordinate for visible slot {@code slot}.
-     *
-     * @param slot zero-based visible slot index
-     * @return top coordinate in pixels
-     */
-    public int visibleTop(final int slot) {
-        return mVisible.top(slot);
-    }
-
-    /**
      * Returns whether this sectioned pattern declares any chapter headings.
      *
      * @return {@code true} if at least one heading exists
@@ -867,16 +838,6 @@ public final class PatternViewportEngine {
      */
     public boolean isPinnedHeaderGroup(final int group) {
         return mChapters.isPinnedHeader(group);
-    }
-
-    /**
-     * Returns whether {@code group} is a footer band.
-     *
-     * @param group group ordinal
-     * @return {@code true} if footer band
-     */
-    public boolean isFooterGroup(final int group) {
-        return mChapters.isFooter(group);
     }
 
     /**

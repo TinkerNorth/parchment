@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:p="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/tv_home_root"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical">
@@ -12,7 +12,8 @@
         android:layout_width="match_parent"
         android:layout_height="@dimen/tv_hero_height"
         android:background="@color/suite_surface"
-        android:elevation="2dp">
+        android:elevation="2dp"
+        tools:ignore="UnusedIds">
 
         <mobi.parchment.ui.widget.CoastImage
             android:id="@+id/tv_hero_backdrop"
@@ -36,7 +37,8 @@
             android:orientation="horizontal"
             android:paddingStart="@dimen/tv_overscan_horizontal"
             android:paddingTop="@dimen/tv_overscan_vertical"
-            android:paddingEnd="@dimen/tv_overscan_horizontal">
+            android:paddingEnd="@dimen/tv_overscan_horizontal"
+            tools:ignore="UnusedIds">
 
             <ImageView
                 android:layout_width="30dp"
@@ -71,7 +73,6 @@
 
         <!-- Dynamic Hero Copy Block (left ~62% inside overscan margin) -->
         <LinearLayout
-            android:id="@+id/tv_hero_copy"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|start"
@@ -127,7 +128,8 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:clipChildren="true"
-        android:clipToPadding="true">
+        android:clipToPadding="true"
+        tools:ignore="UnusedIds">
 
         <mobi.parchment.widget.adapterview.listview.ListView
             android:id="@+id/tv_browse_shelves"
