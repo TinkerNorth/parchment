@@ -44,7 +44,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import mobi.parchment.compose.ShelfConsumerActivity
-import mobi.parchment.compose.lazy.ParchmentCarouselPreset
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import org.junit.Assert.assertEquals

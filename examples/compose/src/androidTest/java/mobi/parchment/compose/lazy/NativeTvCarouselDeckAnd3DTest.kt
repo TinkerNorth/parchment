@@ -30,8 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import mobi.parchment.compose.ShelfConsumerActivity
-import mobi.parchment.compose.lazy.ParchmentCarouselPreset
-import mobi.parchment.compose.lazy.ParchmentSection
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

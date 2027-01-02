@@ -32,7 +32,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Predicate;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.test.R;
 import mobi.parchment.testing.rules.AccessibilitySyncRule;
@@ -113,7 +112,7 @@ public final class MaskedCarouselInstrumentedTest {
                 AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
     }
 
-    private static final class VisiblePhotoMatcher implements Predicate<AccessibilityNodeInfo> {
+    private static final class VisiblePhotoMatcher implements AccessibilitySyncRule.NodePredicate {
         private final String mDescription;
 
         VisiblePhotoMatcher(final String description) {

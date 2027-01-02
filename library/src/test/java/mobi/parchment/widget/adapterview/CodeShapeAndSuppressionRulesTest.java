@@ -3,6 +3,8 @@
 
 package mobi.parchment.widget.adapterview;
 
+import static org.junit.Assert.assertTrue;
+
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -15,24 +17,23 @@ import java.util.regex.Pattern;
 import org.junit.Test;
 
 /**
- * Pure-JVM code-shape and suppression law tests with explicit shrinking legacy ledgers.
+ * Pure-JVM code-shape and suppression law tests with exact zero-drift shrinking legacy ledgers.
  *
  * <p>Enforces:
  *
  * <ul>
- *   <li>No new oversized {@code :library} Java source files ({@code > 1,000} lines) and no growth
- *       in existing legacy oversized files.
+ *   <li>No new oversized production source files ({@code > 1,000} lines) across {@code :library}
+ *       and all other production modules, and exact shrinking counts for existing oversized files.
  *   <li>Zero new Java lambdas ({@code ->}), method references ({@code ::}), or anonymous inner
  *       classes in {@code library/src/main/java} (per {@code CONTRIBUTING.md}).
- *   <li>Zero new {@code @Suppress} / {@code @SuppressWarnings} annotations across main Android
- *       modules.
- *   <li>Zero new {@code DeprecationLevel.HIDDEN} compatibility shims in {@code :compose} and {@code
- *       :compose-native}.
+ *   <li>Exact suppression counts ({@code @Suppress} / {@code @SuppressWarnings}) across all audited
+ *       main modules including {@code :layout-compiler} and {@code :lint}.
+ *   <li>Zero {@code DeprecationLevel.HIDDEN} compatibility shims in Kotlin modules.
  * </ul>
  */
 public final class CodeShapeAndSuppressionRulesTest {
 
-    private static final int MAX_LIBRARY_FILE_LINES = 1_000;
+    private static final int MAX_PRODUCTION_FILE_LINES = 1_000;
 
     private static final Pattern JAVA_LAMBDA_PATTERN = Pattern.compile("->");
     private static final Pattern JAVA_METHOD_REF_PATTERN = Pattern.compile("::");
@@ -41,6 +42,19 @@ public final class CodeShapeAndSuppressionRulesTest {
     private static final Pattern SUPPRESS_PATTERN =
             Pattern.compile("@Suppress(?:Warnings)?\\s*\\([^)]*\\)");
     private static final Pattern HIDDEN_SHIM_PATTERN = Pattern.compile("DeprecationLevel\\.HIDDEN");
+
+    private static final List<String> NON_LIBRARY_PRODUCTION_MODULES =
+            Collections.unmodifiableList(
+                    Arrays.asList(
+                            "recyclerview/src/main/java",
+                            "adpf/src/main/java",
+                            "compose/src/main/java",
+                            "compose-native/src/main/java",
+                            "coroutines/src/main/java",
+                            "sample/src/main/java",
+                            "examples/compose/showcase/src/main/java",
+                            "layout-compiler/src/main/java",
+                            "lint/src/main/java"));
 
     private static final List<String> SUPPRESSION_AUDITED_MODULES =
             Collections.unmodifiableList(
@@ -52,17 +66,23 @@ public final class CodeShapeAndSuppressionRulesTest {
                             "compose-native/src/main/java",
                             "coroutines/src/main/java",
                             "sample/src/main/java",
-                            "examples/compose/showcase/src/main/java"));
+                            "examples/compose/showcase/src/main/java",
+                            "layout-compiler/src/main/java",
+                            "lint/src/main/java"));
 
-    /** Only the two remaining legacy host files can exceed the production line limit. */
+    /** Only the two remaining legacy host files in {@code :library} can exceed 1,000 LOC. */
     private static final Map<String, Integer> LEGACY_OVERSIZED_LIBRARY_FILES =
             buildLegacyOversizedFilesLedger();
 
-    /** Per-file caps for remaining production suppressions. */
+    /** Zero non-library production files may exceed 1,000 LOC going forward. */
+    private static final Map<String, Integer> LEGACY_OVERSIZED_NON_LIBRARY_FILES =
+            Collections.emptyMap();
+
+    /** Exact per-file counts for remaining production suppressions. */
     private static final Map<String, Integer> LEGACY_SUPPRESSIONS = buildLegacySuppressionLedger();
 
-    /** Only the legacy View bridge still carries hidden compatibility shims. */
-    private static final Map<String, Integer> LEGACY_HIDDEN_SHIMS = buildLegacyHiddenShimLedger();
+    /** Zero hidden compatibility shims are permitted going forward. */
+    private static final Map<String, Integer> LEGACY_HIDDEN_SHIMS = Collections.emptyMap();
 
     @Test
     public void libraryFilesRespectThousandLineCeiling() throws IOException {
@@ -75,18 +95,52 @@ public final class CodeShapeAndSuppressionRulesTest {
         for (int index = 0; index < javaFiles.size(); index++) {
             final File file = javaFiles.get(index);
             final int lineCount = countLines(PackageBoundaryAndCorePurityRulesTest.readUtf8(file));
-            if (lineCount > MAX_LIBRARY_FILE_LINES) {
+            if (lineCount > MAX_PRODUCTION_FILE_LINES) {
                 oversized.put(
                         PackageBoundaryAndCorePurityRulesTest.relativize(repoRoot, file),
                         Integer.valueOf(lineCount));
             }
         }
-        PackageBoundaryAndCorePurityRulesTest.assertWithinLedger(
-                "New or expanded oversized (> "
-                        + MAX_LIBRARY_FILE_LINES
-                        + " LOC) files in :library",
+        PackageBoundaryAndCorePurityRulesTest.assertExactLedger(
+                "Oversized (> "
+                        + MAX_PRODUCTION_FILE_LINES
+                        + " LOC) files in :library drifted from exact ledger",
                 oversized,
                 LEGACY_OVERSIZED_LIBRARY_FILES);
+    }
+
+    @Test
+    public void nonLibraryProductionFilesRespectThousandLineCeiling() throws IOException {
+        final File repoRoot = BaselineProfileFreshnessTest.resolveRepoRoot();
+        final Map<String, Integer> oversized = new TreeMap<String, Integer>();
+
+        for (int moduleIndex = 0;
+                moduleIndex < NON_LIBRARY_PRODUCTION_MODULES.size();
+                moduleIndex++) {
+            final String moduleRelPath = NON_LIBRARY_PRODUCTION_MODULES.get(moduleIndex);
+            final File srcRoot = new File(repoRoot, moduleRelPath);
+            assertTrue("Expected production source root: " + moduleRelPath, srcRoot.isDirectory());
+            final List<File> files = new ArrayList<File>();
+            PackageBoundaryAndCorePurityRulesTest.collectSources(srcRoot, ".java", files);
+            PackageBoundaryAndCorePurityRulesTest.collectSources(srcRoot, ".kt", files);
+            for (int fileIndex = 0; fileIndex < files.size(); fileIndex++) {
+                final File file = files.get(fileIndex);
+                final int lineCount =
+                        countLines(PackageBoundaryAndCorePurityRulesTest.readUtf8(file));
+                if (lineCount > MAX_PRODUCTION_FILE_LINES) {
+                    oversized.put(
+                            PackageBoundaryAndCorePurityRulesTest.relativize(repoRoot, file),
+                            Integer.valueOf(lineCount));
+                }
+            }
+        }
+
+        PackageBoundaryAndCorePurityRulesTest.assertExactLedger(
+                "Oversized (> "
+                        + MAX_PRODUCTION_FILE_LINES
+                        + " LOC) files in non-library production modules drifted from exact ledger",
+                oversized,
+                LEGACY_OVERSIZED_NON_LIBRARY_FILES);
     }
 
     @Test
@@ -127,15 +181,15 @@ public final class CodeShapeAndSuppressionRulesTest {
             }
         }
 
-        PackageBoundaryAndCorePurityRulesTest.assertWithinLedger(
+        PackageBoundaryAndCorePurityRulesTest.assertExactLedger(
                 "New Java lambdas (->) forbidden in library/src/main/java",
                 actualLambdas,
                 Collections.emptyMap());
-        PackageBoundaryAndCorePurityRulesTest.assertWithinLedger(
+        PackageBoundaryAndCorePurityRulesTest.assertExactLedger(
                 "New Java method references (::) forbidden in library/src/main/java",
                 actualMethodRefs,
                 Collections.emptyMap());
-        PackageBoundaryAndCorePurityRulesTest.assertWithinLedger(
+        PackageBoundaryAndCorePurityRulesTest.assertExactLedger(
                 "New anonymous inner classes forbidden in library/src/main/java",
                 actualAnonymous,
                 Collections.emptyMap());
@@ -167,8 +221,8 @@ public final class CodeShapeAndSuppressionRulesTest {
             }
         }
 
-        PackageBoundaryAndCorePurityRulesTest.assertWithinLedger(
-                "New or increased @Suppress / @SuppressWarnings in main modules",
+        PackageBoundaryAndCorePurityRulesTest.assertExactLedger(
+                "@Suppress / @SuppressWarnings in main modules drifted from exact ledger",
                 actualSuppressions,
                 LEGACY_SUPPRESSIONS);
     }
@@ -208,8 +262,10 @@ public final class CodeShapeAndSuppressionRulesTest {
             }
         }
 
-        PackageBoundaryAndCorePurityRulesTest.assertWithinLedger(
-                "New or increased DeprecationLevel.HIDDEN shims", actualShims, LEGACY_HIDDEN_SHIMS);
+        PackageBoundaryAndCorePurityRulesTest.assertExactLedger(
+                "DeprecationLevel.HIDDEN shims forbidden in Kotlin modules",
+                actualShims,
+                LEGACY_HIDDEN_SHIMS);
     }
 
     private static int countLines(final String content) {
@@ -232,8 +288,8 @@ public final class CodeShapeAndSuppressionRulesTest {
         final Map<String, Integer> map = new TreeMap<String, Integer>();
         map.put(
                 "library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java",
-                3096);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java", 3321);
+                2674);
+        map.put("library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java", 2825);
         return Collections.unmodifiableMap(map);
     }
 
@@ -252,22 +308,12 @@ public final class CodeShapeAndSuppressionRulesTest {
         map.put(
                 "recyclerview/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/PatternLayoutManager.java",
                 1);
-        map.put("compose/src/main/java/mobi/parchment/compose/CarouselStyle.kt", 2);
-        map.put("compose/src/main/java/mobi/parchment/compose/internal/HostControllerBridge.kt", 1);
+        map.put("compose/src/main/java/mobi/parchment/compose/CarouselStyle.kt", 1);
         map.put("compose/src/main/java/mobi/parchment/compose/ParchmentDensity.kt", 1);
         map.put("compose/src/main/java/mobi/parchment/compose/ParchmentHostController.kt", 1);
         map.put(
                 "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentHapticDetents.kt",
                 2);
-        return Collections.unmodifiableMap(map);
-    }
-
-    private static Map<String, Integer> buildLegacyHiddenShimLedger() {
-        final Map<String, Integer> map = new TreeMap<String, Integer>();
-        map.put("compose/src/main/java/mobi/parchment/compose/CarouselStyle.kt", 4);
-        map.put("compose/src/main/java/mobi/parchment/compose/ParchmentDensity.kt", 2);
-        map.put("compose/src/main/java/mobi/parchment/compose/ParchmentItemCallbacks.kt", 1);
-        map.put("compose/src/main/java/mobi/parchment/compose/ParchmentShelf.kt", 1);
         return Collections.unmodifiableMap(map);
     }
 }

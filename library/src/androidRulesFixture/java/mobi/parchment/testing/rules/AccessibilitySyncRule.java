@@ -20,8 +20,6 @@ import androidx.annotation.RequiresApi;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.Consumer;
-import java.util.function.Predicate;
 import org.junit.rules.TestRule;
 import org.junit.runner.Description;
 import org.junit.runners.model.Statement;
@@ -38,6 +36,18 @@ import org.junit.runners.model.Statement;
 public final class AccessibilitySyncRule implements TestRule {
     /** Default synchronization timeout in milliseconds for accessibility state and tree polling. */
     public static final long DEFAULT_TIMEOUT_MS = 8_000L;
+
+    /** API-21-safe callback executed with an active {@link UiAutomation} instance. */
+    @FunctionalInterface
+    public interface UiAutomationAction {
+        void run(UiAutomation uiAutomation);
+    }
+
+    /** API-21-safe predicate matching an {@link AccessibilityNodeInfo} node. */
+    @FunctionalInterface
+    public interface NodePredicate {
+        boolean test(AccessibilityNodeInfo node);
+    }
 
     private static final long POLL_INTERVAL_MS = 16L;
 
@@ -85,13 +95,13 @@ public final class AccessibilitySyncRule implements TestRule {
      * @param context target application context
      * @param block action to execute while touch exploration is active
      */
-    public void withTouchExploration(final Context context, final Consumer<UiAutomation> block) {
+    public void withTouchExploration(final Context context, final UiAutomationAction block) {
         Objects.requireNonNull(block, "block");
         final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
         final int originalFlags = enableTouchExploration(service, context, mTimeoutMs);
         Throwable primaryFailure = null;
         try {
-            block.accept(service);
+            block.run(service);
         } catch (final Throwable thrown) {
             primaryFailure = thrown;
             throw thrown;
@@ -380,9 +390,7 @@ public final class AccessibilitySyncRule implements TestRule {
      * @return non-null refreshed matching {@link AccessibilityNodeInfo}
      */
     public static AccessibilityNodeInfo awaitMatchingNode(
-            final UiAutomation service,
-            final Predicate<AccessibilityNodeInfo> predicate,
-            final long timeoutMs) {
+            final UiAutomation service, final NodePredicate predicate, final long timeoutMs) {
         Objects.requireNonNull(service, "service");
         Objects.requireNonNull(predicate, "predicate");
         final long deadline = SystemClock.uptimeMillis() + Math.max(0L, timeoutMs);
@@ -413,9 +421,7 @@ public final class AccessibilitySyncRule implements TestRule {
      * @param timeoutMs maximum time to wait in milliseconds
      */
     public static void awaitNoMatchingNode(
-            final UiAutomation service,
-            final Predicate<AccessibilityNodeInfo> predicate,
-            final long timeoutMs) {
+            final UiAutomation service, final NodePredicate predicate, final long timeoutMs) {
         Objects.requireNonNull(service, "service");
         Objects.requireNonNull(predicate, "predicate");
         final long deadline = SystemClock.uptimeMillis() + Math.max(0L, timeoutMs);
@@ -449,7 +455,7 @@ public final class AccessibilitySyncRule implements TestRule {
     }
 
     private static AccessibilityNodeInfo findMatching(
-            final AccessibilityNodeInfo node, final Predicate<AccessibilityNodeInfo> predicate) {
+            final AccessibilityNodeInfo node, final NodePredicate predicate) {
         if (node == null) {
             return null;
         }

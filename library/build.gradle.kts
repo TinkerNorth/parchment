@@ -42,6 +42,7 @@ tasks.withType<Test>().configureEach {
         include(
             "*/src/main/java/**/*.java",
             "*/src/main/java/**/*.kt",
+            "examples/compose/showcase/src/main/java/**/*.java",
             "examples/compose/showcase/src/main/java/**/*.kt",
             "library/src/main/res/values/*.xml",
             "sample/build.gradle.kts",

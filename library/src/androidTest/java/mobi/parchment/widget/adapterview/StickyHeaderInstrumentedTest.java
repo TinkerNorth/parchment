@@ -38,7 +38,6 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.Collections;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Predicate;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.test.R;
 import mobi.parchment.testing.rules.AccessibilitySyncRule;
@@ -489,7 +488,7 @@ public final class StickyHeaderInstrumentedTest {
                 service, matcher, AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
     }
 
-    private static final class ActionMatcher implements Predicate<AccessibilityNodeInfo> {
+    private static final class ActionMatcher implements AccessibilitySyncRule.NodePredicate {
         private final int mId;
         private final String mLabel;
 

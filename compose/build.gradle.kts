@@ -13,7 +13,6 @@ parchmentKotlin {
 
 android {
     namespace = "mobi.parchment.compose.library"
-    resourcePrefix = "parchment_"
 }
 
 mavenPublishing {

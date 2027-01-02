@@ -18,16 +18,16 @@ import java.util.zip.ZipOutputStream
 
 /** Lets small class files share the outer AAR's compression window. */
 @CacheableTask
-public abstract class PackageClassArchive : DefaultTask() {
+abstract class PackageClassArchive : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
-    public abstract val original: RegularFileProperty
+    abstract val original: RegularFileProperty
 
     @get:OutputFile
-    public abstract val packaged: RegularFileProperty
+    abstract val packaged: RegularFileProperty
 
     @TaskAction
-    public fun pack() {
+    fun pack() {
         val sourceJar = temporaryDir.resolve("original.jar")
         val packedJar = temporaryDir.resolve("packed.jar")
         ZipFile(original.get().asFile).use { archive ->
@@ -40,28 +40,41 @@ public abstract class PackageClassArchive : DefaultTask() {
         }
     }
 
-    private fun repack(source: ZipFile, destination: File, replacement: File? = null) {
+    private fun repack(
+        source: ZipFile,
+        destination: File,
+        replacement: File? = null,
+    ) {
         ZipOutputStream(destination.outputStream().buffered()).use { output ->
             for (entry in source.entries()) {
-                // Copy timestamps and permissions. Larger entries stay compressed to
-                // bound the size of the JAR extracted by Android build tools.
-                val copy = ZipEntry(entry)
-                if (replacement == null && entry.size <= STORE_LIMIT) {
-                    copy.method = ZipEntry.STORED
-                    copy.compressedSize = entry.size
-                } else {
-                    copy.method = ZipEntry.DEFLATED
-                    copy.compressedSize = -1L
-                }
-                output.putNextEntry(copy)
-                if (replacement != null && entry.name == "classes.jar") {
-                    replacement.inputStream().use { it.copyTo(output) }
-                } else {
-                    source.getInputStream(entry).use { it.copyTo(output) }
-                }
-                output.closeEntry()
+                writeEntry(source, output, entry, replacement)
             }
         }
+    }
+
+    private fun writeEntry(
+        source: ZipFile,
+        output: ZipOutputStream,
+        entry: ZipEntry,
+        replacement: File?,
+    ) {
+        // Copy timestamps and permissions. Larger entries stay compressed to
+        // bound the size of the JAR extracted by Android build tools.
+        val copy = ZipEntry(entry)
+        if (replacement == null && entry.size <= STORE_LIMIT) {
+            copy.method = ZipEntry.STORED
+            copy.compressedSize = entry.size
+        } else {
+            copy.method = ZipEntry.DEFLATED
+            copy.compressedSize = -1L
+        }
+        output.putNextEntry(copy)
+        if (replacement != null && entry.name == "classes.jar") {
+            replacement.inputStream().use { it.copyTo(output) }
+        } else {
+            source.getInputStream(entry).use { it.copyTo(output) }
+        }
+        output.closeEntry()
     }
 
     private companion object {

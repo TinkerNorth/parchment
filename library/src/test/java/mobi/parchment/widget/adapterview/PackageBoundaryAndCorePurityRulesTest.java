@@ -85,6 +85,12 @@ public final class PackageBoundaryAndCorePurityRulesTest {
 
     private static final String ENGINE_PACKAGE_PREFIX = "mobi.parchment.engine";
     private static final String COMPOSE_INTERNAL_PREFIX = "mobi.parchment.compose.lazy.internal.";
+    private static final Pattern ENGINE_TYPE_IDENTIFIER =
+            Pattern.compile("\\b[A-Z][A-Za-z0-9_]*\\b");
+
+    /** Zero non-trivial intra-package SCCs are permitted in {@code mobi.parchment.engine}. */
+    private static final Map<String, Integer> LEGACY_ENGINE_INTRA_PACKAGE_SCCS =
+            Collections.emptyMap();
 
     @Test
     public void publishedTypesDoNotExemptWholeFilesOrPackages() {
@@ -260,6 +266,98 @@ public final class PackageBoundaryAndCorePurityRulesTest {
                 "mobi.parchment.engine.* must remain 100% pure-JVM:\n"
                         + String.join("\n", violations),
                 violations.isEmpty());
+    }
+
+    @Test
+    public void libraryEngineIntraPackageSccsMatchExactShrinkingLedger() throws IOException {
+        final File repoRoot = BaselineProfileFreshnessTest.resolveRepoRoot();
+        final File engineDir = new File(repoRoot, "library/src/main/java/mobi/parchment/engine");
+        final List<File> javaFiles = new ArrayList<File>();
+        collectSources(engineDir, ".java", javaFiles);
+        assertFalse("Missing sources in " + engineDir, javaFiles.isEmpty());
+
+        final Map<String, String> strippedByClass = new TreeMap<String, String>();
+        for (int index = 0; index < javaFiles.size(); index++) {
+            final File file = javaFiles.get(index);
+            final String fileName = file.getName();
+            if ("package-info.java".equals(fileName)) {
+                continue;
+            }
+            final String className = fileName.substring(0, fileName.length() - ".java".length());
+            strippedByClass.put(
+                    className,
+                    BaselineProfileFreshnessTest.stripCommentsAndStrings(readUtf8(file)));
+        }
+        assertFalse("Missing engine classes in " + engineDir, strippedByClass.isEmpty());
+
+        final Set<String> knownClasses = strippedByClass.keySet();
+        final Map<String, Set<String>> classGraph = new TreeMap<String, Set<String>>();
+        for (final Map.Entry<String, String> entry : strippedByClass.entrySet()) {
+            final String owner = entry.getKey();
+            final Set<String> deps = new TreeSet<String>();
+            final Matcher matcher = ENGINE_TYPE_IDENTIFIER.matcher(entry.getValue());
+            while (matcher.find()) {
+                final String token = matcher.group();
+                if (!owner.equals(token) && knownClasses.contains(token)) {
+                    deps.add(token);
+                }
+            }
+            classGraph.put(owner, deps);
+        }
+
+        final List<List<String>> sccs = computeTarjanSccs(classGraph);
+        final Map<String, Integer> actualNonTrivialSccs = new TreeMap<String, Integer>();
+        for (int index = 0; index < sccs.size(); index++) {
+            final List<String> component = sccs.get(index);
+            if (component.size() > 1) {
+                actualNonTrivialSccs.put(
+                        String.join(",", component), Integer.valueOf(component.size()));
+            }
+        }
+
+        assertExactLedger(
+                "Non-trivial intra-package SCCs are forbidden in mobi.parchment.engine",
+                actualNonTrivialSccs,
+                LEGACY_ENGINE_INTRA_PACKAGE_SCCS);
+    }
+
+    @Test
+    public void exactLedgerRejectsBothRegressionsAndStaleSlack() {
+        final Map<String, Integer> ledger = new TreeMap<String, Integer>();
+        ledger.put("A.java", 3);
+        ledger.put("B.java", 2);
+
+        final Map<String, Integer> exact = new TreeMap<String, Integer>(ledger);
+        assertExactLedger("Exact match passes", exact, ledger);
+
+        final Map<String, Integer> regressed = new TreeMap<String, Integer>(ledger);
+        regressed.put("A.java", 4);
+        assertLedgerFails("Regression above cap", regressed, ledger);
+
+        final Map<String, Integer> unexpectedNew = new TreeMap<String, Integer>(ledger);
+        unexpectedNew.put("C.java", 1);
+        assertLedgerFails("New unlisted violation", unexpectedNew, ledger);
+
+        final Map<String, Integer> shrunkSlack = new TreeMap<String, Integer>(ledger);
+        shrunkSlack.put("A.java", 2);
+        assertLedgerFails("Stale slack when count drops", shrunkSlack, ledger);
+
+        final Map<String, Integer> missingKey = new TreeMap<String, Integer>(ledger);
+        missingKey.remove("B.java");
+        assertLedgerFails("Stale entry when violation reaches zero", missingKey, ledger);
+    }
+
+    private static void assertLedgerFails(
+            final String caseName,
+            final Map<String, Integer> actual,
+            final Map<String, Integer> ledger) {
+        boolean failed = false;
+        try {
+            assertExactLedger(caseName, actual, ledger);
+        } catch (final AssertionError expected) {
+            failed = true;
+        }
+        assertTrue("Expected assertExactLedger to fail for: " + caseName, failed);
     }
 
     @Test
@@ -736,21 +834,51 @@ public final class PackageBoundaryAndCorePurityRulesTest {
         return false;
     }
 
-    static void assertWithinLedger(
+    static void assertExactLedger(
             final String title,
             final Map<String, Integer> actual,
             final Map<String, Integer> ledger) {
         final List<String> regressions = new ArrayList<String>();
+        final List<String> staleSlack = new ArrayList<String>();
         for (final Map.Entry<String, Integer> entry : actual.entrySet()) {
             final String key = entry.getKey();
             final int actualCount = entry.getValue().intValue();
             final Integer allowed = ledger.get(key);
-            final int maxAllowed = allowed != null ? allowed.intValue() : 0;
-            if (actualCount > maxAllowed) {
-                regressions.add(key + ": actual=" + actualCount + ", maxAllowed=" + maxAllowed);
+            final int expectedCount = allowed != null ? allowed.intValue() : 0;
+            if (actualCount > expectedCount) {
+                regressions.add(key + ": actual=" + actualCount + ", allowed=" + expectedCount);
+            } else if (actualCount < expectedCount) {
+                staleSlack.add(
+                        key
+                                + ": actual="
+                                + actualCount
+                                + ", ledger="
+                                + expectedCount
+                                + " (tighten ledger to "
+                                + actualCount
+                                + ")");
             }
         }
-        assertTrue(title + ":\n" + String.join("\n", regressions), regressions.isEmpty());
+        for (final Map.Entry<String, Integer> entry : ledger.entrySet()) {
+            final String key = entry.getKey();
+            if (!actual.containsKey(key)) {
+                staleSlack.add(
+                        key
+                                + ": actual=0, ledger="
+                                + entry.getValue().intValue()
+                                + " (remove stale ledger entry)");
+            }
+        }
+        if (!regressions.isEmpty() || !staleSlack.isEmpty()) {
+            final StringBuilder message = new StringBuilder(title);
+            if (!regressions.isEmpty()) {
+                message.append("\nRegressions:\n").append(String.join("\n", regressions));
+            }
+            if (!staleSlack.isEmpty()) {
+                message.append("\nStale ledger slack:\n").append(String.join("\n", staleSlack));
+            }
+            assertTrue(message.toString(), false);
+        }
     }
 
     static List<List<String>> computeTarjanSccs(final Map<String, Set<String>> graph) {

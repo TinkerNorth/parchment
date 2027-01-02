@@ -10,6 +10,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.hardware.display.DisplayManager;
+import android.os.Looper;
 import android.view.Display;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -18,16 +19,16 @@ import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
-import org.robolectric.util.ReflectionHelpers;
+import org.robolectric.shadows.ShadowDisplayManager;
 
 @RunWith(RobolectricTestRunner.class)
 public final class ThermalSignalHubTest {
@@ -261,7 +262,6 @@ public final class ThermalSignalHubTest {
                             activity.getApplicationContext()
                                     .getSystemService(Context.DISPLAY_SERVICE);
             assertThat(dm).isNotNull();
-            final int baselineListeners = registeredDisplayListenerCount();
 
             final FrameRateController.ViewArrTarget t1 = new FrameRateController.ViewArrTarget(v1);
             final FrameRateController.ViewArrTarget t2 = new FrameRateController.ViewArrTarget(v2);
@@ -275,10 +275,11 @@ public final class ThermalSignalHubTest {
                     FrameRateController.DisplayCapabilityCache.findActive(dm, displayId);
             assertThat(shared).isNotNull();
             assertThat(shared.mRefCount).isEqualTo(3);
-            assertThat(registeredDisplayListenerCount()).isEqualTo(baselineListeners + 1);
 
+            // A real DisplayManager change event invalidates the shared cache exactly once.
             final int genBefore = shared.mGeneration;
-            shared.onDisplayChanged(displayId);
+            ShadowDisplayManager.changeDisplay(displayId, "w480dp-h800dp");
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
             assertThat(shared.mGeneration).isEqualTo(genBefore + 1);
             assertThat(shared.mCachedMask).isZero();
             assertThat(t1.displayRefreshRate()).isPositive();
@@ -286,15 +287,23 @@ public final class ThermalSignalHubTest {
             t1.onDetached();
             t2.onDetached();
             assertThat(shared.mRefCount).isEqualTo(1);
-            assertThat(registeredDisplayListenerCount()).isEqualTo(baselineListeners + 1);
 
-            // Duplicate detach on t2 is idempotent; final detach on t3 unregisters and clears.
+            // Duplicate detach on t2 is idempotent and the shared listener remains registered.
             t2.onDetached();
             assertThat(shared.mRefCount).isEqualTo(1);
+            final int genWhileOneAttached = shared.mGeneration;
+            ShadowDisplayManager.changeDisplay(displayId, "w420dp-h800dp");
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertThat(shared.mGeneration).isEqualTo(genWhileOneAttached + 1);
+
+            // Final detach on t3 unregisters the DisplayListener and clears the active cache entry.
             t3.onDetached();
             assertThat(FrameRateController.DisplayCapabilityCache.findActive(dm, displayId))
                     .isNull();
-            assertThat(registeredDisplayListenerCount()).isEqualTo(baselineListeners);
+            final int genAfterFinalDetach = shared.mGeneration;
+            ShadowDisplayManager.changeDisplay(displayId, "w400dp-h800dp");
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertThat(shared.mGeneration).isEqualTo(genAfterFinalDetach);
         } finally {
             ParchmentViewTestFixtures.closeActivity(controller);
         }
@@ -370,18 +379,6 @@ public final class ThermalSignalHubTest {
             bitmap.recycle();
         } finally {
             ParchmentViewTestFixtures.closeActivity(controller);
-        }
-    }
-
-    private static int registeredDisplayListenerCount() {
-        try {
-            final Class<?> globalClass =
-                    Class.forName("android.hardware.display.DisplayManagerGlobal");
-            final Object global = ReflectionHelpers.callStaticMethod(globalClass, "getInstance");
-            final List<?> listeners = ReflectionHelpers.getField(global, "mDisplayListeners");
-            return listeners != null ? listeners.size() : 0;
-        } catch (final ClassNotFoundException error) {
-            throw new AssertionError(error);
         }
     }
 

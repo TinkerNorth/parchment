@@ -81,9 +81,17 @@ val checkMosaicTrialInputs =
         val telemetry = activity.resolveSibling("MosaicTelemetry.kt")
         val navigation = activity.resolveSibling("SettledNavigation.kt")
         val selected = expected + listOf(activity, pixels, telemetry, navigation)
+        val checkedFiles =
+            main.flatMap { task ->
+                task.source.elements.map { elements -> elements.map { it.asFile }.toSet() }
+            }
         inputs.files(selected)
+        inputs.property(
+            "checkedSources",
+            checkedFiles.map { files -> files.map { it.path }.sorted() },
+        )
         doLast {
-            val checked = main.get().source.files
+            val checked = checkedFiles.get()
             check(checked == selected.toSet()) {
                 "Unexpected source selection. Extra: ${checked - selected.toSet()}. Missing: ${selected - checked}"
             }

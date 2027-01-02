@@ -10,6 +10,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
@@ -52,23 +53,25 @@ public final class AdpfInstrumentedTest {
             assertFalse(AdpfWorkloadHintSink.isAvailable());
             assertFalse(AdpfNativeBridge.wasNativeLibraryLoadAttemptedForTest());
 
-            final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
-            assertFalse(AdpfNativeBridge.wasNativeLibraryLoadAttemptedForTest());
-            assertFalse(sink.isActive());
-            assertEquals(0, sink.getDispatchedHintCount());
-            assertEquals(0, sink.getAcceptedHintCount());
-            assertEquals(0, sink.getRateLimitedHintCount());
-            assertEquals(AdpfWorkloadHintSink.RESULT_UNAVAILABLE, sink.getLastResultCode());
+            final AdpfWorkloadHintSink closedSink;
+            try (AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create()) {
+                closedSink = sink;
+                assertFalse(AdpfNativeBridge.wasNativeLibraryLoadAttemptedForTest());
+                assertFalse(sink.isActive());
+                assertEquals(0, sink.getDispatchedHintCount());
+                assertEquals(0, sink.getAcceptedHintCount());
+                assertEquals(0, sink.getRateLimitedHintCount());
+                assertEquals(AdpfWorkloadHintSink.RESULT_UNAVAILABLE, sink.getLastResultCode());
 
-            sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
-            sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
-            sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
-            assertEquals(0, sink.getDispatchedHintCount());
-            assertFalse(AdpfNativeBridge.wasNativeLibraryLoadAttemptedForTest());
-
-            sink.close();
-            sink.close();
-            assertFalse(sink.isActive());
+                sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+                sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
+                sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
+                assertEquals(0, sink.getDispatchedHintCount());
+                assertFalse(AdpfNativeBridge.wasNativeLibraryLoadAttemptedForTest());
+            }
+            // Repeated close() after try-with-resources must remain an idempotent no-op.
+            closedSink.close();
+            assertFalse(closedSink.isActive());
             return;
         }
 
@@ -183,14 +186,14 @@ public final class AdpfInstrumentedTest {
         final Context context = instrumentation.getTargetContext();
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
-            final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
-            assertFalse(sink.isActive());
-            sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
-            assertEquals(0, sink.getDispatchedHintCount());
-            assertEquals(0, sink.getGpuDispatchedHintCount());
-            assertEquals(0, sink.getGpuAcceptedHintCount());
-            assertFalse(AdpfNativeBridge.wasNativeLibraryLoadAttemptedForTest());
-            sink.close();
+            try (AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create()) {
+                assertFalse(sink.isActive());
+                sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
+                assertEquals(0, sink.getDispatchedHintCount());
+                assertEquals(0, sink.getGpuDispatchedHintCount());
+                assertEquals(0, sink.getGpuAcceptedHintCount());
+                assertFalse(AdpfNativeBridge.wasNativeLibraryLoadAttemptedForTest());
+            }
             return;
         }
 
@@ -544,7 +547,10 @@ public final class AdpfInstrumentedTest {
             mObserverRef = observerRef;
         }
 
+        // Ownership transfers via mAdpfRef to DetachAndCloseRunnable in the test's finally block;
+        // create() must execute on the UI thread to bind the ADPF session to the main thread.
         @Override
+        @SuppressLint("ParchmentUnclosedAdpfSink")
         public void run() {
             final float density = mActivity.getResources().getDisplayMetrics().density;
             final int rowHeightPx = Math.max(96, Math.round(72f * density));

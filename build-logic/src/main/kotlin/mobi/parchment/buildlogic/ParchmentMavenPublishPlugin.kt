@@ -26,7 +26,7 @@ import org.jetbrains.dokka.gradle.engine.plugins.DokkaHtmlPluginParameters
 import java.util.Properties
 
 /** One release variant for Maven Local and Central, including offline Java or Kotlin reference. */
-public class ParchmentMavenPublishPlugin : Plugin<Project> {
+class ParchmentMavenPublishPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         val kotlin = target.pluginManager.hasPlugin("parchment.kotlin-android")
         if (kotlin) {
@@ -61,9 +61,16 @@ public class ParchmentMavenPublishPlugin : Plugin<Project> {
     // The standalone examples/compose build does not inherit the root gradle.properties.
     // Feed the shared POM metadata to Vanniktech before applying it, preserving -P overrides.
     private fun loadPublicationProperties(target: Project) {
-        val rootProperties = target.rootProject.layout.projectDirectory.file("../../gradle.properties")
+        val rootProperties =
+            target.rootProject.layout.projectDirectory
+                .file("../../gradle.properties")
         val properties = Properties()
-        target.providers.fileContents(rootProperties).asText.get().reader().use(properties::load)
+        target.providers
+            .fileContents(rootProperties)
+            .asText
+            .get()
+            .reader()
+            .use(properties::load)
         val extra = target.extensions.extraProperties
         for (key in properties.stringPropertyNames()) {
             if (key == "GROUP" || key == "VERSION_NAME" || key.startsWith("POM_")) {
@@ -107,6 +114,11 @@ public class ParchmentMavenPublishPlugin : Plugin<Project> {
     }
 
     private fun registerReproducibleAndroidJavadoc(target: Project): TaskProvider<Jar> {
+        val apiDocs = registerAndroidJavadocTask(target)
+        return registerAndroidJavadocJarTask(target, apiDocs)
+    }
+
+    private fun registerAndroidJavadocTask(target: Project): TaskProvider<Javadoc> {
         // The Android doclet links inherited methods to the subclass, where no declaration exists.
         // The standard JDK doclet links to the declaring type. Include the companion's core
         // dependency in its offline reference so cross-module links resolve within the archive.
@@ -123,101 +135,85 @@ public class ParchmentMavenPublishPlugin : Plugin<Project> {
             }
         val apiVersion = target.providers.gradleProperty("VERSION_NAME").get()
 
-        val apiDocs =
-            target.tasks.register("releaseJavadoc", Javadoc::class.java) { javadoc ->
-                val compile =
-                    target.tasks.named("compileReleaseJavaWithJavac", JavaCompile::class.java)
-                javadoc.source(coreSources)
-                if (companion) {
-                    javadoc.source(
-                        target.fileTree("src/main/java") { tree ->
-                            tree.include("**/*.java")
-                        },
-                    )
-                }
-                javadoc.classpath =
-                    target.files(
-                        compile.map { it.classpath },
-                        compile.map { it.options.bootstrapClasspath ?: target.files() },
-                    )
-                javadoc.setDestinationDir(target.layout.buildDirectory.dir("docs/javadoc").get().asFile)
-                javadoc.title = "$productName $apiVersion API"
-                (javadoc.options as StandardJavadocDocletOptions).apply {
-                    locale = "en_US"
-                    encoding = "UTF-8"
-                    charSet = "UTF-8"
-                    noTimestamp(true)
-                    splitIndex(true)
-                    addBooleanOption("Xdoclint:all", true)
-                    addBooleanOption("Werror", true)
-                }
+        return target.tasks.register("releaseJavadoc", Javadoc::class.java) { javadoc ->
+            val compile =
+                target.tasks.named("compileReleaseJavaWithJavac", JavaCompile::class.java)
+            javadoc.source(coreSources)
+            if (companion) {
+                javadoc.source(
+                    target.fileTree("src/main/java") { tree ->
+                        tree.include("**/*.java")
+                    },
+                )
             }
-
-        val apiJar =
-            target.tasks.register("releaseJavadocJar", Jar::class.java) { jar ->
-                jar.archiveClassifier.set("javadoc")
-                jar.isPreserveFileTimestamps = false
-                jar.isReproducibleFileOrder = true
-                val pluginSource =
-                    target.rootProject.file(
-                        "build-logic/src/main/kotlin/mobi/parchment/buildlogic/ParchmentMavenPublishPlugin.kt",
-                    )
-                if (pluginSource.isFile) {
-                    jar.inputs.file(pluginSource).withPathSensitivity(PathSensitivity.RELATIVE)
-                }
-                jar.from(apiDocs)
-                jar.from(apiDocs) { spec ->
-                    spec.include("allclasses-index.html", "deprecated-list.html")
-                    spec.rename("allclasses-index.html", "allclasses.html")
-                    spec.rename("deprecated-list.html", "deprecated.html")
-                }
-                jar.filteringCharset = "UTF-8"
-                // JDK 21 references a stylesheet it does not package. Its font stacks already
-                // prefer locally installed DejaVu fonts and provide system fallbacks.
-                jar.filesMatching("stylesheet.css") { details ->
-                    details.filter { line: String ->
-                        line.takeUnless { it == "@import url('resources/fonts/dejavu.css');" }
-                    }
-                }
-                // Keep links to declarations from the previous Dokka archives. Native JDK links
-                // and the search index continue to use the full Java signatures.
-                jar.filesMatching("**/*.html") { details ->
-                    val typeName = details.name.removeSuffix(".html")
-                    val parameter = Regex("""(?<=[(,])[^(),]+(?=[,)])""")
-                    val emittedIds = HashSet<String>()
-                    details.filter { line: String ->
-                        val trimmed = line.trimStart()
-                        val declaration =
-                            trimmed.startsWith("<section class=\"detail\" id=\"") ||
-                                trimmed.startsWith("<h3 id=\"")
-                        if (declaration) {
-                            val id = trimmed.substringAfter("id=\"").substringBefore('"')
-                            emittedIds.add(id)
-                            val legacy =
-                                parameter.replace(id.replace("&lt;init&gt;", typeName)) { match ->
-                                    when {
-                                        match.value == "java.lang.Object" -> "Object"
-                                        match.value.endsWith("[]") || match.value.endsWith("...") ->
-                                            "kotlin.Array"
-                                        else -> match.value
-                                    }
-                                }
-                            if (legacy != id && emittedIds.add(legacy)) {
-                                "$line<span id=\"$legacy\"></span>"
-                            } else {
-                                line
-                            }
-                        } else {
-                            line
-                        }
-                    }
-                }
+            javadoc.classpath =
+                target.files(
+                    compile.map { it.classpath },
+                    compile.map { it.options.bootstrapClasspath ?: target.files() },
+                )
+            javadoc.setDestinationDir(
+                target.layout.buildDirectory
+                    .dir("docs/javadoc")
+                    .get()
+                    .asFile,
+            )
+            javadoc.title = "$productName $apiVersion API"
+            (javadoc.options as StandardJavadocDocletOptions).apply {
+                locale = "en_US"
+                encoding = "UTF-8"
+                charSet = "UTF-8"
+                noTimestamp(true)
+                splitIndex(true)
+                addBooleanOption("Xdoclint:all", true)
+                addBooleanOption("Werror", true)
             }
-
-        return apiJar
+        }
     }
 
-    private fun publishDocumentation(target: Project, apiJar: TaskProvider<Jar>) {
+    private fun registerAndroidJavadocJarTask(
+        target: Project,
+        apiDocs: TaskProvider<Javadoc>,
+    ): TaskProvider<Jar> =
+        target.tasks.register("releaseJavadocJar", Jar::class.java) { jar ->
+            jar.archiveClassifier.set("javadoc")
+            jar.isPreserveFileTimestamps = false
+            jar.isReproducibleFileOrder = true
+            val pluginSource =
+                target.rootProject.file(
+                    "build-logic/src/main/kotlin/mobi/parchment/buildlogic/ParchmentMavenPublishPlugin.kt",
+                )
+            if (pluginSource.isFile) {
+                jar.inputs.file(pluginSource).withPathSensitivity(PathSensitivity.RELATIVE)
+            }
+            jar.from(apiDocs)
+            jar.from(apiDocs) { spec ->
+                spec.include("allclasses-index.html", "deprecated-list.html")
+                spec.rename("allclasses-index.html", "allclasses.html")
+                spec.rename("deprecated-list.html", "deprecated.html")
+            }
+            jar.filteringCharset = "UTF-8"
+            // JDK 21 references a stylesheet it does not package. Its font stacks already
+            // prefer locally installed DejaVu fonts and provide system fallbacks.
+            jar.filesMatching("stylesheet.css") { details ->
+                details.filter { line: String ->
+                    line.takeUnless { it == "@import url('resources/fonts/dejavu.css');" }
+                }
+            }
+            // Keep links to declarations from the previous Dokka archives. Native JDK links
+            // and the search index continue to use the full Java signatures.
+            jar.filesMatching("**/*.html") { details ->
+                val typeName = details.name.removeSuffix(".html")
+                val emittedIds = HashSet<String>()
+                details.filter { line: String ->
+                    appendLegacyDokkaAnchor(line, typeName, emittedIds)
+                }
+            }
+        }
+
+    private fun publishDocumentation(
+        target: Project,
+        apiJar: TaskProvider<Jar>,
+    ) {
         val apiElements =
             target.configurations.consumable("releaseJavadocElements") { config ->
                 config.attributes { attrs ->
@@ -246,5 +242,34 @@ public class ParchmentMavenPublishPlugin : Plugin<Project> {
                 component.addVariantsFromConfiguration(apiElements.get()) {}
             }
         }
+    }
+}
+
+private val JAVADOC_PARAMETER_REGEX = Regex("""(?<=[(,])[^(),]+(?=[,)])""")
+
+private fun appendLegacyDokkaAnchor(
+    line: String,
+    typeName: String,
+    emittedIds: MutableSet<String>,
+): String {
+    val trimmed = line.trimStart()
+    val declaration =
+        trimmed.startsWith("<section class=\"detail\" id=\"") ||
+            trimmed.startsWith("<h3 id=\"")
+    if (!declaration) return line
+    val id = trimmed.substringAfter("id=\"").substringBefore('"')
+    emittedIds.add(id)
+    val legacy =
+        JAVADOC_PARAMETER_REGEX.replace(id.replace("&lt;init&gt;", typeName)) { match ->
+            when {
+                match.value == "java.lang.Object" -> "Object"
+                match.value.endsWith("[]") || match.value.endsWith("...") -> "kotlin.Array"
+                else -> match.value
+            }
+        }
+    return if (legacy != id && emittedIds.add(legacy)) {
+        "$line<span id=\"$legacy\"></span>"
+    } else {
+        line
     }
 }

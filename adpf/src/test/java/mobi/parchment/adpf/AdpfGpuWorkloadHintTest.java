@@ -144,28 +144,28 @@ public final class AdpfGpuWorkloadHintTest {
         final FakeOps ops = new FakeOps();
         ops.mNextHandle = 0x55AA5678L;
 
-        final AdpfWorkloadHintSink sink =
+        try (AdpfWorkloadHintSink sink =
                 AdpfWorkloadHintSink.create(
-                        Build.VERSION.SDK_INT, ops, AdpfWorkloadHintSink.SYSTEM_CLOCK);
+                        Build.VERSION.SDK_INT, ops, AdpfWorkloadHintSink.SYSTEM_CLOCK)) {
+            ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
+            sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
+            assertThat(sink.isActive()).isTrue();
+            assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
+            assertThat(ops.mClosedHandles).isEmpty();
 
-        ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
-        sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
-        assertThat(sink.isActive()).isTrue();
-        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
-        assertThat(ops.mClosedHandles).isEmpty();
+            // GPU-only hints are now skipped in CPU_ONLY state.
+            ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
+            sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
+            assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
+            assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
 
-        // GPU-only hints are now skipped in CPU_ONLY state.
-        ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
-        sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
-        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
-        assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
-
-        // CPU hints still dispatch and close immediately if HAL rejects CPU too.
-        ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
-        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
-        assertThat(sink.isActive()).isFalse();
-        assertThat(sink.getDispatchedHintCount()).isEqualTo(2);
-        assertThat(ops.mClosedHandles).containsExactly(0x55AA5678L);
+            // CPU hints still dispatch and close immediately if HAL rejects CPU too.
+            ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
+            sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+            assertThat(sink.isActive()).isFalse();
+            assertThat(sink.getDispatchedHintCount()).isEqualTo(2);
+            assertThat(ops.mClosedHandles).containsExactly(0x55AA5678L);
+        }
     }
 
     @Test

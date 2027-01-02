@@ -12,4 +12,13 @@
     <issue id="MissingApplicationIcon">
         <ignore path="src/main/AndroidManifest.xml" />
     </issue>
+    <!-- Robolectric runs on targetSdk 37 (above minSdk 31) and constructs API 34 WindowMetrics. -->
+    <issue id="NewApi">
+        <ignore path="src/test/java/mobi/parchment/benchmark/TouchOriginTest.java" />
+    </issue>
+    <issue id="UnusedIds" severity="error">
+        <!-- Every node in phase14_bench_card.xml carries an ID so Phase14AbHarnessTest and the
+             generated Phase14BenchCardFactory can verify 1:1 structural parity against LayoutInflater. -->
+        <ignore path="src/phase14/res/layout/phase14_bench_card.xml" />
+    </issue>
 </lint>

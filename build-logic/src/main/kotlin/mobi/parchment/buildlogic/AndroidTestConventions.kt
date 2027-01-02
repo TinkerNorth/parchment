@@ -12,9 +12,12 @@ import java.time.Duration
 
 internal const val DEFAULT_JAVA_TEST_TAG = "parchment.androidJvmTestsConfigured"
 internal const val DEFAULT_JAVA_LINT_TAG = "parchment.androidJavaLintConfigured"
+private const val UNIT_TEST_TIMEOUT_MINUTES = 10L
 
-internal fun Project.libsCatalog(): VersionCatalog =
-    extensions.getByType(VersionCatalogsExtension::class.java).named("libs")
+internal fun Project.libsCatalog(): VersionCatalog {
+    val catalogs = extensions.getByType(VersionCatalogsExtension::class.java)
+    return catalogs.named("libs")
+}
 
 internal fun Project.configureJavaCompilerWarnings() {
     if (extensions.extraProperties.has(DEFAULT_JAVA_LINT_TAG)) return
@@ -37,13 +40,15 @@ internal fun Project.configureAndroidJvmUnitTests() {
     val home = System.getProperty("user.home")
     val robolectricHome =
         if (home != null && home.contains(' ')) {
-            rootProject.layout.projectDirectory.dir(".robolectric").asFile
+            rootProject.layout.projectDirectory
+                .dir(".robolectric")
+                .asFile
         } else {
             null
         }
 
     tasks.withType(Test::class.java).configureEach { task ->
-        task.timeout.set(Duration.ofMinutes(10))
+        task.timeout.set(Duration.ofMinutes(UNIT_TEST_TIMEOUT_MINUTES))
         task.testLogging { logging ->
             logging.events("skipped", "failed")
         }
