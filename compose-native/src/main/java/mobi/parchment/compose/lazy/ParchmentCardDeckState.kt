@@ -7,14 +7,16 @@ import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.StateObject
+import androidx.compose.runtime.snapshots.StateRecord
+import androidx.compose.runtime.snapshots.readable
+import androidx.compose.runtime.snapshots.withCurrent
+import androidx.compose.runtime.snapshots.writable
 import kotlinx.coroutines.Job
 import mobi.parchment.compose.lazy.internal.motion.CardDeckReducer
 import kotlin.math.abs
@@ -38,50 +40,58 @@ public class ParchmentCardDeckState(
     }
 
     private val reducer = CardDeckReducer(initialTopIndex)
-    internal var generation: Long = 0L
-        private set
-    internal var settleJob: Job? = null
+    private val dragState = DeckDragState()
+    private val isDraggingState = mutableStateOf(false)
+    private val topIndexState = mutableIntStateOf(initialTopIndex)
+    private val hasSwipeProgressState = mutableStateOf(false)
+    private val activeSwipeDirectionState = mutableStateOf<ParchmentCardSwipeDirection?>(null)
+    private val dismissedCountState = mutableIntStateOf(0)
+    private val lastDismissedDirectionState = mutableStateOf<ParchmentCardSwipeDirection?>(null)
+
+    @JvmField internal var generation: Long = 0L
+
+    @JvmField internal var settleJob: Job? = null
 
     /** True during an accepted drag and while the card settles or springs back. */
-    public var isDragging: Boolean by mutableStateOf(false)
-        private set
+    public val isDragging: Boolean
+        get() = isDraggingState.value
 
     /** Zero-based index of the card currently on top of the deck. */
-    public var topIndex: Int by mutableIntStateOf(initialTopIndex)
-        private set
+    public val topIndex: Int
+        get() = topIndexState.intValue
 
     /** Normalized horizontal drag progress of the top card in `[-1f, 1f]`. */
-    public var swipeProgressX: Float by mutableFloatStateOf(0f)
-        private set
+    public val swipeProgressX: Float
+        get() = dragState.head.readable(dragState).progressX
 
     /** Normalized vertical drag progress of the top card in `[-1f, 1f]`. */
-    public var swipeProgressY: Float by mutableFloatStateOf(0f)
-        private set
+    public val swipeProgressY: Float
+        get() = dragState.head.readable(dragState).progressY
 
     // Reading raw progress in the deck's placement block would invalidate it on every move.
-    internal var hasSwipeProgress: Boolean by mutableStateOf(false)
-        private set
+    internal val hasSwipeProgress: Boolean
+        get() = hasSwipeProgressState.value
 
     /** Dominant active swipe direction during a live peel gesture, or `null` inside deadzone. */
-    public var activeSwipeDirection: ParchmentCardSwipeDirection? by mutableStateOf(null)
-        private set
+    public val activeSwipeDirection: ParchmentCardSwipeDirection?
+        get() = activeSwipeDirectionState.value
 
     /** Number of dismissed cards currently recorded on the undo stack. */
-    public var dismissedCount: Int by mutableIntStateOf(0)
-        private set
+    public val dismissedCount: Int
+        get() = dismissedCountState.intValue
 
     /** Whether at least one dismissed card is available to restore via [undo]. */
     public val canUndo: Boolean
         get() = dismissedCount > 0
 
-    internal var dragOffsetX: Float by mutableFloatStateOf(0f)
-        private set
+    internal val dragOffsetX: Float
+        get() = dragState.head.readable(dragState).offsetX
 
-    internal var dragOffsetY: Float by mutableFloatStateOf(0f)
-        private set
+    internal val dragOffsetY: Float
+        get() = dragState.head.readable(dragState).offsetY
 
-    internal var lastDismissedDirection: ParchmentCardSwipeDirection? by mutableStateOf(null)
-        private set
+    internal val lastDismissedDirection: ParchmentCardSwipeDirection?
+        get() = lastDismissedDirectionState.value
 
     /**
      * Dismisses the top card if one is available. Repeated dismissals of one index replace its
@@ -91,7 +101,7 @@ public class ParchmentCardDeckState(
      */
     public fun dismiss(direction: ParchmentCardSwipeDirection) {
         if (reducer.dismiss()) {
-            lastDismissedDirection = direction
+            lastDismissedDirectionState.value = direction
             publish()
         }
     }
@@ -126,7 +136,7 @@ public class ParchmentCardDeckState(
     public fun reset(topIndex: Int = 0) {
         require(topIndex >= 0) { "Top index must be nonnegative." }
         reducer.reset(topIndex)
-        lastDismissedDirection = null
+        lastDismissedDirectionState.value = null
         publish()
     }
 
@@ -135,7 +145,7 @@ public class ParchmentCardDeckState(
         generation++
         settleJob?.cancel()
         settleJob = null
-        isDragging = false
+        isDraggingState.value = false
         updateDrag(0f, 0f, 1f, 1f)
     }
 
@@ -143,20 +153,20 @@ public class ParchmentCardDeckState(
         generation++
         settleJob?.cancel()
         settleJob = null
-        isDragging = true
+        isDraggingState.value = true
         return generation
     }
 
     private fun publish() {
-        topIndex = reducer.top
-        dismissedCount = reducer.size
+        topIndexState.intValue = reducer.top
+        dismissedCountState.intValue = reducer.size
         cancelActiveInteraction()
     }
 
     internal fun syncItemCount(count: Int) {
         reducer.sync(count)
         if (topIndex != reducer.top || dismissedCount != reducer.size) {
-            if (reducer.size == 0) lastDismissedDirection = null
+            if (reducer.size == 0) lastDismissedDirectionState.value = null
             publish()
         }
     }
@@ -169,14 +179,28 @@ public class ParchmentCardDeckState(
     ) {
         val safeW = if (deckWidthPx >= 1f) deckWidthPx else 1f
         val safeH = if (deckHeightPx >= 1f) deckHeightPx else 1f
-        dragOffsetX = if (offsetX.isFinite()) offsetX else 0f
-        dragOffsetY = if (offsetY.isFinite()) offsetY else 0f
-        val progressX = (dragOffsetX / safeW).coerceIn(-1f, 1f)
-        val progressY = (dragOffsetY / safeH).coerceIn(-1f, 1f)
-        swipeProgressX = progressX
-        swipeProgressY = progressY
-        hasSwipeProgress = progressX != 0f || progressY != 0f
-        activeSwipeDirection = resolveDeckSwipeDirection(progressX, progressY)
+        val clampedX = if (offsetX.isFinite()) offsetX else 0f
+        val clampedY = if (offsetY.isFinite()) offsetY else 0f
+        val progressX = (clampedX / safeW).coerceIn(-1f, 1f)
+        val progressY = (clampedY / safeH).coerceIn(-1f, 1f)
+        val drag = dragState
+        val changed =
+            drag.head.withCurrent(drag) {
+                it.offsetX != clampedX ||
+                    it.offsetY != clampedY ||
+                    it.progressX != progressX ||
+                    it.progressY != progressY
+            }
+        if (changed) {
+            drag.head.writable(drag) {
+                this.offsetX = clampedX
+                this.offsetY = clampedY
+                this.progressX = progressX
+                this.progressY = progressY
+            }
+        }
+        hasSwipeProgressState.value = progressX != 0f || progressY != 0f
+        activeSwipeDirectionState.value = resolveDeckSwipeDirection(progressX, progressY)
     }
 
     public companion object {
@@ -199,9 +223,10 @@ public class ParchmentCardDeckState(
                     val top = value.getInt(KEY_TOP_INDEX).coerceAtLeast(0)
                     val state = ParchmentCardDeckState(initialTopIndex = top)
                     value.getIntArray(KEY_DISMISSED_HISTORY)?.let(state.reducer::restore)
-                    state.dismissedCount = state.reducer.size
+                    state.dismissedCountState.intValue = state.reducer.size
                     val saved = value.getString(KEY_DIRECTION)
-                    state.lastDismissedDirection = ParchmentCardSwipeDirection.entries.firstOrNull { it.name == saved }
+                    state.lastDismissedDirectionState.value =
+                        ParchmentCardSwipeDirection.entries.firstOrNull { it.name == saved }
                     return state
                 }
             }
@@ -271,6 +296,37 @@ public fun rememberParchmentCardDeckState(initialTopIndex: Int = 0): ParchmentCa
     rememberSaveable(saver = ParchmentCardDeckState.Saver) {
         ParchmentCardDeckState(initialTopIndex = initialTopIndex)
     }
+
+private class DeckDragRecord : StateRecord() {
+    @JvmField var offsetX: Float = 0f
+
+    @JvmField var offsetY: Float = 0f
+
+    @JvmField var progressX: Float = 0f
+
+    @JvmField var progressY: Float = 0f
+
+    override fun assign(value: StateRecord) {
+        val other = value as DeckDragRecord
+        offsetX = other.offsetX
+        offsetY = other.offsetY
+        progressX = other.progressX
+        progressY = other.progressY
+    }
+
+    override fun create(): StateRecord = DeckDragRecord()
+}
+
+private class DeckDragState : StateObject {
+    @JvmField var head: DeckDragRecord = DeckDragRecord()
+
+    override val firstStateRecord: StateRecord
+        get() = head
+
+    override fun prependStateRecord(value: StateRecord) {
+        head = value as DeckDragRecord
+    }
+}
 
 internal class DeckReleaseSample(
     @JvmField val offsetX: Float,

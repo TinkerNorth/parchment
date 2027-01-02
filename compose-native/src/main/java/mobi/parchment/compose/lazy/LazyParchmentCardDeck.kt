@@ -4,17 +4,20 @@
 package mobi.parchment.compose.lazy
 
 import android.content.res.Resources
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -27,12 +30,16 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
@@ -49,7 +56,6 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -275,20 +281,20 @@ public fun LazyParchmentCardDeck(
     val reducedMotion = (coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) == 0f
     val latestContent = rememberUpdatedState(content)
     val latestOnDismissed = rememberUpdatedState(onCardDismissed)
-    val providerState =
+    val provider =
         remember(latestContent) {
             derivedStateOf { ParchmentCardDeckScope().apply(latestContent.value).build() }
-        }
-    val provider = providerState.value
+        }.value
     val top = state.topIndex.coerceAtMost(provider.itemCount)
     val visibleCount = computeDeckVisibleCount(top, provider.itemCount, visibleDepth)
     val offsetStepPx = with(density) { offsetStep.toPx() }
     val visualConfig =
         DeckVisualConfig(visibleDepth, scaleStep, offsetStepPx, fanRotationDeg, dismissThresholdFraction, cardShape)
     val densityDpi = density.density * CriticalSpringDriver.DEFAULT_SNAP_DENSITY_DPI
+    val bounds = remember { DeckBoundsHolder() }
     val runtime =
         remember(state, allowedDirections, densityDpi, reducedMotion) {
-            DeckGestureRuntime(allowedDirections, latestOnDismissed, coroutineScope, densityDpi, reducedMotion)
+            DeckGestureRuntime(allowedDirections, latestOnDismissed, coroutineScope, densityDpi, reducedMotion, bounds)
         }
     val hostView = LocalView.current
     val resources = LocalResources.current
@@ -338,15 +344,12 @@ private fun DeckCardSlot(
     runtime: DeckGestureRuntime,
 ) {
     val resources = LocalResources.current
+    val latestSlot = rememberUpdatedState(slot)
+    val latestConfig = rememberUpdatedState(visualConfig)
     val zOrder = (slot.visibleCount - slot.depth).toFloat()
-    val positionedModifier =
+    val outerBase =
         if (slot.depth == 0) {
-            Modifier
-                .zIndex(zOrder)
-                .focusRequester(runtime.focus.card)
-                .focusGroup()
-                .deckCardGesture(slot, state, visualConfig, runtime)
-                .deckCardLayer(slot, state, visualConfig, runtime.reducedMotion)
+            Modifier.zIndex(zOrder).focusRequester(runtime.focus.card).focusGroup()
         } else {
             Modifier
                 .zIndex(zOrder)
@@ -354,55 +357,90 @@ private fun DeckCardSlot(
                     canFocus = false
                     onEnter = { cancelFocusChange() }
                 }.focusGroup()
-                .offset {
-                    val shiftY =
-                        DeckLayoutMath.computeBackgroundOffsetYPx(
-                            slotDepth = slot.depth,
-                            state = state,
-                            config = visualConfig,
-                            bounds = runtime.bounds,
-                        )
-                    IntOffset(x = 0, y = shiftY.roundToInt())
-                }.deckCardLayer(slot, state, visualConfig, runtime.reducedMotion)
-                .deckCardGesture(slot, state, visualConfig, runtime)
+                .deckCardLayer(slot, state, visualConfig, runtime)
         }
-    val slotModifier =
+    val outerModifier =
         if (slot.depth >= visualConfig.visibleDepth) {
-            positionedModifier.clearAndSetSemantics { hideFromAccessibility() }
+            outerBase.clearAndSetSemantics { hideFromAccessibility() }
         } else {
-            positionedModifier.semantics {
+            outerBase.semantics {
                 val actions =
                     buildDeckAccessibilityActions(
-                        slot = slot,
-                        state = state,
-                        allowedDirections = runtime.allowedDirections,
-                        onDismissed = runtime.onDismissed.value,
-                        resources = resources,
+                        slot,
+                        state,
+                        runtime.allowedDirections,
+                        runtime.onDismissed.value,
+                        resources,
                     )
                 if (actions.isNotEmpty()) customActions = actions
             }
         }
-    Box(modifier = slotModifier, propagateMinConstraints = true) {
-        provider.Item(slot.cardIndex, slot.cardKey)
+    val innerBase = Modifier.deckCardGesture(slot.cardKey, latestSlot, state, latestConfig, runtime)
+    val innerModifier =
+        when {
+            slot.depth == 0 -> innerBase.deckCardLayer(slot, state, visualConfig, runtime)
+            visualConfig.cardShape == null ->
+                with(DeckLayoutMath) { innerBase.deckUnshapedDim(slot.depth, state, visualConfig.visibleDepth) }
+            else -> innerBase
+        }
+    Box(modifier = outerModifier, propagateMinConstraints = true) {
+        Box(modifier = innerModifier, propagateMinConstraints = true) {
+            provider.Item(slot.cardIndex, slot.cardKey)
+            if (slot.depth > 0 && visualConfig.cardShape != null) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            alpha =
+                                DeckLayoutMath.computeBackgroundDimAlpha(slot.depth, state, visualConfig.visibleDepth)
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }.background(Color.Black, RectangleShape),
+                )
+            }
+        }
     }
 }
 
 private fun Modifier.deckCardGesture(
-    slot: DeckCardSlotInfo,
+    cardKey: Long,
+    latestSlot: State<DeckCardSlotInfo>,
     state: ParchmentCardDeckState,
-    config: DeckVisualConfig,
+    latestConfig: State<DeckVisualConfig>,
     runtime: DeckGestureRuntime,
 ): Modifier =
-    if (slot.depth >= config.visibleDepth || (slot.depth == 0 && runtime.allowedDirections.isEmpty())) {
-        this
-    } else {
-        pointerInput(slot.cardIndex, slot.cardKey, slot.depth, runtime, config.dismissThresholdFraction) {
-            awaitEachGesture {
-                with(DeckGestureSupport) {
-                    if (slot.depth == 0) {
-                        trackTopCardDrag(slot, state, config.dismissThresholdFraction, runtime)
-                    } else {
-                        trackBackgroundCardTap(slot.cardIndex, state)
+    pointerInput(cardKey, runtime, latestConfig.value.dismissThresholdFraction) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val currentSlot = latestSlot.value
+            val currentConfig = latestConfig.value
+            if (currentSlot.depth == 0) {
+                if (!runtime.allowedDirections.isEmpty()) {
+                    with(DeckGestureSupport) {
+                        trackTopCardDrag(currentSlot, state, currentConfig.dismissThresholdFraction, runtime)
+                    }
+                }
+            } else if (currentSlot.depth < currentConfig.visibleDepth) {
+                val initial = state.generation
+                val slop = viewConfiguration.touchSlop
+                var change: PointerInputChange? =
+                    currentEvent.changes.singleOrNull()?.takeIf { it.id == down.id && !it.isConsumed }
+                while (change != null && change.pressed) {
+                    change =
+                        awaitPointerEvent(PointerEventPass.Initial)
+                            .changes
+                            .singleOrNull()
+                            ?.takeIf {
+                                it.id == down.id &&
+                                    !it.isConsumed &&
+                                    state.generation == initial &&
+                                    (it.position - down.position).getDistance() <= slop
+                            }
+                }
+                if (change != null) {
+                    val position = change.position
+                    if (position.x in 0f..size.width.toFloat() && position.y in 0f..size.height.toFloat()) {
+                        change.consume()
+                        state.bringToFront(currentSlot.cardIndex)
                     }
                 }
             }
@@ -413,46 +451,51 @@ private fun Modifier.deckCardLayer(
     slot: DeckCardSlotInfo,
     state: ParchmentCardDeckState,
     config: DeckVisualConfig,
-    reducedMotion: Boolean,
+    runtime: DeckGestureRuntime,
 ): Modifier =
-    this
-        .graphicsLayer {
-            val dragFraction = maxOf(abs(state.swipeProgressX), abs(state.swipeProgressY)).coerceIn(0f, 1f)
-            val cardShape = config.cardShape
-            if (cardShape != null) {
-                shape = cardShape
-                clip = true
-            }
-            if (slot.depth == 0) {
-                translationX = if (reducedMotion) 0f else state.dragOffsetX
-                translationY = if (reducedMotion) 0f else state.dragOffsetY
-                rotationZ = if (reducedMotion) 0f else state.swipeProgressX * DECK_DRAG_TORQUE_DEG
-                scaleX = 1f
-                scaleY = 1f
-                alpha = 1f
-                shadowElevation = 0f
-            } else {
-                val effectiveDepth = DeckLayoutMath.computeEffectiveDepth(slot.depth, state, config.visibleDepth)
-                val scale = DeckLayoutMath.computeBackgroundScale(effectiveDepth, config.scaleStep)
-                scaleX = scale
-                scaleY = scale
-                translationX = 0f
-                translationY = 0f
-                val fanSign = if ((slot.cardIndex and 1) == 0) 1f else -1f
-                rotationZ = if (reducedMotion) 0f else fanSign * effectiveDepth * config.fanRotationDeg
-                alpha = if (slot.depth < config.visibleDepth) 1f else dragFraction
-                shadowElevation = 0f
-            }
-        }.drawWithCache {
-            val layerPaint = if (config.cardShape == null && slot.depth > 0) Paint() else null
-            val bounds = Rect(0f, 0f, size.width, size.height)
-            onDrawWithContent {
-                val dim = DeckLayoutMath.computeBackgroundDimAlpha(slot.depth, state, config.visibleDepth)
-                with(DeckLayoutMath) {
-                    drawDeckCardDim(dim, config.cardShape, layerPaint, bounds)
-                }
-            }
+    graphicsLayer {
+        val cardShape = config.cardShape
+        if (cardShape != null) {
+            shape = cardShape
+            clip = true
         }
+        val reducedMotion = runtime.reducedMotion
+        if (slot.depth == 0) {
+            translationX = if (reducedMotion) 0f else state.dragOffsetX
+            translationY = if (reducedMotion) 0f else state.dragOffsetY
+            rotationZ = if (reducedMotion) 0f else state.swipeProgressX * DECK_DRAG_TORQUE_DEG
+            scaleX = 1f
+            scaleY = 1f
+            alpha = 1f
+            shadowElevation = 0f
+        } else {
+            runtime.bounds.version.intValue
+            val dragFraction = maxOf(abs(state.swipeProgressX), abs(state.swipeProgressY)).coerceIn(0f, 1f)
+            val isReserve = slot.depth >= config.visibleDepth
+            val maxDepth = (config.visibleDepth - 1).coerceAtLeast(0).toFloat()
+            val rawDepth = (slot.depth.toFloat() - dragFraction).coerceAtLeast(0f)
+            val scaleDepth = if (isReserve) rawDepth else rawDepth.coerceAtMost(maxDepth)
+            val scale = (1f - scaleDepth * config.scaleStep).coerceAtLeast(MIN_CARD_DECK_SCALE)
+            val offsetDepth =
+                if (isReserve) {
+                    (maxDepth - (1f - dragFraction)).coerceAtLeast(0f)
+                } else {
+                    scaleDepth
+                }
+            val shiftY =
+                offsetDepth * runtime.bounds.effectiveOffsetStepPx +
+                    runtime.bounds.cardHeightPx * (1f - scale) * DECK_HALF_SCALE_FACTOR
+            val fanSign = if ((slot.cardIndex and 1) == 0) 1f else -1f
+            val rotDepth = if (isReserve) maxDepth * dragFraction else scaleDepth
+            scaleX = scale
+            scaleY = scale
+            translationX = 0f
+            translationY = shiftY
+            rotationZ = if (reducedMotion) 0f else fanSign * rotDepth * config.fanRotationDeg
+            alpha = 1f
+            shadowElevation = 0f
+        }
+    }
 
 internal fun computeDeckVisibleCount(
     topIndex: Int,
@@ -523,8 +566,20 @@ internal object DeckLayoutMath {
         val visibleDepth = config.visibleDepth
         val offsetStepPx = config.offsetStepPx
         val desiredHeadroomPx = (offsetStepPx * (visibleDepth - 1)).roundToInt().coerceAtLeast(0)
-        val reservedPx = computeHeadroomPx(constraints, desiredHeadroomPx)
-        val cardConstraints = buildCardConstraints(constraints, reservedPx)
+        val reservedPx =
+            when {
+                !constraints.hasBoundedHeight -> desiredHeadroomPx
+                constraints.maxHeight <= 1 -> 0
+                else -> minOf(desiredHeadroomPx, constraints.maxHeight / DECK_MAX_HEADROOM_DIVISOR)
+            }
+        val cardMinHeight = (constraints.minHeight - reservedPx).coerceAtLeast(0)
+        val cardMaxHeight =
+            if (constraints.hasBoundedHeight) {
+                (constraints.maxHeight - reservedPx).coerceAtLeast(cardMinHeight)
+            } else {
+                Constraints.Infinity
+            }
+        val cardConstraints = constraints.copy(minHeight = cardMinHeight, maxHeight = cardMaxHeight)
         val placeables = ArrayList<Placeable>(measurables.size)
         var maxCardWidth = 0
         var maxCardHeight = 0
@@ -554,57 +609,26 @@ internal object DeckLayoutMath {
         }
     }
 
-    fun computeHeadroomPx(
-        constraints: Constraints,
-        desiredHeadroomPx: Int,
-    ): Int {
-        val clampedDesired = desiredHeadroomPx.coerceAtLeast(0)
-        return when {
-            !constraints.hasBoundedHeight -> clampedDesired
-            constraints.maxHeight <= 1 -> 0
-            else -> minOf(clampedDesired, constraints.maxHeight / DECK_MAX_HEADROOM_DIVISOR)
-        }
-    }
-
-    fun buildCardConstraints(
-        constraints: Constraints,
-        headroomPx: Int,
-    ): Constraints {
-        val cardMinHeight = (constraints.minHeight - headroomPx).coerceAtLeast(0)
-        val cardMaxHeight =
-            if (constraints.hasBoundedHeight) {
-                (constraints.maxHeight - headroomPx).coerceAtLeast(cardMinHeight)
-            } else {
-                Constraints.Infinity
-            }
-        return constraints.copy(minHeight = cardMinHeight, maxHeight = cardMaxHeight)
-    }
-
-    fun computeEffectiveDepth(
-        slotDepth: Int,
-        state: ParchmentCardDeckState,
-        visibleDepth: Int,
-    ): Float {
-        val dragFraction = maxOf(abs(state.swipeProgressX), abs(state.swipeProgressY)).coerceIn(0f, 1f)
-        val raw = (slotDepth.toFloat() - dragFraction).coerceAtLeast(0f)
-        return raw.coerceAtMost((visibleDepth - 1).coerceAtLeast(0).toFloat())
-    }
-
-    fun computeBackgroundScale(
-        effectiveDepth: Float,
-        scaleStep: Float,
-    ): Float = (1f - effectiveDepth * scaleStep).coerceAtLeast(MIN_CARD_DECK_SCALE)
-
     fun computeBackgroundOffsetYPx(
         slotDepth: Int,
         state: ParchmentCardDeckState,
         config: DeckVisualConfig,
         bounds: DeckBoundsHolder,
     ): Float {
-        val effectiveDepth = computeEffectiveDepth(slotDepth, state, config.visibleDepth)
-        val scale = computeBackgroundScale(effectiveDepth, config.scaleStep)
+        val dragFraction = maxOf(abs(state.swipeProgressX), abs(state.swipeProgressY)).coerceIn(0f, 1f)
+        val isReserve = slotDepth >= config.visibleDepth
+        val maxDepth = (config.visibleDepth - 1).coerceAtLeast(0).toFloat()
+        val rawDepth = (slotDepth.toFloat() - dragFraction).coerceAtLeast(0f)
+        val scaleDepth = if (isReserve) rawDepth else rawDepth.coerceAtMost(maxDepth)
+        val offsetDepth =
+            if (isReserve) {
+                (maxDepth - (1f - dragFraction)).coerceAtLeast(0f)
+            } else {
+                scaleDepth
+            }
+        val scale = (1f - scaleDepth * config.scaleStep).coerceAtLeast(MIN_CARD_DECK_SCALE)
         val scaleShrinkHalfPx = bounds.cardHeightPx * (1f - scale) * DECK_HALF_SCALE_FACTOR
-        return effectiveDepth * bounds.effectiveOffsetStepPx + scaleShrinkHalfPx
+        return offsetDepth * bounds.effectiveOffsetStepPx + scaleShrinkHalfPx
     }
 
     fun computeBackgroundDimAlpha(
@@ -623,6 +647,20 @@ internal object DeckLayoutMath {
             ratio * DECK_CARD_MAX_DIM_ALPHA
         }
     }
+
+    fun Modifier.deckUnshapedDim(
+        slotDepth: Int,
+        state: ParchmentCardDeckState,
+        visibleDepth: Int,
+    ): Modifier =
+        drawWithCache {
+            val paint = Paint()
+            val bounds = Rect(0f, 0f, size.width, size.height)
+            onDrawWithContent {
+                val dim = computeBackgroundDimAlpha(slotDepth, state, visibleDepth)
+                drawDeckCardDim(dim, null, paint, bounds)
+            }
+        }
 
     fun ContentDrawScope.drawDeckCardDim(
         dim: Float,
@@ -683,15 +721,25 @@ internal class DeckBoundsHolder(
     @JvmField var cardHeightPx: Float = 1f,
     @JvmField var effectiveOffsetStepPx: Float = 0f,
 ) {
+    @JvmField val version = mutableIntStateOf(0)
+
     fun update(
         width: Int,
         height: Int,
         cardHeight: Int,
         offsetStepPx: Float,
     ) {
-        widthPx = width.toFloat().coerceAtLeast(1f)
-        heightPx = height.toFloat().coerceAtLeast(1f)
-        cardHeightPx = cardHeight.toFloat().coerceAtLeast(1f)
-        effectiveOffsetStepPx = offsetStepPx.coerceAtLeast(0f)
+        val nextW = width.toFloat().coerceAtLeast(1f)
+        val nextH = height.toFloat().coerceAtLeast(1f)
+        val nextCardH = cardHeight.toFloat().coerceAtLeast(1f)
+        val nextStep = offsetStepPx.coerceAtLeast(0f)
+        val sizeChanged = widthPx != nextW || heightPx != nextH
+        if (sizeChanged || cardHeightPx != nextCardH || effectiveOffsetStepPx != nextStep) {
+            widthPx = nextW
+            heightPx = nextH
+            cardHeightPx = nextCardH
+            effectiveOffsetStepPx = nextStep
+            version.intValue++
+        }
     }
 }
