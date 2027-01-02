@@ -139,16 +139,16 @@ internal class SpatialMotionAllocationTest {
         val state = ParchmentState()
         state.applyMeasureResult(info, 0, 0, null)
         val node = CardTransformNode(state, 0, policy, 0, cullOffscreen = cull)
-        val placed = RecordingHotPathPlaceable(160, 100)
-        val measurable = RecordingHotPathMeasurable(placed)
+        val placed = FakePlaceable(160, 100)
+        val measurable = fakeMeasurableFor(placed)
         val layer = GraphicsLayerScope()
-        val result = with(node) { TestMeasureScope().measure(measurable, Constraints.fixed(160, 100)) }
+        val result = with(node) { FakeMeasureScope().measure(measurable, Constraints.fixed(160, 100)) }
         val cache = resolveMotionFrameCache(state)
         val allocated =
             minimumAllocatedBytes(4096) {
                 cache.clear()
                 result.placeChildren()
-                checkNotNull(placed.lastLayerBlock).invoke(layer)
+                checkNotNull(placed.layerBlock).invoke(layer)
             }
         assertTrue(placed.placeCount > 0)
         assertEquals(policy.javaClass.simpleName, 0L, allocated)

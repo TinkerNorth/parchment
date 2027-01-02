@@ -59,7 +59,7 @@ public class PagerPlacementRebaseTest {
         val host = createCircularAxisMeasureScope(direction, vertical, parentData = spec) { 0 }
         state.prefetchConfig = ParchmentPrefetchConfig.Disabled
         state.scrollEngine.layoutDirection = direction
-        state.scrollEngine.onRemeasurementAvailable(noopCircularHardeningRemeasurement())
+        state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
         state.attach(controller, controller)
         try {
             fun measure(

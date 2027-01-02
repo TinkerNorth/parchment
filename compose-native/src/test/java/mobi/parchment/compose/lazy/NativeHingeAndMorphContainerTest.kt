@@ -8,21 +8,8 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.SaverScope
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.LookaheadScope
-import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.layout.MeasureResult
-import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.layout.Remeasurement
-import androidx.compose.ui.layout.RulerScope
-import androidx.compose.ui.layout.SubcomposeMeasureScope
-import androidx.compose.ui.node.LayoutModifierNode
-import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -65,7 +52,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -74,192 +60,7 @@ import java.lang.reflect.Proxy
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-public class NativeAccordionChromeHingeTest {
-    private val alwaysAllowSaverScope = SaverScope { true }
-
-    @Test
-    public fun accordionStateMultiExpandSupportsToggleExpandCollapseAndSaver() {
-        val multi = ParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(10L, 20L), singleExpand = false)
-        assertFalse(multi.singleExpand)
-        assertEquals(setOf(10L, 20L), multi.expandedKeys)
-        assertTrue(multi.isExpanded(10L))
-        assertTrue(multi.isExpanded(20L))
-        assertFalse(multi.isExpanded(30L))
-
-        assertTrue(multi.toggle(30L))
-        assertEquals(setOf(10L, 20L, 30L), multi.expandedKeys)
-        assertFalse(multi.toggle(20L))
-        assertEquals(setOf(10L, 30L), multi.expandedKeys)
-
-        multi.expand(40L)
-        multi.expand(40L)
-        multi.collapse(10L)
-        multi.collapse(999L)
-        multi.expandAll(listOf(50L, 60L))
-        assertEquals(setOf(30L, 40L, 50L, 60L), multi.expandedKeys)
-
-        val saved = with(ParchmentAccordionState.Saver) { alwaysAllowSaverScope.save(multi) }
-        assertNotNull(saved)
-        val restored = ParchmentAccordionState.Saver.restore(saved!!)
-        assertNotNull(restored)
-        assertFalse(restored!!.singleExpand)
-        assertEquals(setOf(30L, 40L, 50L, 60L), restored.expandedKeys)
-
-        multi.collapseAll()
-        assertTrue(multi.expandedKeys.isEmpty())
-    }
-
-    @Test
-    public fun accordionStateSingleExpandCollapsesSiblingsAndRejectsInvalidPayloads() {
-        val single = ParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(100L, 200L), singleExpand = true)
-        assertTrue(single.singleExpand)
-        assertEquals(setOf(100L), single.expandedKeys)
-
-        assertTrue(single.toggle(200L))
-        assertEquals(setOf(200L), single.expandedKeys)
-        assertFalse(single.isExpanded(100L))
-        assertTrue(single.isExpanded(200L))
-
-        assertFalse(single.toggle(200L))
-        assertTrue(single.expandedKeys.isEmpty())
-
-        single.expandAll(listOf(300L, 400L, 500L))
-        assertEquals(setOf(300L), single.expandedKeys)
-
-        val saved = with(ParchmentAccordionState.Saver) { alwaysAllowSaverScope.save(single) }
-        assertNotNull(saved)
-        val restored = ParchmentAccordionState.Saver.restore(saved!!)
-        assertNotNull(restored)
-        assertTrue(restored!!.singleExpand)
-        assertEquals(setOf(300L), restored.expandedKeys)
-
-        assertNull(ParchmentAccordionState.Saver.restore(emptyList<Any>()))
-        assertNull(ParchmentAccordionState.Saver.restore(listOf("bad-flag")))
-        assertNull(ParchmentAccordionState.Saver.restore(listOf(true, "not-a-long")))
-    }
-
-    @Test
-    public fun expandableSectionDslEmitsHeadersStickyFlagsAndBodyItemsConditionally() {
-        val accordion = ParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(1L), singleExpand = true)
-        val tracker = StickyPinTracker()
-
-        fun collectProvider(): ListItemProvider =
-            ListItemProvider.collect(tracker) {
-                expandableSection(
-                    sectionKey = 1L,
-                    accordionState = accordion,
-                    stickyHeader = true,
-                    header = { _, _ -> },
-                ) {
-                    items(count = 2, key = { 100L + it.toLong() }) { _ -> }
-                }
-                expandableSection(
-                    sectionKey = 2L,
-                    accordionState = accordion,
-                    stickyHeader = false,
-                    header = { _, _ -> },
-                ) {
-                    items(count = 3, key = { 200L + it.toLong() }) { _ -> }
-                }
-            }
-
-        val initial = collectProvider()
-        assertEquals(4, initial.itemCount)
-        assertEquals(listOf(1L, 100L, 101L, 2L), (0 until initial.itemCount).map { initial.idAt(it) })
-        assertEquals(1, initial.stickyEntries.size)
-        assertEquals(0, initial.stickyEntries[0].position)
-
-        assertTrue(accordion.toggle(2L))
-        val switched = collectProvider()
-        assertEquals(5, switched.itemCount)
-        assertEquals(listOf(1L, 2L, 200L, 201L, 202L), (0 until switched.itemCount).map { switched.idAt(it) })
-
-        accordion.collapseAll()
-        val collapsed = collectProvider()
-        assertEquals(2, collapsed.itemCount)
-        assertEquals(listOf(1L, 2L), (0 until collapsed.itemCount).map { collapsed.idAt(it) })
-    }
-
-    @Test
-    public fun chromeScrollStateValidatesInputsAndTracks64BitProgressAndHysteresis() {
-        val scrollState = ParchmentState()
-        assertThrowsIllegalArgument { ParchmentChromeScrollState(scrollState, 0f, 24f, 16f) }
-        assertThrowsIllegalArgument { ParchmentChromeScrollState(scrollState, Float.NaN, 24f, 16f) }
-        assertThrowsIllegalArgument { ParchmentChromeScrollState(scrollState, Float.POSITIVE_INFINITY, 24f, 16f) }
-        assertThrowsIllegalArgument { ParchmentChromeScrollState(scrollState, 160f, -1f, 16f) }
-        assertThrowsIllegalArgument { ParchmentChromeScrollState(scrollState, 160f, 24f, -0.5f) }
-
-        val chrome = ParchmentChromeScrollState(scrollState, 160f, hideThresholdPx = 24f, showThresholdPx = 16f)
-        assertEquals(0f, chrome.collapseProgress, 0.0001f)
-        assertEquals(0f, chrome.headerOffsetPx, 0.0001f)
-        assertTrue(chrome.isFloatingChromeVisible)
-
-        chrome.updateFromScrollOffset(10L)
-        assertEquals(10f / 160f, chrome.collapseProgress, 0.0001f)
-        assertEquals(-10f, chrome.headerOffsetPx, 0.0001f)
-        assertTrue(chrome.isFloatingChromeVisible)
-
-        chrome.updateFromScrollOffset(24L)
-        assertFalse(chrome.isFloatingChromeVisible)
-
-        chrome.updateFromScrollOffset(10_000_000_000L)
-        assertEquals(1f, chrome.collapseProgress, 0.0001f)
-        assertEquals(-160f, chrome.headerOffsetPx, 0.0001f)
-        assertFalse(chrome.isFloatingChromeVisible)
-
-        chrome.updateFromScrollOffset(9_999_999_990L)
-        assertFalse(chrome.isFloatingChromeVisible)
-
-        chrome.updateFromScrollOffset(9_999_999_984L)
-        assertTrue(chrome.isFloatingChromeVisible)
-    }
-
-    @Test
-    public fun chromeScrollStateRevealsAtTopSnapsToNearestEdgeAndResets() {
-        val chrome = ParchmentChromeScrollState(ParchmentState(), 160f, hideThresholdPx = 24f, showThresholdPx = 16f)
-        chrome.updateFromScrollOffset(30L)
-        assertFalse(chrome.isFloatingChromeVisible)
-
-        chrome.updateFromScrollOffset(20L)
-        assertFalse(chrome.isFloatingChromeVisible)
-
-        chrome.updateFromScrollOffset(0L)
-        assertTrue(chrome.isFloatingChromeVisible)
-        assertEquals(0f, chrome.collapseProgress, 0.0001f)
-        assertEquals(0f, chrome.headerOffsetPx, 0.0001f)
-
-        chrome.updateFromScrollOffset(79L)
-        assertEquals(0f, chrome.snapToNearestEdge(), 0.0001f)
-        assertEquals(0f, chrome.collapseProgress, 0.0001f)
-
-        chrome.updateFromScrollOffset(80L)
-        assertEquals(1f, chrome.snapToNearestEdge(), 0.0001f)
-        assertEquals(1f, chrome.collapseProgress, 0.0001f)
-        assertEquals(-160f, chrome.headerOffsetPx, 0.0001f)
-
-        chrome.reset()
-        assertEquals(0f, chrome.collapseProgress, 0.0001f)
-        assertEquals(0f, chrome.headerOffsetPx, 0.0001f)
-        assertTrue(chrome.isFloatingChromeVisible)
-    }
-
-    @Test
-    public fun collapsingHeaderModifierAppliesTranslationAndAlphaInLayerPhase() {
-        val chrome = ParchmentChromeScrollState(ParchmentState(), 200f, hideThresholdPx = 24f, showThresholdPx = 16f)
-        assertThrowsIllegalArgument {
-            Modifier.parchmentCollapsingHeader(chrome, parallaxFactor = Float.NaN)
-        }
-        chrome.updateFromScrollOffset(100L)
-
-        val fadingLayer = evaluateCollapsingHeaderLayer(Modifier.parchmentCollapsingHeader(chrome, 0.5f, true))
-        assertEquals(-50f, fadingLayer.translationY, 0.0001f)
-        assertEquals(0.5f, fadingLayer.alpha, 0.0001f)
-
-        val opaqueLayer = evaluateCollapsingHeaderLayer(Modifier.parchmentCollapsingHeader(chrome, 0.75f, false))
-        assertEquals(-75f, opaqueLayer.translationY, 0.0001f)
-        assertEquals(1f, opaqueLayer.alpha, 0.0001f)
-    }
-
+public class NativeHingeAndMorphContainerTest {
     @Test
     public fun hingeBoundsComputesBookPaneSplitsAndPassthroughForFlatAndCrease() {
         val none = ParchmentHingeBounds.None
@@ -392,7 +193,7 @@ public class NativeAccordionChromeHingeTest {
 
         val state = ParchmentState()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        state.scrollEngine.onRemeasurementAvailable(FakeUnitRemeasurement())
+        state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
         val ctx =
             MorphTestContext(
                 state = state,
@@ -450,7 +251,7 @@ public class NativeAccordionChromeHingeTest {
         val fullSpanLookup = GridSpanSizeLookup { position, lanes -> if (position == 0) lanes else 1 }
         val state = ParchmentState()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val remeasureCount = intArrayOf(0)
+        val remeasurement = FakeRemeasurement()
         try {
             val providerState =
                 mutableStateOf(
@@ -459,13 +260,7 @@ public class NativeAccordionChromeHingeTest {
                     },
                 )
             val controller = GridLayoutController(state, providerState, scope, graphicsContext = null)
-            state.scrollEngine.onRemeasurementAvailable(
-                object : Remeasurement {
-                    override fun forceRemeasure() {
-                        remeasureCount[0]++
-                    }
-                },
-            )
+            state.scrollEngine.onRemeasurementAvailable(remeasurement)
             state.attach(controller, controller)
 
             val padding = PaddingValues(horizontal = 20.dp)
@@ -481,7 +276,7 @@ public class NativeAccordionChromeHingeTest {
                 GridLayoutConfig(4, 0, 10, 8, fullSpanLookup, padding).withHingeBounds(ParchmentHingeBounds.None)
             controller.sync(flatConfig, flags)
             assertEquals(beforeVersion + 1, controller.layoutConfigVersion)
-            assertEquals(0, remeasureCount[0])
+            assertEquals(0, remeasurement.remeasureCount)
             with(controller) { measureScope.measure(Constraints.fixed(1000, 600)) }.placeChildren()
             val flatVisible = state.layoutInfo.visibleItemsInfo
             val flatCardWidths = flatVisible.filter { it.index > 0 }.map { it.size.width }
@@ -566,7 +361,7 @@ public class NativeAccordionChromeHingeTest {
     ) {
         val provider = mutableStateOf(PatternItemProvider.collect { items(ctx.ids, key = { it }) { _ -> } })
         val controller = GridLayoutController(ctx.state, provider, ctx.scope, graphicsContext = null)
-        ctx.state.scrollEngine.onRemeasurementAvailable(FakeUnitRemeasurement())
+        ctx.state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
         ctx.state.attach(controller, controller)
         controller.sync(
             GridLayoutConfig(2, 0, 0, 0, null, PaddingValues()),
@@ -590,7 +385,7 @@ public class NativeAccordionChromeHingeTest {
         assertEquals(targetMode, ctx.transitionState.currentMode)
         val provider = mutableStateOf(PatternItemProvider.collect { items(ctx.ids, key = { it }) { _ -> } })
         val controller = SpatialGridController(ctx.state, provider, ctx.scope, graphicsContext = null)
-        ctx.state.scrollEngine.onRemeasurementAvailable(FakeUnitRemeasurement())
+        ctx.state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
         ctx.state.attach(controller, controller)
         val config =
             if (targetMode == ParchmentMorphMode.MASONRY) {
@@ -619,7 +414,7 @@ public class NativeAccordionChromeHingeTest {
         val delegate = PatternItemProvider.collect { items(ctx.ids, key = { it }) { _ -> } }
         val provider = mutableStateOf(MaskedCarouselItemProvider(delegate, RectangleShape))
         val controller = CarouselLayoutController(ctx.state, provider, ctx.scope, graphicsContext = null)
-        ctx.state.scrollEngine.onRemeasurementAvailable(FakeUnitRemeasurement())
+        ctx.state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
         ctx.state.attach(controller, controller)
         controller.sync(
             CarouselLayoutConfig(
@@ -649,217 +444,8 @@ private class MorphTestContext(
     val measureScope: LazyLayoutMeasureScope,
 )
 
-private fun assertThrowsIllegalArgument(block: () -> Unit) {
-    try {
-        block()
-        fail("Expected IllegalArgumentException")
-    } catch (expected: IllegalArgumentException) {
-        assertTrue(expected.message.orEmpty().isNotEmpty())
-    }
-}
-
-private fun evaluateCollapsingHeaderLayer(modifier: Modifier): GraphicsLayerScope {
-    val element = modifier as ModifierNodeElement<*>
-    val node = element.create() as LayoutModifierNode
-    val layerScope = GraphicsLayerScope()
-    val recordingPlaceable = RecordingLayerPlaceable(200, 160, layerScope)
-    val measurable =
-        object : Measurable {
-            override val parentData: Any? = null
-
-            override fun measure(constraints: Constraints): Placeable = recordingPlaceable
-
-            override fun minIntrinsicWidth(height: Int): Int = 200
-
-            override fun maxIntrinsicWidth(height: Int): Int = 200
-
-            override fun minIntrinsicHeight(width: Int): Int = 160
-
-            override fun maxIntrinsicHeight(width: Int): Int = 160
-        }
-    val measureScope = FakeUnitMeasureScope(LayoutDirection.Ltr)
-    val result = with(node) { measureScope.measure(measurable, Constraints.fixed(200, 160)) }
-    result.placeChildren()
-    return layerScope
-}
-
-private class RecordingLayerPlaceable(
-    width: Int,
-    height: Int,
-    private val layerScope: GraphicsLayerScope,
-) : Placeable() {
-    init {
-        measurementConstraints = Constraints.fixed(width, height)
-        measuredSize = IntSize(width, height)
-    }
-
-    override fun get(alignmentLine: AlignmentLine): Int = AlignmentLine.Unspecified
-
-    override fun placeAt(
-        position: IntOffset,
-        zIndex: Float,
-        layerBlock: (GraphicsLayerScope.() -> Unit)?,
-    ) {
-        layerBlock?.invoke(layerScope)
-    }
-}
-
-private class FakeUnitRemeasurement : Remeasurement {
-    override fun forceRemeasure() = Unit
-}
-
-private class FakeUnitPlacementScope(
-    override val parentLayoutDirection: LayoutDirection,
-) : Placeable.PlacementScope() {
-    override val parentWidth: Int = 1000
-}
-
-private class FakeUnitMeasureScope(
-    override val layoutDirection: LayoutDirection,
-) : MeasureScope {
-    override val density: Float = 1f
-    override val fontScale: Float = 1f
-
-    override fun layout(
-        width: Int,
-        height: Int,
-        alignmentLines: Map<AlignmentLine, Int>,
-        rulers: (RulerScope.() -> Unit)?,
-        placementBlock: Placeable.PlacementScope.() -> Unit,
-    ): MeasureResult =
-        object : MeasureResult {
-            override val width: Int = width
-            override val height: Int = height
-            override val alignmentLines: Map<AlignmentLine, Int> = alignmentLines
-
-            override fun placeChildren() {
-                FakeUnitPlacementScope(layoutDirection).placementBlock()
-            }
-        }
-}
-
-internal fun createFakeLazyMeasureScope(
-    direction: LayoutDirection,
-    heightForIndex: (Int) -> Int,
-): LazyLayoutMeasureScope {
-    val delegate = FakeUnitMeasureScope(direction)
-    return Proxy.newProxyInstance(
-        LazyLayoutMeasureScope::class.java.classLoader,
-        arrayOf(LazyLayoutMeasureScope::class.java),
-    ) { _, method, args ->
-        val safeArgs = args ?: emptyArray()
-        if (method.name == "compose" && safeArgs.size == 1 && safeArgs[0] is Int) {
-            listOf(FixedUnitMeasurable(heightForIndex(safeArgs[0] as Int)))
-        } else {
-            val target = delegate.javaClass.getMethod(method.name, *method.parameterTypes)
-            target.invoke(delegate, *safeArgs)
-        }
-    } as LazyLayoutMeasureScope
-}
-
-internal fun createFakeSubcomposeScope(
-    placedPositions: MutableList<Pair<Int, Int>>,
-    direction: LayoutDirection = LayoutDirection.Ltr,
-): SubcomposeMeasureScope {
-    val delegate = FakeUnitMeasureScope(direction)
-    return Proxy.newProxyInstance(
-        SubcomposeMeasureScope::class.java.classLoader,
-        arrayOf(SubcomposeMeasureScope::class.java),
-    ) { _, method, args ->
-        val safeArgs = args ?: emptyArray()
-        if (method.name == "subcompose") {
-            listOf(RecordingStageMeasurable(placedPositions))
-        } else {
-            val target = delegate.javaClass.getMethod(method.name, *method.parameterTypes)
-            target.invoke(delegate, *safeArgs)
-        }
-    } as SubcomposeMeasureScope
-}
-
 private fun createStubLookaheadScope(): LookaheadScope =
     Proxy.newProxyInstance(
         LookaheadScope::class.java.classLoader,
         arrayOf(LookaheadScope::class.java),
     ) { _, _, _ -> null } as LookaheadScope
-
-private class FixedUnitMeasurable(
-    private val preferredHeight: Int,
-) : Measurable {
-    override val parentData: Any? = null
-
-    override fun measure(constraints: Constraints): Placeable {
-        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.minWidth
-        val height =
-            if (constraints.hasFixedHeight) {
-                constraints.maxHeight
-            } else {
-                preferredHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
-            }
-        return FixedUnitPlaceable(width, height)
-    }
-
-    override fun minIntrinsicWidth(height: Int): Int = 0
-
-    override fun maxIntrinsicWidth(height: Int): Int = 0
-
-    override fun minIntrinsicHeight(width: Int): Int = preferredHeight
-
-    override fun maxIntrinsicHeight(width: Int): Int = preferredHeight
-}
-
-private class FixedUnitPlaceable(
-    width: Int,
-    height: Int,
-) : Placeable() {
-    init {
-        measurementConstraints = Constraints.fixed(width, height)
-        measuredSize = IntSize(width, height)
-    }
-
-    override fun get(alignmentLine: AlignmentLine): Int = AlignmentLine.Unspecified
-
-    override fun placeAt(
-        position: IntOffset,
-        zIndex: Float,
-        layerBlock: (GraphicsLayerScope.() -> Unit)?,
-    ) = Unit
-}
-
-private class RecordingStageMeasurable(
-    private val placedPositions: MutableList<Pair<Int, Int>>,
-) : Measurable {
-    override val parentData: Any? = null
-
-    override fun measure(constraints: Constraints): Placeable =
-        RecordingStagePlaceable(constraints.maxWidth, constraints.maxHeight, placedPositions)
-
-    override fun minIntrinsicWidth(height: Int): Int = 0
-
-    override fun maxIntrinsicWidth(height: Int): Int = 0
-
-    override fun minIntrinsicHeight(width: Int): Int = 0
-
-    override fun maxIntrinsicHeight(width: Int): Int = 0
-}
-
-private class RecordingStagePlaceable(
-    width: Int,
-    height: Int,
-    private val placedPositions: MutableList<Pair<Int, Int>>,
-) : Placeable() {
-    init {
-        measurementConstraints = Constraints.fixed(width, height)
-        measuredSize = IntSize(width, height)
-    }
-
-    override fun get(alignmentLine: AlignmentLine): Int = AlignmentLine.Unspecified
-
-    override fun placeAt(
-        position: IntOffset,
-        zIndex: Float,
-        layerBlock: (GraphicsLayerScope.() -> Unit)?,
-    ) {
-        val added = placedPositions.add(position.y to height)
-        check(added)
-    }
-}

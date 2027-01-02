@@ -4,7 +4,6 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.runBlocking
@@ -98,11 +97,7 @@ internal class EstimateSwitchTest {
             try {
                 val state = host.state
                 state.prefetchConfig = ParchmentPrefetchConfig.Disabled
-                state.scrollEngine.onRemeasurementAvailable(
-                    object : Remeasurement {
-                        override fun forceRemeasure() = measure()
-                    },
-                )
+                state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement { measure() })
                 measure()
                 runBlocking { state.scrollToItem(index) }
                 assertEquals((index..index + 4).toList(), measured)
@@ -172,11 +167,7 @@ internal class EstimateSwitchTest {
         val bounds = Constraints.fixed(120, 120)
         val state = host.state
         try {
-            state.scrollEngine.onRemeasurementAvailable(
-                object : Remeasurement {
-                    override fun forceRemeasure() = host.measure(scope, bounds)
-                },
-            )
+            state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement { host.measure(scope, bounds) })
             host.measure(scope, bounds)
             runBlocking { state.scrollToItem(index) }
             val events = mutableListOf<Long>()
@@ -223,11 +214,7 @@ internal class EstimateSwitchTest {
         val bounds = Constraints.fixed(120, 120)
         val state = host.state
         try {
-            state.scrollEngine.onRemeasurementAvailable(
-                object : Remeasurement {
-                    override fun forceRemeasure() = host.measure(scope, bounds)
-                },
-            )
+            state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement { host.measure(scope, bounds) })
             host.measure(scope, bounds)
             runBlocking { state.scrollToItem(35) }
             val events = mutableListOf<Long>()

@@ -4,7 +4,6 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -140,7 +139,7 @@ public class NativeStageAndGridPlacementTest {
     }
 
     private fun saveAndRestore(state: ParchmentState): ParchmentState =
-        with(ParchmentState.Saver) { checkNotNull(restore(checkNotNull(SaverScope { true }.save(state)))) }
+        with(ParchmentState.Saver) { checkNotNull(restore(checkNotNull(AlwaysAllowSaverScope.save(state)))) }
 }
 
 private class StageFixture(

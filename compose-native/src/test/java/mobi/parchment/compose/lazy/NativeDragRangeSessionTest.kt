@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -48,7 +47,7 @@ internal class NativeDragRangeSessionTest {
     fun recreationWhilePreviewingRestoresOnlyTheCommittedSelection() {
         withMountedGestureHost(320, 400, content = { RangeList() }) { host ->
             startRange(host)
-            val saved = with(ParchmentSelectionState.Saver) { SaverScope { true }.save(selection) }
+            val saved = with(ParchmentSelectionState.Saver) { AlwaysAllowSaverScope.save(selection) }
             val restored = checkNotNull(ParchmentSelectionState.Saver.restore(checkNotNull(saved)))
             assertEquals(initial, restored.selectedKeys)
             assertFalse(restored.rangeSelectState.isActive)

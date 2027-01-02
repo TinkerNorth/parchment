@@ -3,19 +3,12 @@
 
 package mobi.parchment.compose.lazy
 
-import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.LayoutDirection
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 public class PackedDeckSizeTest {
-    private val scope =
-        object : MeasureScope {
-            override val density: Float = 1f
-            override val fontScale: Float = 1f
-            override val layoutDirection: LayoutDirection = LayoutDirection.Ltr
-        }
+    private val scope = FakeMeasureScope()
 
     @Test
     public fun unboundedDeckClampsHeadroomAfterMeasuringTheTallestCard() {
@@ -34,7 +27,7 @@ public class PackedDeckSizeTest {
         step: Float,
     ) {
         val config = DeckVisualConfig(3, 0.05f, offset, 0f, 0.3f)
-        val cards = listOf(CircularHardeningMeasurable(42, true), CircularHardeningMeasurable(24, true))
+        val cards = listOf(fakeAxisMeasurable(42, true), fakeAxisMeasurable(24, true))
         val bounds = DeckBoundsHolder()
         val state = ParchmentCardDeckState()
         val result = with(DeckLayoutMath) { scope.measureDeck(cards, constraints, config, bounds, state) }

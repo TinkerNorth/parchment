@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
@@ -213,7 +212,12 @@ public class CardDeckGpuLayersAndDragPerfTest {
         state.syncItemCount(8)
         val dismissed = mutableListOf<Pair<Int, ParchmentCardSwipeDirection>>()
         var hookOnFrame: ((Int) -> Unit)? = null
-        val clock = SteppingDeckClock(stepNanos = 16_000_000L) { frame -> hookOnFrame?.invoke(frame) }
+        val clock =
+            FakeMonotonicFrameClock(
+                stepNanos = 16_000_000L,
+                initialNanos = 100_000_000L,
+                advanceBeforeFrame = true,
+            ) { frame -> hookOnFrame?.invoke(frame) }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + clock)
         try {
             val runtime =
@@ -465,7 +469,7 @@ private fun verifyFrozenAndAbortedDragSnapshots(state: ParchmentCardDeckState) {
 }
 
 private fun runBackToBackSettleInterruption(
-    clock: SteppingDeckClock,
+    clock: FakeMonotonicFrameClock,
     runtime: DeckGestureRuntime,
     state: ParchmentCardDeckState,
     dismissed: List<Pair<Int, ParchmentCardSwipeDirection>>,
@@ -518,25 +522,6 @@ private fun assertUnshapedDeckModifiersAndOpaqueReserve(
     assertEquals(1f, GraphicsLayerScope().apply(reserveBlock).alpha, 0f)
     state.cancelActiveInteraction()
     host.stepFrames(2)
-}
-
-private class SteppingDeckClock(
-    private val stepNanos: Long,
-    private val onFrame: (Int) -> Unit,
-) : MonotonicFrameClock {
-    private var nowNanos: Long = 100_000_000L
-    private var count: Int = 0
-
-    fun resetCounter() {
-        count = 0
-    }
-
-    override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
-        count++
-        nowNanos += stepNanos
-        this.onFrame(count)
-        return onFrame(nowNanos)
-    }
 }
 
 private fun dispatchCardDeckTap(

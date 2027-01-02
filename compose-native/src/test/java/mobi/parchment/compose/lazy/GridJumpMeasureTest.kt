@@ -5,7 +5,6 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -76,10 +75,8 @@ public class GridJumpMeasureTest {
                 height
             }
         val host =
-            object : Remeasurement {
-                override fun forceRemeasure() {
-                    with(controller) { measureScope.measure(Constraints.fixed(1080, 2400)) }.placeChildren()
-                }
+            FakeRemeasurement {
+                with(controller) { measureScope.measure(Constraints.fixed(1080, 2400)) }.placeChildren()
             }
         try {
             val padding = PaddingValues(top = inset.dp, bottom = inset.dp)

@@ -4,8 +4,6 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.runtime.MonotonicFrameClock
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Rect
@@ -13,7 +11,6 @@ import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -406,7 +403,7 @@ public class Stage10RecipesOracleTest {
         assertEquals(2, deck.dismissedCount)
         assertTrue(deck.canUndo)
 
-        val savedDeck = with(ParchmentCardDeckState.Saver) { SaverScope { true }.save(deck) }
+        val savedDeck = with(ParchmentCardDeckState.Saver) { AlwaysAllowSaverScope.save(deck) }
         assertNotNull(savedDeck)
         val restoredDeck = ParchmentCardDeckState.Saver.restore(savedDeck!!)
         assertEquals(2, restoredDeck?.topIndex)
@@ -422,7 +419,7 @@ public class Stage10RecipesOracleTest {
 
     private fun verifyAutoPlaySupersedingAndPauseGates() {
         val host = LinkedParchmentSurface(itemCount = 6, itemExtentPx = 200, viewportExtent = 200)
-        val clock = StepGateFrameClock()
+        val clock = FakeMonotonicFrameClock(manualStepping = true)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + clock)
         try {
             val autoPlay =
@@ -445,7 +442,7 @@ public class Stage10RecipesOracleTest {
             // Jump to page 3 and fire one final advanceNow() to verify latest seek supersedes earlier in-flight target.
             runBlocking { host.state.scrollToItem(3) }
             autoPlay.advanceNow()
-            clock.advanceFrames(count = 120, stepNanos = 16_000_000L)
+            clock.advanceFrames(count = 120, deltaNanos = 16_000_000L)
             assertEquals(4, host.state.firstVisibleItemIndex)
             assertEquals(800L, host.state.scrollOffsetPixels)
 
@@ -548,35 +545,5 @@ private class LinkedParchmentSurface(
             firstOffset = (-firstEdge).coerceAtLeast(0),
             nextAnchor = ParchmentAnchor(first.toLong(), first, firstEdge),
         )
-    }
-}
-
-private class StepGateFrameClock : MonotonicFrameClock {
-    private val waiters = ArrayDeque<CompletableDeferred<Long>>()
-    private var nowNanos: Long = 0L
-
-    override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
-        val waiter = CompletableDeferred<Long>()
-        waiters.addLast(waiter)
-        val frameTime = waiter.await()
-        return onFrame(frameTime)
-    }
-
-    fun advanceFrames(
-        count: Int,
-        stepNanos: Long,
-    ) {
-        repeat(count) {
-            if (waiters.isEmpty()) return
-            nowNanos += stepNanos
-            val batch = waiters.toList()
-            waiters.clear()
-            for (waiter in batch) {
-                if (!waiter.isCancelled) {
-                    val completed = waiter.complete(nowNanos)
-                    check(completed || waiter.isCancelled)
-                }
-            }
-        }
     }
 }

@@ -5,7 +5,6 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
@@ -16,12 +15,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.layout.AlignmentLine
-import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.layout.MeasureResult
-import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.layout.RulerScope
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -58,8 +51,6 @@ import kotlin.math.sin
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 public class NativeSpatialMotion3DAndCardDeckTest {
-    private val allowAllSaverScope = SaverScope { true }
-
     @Test
     public fun transformResultAndMotionPoseExtensionsPreserveCoreAndSurfaceFields() {
         val origin = TransformOrigin(0f, 0.5f)
@@ -142,7 +133,7 @@ public class NativeSpatialMotion3DAndCardDeckTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val animator = ParchmentItemAnimator(scope, graphicsContext = null)
-            with(SpatialPlacementScope()) {
+            with(FakePlacementScope(parentWidth = 400)) {
                 placeListRows(
                     listOf(
                         ListMeasuredRow(0, 10L, placeables[0], IntOffset(-100, 0)),
@@ -152,9 +143,9 @@ public class NativeSpatialMotion3DAndCardDeckTest {
                     animator,
                 )
             }
-            assertEquals(1f, placeables[1].lastZIndex, 1e-4f)
-            assertTrue(placeables[1].lastZIndex > placeables[0].lastZIndex)
-            assertEquals(2f + placeables[0].lastZIndex, placeables[2].lastZIndex, 1e-4f)
+            assertEquals(1f, placeables[1].zIndex, 1e-4f)
+            assertTrue(placeables[1].zIndex > placeables[0].zIndex)
+            assertEquals(2f + placeables[0].zIndex, placeables[2].zIndex, 1e-4f)
         } finally {
             scope.cancel()
         }
@@ -181,10 +172,14 @@ public class NativeSpatialMotion3DAndCardDeckTest {
                 )
             assertEquals(3, pagerBatch.placedVisible.size)
             assertSame(spec, pagerBatch.animInputs[1].spec)
-            LayoutPlacementCore.placeAnimatedItems(SpatialPlacementScope(), pagerBatch.placedVisible, animator)
-            assertEquals(1f, placeables[1].lastZIndex, 1e-4f)
-            assertTrue(placeables[1].lastZIndex > placeables[0].lastZIndex)
-            assertTrue(placeables[1].lastZIndex > placeables[2].lastZIndex)
+            LayoutPlacementCore.placeAnimatedItems(
+                FakePlacementScope(parentWidth = 400),
+                pagerBatch.placedVisible,
+                animator,
+            )
+            assertEquals(1f, placeables[1].zIndex, 1e-4f)
+            assertTrue(placeables[1].zIndex > placeables[0].zIndex)
+            assertTrue(placeables[1].zIndex > placeables[2].zIndex)
         } finally {
             scope.cancel()
         }
@@ -198,9 +193,9 @@ public class NativeSpatialMotion3DAndCardDeckTest {
 
         val hiddenPolicy = ParchmentSpatialMotionPolicy { visible = false }
         val cullNode = CardTransformNode(state, itemIndex = 0, policy = hiddenPolicy, 0, cullOffscreen = true)
-        val culledPlaceable = SpatialRecordingPlaceable(200, 100, parentData = null)
-        val measureScope = SpatialMeasureScope()
-        val cullResult = with(cullNode) { measureScope.measure(SpatialMeasurable(culledPlaceable), Constraints()) }
+        val culledPlaceable = FakePlaceable(200, 100)
+        val measureScope = FakeMeasureScope(parentWidth = 400)
+        val cullResult = with(cullNode) { measureScope.measure(fakeMeasurableFor(culledPlaceable), Constraints()) }
         cullResult.placeChildren()
         assertEquals(0, culledPlaceable.placeCount)
 
@@ -220,11 +215,11 @@ public class NativeSpatialMotion3DAndCardDeckTest {
                 visible = true
             }
         val layerNode = CardTransformNode(state, itemIndex = 0, policy = shadedPolicy, 0, cullOffscreen = false)
-        val layerPlaceable = SpatialRecordingPlaceable(200, 100, parentData = null)
-        val layerResult = with(layerNode) { measureScope.measure(SpatialMeasurable(layerPlaceable), Constraints()) }
+        val layerPlaceable = FakePlaceable(200, 100)
+        val layerResult = with(layerNode) { measureScope.measure(fakeMeasurableFor(layerPlaceable), Constraints()) }
         layerResult.placeChildren()
         val layer = GraphicsLayerScope()
-        requireNotNull(layerPlaceable.lastLayerBlock).invoke(layer)
+        requireNotNull(layerPlaceable.layerBlock).invoke(layer)
         assertEquals(TransformOrigin(0f, 0.5f), layer.transformOrigin)
         assertEquals(8f, layer.shadowElevation, 0f)
         assertTrue(layer.clip)
@@ -410,7 +405,7 @@ public class NativeSpatialMotion3DAndCardDeckTest {
         assertTrue(state.canUndo)
         assertEquals(ParchmentCardSwipeDirection.UP, state.lastDismissedDirection)
 
-        val savedBundle = with(ParchmentCardDeckState.Saver) { allowAllSaverScope.save(state) }
+        val savedBundle = with(ParchmentCardDeckState.Saver) { AlwaysAllowSaverScope.save(state) }
         assertNotNull(savedBundle)
         val restored = requireNotNull(ParchmentCardDeckState.Saver.restore(requireNotNull(savedBundle)))
         assertEquals(3, restored.topIndex)
@@ -522,7 +517,7 @@ private fun threeCardHorizontalState(): ParchmentState {
 private fun buildCoverFlowPlaceables(
     state: ParchmentState,
     animationSpec: ParchmentItemAnimationSpec? = null,
-): List<SpatialRecordingPlaceable> {
+): List<FakePlaceable> {
     val density = Density(1f)
     val policy = ParchmentMotionPresets.coverFlow3D()
     val animNode = animationSpec?.let { ParchmentItemAnimationNode(it) }
@@ -530,7 +525,7 @@ private fun buildCoverFlowPlaceables(
         val cardNode = CardTransformNode(state, idx, policy, 0, cullOffscreen = false)
         val zData = with(cardNode) { density.modifyParentData(null) }
         val finalData = if (animNode != null) with(animNode) { density.modifyParentData(zData) } else zData
-        SpatialRecordingPlaceable(200, 300, finalData)
+        FakePlaceable(200, 300, finalData)
     }
 }
 
@@ -609,83 +604,6 @@ private fun assertReducedMotionIdentity(
     dirty.visible = false
     with(policy) { dirty.evaluate(reduced) }
     assertEquals(ParchmentTransformResult.Identity, ParchmentTransformResult(dirty))
-}
-
-private class SpatialRecordingPlaceable(
-    width: Int,
-    height: Int,
-    override val parentData: Any?,
-) : Placeable() {
-    var placeCount: Int = 0
-        private set
-    var lastOffset: IntOffset = IntOffset.Zero
-        private set
-    var lastZIndex: Float = 0f
-        private set
-    var lastLayerBlock: (GraphicsLayerScope.() -> Unit)? = null
-        private set
-
-    init {
-        measurementConstraints = Constraints.fixed(width, height)
-        measuredSize = IntSize(width, height)
-    }
-
-    override fun get(alignmentLine: AlignmentLine): Int = AlignmentLine.Unspecified
-
-    override fun placeAt(
-        position: IntOffset,
-        zIndex: Float,
-        layerBlock: (GraphicsLayerScope.() -> Unit)?,
-    ) {
-        placeCount++
-        lastOffset = position
-        lastZIndex = zIndex
-        lastLayerBlock = layerBlock
-    }
-}
-
-private class SpatialMeasurable(
-    private val placeable: SpatialRecordingPlaceable,
-) : Measurable {
-    override val parentData: Any? = placeable.parentData
-
-    override fun measure(constraints: Constraints): Placeable = placeable
-
-    override fun minIntrinsicWidth(height: Int): Int = placeable.width
-
-    override fun maxIntrinsicWidth(height: Int): Int = placeable.width
-
-    override fun minIntrinsicHeight(width: Int): Int = placeable.height
-
-    override fun maxIntrinsicHeight(width: Int): Int = placeable.height
-}
-
-private class SpatialPlacementScope : Placeable.PlacementScope() {
-    override val parentWidth: Int = 400
-    override val parentLayoutDirection: LayoutDirection = LayoutDirection.Ltr
-}
-
-private class SpatialMeasureScope : MeasureScope {
-    override val density: Float = 1f
-    override val fontScale: Float = 1f
-    override val layoutDirection: LayoutDirection = LayoutDirection.Ltr
-
-    override fun layout(
-        width: Int,
-        height: Int,
-        alignmentLines: Map<AlignmentLine, Int>,
-        rulers: (RulerScope.() -> Unit)?,
-        placementBlock: Placeable.PlacementScope.() -> Unit,
-    ): MeasureResult =
-        object : MeasureResult {
-            override val width: Int = width
-            override val height: Int = height
-            override val alignmentLines: Map<AlignmentLine, Int> = alignmentLines
-
-            override fun placeChildren() {
-                SpatialPlacementScope().placementBlock()
-            }
-        }
 }
 
 private class CountingCanvas(

@@ -7,16 +7,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.layout.AlignmentLine
-import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.layout.MeasureResult
-import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.layout.RulerScope
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -157,18 +150,18 @@ public class NativeHotPathPerfTest {
 
         val coverFlow = ParchmentMotionPresets.coverFlow(maxRotationYDeg = 30f, minScale = 0.8f, minAlpha = 0.5f)
         val node = CardTransformNode(state, itemIndex = 0, policy = coverFlow, 0, cullOffscreen = false)
-        val placeable = RecordingHotPathPlaceable(200, 100)
-        val measureScope = FakeHotPathMeasureScope()
-        val result = with(node) { measureScope.measure(RecordingHotPathMeasurable(placeable), Constraints()) }
+        val placeable = FakePlaceable(200, 100)
+        val measureScope = FakeMeasureScope(parentWidth = 400)
+        val result = with(node) { measureScope.measure(fakeMeasurableFor(placeable), Constraints()) }
 
         val placementReads = ArrayList<Any>()
         Snapshot.observe(readObserver = { placementReads += it }) { result.placeChildren() }
         assertEquals("Placement must not read state.layoutInfo when !cullOffscreen", 0, placementReads.size)
-        assertNotNull("placeWithLayer block should be recorded", placeable.lastLayerBlock)
+        assertNotNull("placeWithLayer block should be recorded", placeable.layerBlock)
 
         val layerReads = ArrayList<Any>()
         val scope = GraphicsLayerScope()
-        val recordedLayerBlock = requireNotNull(placeable.lastLayerBlock)
+        val recordedLayerBlock = requireNotNull(placeable.layerBlock)
         Snapshot.observe(readObserver = { layerReads += it }) { recordedLayerBlock.invoke(scope) }
         assertTrue("Layer block must read state.layoutInfo", layerReads.isNotEmpty())
         val expected = coverFlow.evaluate(ParchmentMotionPose.computeForBounds(0, 200, 100, 400))
@@ -176,12 +169,12 @@ public class NativeHotPathPerfTest {
 
         val cullPolicy = ParchmentCardTransformPolicy { ParchmentTransformResult.Identity.withTranslation(0f, 5_000f) }
         val cullNode = CardTransformNode(state, itemIndex = 0, policy = cullPolicy, 0, cullOffscreen = true)
-        val culledPlaceable = RecordingHotPathPlaceable(200, 100)
-        val cullMeasurable = RecordingHotPathMeasurable(culledPlaceable)
+        val culledPlaceable = FakePlaceable(200, 100)
+        val cullMeasurable = fakeMeasurableFor(culledPlaceable)
         val cullResult = with(cullNode) { measureScope.measure(cullMeasurable, Constraints()) }
         cullResult.placeChildren()
         assertEquals(0, culledPlaceable.placeCount)
-        assertNull(culledPlaceable.lastLayerBlock)
+        assertNull(culledPlaceable.layerBlock)
     }
 
     @Test
@@ -227,9 +220,9 @@ public class NativeHotPathPerfTest {
             val animator = ParchmentItemAnimator(scope, graphicsContext = null)
             assertFalse(animator.hasActiveAnimations)
 
-            val primary = RecordingHotPathPlaceable(100, 50)
-            val extra = RecordingHotPathPlaceable(40, 20)
-            val placementScope = FakeHotPathPlacementScope()
+            val primary = FakePlaceable(100, 50)
+            val extra = FakePlaceable(40, 20)
+            val placementScope = FakePlacementScope(parentWidth = 400)
             val fastReads = ArrayList<Any>()
             Snapshot.observe(readObserver = { fastReads += it }) {
                 with(placementScope) {
@@ -247,9 +240,9 @@ public class NativeHotPathPerfTest {
             assertEquals("Fast path must skip reading frameRevision when idle", 0, fastReads.size)
             assertEquals(2, primary.placeCount)
             assertEquals(2, extra.placeCount)
-            assertEquals(IntOffset(30, 40), primary.lastOffset)
-            assertEquals(2f, primary.lastZIndex, 0f)
-            assertNull(primary.lastLayerBlock)
+            assertEquals(IntOffset(30, 40), primary.placedAt)
+            assertEquals(2f, primary.zIndex, 0f)
+            assertNull(primary.layerBlock)
 
             val spec = ParchmentItemAnimationSpec(tween(100), tween(100), tween(100))
             val frame1 = AnimationFrameContext(0L, IntOffset.Zero, false) { it == 10L || it == 20L }
@@ -487,79 +480,3 @@ private fun syntheticVerticalInfo(
         viewportSize = IntSize(200, 400),
         orientation = Orientation.Vertical,
     )
-
-internal class RecordingHotPathPlaceable(
-    width: Int,
-    height: Int,
-) : Placeable() {
-    var placeCount: Int = 0
-        private set
-    var lastOffset: IntOffset = IntOffset.Zero
-        private set
-    var lastZIndex: Float = 0f
-        private set
-    var lastLayerBlock: (GraphicsLayerScope.() -> Unit)? = null
-        private set
-
-    init {
-        measurementConstraints = Constraints.fixed(width, height)
-        measuredSize = IntSize(width, height)
-    }
-
-    override fun get(alignmentLine: AlignmentLine): Int = AlignmentLine.Unspecified
-
-    override fun placeAt(
-        position: IntOffset,
-        zIndex: Float,
-        layerBlock: (GraphicsLayerScope.() -> Unit)?,
-    ) {
-        placeCount++
-        lastOffset = position
-        lastZIndex = zIndex
-        lastLayerBlock = layerBlock
-    }
-}
-
-internal class RecordingHotPathMeasurable(
-    private val placeable: RecordingHotPathPlaceable,
-) : Measurable {
-    override val parentData: Any? = null
-
-    override fun measure(constraints: Constraints): Placeable = placeable
-
-    override fun minIntrinsicWidth(height: Int): Int = placeable.width
-
-    override fun maxIntrinsicWidth(height: Int): Int = placeable.width
-
-    override fun minIntrinsicHeight(width: Int): Int = placeable.height
-
-    override fun maxIntrinsicHeight(width: Int): Int = placeable.height
-}
-
-private class FakeHotPathPlacementScope : Placeable.PlacementScope() {
-    override val parentWidth: Int = 400
-    override val parentLayoutDirection: LayoutDirection = LayoutDirection.Ltr
-}
-
-private class FakeHotPathMeasureScope : MeasureScope {
-    override val density: Float = 1f
-    override val fontScale: Float = 1f
-    override val layoutDirection: LayoutDirection = LayoutDirection.Ltr
-
-    override fun layout(
-        width: Int,
-        height: Int,
-        alignmentLines: Map<AlignmentLine, Int>,
-        rulers: (RulerScope.() -> Unit)?,
-        placementBlock: Placeable.PlacementScope.() -> Unit,
-    ): MeasureResult =
-        object : MeasureResult {
-            override val width: Int = width
-            override val height: Int = height
-            override val alignmentLines: Map<AlignmentLine, Int> = alignmentLines
-
-            override fun placeChildren() {
-                FakeHotPathPlacementScope().placementBlock()
-            }
-        }
-}

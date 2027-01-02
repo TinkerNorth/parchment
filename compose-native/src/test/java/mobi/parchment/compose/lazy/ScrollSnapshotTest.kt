@@ -3,7 +3,6 @@
 
 package mobi.parchment.compose.lazy
 
-import androidx.compose.ui.layout.Remeasurement
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.lazy.NavigationRestoreTest.Host
 import mobi.parchment.compose.lazy.NavigationRestoreTest.Kind
@@ -99,12 +98,10 @@ internal class ScrollSnapshotTest {
             var attempts = 0
             rows = ids.take(188)
             state.scrollEngine.onRemeasurementAvailable(
-                object : Remeasurement {
-                    override fun forceRemeasure() {
-                        attempts++
-                        original.measure()
-                        original.rows = ids.take(180)
-                    }
+                FakeRemeasurement {
+                    attempts++
+                    original.measure()
+                    original.rows = ids.take(180)
                 },
             )
             assertEquals(0f, state.dispatchRawDelta(-24f), 0f)
@@ -123,14 +120,12 @@ internal class ScrollSnapshotTest {
             var first = true
             rows = ids.take(188)
             state.scrollEngine.onRemeasurementAvailable(
-                object : Remeasurement {
-                    override fun forceRemeasure() {
-                        if (first) {
-                            first = false
-                            nested = state.dispatchRawDelta(1f)
-                        }
-                        original.measure()
+                FakeRemeasurement {
+                    if (first) {
+                        first = false
+                        nested = state.dispatchRawDelta(1f)
                     }
+                    original.measure()
                 },
             )
             assertEquals(-24f, state.dispatchRawDelta(-24f), 0f)

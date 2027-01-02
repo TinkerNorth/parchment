@@ -3,7 +3,6 @@
 
 package mobi.parchment.compose.lazy
 
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Constraints
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.lazy.NavigationRestoreTest.Host
@@ -52,7 +51,7 @@ internal class CrossAxisDragTest {
                 host.jump(115, 23)
                 val engine = host.state.scrollEngine
                 assertEquals(1L, engine.maximum - engine.offset)
-                val resize = Resize(host, kind != Kind.SHELF)
+                val resize = createResize(host, kind != Kind.SHELF)
                 engine.onRemeasurementAvailable(resize)
                 host.extent = 12
                 val events = mutableListOf<Long>()
@@ -114,10 +113,10 @@ internal class CrossAxisDragTest {
                 host.size = 120
                 host.load(ids.take(122))
                 host.jump(115, 0)
-                val resize = Resize(host, kind != Kind.SHELF)
+                val resize = createResize(host, kind != Kind.SHELF)
                 host.state.scrollEngine.onRemeasurementAvailable(resize)
                 check(host)
-                assertEquals(1, resize.passes)
+                assertEquals(1, resize.remeasureCount)
                 val first = host.state.layoutInfo.visibleItemsInfo
                 resize.forceRemeasure()
                 assertEquals(first, host.state.layoutInfo.visibleItemsInfo)
@@ -136,7 +135,7 @@ internal class CrossAxisDragTest {
             host.extent = 24
             host.load(ids.take(count))
             host.jump(115, 0)
-            val resize = Resize(host, kind != Kind.SHELF)
+            val resize = createResize(host, kind != Kind.SHELF)
             val engine = host.state.scrollEngine
             engine.onRemeasurementAvailable(resize)
             val events = mutableListOf<Long>()
@@ -148,7 +147,7 @@ internal class CrossAxisDragTest {
             assertEquals(expected, consumed, 0f)
             assertEquals(listOf(pixels.toLong()), events)
             assertEquals((expected - pixels).toDouble(), engine.fraction, 0.0)
-            assertEquals(1, resize.passes)
+            assertEquals(1, resize.remeasureCount)
             val index = 115 + Math.floorDiv(pixels, 24)
             host.assertEdge(index, Math.floorMod(pixels, 24))
             resize.forceRemeasure()
@@ -156,17 +155,13 @@ internal class CrossAxisDragTest {
         }
     }
 
-    private class Resize(
-        private val host: Host,
+    private fun createResize(
+        host: Host,
         vertical: Boolean,
-    ) : Remeasurement {
-        private val scope = createCircularAxisMeasureScope(host.direction, vertical) { host.extent }
-        private val bounds = if (vertical) Constraints.fixed(168, 120) else Constraints.fixed(120, 168)
-        var passes = 0
-            private set
-
-        override fun forceRemeasure() {
-            passes++
+    ): FakeRemeasurement {
+        val scope = createCircularAxisMeasureScope(host.direction, vertical) { host.extent }
+        val bounds = if (vertical) Constraints.fixed(168, 120) else Constraints.fixed(120, 168)
+        return FakeRemeasurement {
             with(host.controller) { scope.measure(bounds) }.placeChildren()
         }
     }

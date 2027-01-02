@@ -5,9 +5,7 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.runBlocking
@@ -78,10 +76,7 @@ internal class EstimatedSnapTest {
         for (forward in listOf(true, false)) {
             val host = createCircularListHarness(spec)
             val state = host.state
-            val measure =
-                object : Remeasurement {
-                    override fun forceRemeasure() = host.measure(scope, Constraints.fixed(120, 120))
-                }
+            val measure = FakeRemeasurement { host.measure(scope, Constraints.fixed(120, 120)) }
             try {
                 state.scrollEngine.onRemeasurementAvailable(measure)
                 measure.forceRemeasure()
@@ -166,7 +161,7 @@ internal class EstimatedSnapTest {
             val snap = ParchmentSnapFlingBehavior(state, SnapAlignment.END, maxCellsPerFling = 6, densityDpi = 420f)
             val projection = projectCoastDistance(ScrollPhysicsEngine(), 1250f, 420f)
             val expected = ScrollPhysicsEngine.splineImpactVelocity(1250.0, 126.75, projection)
-            runBlocking(FrameClock(16_666_667L, 67_000_000L)) {
+            runBlocking(frameClock(16_666_667L, 67_000_000L)) {
                 state.scroll {
                     val impact = with(snap) { performFling(1250f) }
                     assertEquals(expected, impact.toDouble(), 0.001)
@@ -182,14 +177,14 @@ internal class EstimatedSnapTest {
     fun anUnboundedCoastHandsOffTheVelocityAfterTheLastFractionInEitherDirection() {
         for (forward in listOf(false, true)) {
             checkCoast(forward, ZeroMotion, intercept = false)
-            checkCoast(forward, FrameClock(16_666_667L, 1_000_000_000L), intercept = false)
+            checkCoast(forward, frameClock(16_666_667L, 1_000_000_000L), intercept = false)
         }
     }
 
     @Test
     fun aParentTakingTheLastFractionGetsNoSecondHandoff() {
         checkCoast(forward = true, ZeroMotion, intercept = true)
-        checkCoast(forward = false, FrameClock(16_666_667L, 1_000_000_000L), intercept = true)
+        checkCoast(forward = false, frameClock(16_666_667L, 1_000_000_000L), intercept = true)
     }
 
     private fun checkCoast(
@@ -252,27 +247,25 @@ internal class EstimatedSnapTest {
     }
 
     private fun Host.releaseAcrossGap(interval: Long): Float {
-        val frames = FrameClock(interval)
+        var steps = 0
+        val frames = frameClock(interval) { steps = 0 }
         val motion = if (interval == 0L) ZeroMotion else frames
         return state.fling(840f, motion, direction, SnapAlignment.END) {
             assertTrue(it > 0f)
-            assertTrue("Too many requests in a frame", ++frames.steps <= 3)
+            assertTrue("Too many requests in a frame", ++steps <= 3)
         }
     }
 
-    private class FrameClock(
-        private val interval: Long,
-        private val second: Long = interval,
-    ) : MonotonicFrameClock {
-        var steps = 0
-        private var now = 0L
-
-        override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
-            steps = 0
-            now += if (now == interval) second else interval
-            return onFrame(now)
+    private fun frameClock(
+        interval: Long,
+        second: Long = interval,
+        onFrame: () -> Unit = {},
+    ): FakeMonotonicFrameClock =
+        FakeMonotonicFrameClock(stepNanos = interval, advanceBeforeFrame = true, onFrameIndex = { onFrame() }).apply {
+            if (second != interval) {
+                enqueueFrames(interval, interval + second)
+            }
         }
-    }
 
     private fun Host.show(
         estimate: Int,

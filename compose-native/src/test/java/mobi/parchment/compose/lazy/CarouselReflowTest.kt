@@ -6,7 +6,6 @@ package mobi.parchment.compose.lazy
 import android.os.Bundle
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.Remeasurement
@@ -304,7 +303,7 @@ internal class CarouselReflowTest {
     }
 
     private fun roundTrip(state: ParchmentState): ParchmentState {
-        val bundle = with(ParchmentState.Saver) { SaverScope { true }.save(state) }
+        val bundle = with(ParchmentState.Saver) { AlwaysAllowSaverScope.save(state) }
         return checkNotNull(ParchmentState.Saver.restore(checkNotNull(bundle)))
     }
 }

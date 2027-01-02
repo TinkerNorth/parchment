@@ -6,7 +6,6 @@ package mobi.parchment.compose.lazy
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -184,11 +183,9 @@ public class PackedTileSizeTest {
         val initial = if (vertical) Constraints.fixed(1080, 900) else Constraints.fixed(900, 1080)
         var bounds = initial
         val host =
-            object : Remeasurement {
-                override fun forceRemeasure() {
-                    composed.clear()
-                    with(controller) { measureScope.measure(bounds) }.placeChildren()
-                }
+            FakeRemeasurement {
+                composed.clear()
+                with(controller) { measureScope.measure(bounds) }.placeChildren()
             }
         state.attach(controller, controller)
         state.scrollEngine.layoutDirection = LayoutDirection.Rtl

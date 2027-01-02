@@ -5,7 +5,6 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -28,8 +27,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 public class NativeInteractionsAndPhysicsTest {
-    private val allowAllSaverScope = SaverScope { true }
-
     @Test
     public fun selectionStateSupportsOrderedToggleRangeSelectAndBoundedBundleSaver() {
         val selection = ParchmentSelectionState(maxSavedKeys = 3)
@@ -47,7 +44,7 @@ public class NativeInteractionsAndPhysicsTest {
         assertFalse(selection.isRestoreRequired)
 
         // Saving more than maxSavedKeys truncates and marks isRestoreRequired on restore.
-        val bundle = with(ParchmentSelectionState.Saver) { allowAllSaverScope.save(selection) }
+        val bundle = with(ParchmentSelectionState.Saver) { AlwaysAllowSaverScope.save(selection) }
         assertNotNull(bundle)
         val restored = ParchmentSelectionState.Saver.restore(bundle!!)
         assertNotNull(restored)

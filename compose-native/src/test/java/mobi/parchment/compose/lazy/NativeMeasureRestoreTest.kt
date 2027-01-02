@@ -7,10 +7,7 @@ import android.os.Bundle
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -104,15 +101,12 @@ internal class NativeMeasureRestoreTest {
                 translationX = horizontal
                 this.alpha = alpha
             }
-        val card = TestFixedPlaceable(96, 96)
-        val measurable =
-            object : Measurable by CircularHardeningMeasurable(96, true) {
-                override fun measure(constraints: Constraints): Placeable = card
-            }
+        val card = FakePlaceable(96, 96)
+        val measurable = fakeMeasurableFor(card)
         val node = CardTransformNode(state, 0, policy, 0, cullOffscreen = true)
-        val result = with(node) { TestMeasureScope().measure(measurable, Constraints.fixed(96, 96)) }
+        val result = with(node) { FakeMeasureScope().measure(measurable, Constraints.fixed(96, 96)) }
         result.placeChildren()
-        return card.placedPosition != null
+        return card.placedAt != null
     }
 
     @Test
@@ -522,7 +516,7 @@ internal class NativeMeasureRestoreTest {
     }
 
     private fun roundTrip(state: ParchmentState): ParchmentState {
-        val bundle = with(ParchmentState.Saver) { SaverScope { true }.save(state) }
+        val bundle = with(ParchmentState.Saver) { AlwaysAllowSaverScope.save(state) }
         return requireNotNull(ParchmentState.Saver.restore(requireNotNull(bundle)))
     }
 

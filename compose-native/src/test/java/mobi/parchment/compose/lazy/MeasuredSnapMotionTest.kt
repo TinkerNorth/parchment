@@ -4,7 +4,6 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.ScrollScope
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.MotionDurationScale
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -54,7 +53,7 @@ internal class MeasuredSnapMotionTest {
         Host(Kind.LIST).use { host ->
             host.estimates = Estimates().apply { value = 16 }
             host.show(start = 40, count = 50)
-            val flight = host.release(500f, frames = FrameClock(1_000_000_000L))
+            val flight = host.release(500f, secondFrame = 1_000_000_000L)
             flight.assertMonotone()
             host.assertEdge(46, -48)
             assertEquals(0.25, host.state.scrollEngine.fraction, 0.001)
@@ -70,7 +69,7 @@ internal class MeasuredSnapMotionTest {
             Host(Kind.SHELF).use { host ->
                 host.estimates = Estimates().apply { value = 16 }
                 host.show(start = 39, count = 50)
-                val flight = host.release(velocity, frames = FrameClock(delay))
+                val flight = host.release(velocity, secondFrame = delay)
                 flight.assertMonotone()
                 host.assertEdge(47, -48)
                 assertFalse(host.state.canScrollForward)
@@ -101,7 +100,7 @@ internal class MeasuredSnapMotionTest {
                 host.estimates = Estimates().apply { value = 32 }
                 host.show()
                 val snap = ParchmentSnapFlingBehavior(host.state)
-                val result = host.release(1048.4305f, frames = FrameClock(delay), behavior = snap)
+                val result = host.release(1048.4305f, secondFrame = delay, behavior = snap)
                 result.assertMonotone()
                 assertEquals(0f, result.impact, 0f)
                 assertEquals(0, host.state.firstVisibleItemScrollOffset)
@@ -150,7 +149,7 @@ internal class MeasuredSnapMotionTest {
     fun centerSnapDoesNotReverseAfterOneLongFrame() {
         Host(Kind.LIST).use { host ->
             host.show()
-            host.release(4400f, frames = FrameClock(67_000_000L)).assertMonotone()
+            host.release(4400f, secondFrame = 67_000_000L).assertMonotone()
             host.assertEdge(44, -48)
         }
     }
@@ -159,7 +158,7 @@ internal class MeasuredSnapMotionTest {
     fun reducedMotionDoesNotSendAReverseStepToAParent() {
         Host(Kind.LIST).use { host ->
             host.show()
-            val result = host.release(1048.4305f, frames = FrameClock(0L))
+            val result = host.release(1048.4305f, secondFrame = 0L)
             assertEquals(0f, result.reverseRequests, 0f)
             host.assertEdge(43, -48)
         }
@@ -187,7 +186,7 @@ internal class MeasuredSnapMotionTest {
     fun delayedLandingPreservesTheReleaseFraction() {
         Host(Kind.LIST).use { host ->
             host.show()
-            host.release(1048.4305f, frames = FrameClock(1_000_000_000L))
+            host.release(1048.4305f, secondFrame = 1_000_000_000L)
             host.assertEdge(43, -48)
             assertEquals(0.25, host.state.scrollEngine.fraction, 0.001)
             assertEquals(-1.25f, host.state.dispatchRawDelta(-1.25f), 0f)
@@ -197,23 +196,23 @@ internal class MeasuredSnapMotionTest {
 
     @Test
     fun aMeasuredKeyCanMoveDuringTheSpring() {
-        assertReorderedKey(callToMove = 7, frames = FrameClock(16_666_667L))
+        assertReorderedKey(callToMove = 7, secondFrame = 16_666_667L)
     }
 
     @Test
     fun delayedFrameFindsAKeyThatMovedBeforeMeasurement() {
-        assertReorderedKey(callToMove = 1, frames = FrameClock(1_000_000_000L))
+        assertReorderedKey(callToMove = 1, secondFrame = 1_000_000_000L)
     }
 
     private fun assertReorderedKey(
         callToMove: Int,
-        frames: FrameClock,
+        secondFrame: Long,
     ) {
         Host(Kind.LIST).use { host ->
             host.estimates = Estimates().apply { value = 32 }
             host.show()
             val result =
-                host.release(562.4954f, frames = frames) { call ->
+                host.release(562.4954f, secondFrame = secondFrame) { call ->
                     if (call == callToMove) {
                         host.rows = host.rows.toMutableList().apply { add(44, removeAt(42)) }
                         host.measure()
@@ -293,7 +292,7 @@ internal class MeasuredSnapMotionTest {
 
     private fun Host.release(
         speed: Float,
-        frames: FrameClock = FrameClock(16_666_667L),
+        secondFrame: Long = 16_666_667L,
         behavior: ParchmentSnapFlingBehavior = ParchmentSnapFlingBehavior(state, maxCellsPerFling = 6),
         beforeStep: (Int) -> Unit = {},
     ): Result {
@@ -301,10 +300,15 @@ internal class MeasuredSnapMotionTest {
         var impact = Float.NaN
         var reverseRequests = 0f
         val samples = linkedMapOf<Int, Int>()
+        val reduced = secondFrame == 0L
+        val frames =
+            FakeMonotonicFrameClock(stepNanos = 16_666_667L, advanceBeforeFrame = true).apply {
+                enqueueFrames(16_666_667L, 16_666_667L + secondFrame)
+            }
 
         fun read() = state.firstVisibleItemIndex * 24 + state.firstVisibleItemScrollOffset
         val origin = read()
-        runBlocking(if (frames.reduced) frames + noMotion else frames) {
+        runBlocking(if (reduced) frames + noMotion else frames) {
             state.scroll {
                 val child = this
                 val recording =
@@ -312,8 +316,8 @@ internal class MeasuredSnapMotionTest {
                         override fun scrollBy(pixels: Float): Float {
                             beforeStep(++calls)
                             if (pixels < 0f) reverseRequests += pixels
-                            val taken = if (frames.reduced && pixels < 0f) pixels else child.scrollBy(pixels)
-                            samples[frames.number] = read() - origin
+                            val taken = if (reduced && pixels < 0f) pixels else child.scrollBy(pixels)
+                            samples[frames.frameCount] = read() - origin
                             return taken
                         }
                     }
@@ -321,18 +325,5 @@ internal class MeasuredSnapMotionTest {
             }
         }
         return Result(samples.values.toList(), impact, reverseRequests)
-    }
-
-    private class FrameClock(
-        private val secondFrame: Long,
-    ) : MonotonicFrameClock {
-        private var now = 0L
-        var number = 0
-        val reduced = secondFrame == 0L
-
-        override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
-            now += if (++number == 2) secondFrame else 16_666_667L
-            return onFrame(now)
-        }
     }
 }

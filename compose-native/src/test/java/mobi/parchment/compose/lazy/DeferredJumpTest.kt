@@ -5,8 +5,6 @@ package mobi.parchment.compose.lazy
 
 import android.os.Bundle
 import androidx.compose.foundation.MutatePriority
-import androidx.compose.runtime.saveable.SaverScope
-import androidx.compose.ui.layout.Remeasurement
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.lazy.NavigationRestoreTest.Estimates
 import mobi.parchment.compose.lazy.NavigationRestoreTest.Host
@@ -500,11 +498,7 @@ internal class DeferredJumpTest {
         val state = ParchmentState()
         state.prepareForMeasure()
         state.scrollEngine.updateBounds(strip.maximumScroll)
-        state.scrollEngine.onRemeasurementAvailable(
-            object : Remeasurement {
-                override fun forceRemeasure() = Unit
-            },
-        )
+        state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
         state.applyScrollRequest(1, 200, strip.maximumScroll, animate = false)
         assertEquals(-5f, state.dispatchRawDelta(-5f), 0f)
         val restored = roundTrip(state)
@@ -515,7 +509,7 @@ internal class DeferredJumpTest {
     }
 
     private fun roundTrip(state: ParchmentState): ParchmentState {
-        val bundle = with(ParchmentState.Saver) { SaverScope { true }.save(state) }
+        val bundle = with(ParchmentState.Saver) { AlwaysAllowSaverScope.save(state) }
         return requireNotNull(ParchmentState.Saver.restore(requireNotNull(bundle)))
     }
 }
