@@ -42,7 +42,7 @@ public final class RuntimeHelperTemplatesTest {
 
             final Path srcRoot = tempFolder.newFolder("src-" + helper.name()).toPath();
             final Path outRoot = tempFolder.newFolder("out-" + helper.name()).toPath();
-            LayoutCompilerTest.compileWithAndroidStubs(
+            CompilerTestHarness.compileWithAndroidStubs(
                     srcRoot, outRoot, "com.example.probe", className, source);
 
             final StringBuilder helpersOnly = new StringBuilder();
@@ -70,7 +70,7 @@ public final class RuntimeHelperTemplatesTest {
 
             final Path srcRoot = tempFolder.newFolder("src-all-" + suffix).toPath();
             final Path outRoot = tempFolder.newFolder("out-all-" + suffix).toPath();
-            LayoutCompilerTest.compileWithAndroidStubs(
+            CompilerTestHarness.compileWithAndroidStubs(
                     srcRoot, outRoot, "com.example.probe", className, source);
         }
     }
@@ -85,7 +85,7 @@ public final class RuntimeHelperTemplatesTest {
                         "SamePkgFallbackFactory",
                         "mobi.parchment.sample");
         assertThat(samePkg).doesNotContain("import mobi.parchment.sample.R;");
-        LayoutCompilerTest.compileWithAndroidStubs(
+        CompilerTestHarness.compileWithAndroidStubs(
                 tempFolder.newFolder("src-fallback-same").toPath(),
                 tempFolder.newFolder("out-fallback-same").toPath(),
                 "mobi.parchment.sample",
@@ -99,7 +99,7 @@ public final class RuntimeHelperTemplatesTest {
                         "DiffPkgFallbackFactory",
                         "mobi.parchment.sample");
         assertThat(diffPkg).contains("import mobi.parchment.sample.R;");
-        LayoutCompilerTest.compileWithAndroidStubs(
+        CompilerTestHarness.compileWithAndroidStubs(
                 tempFolder.newFolder("src-fallback-diff").toPath(),
                 tempFolder.newFolder("out-fallback-diff").toPath(),
                 "com.example.generated",
