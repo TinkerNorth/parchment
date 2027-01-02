@@ -17,8 +17,6 @@ final class PatternVisibleBuffer {
     private int[] mHeights = new int[INITIAL_CAPACITY];
     private int[] mMainEdges = new int[INITIAL_CAPACITY];
     private int[] mCrossEdges = new int[INITIAL_CAPACITY];
-    private int[] mLefts = new int[INITIAL_CAPACITY];
-    private int[] mTops = new int[INITIAL_CAPACITY];
     private int mCount;
 
     int query(
@@ -53,8 +51,6 @@ final class PatternVisibleBuffer {
                 mHeights[slot] = tile.mHeight;
                 mMainEdges[slot] = (int) ((long) tile.mStart - localStart);
                 mCrossEdges[slot] = vertical ? tile.mLeft : tile.mTop;
-                mLefts[slot] = tile.mLeft;
-                mTops[slot] = tile.mTop;
                 index = mScratchMatches.nextSetBit(index + 1);
             }
         }
@@ -131,14 +127,6 @@ final class PatternVisibleBuffer {
         return mCrossEdges[slot];
     }
 
-    int left(final int slot) {
-        return mLefts[slot];
-    }
-
-    int top(final int slot) {
-        return mTops[slot];
-    }
-
     private void ensureCapacity(final int required) {
         if (required <= mPositions.length) {
             return;
@@ -149,7 +137,5 @@ final class PatternVisibleBuffer {
         mHeights = Arrays.copyOf(mHeights, next);
         mMainEdges = Arrays.copyOf(mMainEdges, next);
         mCrossEdges = Arrays.copyOf(mCrossEdges, next);
-        mLefts = Arrays.copyOf(mLefts, next);
-        mTops = Arrays.copyOf(mTops, next);
     }
 }
