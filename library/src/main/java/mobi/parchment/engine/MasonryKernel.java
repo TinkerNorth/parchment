@@ -61,16 +61,6 @@ final class MasonryKernel extends SpatialKernel {
             final int columnCount,
             final int horizontalGap,
             final int verticalGap,
-            @Nullable final TileExtentLimit limit) {
-        this(lookup, contentWidth, columnCount, horizontalGap, verticalGap, limit, 0);
-    }
-
-    MasonryKernel(
-            @Nullable final RatioLookup lookup,
-            final int contentWidth,
-            final int columnCount,
-            final int horizontalGap,
-            final int verticalGap,
             @Nullable final TileExtentLimit limit,
             final int initialCapacity) {
         super(lookup);

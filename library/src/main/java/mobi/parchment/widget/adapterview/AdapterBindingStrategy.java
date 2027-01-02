@@ -26,7 +26,6 @@ final class AdapterBindingStrategy {
     final SharedRowPoolProvider mSharedPoolProvider;
     final StableIdLookup mStableIdLookup;
     final IncrementalAdapter mIncrementalAdapter;
-    final boolean mHasStableIds;
 
     private AdapterBindingStrategy(final Adapter adapter) {
         mAdapter = adapter;
@@ -40,7 +39,6 @@ final class AdapterBindingStrategy {
         mStableIdLookup = adapter instanceof StableIdLookup ? (StableIdLookup) adapter : null;
         mIncrementalAdapter =
                 adapter instanceof IncrementalAdapter ? (IncrementalAdapter) adapter : null;
-        mHasStableIds = adapter != null && adapter.hasStableIds();
     }
 
     static AdapterBindingStrategy forAdapter(final Adapter adapter) {

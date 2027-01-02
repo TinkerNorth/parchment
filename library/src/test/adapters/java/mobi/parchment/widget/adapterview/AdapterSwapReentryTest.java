@@ -320,7 +320,7 @@ public final class AdapterSwapReentryTest {
         list.setMultiSelectEnabled(true);
         list.setItemChecked(1, true);
         final ShelfStateStore store = new ShelfStateStore();
-        Hook.STABLE.arm(first, middle, () -> store.bind(7, list, last));
+        middle.mOnStable = () -> store.bind(7, list, last);
         list.setAdapter(middle);
         layout(list);
         assertThat(list.getAdapter()).isSameAs(last);
@@ -413,8 +413,7 @@ public final class AdapterSwapReentryTest {
         BEFORE_UNREGISTER,
         AFTER_UNREGISTER,
         TYPES,
-        OLD_TYPES,
-        STABLE;
+        OLD_TYPES;
 
         void arm(final Rows first, final Rows middle, final Runnable action) {
             final Rows target =
@@ -444,6 +443,7 @@ public final class AdapterSwapReentryTest {
         Runnable mOnClearPress;
         Runnable mOnId;
         Runnable mOnEmpty;
+        Runnable mOnStable;
 
         Rows(final int count) {
             mCount = count;
@@ -479,7 +479,9 @@ public final class AdapterSwapReentryTest {
 
         @Override
         public boolean hasStableIds() {
-            fire(Hook.STABLE);
+            final Runnable action = mOnStable;
+            mOnStable = null;
+            if (action != null) action.run();
             return true;
         }
 

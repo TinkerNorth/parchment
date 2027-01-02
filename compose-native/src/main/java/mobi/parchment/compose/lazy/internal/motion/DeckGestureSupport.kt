@@ -7,7 +7,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -143,31 +142,6 @@ internal object DeckGestureSupport {
             val delta = change.position - down.position
             if (delta.getDistance() > viewConfiguration.touchSlop) {
                 return if (isAllowedInitialDrag(delta.x, delta.y, allowed)) change else null
-            }
-        }
-    }
-
-    suspend fun AwaitPointerEventScope.trackBackgroundCardTap(
-        cardIndex: Int,
-        state: ParchmentCardDeckState,
-    ) {
-        val pass = PointerEventPass.Initial
-        val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
-        if (currentEvent.trackedChange(down) == null) return
-        val initial = state.generation
-        val slop = viewConfiguration.touchSlop
-        var change: PointerInputChange? = down
-        while (change != null && change.pressed) {
-            change =
-                awaitPointerEvent(pass).trackedChange(down)?.takeIf {
-                    state.generation == initial && (it.position - down.position).getDistance() <= slop
-                }
-        }
-        if (change != null) {
-            val position = change.position
-            if (position.x in 0f..size.width.toFloat() && position.y in 0f..size.height.toFloat()) {
-                change.consume()
-                state.bringToFront(cardIndex)
             }
         }
     }

@@ -549,7 +549,6 @@ final class AdapterViewObtainCoordinator {
                         && mScrap.typeCount() == typeCount;
         if (!mCache.isAdapterSwapCurrent(before)) return false;
         final AdapterBindingStrategy strategy = AdapterBindingStrategy.forAdapter(adapter);
-        if (!mCache.isAdapterSwapCurrent(before)) return false;
 
         final int swapGeneration = mCache.advanceAdapterSwapGeneration();
         final AdapterViewManager.BindingGeneration generation = mEnv.advanceBindingGeneration();

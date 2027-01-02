@@ -267,7 +267,7 @@ public class CarouselPagerAndDecorationBranchTest {
             null,
         )
         var style by mutableStateOf(ParchmentIndicatorStyle.WORM)
-        var progressVal by mutableFloatStateOf(0.5f)
+        val progressVal by mutableFloatStateOf(0.5f)
         withComposeNativeHost(
             width = 240,
             height = 60,

@@ -103,22 +103,6 @@ final class FrameRateController {
     }
 
     /**
-     * Reports one motion frame using displacement and exact nanosecond VSYNC timing.
-     *
-     * @param state active scroll state
-     * @param displacementPx integer pixel displacement laid out on this frame
-     * @param frameTimeNanos monotonic nanosecond frame timestamp
-     * @param tier active thermal tier
-     */
-    void onFrame(
-            final ScrollState state,
-            final int displacementPx,
-            final long frameTimeNanos,
-            final ThermalGovernor.Tier tier) {
-        onFrame(state, displacementPx, 0f, frameTimeNanos, tier);
-    }
-
-    /**
      * Reports one motion frame using exact nanosecond timing with an optional analytic velocity
      * fallback for sub-pixel frames where integer displacement is zero.
      *

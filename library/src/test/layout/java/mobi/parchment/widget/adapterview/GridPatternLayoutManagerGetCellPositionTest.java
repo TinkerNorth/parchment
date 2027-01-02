@@ -100,11 +100,6 @@ public class GridPatternLayoutManagerGetCellPositionTest {
         assertThat(cellPosition).isEqualTo(2);
     }
 
-    private void doLayout(Animation animation) {
-        gridPatternLayoutManager.layout(
-                mViewGroup, animation, 0, 0, VIEW_GROUP_SIZE, VIEW_GROUP_SIZE);
-    }
-
     private void doFirstLayout(int viewGroupSize) {
         final int measureSpec =
                 View.MeasureSpec.makeMeasureSpec(VIEW_GROUP_SIZE, View.MeasureSpec.EXACTLY);
