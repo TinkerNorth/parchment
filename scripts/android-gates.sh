@@ -11,6 +11,7 @@ run_host_core() {
   python3 -B scripts/check_kotlin_kdoc.py --strict --require-tags
   python3 -B scripts/check_compatibility_matrix.py
   python3 -B scripts/check_third_party.py
+  python3 -B scripts/check_test_hygiene.py --check --source-only
   python3 -B -m unittest discover -s scripts -p '*_test.py'
   python3 -B -m unittest discover -s benchmark/scripts -p '*_test.py'
   python3 -B benchmark/allocation/gate_test.py
@@ -50,6 +51,8 @@ run_host_core() {
   python3 -B scripts/check_aar_extras.py --aar adpf/build/outputs/aar/adpf-release.aar --require-lint
   python3 -B scripts/check_footprint_budgets.py --check \
     --module library --module recyclerview --module adpf --module layout-compiler --module lint
+  python3 -B scripts/check_unused_bytecode.py --emit-index build/reports/bytecode/core-index.json.gz \
+    --scope core --require-all-modules
 }
 
 run_host_compose() {
@@ -109,6 +112,8 @@ run_host_compose() {
   python3 -B scripts/check_compose_metrics.py examples/compose/showcase/build/compose-metrics --include-non-public
   python3 -B scripts/check_footprint_budgets.py --check \
     --module compose --module compose-native --module coroutines
+  python3 -B scripts/check_unused_bytecode.py --emit-index build/reports/bytecode/compose-index.json.gz \
+    --scope compose --require-all-modules
   python3 -B scripts/verify_compose_native_consumer.py
   PATH="$analyzer_path" python3 -B scripts/verify_compose_consumer.py
 }
@@ -123,6 +128,12 @@ case "${1:-}" in
   build)
     run_host_core
     run_host_compose
+    python3 -B scripts/check_unused_bytecode.py --check \
+      --index build/reports/bytecode/core-index.json.gz \
+      --index build/reports/bytecode/compose-index.json.gz
+    python3 -B scripts/check_test_hygiene.py --check --require-bytecode \
+      --index build/reports/bytecode/core-index.json.gz \
+      --index build/reports/bytecode/compose-index.json.gz
     ;;
   consumers)
     python3 -B scripts/verify_bom_consumer.py
