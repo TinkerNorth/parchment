@@ -13,13 +13,13 @@ parchmentKotlin {
 parchmentCoverage {
     allocationLawClasses.set(
         listOf(
-            "mobi.parchment.compose.lazy.DwellAlarmTest",
-            "mobi.parchment.compose.lazy.DwellSchedulerTest",
-            "mobi.parchment.compose.lazy.IndicatorAllocationTest",
-            "mobi.parchment.compose.lazy.LayoutObservationAllocationTest",
-            "mobi.parchment.compose.lazy.PlaybackAllocationAndOwnershipTest",
-            "mobi.parchment.compose.lazy.SpatialMotionAllocationTest",
-            "mobi.parchment.compose.lazy.ViewabilityKeySnapshotTest",
+            "mobi.parchment.compose.lazy.observers.DwellAlarmTest",
+            "mobi.parchment.compose.lazy.observers.DwellSchedulerTest",
+            "mobi.parchment.compose.lazy.state.IndicatorAllocationTest",
+            "mobi.parchment.compose.lazy.observers.LayoutObservationAllocationTest",
+            "mobi.parchment.compose.lazy.observers.PlaybackAllocationAndOwnershipTest",
+            "mobi.parchment.compose.lazy.motion.SpatialMotionAllocationTest",
+            "mobi.parchment.compose.lazy.observers.ViewabilityKeySnapshotTest",
         ),
     )
 }

@@ -422,7 +422,7 @@ to scale, translate toward `targetRect`, and progressively round corners strictl
 inside the placement/graphics-layer phase. Supply the destination rectangle in
 Compose root coordinates. The transition accounts for a parent offset or
 system-bar padding, including changes while the gesture is in progress.
-The [predictive back tests](src/test/java/mobi/parchment/compose/lazy/NativePredictiveBackInteropTest.kt)
+The [predictive back tests](src/test/java/mobi/parchment/compose/lazy/interactions/NativePredictiveBackInteropTest.kt)
 cover cancellation during selection, deck interaction and layout changes.
 
 ## Modern interactions and device features
@@ -505,7 +505,7 @@ internal fun Chapters() {
   and set `swipeStartEnabled` or `swipeEndEnabled` for the directions the item
   handles. Supply the matching `ParchmentItemGestureCallbacks`. A disabled
   direction leaves the gesture available to a parent pager. The
-  [pager tests](src/test/java/mobi/parchment/compose/lazy/NativeHorizontalPagerNestingTest.kt)
+  [pager tests](src/test/java/mobi/parchment/compose/lazy/interactions/NativeHorizontalPagerNestingTest.kt)
   cover LTR and RTL.
 - **Cross-collection drag-and-drop:** Wrap source and target collections in
   `ParchmentDragHost(dragState, modifier, dragOverlay, content)` backed by
@@ -680,8 +680,8 @@ internal fun VideoShelf(ids: List<Long>, open: (Long) -> Unit) {
   demonstrates reporting focus by stable ID.
 - Supply `contentPadding` for insets. The pivot accounts for sticky headers
   and both edges even with `clipToPadding = false`. Keep room across the
-  scroll axis for focus highlights. See [focus tests](src/test/java/mobi/parchment/compose/lazy/NativeTvFocusHardeningTest.kt)
-  and [keyboard and inset tests](src/test/java/mobi/parchment/compose/lazy/NativeEdgeToEdgeAndImeBringIntoViewTest.kt).
+  scroll axis for focus highlights. See [focus tests](src/test/java/mobi/parchment/compose/lazy/focus/NativeTvFocusHardeningTest.kt)
+  and [keyboard and inset tests](src/test/java/mobi/parchment/compose/lazy/focus/NativeEdgeToEdgeAndImeBringIntoViewTest.kt).
 - For an edge-to-edge list with editable rows, pass
   `WindowInsets.systemBars.union(WindowInsets.ime).asPaddingValues()` as
   `contentPadding`. Apply each inset once. As the keyboard opens, the list

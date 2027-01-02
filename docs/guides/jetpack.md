@@ -74,6 +74,6 @@ The Compose BOM and AndroidX Paging have separate versions. See the
    [View host into nested scrolling](../../compose/README.md#shelf-state-and-same-axis-nested-scrolling).
    Native layouts use Compose nested scrolling directly. Test a fling into the
    first item, a keyboard resize and a return to a focused shelf.
-   [Native host tests](../../compose-native/src/test/java/mobi/parchment/compose/lazy/NativeMaterial3PullToRefreshAndTopAppBarTest.kt)
+   [Native host tests](../../compose-native/src/test/java/mobi/parchment/compose/lazy/interactions/NativeMaterial3PullToRefreshAndTopAppBarTest.kt)
    exercise parent handoff. The [Paging 3 guide](paging3.md) covers loading,
    placeholders and restoring the reading position across prepends.

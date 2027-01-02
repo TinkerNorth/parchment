@@ -103,12 +103,12 @@ accepted from a later drag. The restored layout measures the destination and
 applies the drag from the nearest reachable edge. This keeps a drag away from
 the end even when the requested item is too close to the end to align at the
 top. Older saved states omit the extra field and imply no subsequent drag.
-See [DeferredJumpTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/DeferredJumpTest.kt).
+See [DeferredJumpTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/state/DeferredJumpTest.kt).
 
 A successful measure consumes the pending state. [`CardDeckReducer`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/internal/motion/CardDeckReducer.kt) similarly
 distinguishes waiting for initial data from clearing a live deck. The
 [`ParchmentCardDeckState`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentCardDeckState.kt) saver keeps the top index, last dismissal direction
-and up to 64 undo positions. See [`NativeMeasureRestoreTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/NativeMeasureRestoreTest.kt) and [`ComposeConfigAndProcessDeathSoakTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/ComposeConfigAndProcessDeathSoakTest.kt).
+and up to 64 undo positions. See [`NativeMeasureRestoreTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/layout/NativeMeasureRestoreTest.kt) and [`ComposeConfigAndProcessDeathSoakTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/state/ComposeConfigAndProcessDeathSoakTest.kt).
 
 ## Focus and placement
 
@@ -126,15 +126,15 @@ IME changes can trigger another reveal for the focused item.
 [`ParchmentMorphContainer`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentMorphContainer.kt) reads an anchor and focus snapshot during composition.
 It commits in `SideEffect` so discarded composition leaves focus untouched. The
 destination requests focus after placement. A pending key can survive a rapid
-return to the previous layout. See [`NativeTvFocusHardeningTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/NativeTvFocusHardeningTest.kt),
-[`NativeEdgeToEdgeAndImeBringIntoViewTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/NativeEdgeToEdgeAndImeBringIntoViewTest.kt) and [`NativeMorphHandoffTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/NativeMorphHandoffTest.kt).
+return to the previous layout. See [`NativeTvFocusHardeningTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/focus/NativeTvFocusHardeningTest.kt),
+[`NativeEdgeToEdgeAndImeBringIntoViewTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/focus/NativeEdgeToEdgeAndImeBringIntoViewTest.kt) and [`NativeMorphHandoffTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/motion/NativeMorphHandoffTest.kt).
 
 ## Motion and interaction
 
 - [`SnapPhysicsCore`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/internal/layout/SnapPhysicsCore.kt) shares flight and settlement logic with focal carousels.
   When a projected coast crosses a finite edge, spline motion can carry residual
   velocity to a parent or overscroll effect. A blocked reduced-motion jump also
-  computes impact velocity. See [`SnapBoundaryImpactTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/SnapBoundaryImpactTest.kt).
+  computes impact velocity. See [`SnapBoundaryImpactTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/motion/SnapBoundaryImpactTest.kt).
 - [`SpatialMotionModifier`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/internal/motion/SpatialMotionModifier.kt) pairs `CardTransformElement` with `CardSurfaceDrawElement`.
   The first applies the layer transform and clipping. The second shades the
   surface. A supplied `clipShape` or deck `cardShape` permits direct `SrcOver`
@@ -142,10 +142,10 @@ return to the previous layout. See [`NativeTvFocusHardeningTest`](../../compose-
   visibility limits only when clipping to padding is enabled.
 - [`ParchmentDragRangeSelect`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentDragRangeSelect.kt) separates commit from cancellation. Back, Escape,
   Button B or disposal can restore the pre-gesture selection. A deck has its
-  own interaction state and explicit cancellation. See [`CardDeckAndGesturesFuzzTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/CardDeckAndGesturesFuzzTest.kt).
+  own interaction state and explicit cancellation. See [`CardDeckAndGesturesFuzzTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/motion/CardDeckAndGesturesFuzzTest.kt).
 - [`ParchmentAutoPlayController`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentAutoPlayController.kt) counts pause handles held by external controls.
   Releasing one leaves other focus holds and an explicit user pause intact.
   [`ParchmentPlaybackFocus`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentPlaybackFocus.kt) selects a playback candidate, while [`ParchmentViewability`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentViewability.kt)
-  tracks visibility and impression dwell by key. See [`PlaybackAllocationAndOwnershipTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/PlaybackAllocationAndOwnershipTest.kt).
+  tracks visibility and impression dwell by key. See [`PlaybackAllocationAndOwnershipTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/observers/PlaybackAllocationAndOwnershipTest.kt).
 - The [parallax stage](parallax.md#other-hosts) takes geometry from Compose and
   resolves it through the same Java projector as the View hosts.

@@ -9,9 +9,9 @@ import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import mobi.parchment.compose.lazy.AllocationFrame;
-import mobi.parchment.compose.lazy.AllocationRunner;
-import mobi.parchment.compose.lazy.AllocationWorkloads;
+import mobi.parchment.compose.lazy.testing.AllocationFrame;
+import mobi.parchment.compose.lazy.testing.AllocationRunner;
+import mobi.parchment.compose.lazy.testing.AllocationWorkloads;
 
 /** Measures steady-state frame work on one thread in a fresh, uninstrumented host VM. */
 public final class AllocHotPathSuite implements AllocationRunner {
