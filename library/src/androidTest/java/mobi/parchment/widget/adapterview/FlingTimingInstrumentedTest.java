@@ -170,13 +170,14 @@ public final class FlingTimingInstrumentedTest implements CollectionEdgeEffectFa
         assertNull(mTop);
         assertEquals(202, distanceToTop());
         assertEquals(ScrollState.settling, mList.currentScrollState());
-        final ScrollAnimator fling = mList.scrollAnimatorOracle();
+        final ScrollAnimator fling =
+                mList.mAdapterViewInitializer.getChildTouchListener().scrollAnimator();
         assertEquals(4368f, fling.getLastFlingVelocity(), 0.5f);
         assertEquals(1235, fling.getFinalOffset());
         mEndNanos = fling.remainingDurationNanos(0L);
 
         // Hold just this list's callback. The main looper and display keep running.
-        final VsyncFrameScheduler frames = mList.vsyncSchedulerForTest();
+        final VsyncFrameScheduler frames = mList.mVsyncScheduler;
         assertTrue(frames.isScheduled());
         frames.cancel();
         assertTrue(list.postDelayed(frames::requestFrame, fling.getDuration() + 100L));
@@ -217,7 +218,7 @@ public final class FlingTimingInstrumentedTest implements CollectionEdgeEffectFa
             if (type == ViewCompat.TYPE_NON_TOUCH) {
                 mPosts++;
                 final AbstractAdapterView<?, ?> list = (AbstractAdapterView<?, ?>) target;
-                mFrameNanos = list.vsyncSchedulerForTest().lastFrameTimeNanos();
+                mFrameNanos = list.mVsyncScheduler.lastFrameTimeNanos();
                 mChildTravel += dy;
                 mRemainder += uy;
             }
