@@ -21,7 +21,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
@@ -44,6 +44,8 @@ import mobi.parchment.compose.CarouselStyle
 import mobi.parchment.compose.CollectionRows
 import mobi.parchment.compose.Photos
 import mobi.parchment.compose.ShelfConsumerActivity
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTouch
+import mobi.parchment.compose.lazy.ZeroMotionScale
 import mobi.parchment.widget.adapterview.MaskedCarouselView.Preset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -226,7 +228,7 @@ class NativeCarouselTest {
             val strip = Strip(screen, hero)
             strip.compose(0)
             val clock = LimitedClock()
-            runBlocking(clock + NoMotion) {
+            runBlocking(clock + ZeroMotionScale) {
                 val state = strip.carousel.scroll.state
                 assertEquals(32f, state.animateScrollBy(32f, tween(500)), 0f)
                 assertEquals(Card(32, 80, 24, 64), strip.visible().getValue(1))
@@ -312,10 +314,6 @@ class NativeCarouselTest {
             assertEquals(android.graphics.Color.RED, round[80, 3])
         }
     }
-}
-
-private object NoMotion : MotionDurationScale {
-    override val scaleFactor = 0f
 }
 
 private class LimitedClock : MonotonicFrameClock {
@@ -441,12 +439,7 @@ private class Strip(
             time: Long,
             x: Float,
         ) {
-            val pointer = MotionEvent.obtain(start, start + time, action, if (rtl) WIDTH - x else x, 40f, 0)
-            try {
-                host.dispatchTouchEvent(pointer)
-            } finally {
-                pointer.recycle()
-            }
+            dispatchTouch(host, start, start + time, action, Offset(if (rtl) WIDTH - x else x, 40f))
         }
         send(MotionEvent.ACTION_DOWN, 0, 84f)
         send(MotionEvent.ACTION_MOVE, 16, 48f)

@@ -41,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost
 import mobi.parchment.compose.test.R
 import mobi.parchment.testing.rules.AnimatorScaleRule
 import mobi.parchment.widget.adapterview.AbstractAdapterView
@@ -60,8 +61,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -349,7 +348,7 @@ class GalleryScenariosAndResizeTest {
 
     private fun withShelfScreen(block: suspend (ShelfConsumerActivity) -> Unit) {
         ActivityScenario.launch(ShelfConsumerActivity::class.java).use { scenario ->
-            val screen = runBlocking { suspendCoroutine<ShelfConsumerActivity> { scenario.onActivity(it::resume) } }
+            val screen = runBlocking { ComposeAndroidTestHost.awaitActivity(scenario) }
             runBlocking(Dispatchers.Main) { block(screen) }
         }
     }
@@ -404,16 +403,14 @@ class GalleryScenariosAndResizeTest {
     }
 
     private fun ActivityScenario<GalleryActivity>.awaitActivity(): GalleryActivity =
-        runBlocking {
-            suspendCoroutine { cont -> onActivity(cont::resume) }
-        }
+        runBlocking { ComposeAndroidTestHost.awaitActivity(this@awaitActivity) }
 
     private suspend fun ActivityScenario<GalleryActivity>.awaitReadyContent(
         layout: GalleryLayout,
         renderer: Int,
         sample: Boolean = false,
     ): ComposeView {
-        val screen = suspendCoroutine<GalleryActivity> { onActivity(it::resume) }
+        val screen = ComposeAndroidTestHost.awaitActivity(this)
         val host = screen.findViewById<ComposeView>(R.id.gallery_content)
         val expected = Triple(layout, renderer == R.id.gallery_compose, sample)
         withTimeout(8_000) {

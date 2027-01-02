@@ -32,12 +32,12 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mobi.parchment.compose.CarouselStyle
 import mobi.parchment.compose.ShelfConsumerActivity
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.onMainScreen
 import mobi.parchment.widget.adapterview.MaskedCarouselView.Preset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,8 +47,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 private const val FOCUS_SIZE = 96
 private val focusHero = CarouselStyle(Preset.HERO, 72)
@@ -119,11 +117,7 @@ class CarouselFocusTest {
 
     @Test
     fun theHostFocusPivotCannotMaskAnOpenedCard() {
-        val screen =
-            runBlocking {
-                suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
-            }
-        runBlocking(Dispatchers.Main) {
+        onMainScreen(activity) { screen ->
             for (direction in LayoutDirection.entries) {
                 val strip = FocusStrip(screen, direction, policy = TvPivot)
                 strip.focus("0")

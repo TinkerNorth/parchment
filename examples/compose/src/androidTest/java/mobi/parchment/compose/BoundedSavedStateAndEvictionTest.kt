@@ -28,10 +28,8 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.android.awaitFrame
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitMainCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.onMainScreen
 import mobi.parchment.widget.adapterview.AdapterViewInitializer
 import mobi.parchment.widget.adapterview.AdapterViewManager
 import mobi.parchment.widget.adapterview.LayoutManagerAttributes
@@ -48,8 +46,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 @RunWith(AndroidJUnit4::class)
 class BoundedSavedStateAndEvictionTest {
@@ -58,7 +54,7 @@ class BoundedSavedStateAndEvictionTest {
 
     @Test
     fun parcelRoundTripPreservesIdentitySignedNegativeEdgeAndExtremeKeysAfterPrepend() =
-        onMainScreen { screen ->
+        onMainScreen(activity) { screen ->
             val extremeIds =
                 listOf(
                     Long.MIN_VALUE,
@@ -82,10 +78,10 @@ class BoundedSavedStateAndEvictionTest {
             val list1 = VerticalOnScreenList(screen)
             originalStore.bind(7L, list1, KeyedRows(extremeIds))
             screen.setContentView(list1, ViewGroup.LayoutParams(320, 240))
-            awaitCondition { list1.isLaidOut && list1.isNotEmpty() }
+            awaitMainCondition { list1.isLaidOut && list1.isNotEmpty() }
 
             list1.scrollToPositionWithOffset(5, -37)
-            awaitCondition {
+            awaitMainCondition {
                 list1.viewportState.firstVisiblePosition == 5 &&
                     list1.viewportState.firstVisibleEdgePixels == -37
             }
@@ -105,7 +101,9 @@ class BoundedSavedStateAndEvictionTest {
             val list2 = VerticalOnScreenList(screen)
             restoredStore.bind(7L, list2, KeyedRows(prependedIds))
             screen.setContentView(list2, ViewGroup.LayoutParams(320, 240))
-            awaitCondition { list2.isLaidOut && list2.isNotEmpty() && list2.viewportState.firstVisiblePosition == 9 }
+            awaitMainCondition {
+                list2.isLaidOut && list2.isNotEmpty() && list2.viewportState.firstVisiblePosition == 9
+            }
 
             assertEquals(Long.MAX_VALUE, list2.adapter.getItemId(list2.viewportState.firstVisiblePosition))
             assertEquals(-37, list2.viewportState.firstVisibleEdgePixels)
@@ -113,7 +111,7 @@ class BoundedSavedStateAndEvictionTest {
 
     @Test
     fun savedStateRegistryHandlesDuplicateKeyStaleUnregisterRestoreOnceAndPostStopSave() =
-        onMainScreen { screen ->
+        onMainScreen(activity) { screen ->
             val owner = ManualSavedStateOwner()
             owner.attachAndRestore(null)
             val store = ShelfStateStore()
@@ -141,9 +139,9 @@ class BoundedSavedStateAndEvictionTest {
             val list = VerticalOnScreenList(screen)
             store.bind(11L, list, KeyedRows((0L until 20L).toList()))
             screen.setContentView(list, ViewGroup.LayoutParams(320, 240))
-            awaitCondition { list.isLaidOut && list.isNotEmpty() }
+            awaitMainCondition { list.isLaidOut && list.isNotEmpty() }
             list.scrollToPositionWithOffset(6, -15)
-            awaitCondition { list.viewportState.firstVisiblePosition == 6 }
+            awaitMainCondition { list.viewportState.firstVisiblePosition == 6 }
 
             owner.moveTo(Lifecycle.State.STARTED)
             owner.moveTo(Lifecycle.State.CREATED)
@@ -160,7 +158,7 @@ class BoundedSavedStateAndEvictionTest {
 
     @Test
     fun boundedFourEntryLruStoreEvictsOldestKeyUnlikeUnboundedControl() =
-        onMainScreen { screen ->
+        onMainScreen(activity) { screen ->
             val bounded = BoundedLruShelfStore(capacity = 4)
             val unbounded = ShelfStateStore()
             val list = VerticalOnScreenList(screen)
@@ -169,12 +167,12 @@ class BoundedSavedStateAndEvictionTest {
 
             for (key in listOf(1L, 2L, 3L, 4L, 1L, 5L)) {
                 bounded.bind(key, list, adapter)
-                awaitCondition { list.isLaidOut && list.isNotEmpty() }
+                awaitMainCondition { list.isLaidOut && list.isNotEmpty() }
                 list.scrollToPositionWithOffset(key.toInt() + 2, -12)
-                awaitCondition { list.viewportState.firstVisiblePosition == key.toInt() + 2 }
+                awaitMainCondition { list.viewportState.firstVisiblePosition == key.toInt() + 2 }
                 unbounded.bind(key, list, adapter)
                 list.scrollToPositionWithOffset(key.toInt() + 2, -12)
-                awaitCondition { list.viewportState.firstVisiblePosition == key.toInt() + 2 }
+                awaitMainCondition { list.viewportState.firstVisiblePosition == key.toInt() + 2 }
             }
 
             // Key 2L was least-recently used (1L was refreshed before 5L) and must be evicted.
@@ -188,14 +186,14 @@ class BoundedSavedStateAndEvictionTest {
 
             // Rebinding evicted key 2L starts at 0 while retained key 1L keeps its saved position.
             bounded.bind(2L, list, adapter)
-            awaitCondition { list.viewportState.firstVisiblePosition == 0 }
+            awaitMainCondition { list.viewportState.firstVisiblePosition == 0 }
             bounded.bind(1L, list, adapter)
-            awaitCondition { list.viewportState.firstVisiblePosition == 3 }
+            awaitMainCondition { list.viewportState.firstVisiblePosition == 3 }
         }
 
     @Test
     fun screenLevelEvictionHandlesFiniteKeysForgetReorderDelayedArrivalDuplicatesAndEmpty() =
-        onMainScreen { screen ->
+        onMainScreen(activity) { screen ->
             val keys = mutableStateOf(listOf(10L, 20L, 30L))
             val adapters =
                 mutableMapOf(
@@ -221,7 +219,7 @@ class BoundedSavedStateAndEvictionTest {
                 }
             }
             screen.setContentView(host, ViewGroup.LayoutParams(360, 480))
-            awaitCondition { host.shelves().size == 3 && host.shelves().all { it.isLaidOut && it.isNotEmpty() } }
+            awaitMainCondition { host.shelves().size == 3 && host.shelves().all { it.isLaidOut && it.isNotEmpty() } }
 
             // Duplicate active IDs guard rejects duplicates explicitly.
             assertThrows(IllegalArgumentException::class.java) {
@@ -231,14 +229,14 @@ class BoundedSavedStateAndEvictionTest {
             host.shelves()[0].scrollToPositionWithOffset(4, -10)
             host.shelves()[1].scrollToPositionWithOffset(6, -12)
             host.shelves()[2].scrollToPositionWithOffset(8, -14)
-            awaitCondition { host.shelves()[2].viewportState.firstVisiblePosition == 8 }
+            awaitMainCondition { host.shelves()[2].viewportState.firstVisiblePosition == 8 }
 
             // Remove 20L and evict via forget, while reordering [10L, 30L] -> [30L, 10L].
             val store = checkNotNull(activeStore)
             val next = requireUniqueShelfIds(listOf(30L, 10L))
             evictMissingKeys(store, previous = keys.value, current = next)
             keys.value = next
-            awaitCondition {
+            awaitMainCondition {
                 val s = host.shelves()
                 s.size == 2 &&
                     s[0].viewportState.firstVisiblePosition == 8 &&
@@ -247,33 +245,19 @@ class BoundedSavedStateAndEvictionTest {
 
             // Re-add forgotten 20L + delayed-arrival empty shelf 40L -> 20L starts at 0, 40L loads later.
             keys.value = listOf(30L, 20L, 40L)
-            awaitCondition { host.shelves().size == 3 && host.shelves()[1].viewportState.firstVisiblePosition == 0 }
+            awaitMainCondition { host.shelves().size == 3 && host.shelves()[1].viewportState.firstVisiblePosition == 0 }
             assertEquals(0, host.shelves()[2].adapter.count)
             adapters[40L] = KeyedRows((0L until 16L).toList())
             keys.value = listOf(30L, 40L)
-            awaitCondition { host.shelves().size == 2 && host.shelves()[1].isNotEmpty() }
+            awaitMainCondition { host.shelves().size == 2 && host.shelves()[1].isNotEmpty() }
 
             // Genuinely empty screen result clears shelves cleanly.
             evictMissingKeys(store, previous = keys.value, current = emptyList())
             keys.value = emptyList()
-            awaitCondition { host.shelves().isEmpty() }
+            awaitMainCondition { host.shelves().isEmpty() }
         }
-
-    private fun onMainScreen(block: suspend (ShelfConsumerActivity) -> Unit) {
-        val screen =
-            runBlocking {
-                suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
-            }
-        runBlocking(Dispatchers.Main) { block(screen) }
-    }
 
     private fun ComposeView.shelves(): List<ListView<*>> = allViews.filterIsInstance<ListView<*>>().toList()
-
-    private suspend fun awaitCondition(predicate: () -> Boolean) {
-        withTimeout(8_000) {
-            while (!predicate()) awaitFrame()
-        }
-    }
 
     private companion object {
         const val PROVIDER_KEY = "parchment_shelves"

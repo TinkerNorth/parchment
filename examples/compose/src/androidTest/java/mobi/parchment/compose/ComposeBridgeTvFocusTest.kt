@@ -44,13 +44,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitMainCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.onMainScreen
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 import mobi.parchment.widget.adapterview.MaskedCarouselView
@@ -73,8 +70,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.Locale
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 import kotlin.math.abs
 
 private const val STAGE_WIDTH = 480
@@ -595,28 +590,14 @@ private class TvFocusHarness(
     }
 
     fun onMain(block: suspend (ShelfConsumerActivity) -> Unit) {
-        val screen =
-            runBlocking {
-                suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
-            }
-        runBlocking {
-            withContext(Dispatchers.Main) {
-                withTimeout(TIMEOUT_MS) { block(screen) }
-            }
-        }
+        onMainScreen(activity, TIMEOUT_MS, block)
     }
 
     suspend fun awaitCondition(
         description: String = "condition",
         predicate: () -> Boolean,
     ) {
-        try {
-            withTimeout(TIMEOUT_MS) {
-                while (!predicate()) awaitFrame()
-            }
-        } catch (error: TimeoutCancellationException) {
-            throw AssertionError("Timed out waiting for $description", error)
-        }
+        awaitMainCondition(TIMEOUT_MS, { description }, predicate)
     }
 }
 

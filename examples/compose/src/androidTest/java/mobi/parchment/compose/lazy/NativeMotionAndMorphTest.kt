@@ -3,10 +3,6 @@
 
 package mobi.parchment.compose.lazy
 
-import android.os.SystemClock
-import android.view.Choreographer
-import android.view.MotionEvent
-import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import androidx.compose.foundation.gestures.Orientation
@@ -19,43 +15,39 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.Recomposer
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.node.RootForTest
-import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitFrames
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.findNodeByTag
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.findRootForTest
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.runOnMain
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.withRecomposer
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTouchSwipe
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 private const val MOTION_STAGE_SIZE = 360
@@ -76,10 +68,9 @@ class NativeMotionAndMorphTest {
         val modeState = mutableStateOf(ParchmentMorphMode.LIST)
         val backState = ParchmentBackReturnState()
 
-        withMotionRecomposer(
-            motionScale = SwitchableMotionScale(1f),
-            widthPx = 320,
-            heightPx = 480,
+        withRecomposer(
+            activity = activity,
+            size = IntSize(320, 480),
             content = {
                 StageTenShowcase(
                     pagerState = pagerState,
@@ -164,15 +155,15 @@ class NativeMotionAndMorphTest {
         val listState = ParchmentState()
         val motionScale = SwitchableMotionScale(1f)
         val trackers = MotionTransformTrackers()
-        withMotionRecomposer(
+        withRecomposer(
+            activity = activity,
+            size = IntSize(MOTION_STAGE_SIZE, MOTION_STAGE_SIZE),
             motionScale = motionScale,
-            widthPx = MOTION_STAGE_SIZE,
-            heightPx = MOTION_STAGE_SIZE,
             content = { ScrolledMotionHarness(listState, trackers) },
         ) { host ->
             awaitFrames(3)
             dispatchTouchSwipe(host, Offset(180f, 320f), Offset(180f, 60f), steps = 5, stepMs = 12L)
-            awaitCondition("Scrolled motion list settles past 120px") {
+            awaitCondition("Scrolled motion list settles past 120px", MOTION_SETTLE_TIMEOUT_MS) {
                 !listState.isScrollInProgress && listState.scrollOffsetPixels >= 120L
             }
             awaitFrames(3)
@@ -190,10 +181,9 @@ class NativeMotionAndMorphTest {
         pagerState: ParchmentState,
     ) {
         val isRtl = direction == LayoutDirection.Rtl
-        withMotionRecomposer(
-            motionScale = SwitchableMotionScale(1f),
-            widthPx = MOTION_STAGE_SIZE,
-            heightPx = PAGER_HEIGHT,
+        withRecomposer(
+            activity = activity,
+            size = IntSize(MOTION_STAGE_SIZE, PAGER_HEIGHT),
             content = {
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
                     LazyParchmentPager(
@@ -231,12 +221,12 @@ class NativeMotionAndMorphTest {
             val forwardStart = if (isRtl) Offset(50f, 100f) else Offset(310f, 100f)
             val forwardEnd = if (isRtl) Offset(310f, 100f) else Offset(50f, 100f)
             dispatchTouchSwipe(host, forwardStart, forwardEnd, steps = 5, stepMs = 12L)
-            awaitCondition("$direction pager forward swipe settles on page 1") {
+            awaitCondition("$direction pager forward swipe settles on page 1", MOTION_SETTLE_TIMEOUT_MS) {
                 !pagerState.isScrollInProgress && pagerState.firstVisibleItemIndex == 1
             }
 
             dispatchTouchSwipe(host, forwardEnd, forwardStart, steps = 5, stepMs = 12L)
-            awaitCondition("$direction pager reverse swipe settles on page 0") {
+            awaitCondition("$direction pager reverse swipe settles on page 0", MOTION_SETTLE_TIMEOUT_MS) {
                 !pagerState.isScrollInProgress && pagerState.firstVisibleItemIndex == 0
             }
         }
@@ -446,128 +436,6 @@ class NativeMotionAndMorphTest {
             }
         }
     }
-
-    private fun withMotionRecomposer(
-        motionScale: SwitchableMotionScale,
-        widthPx: Int,
-        heightPx: Int,
-        content: @Composable () -> Unit,
-        block: (ComposeView) -> Unit,
-    ) {
-        val recomposerJob = Job()
-        val context = AndroidUiDispatcher.Main + motionScale + recomposerJob
-        val recomposer = Recomposer(context)
-        var runner: Job? = null
-        lateinit var host: ComposeView
-        try {
-            runOnMain {
-                runner = CoroutineScope(context).launch { recomposer.runRecomposeAndApplyChanges() }
-                activity.scenario.onActivity { screen ->
-                    val view = ComposeView(screen)
-                    view.setParentCompositionContext(recomposer)
-                    view.setContent(content)
-                    screen.setContentView(view, ViewGroup.LayoutParams(widthPx, heightPx))
-                    host = view
-                }
-            }
-            block(host)
-        } finally {
-            runOnMain {
-                recomposer.cancel()
-                runner?.cancel()
-                recomposerJob.cancel()
-            }
-        }
-    }
-
-    private fun dispatchTouchSwipe(
-        view: View,
-        start: Offset,
-        end: Offset,
-        steps: Int,
-        stepMs: Long,
-    ) {
-        runOnMain {
-            val downTime = SystemClock.uptimeMillis()
-            sendTouch(view, downTime, downTime, MotionEvent.ACTION_DOWN, start)
-            for (step in 1..steps) {
-                val frac = step.toFloat() / steps.toFloat()
-                val pt = Offset(start.x + (end.x - start.x) * frac, start.y + (end.y - start.y) * frac)
-                sendTouch(view, downTime, downTime + step * stepMs, MotionEvent.ACTION_MOVE, pt)
-            }
-            sendTouch(view, downTime, downTime + (steps + 1) * stepMs, MotionEvent.ACTION_UP, end)
-            Snapshot.sendApplyNotifications()
-        }
-    }
-
-    private fun sendTouch(
-        view: View,
-        downTime: Long,
-        eventTime: Long,
-        action: Int,
-        point: Offset,
-    ) {
-        val event = MotionEvent.obtain(downTime, eventTime, action, point.x, point.y, 0)
-        try {
-            view.dispatchTouchEvent(event)
-        } finally {
-            event.recycle()
-        }
-    }
-
-    private fun awaitCondition(
-        description: String,
-        predicate: () -> Boolean,
-    ) {
-        val deadline = SystemClock.uptimeMillis() + MOTION_SETTLE_TIMEOUT_MS
-        var satisfied = false
-        while (!satisfied && SystemClock.uptimeMillis() < deadline) {
-            awaitFrames(1)
-            runOnMain { satisfied = predicate() }
-        }
-        assertTrue(description, satisfied)
-    }
-
-    private fun awaitFrames(count: Int) {
-        repeat(count) {
-            val latch = CountDownLatch(1)
-            runOnMain { Choreographer.getInstance().postFrameCallback { latch.countDown() } }
-            assertTrue("Timed out waiting for frame", latch.await(5, TimeUnit.SECONDS))
-        }
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-    }
-
-    private fun runOnMain(block: () -> Unit) {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
-    }
-
-    private fun findRootForTest(view: View): RootForTest {
-        if (view is RootForTest) return view
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                val child = view.getChildAt(index)
-                val found = runCatching { findRootForTest(child) }.getOrNull()
-                if (found != null) return found
-            }
-        }
-        error("No RootForTest found under $view")
-    }
-
-    private fun findNodeByTag(
-        node: SemanticsNode,
-        tag: String,
-    ): SemanticsNode {
-        if (node.config.contains(SemanticsProperties.TestTag) &&
-            node.config[SemanticsProperties.TestTag] == tag
-        ) {
-            return node
-        }
-        for (child in node.children) {
-            val found = runCatching { findNodeByTag(child, tag) }.getOrNull()
-            if (found != null) return found
-        }
-        error("No semantics node with tag $tag")
-    }
 }
 
 private class MotionTransformTrackers {
@@ -589,18 +457,4 @@ private fun unclippedBoundsInRoot(coords: LayoutCoordinates): Rect {
         right = maxOf(p0.x, p1.x, p2.x, p3.x),
         bottom = maxOf(p0.y, p1.y, p2.y, p3.y),
     )
-}
-
-private class SwitchableMotionScale(
-    initialScale: Float = 1f,
-) : MotionDurationScale {
-    private val scaleState = mutableFloatStateOf(initialScale)
-
-    override val scaleFactor: Float
-        get() = scaleState.floatValue
-
-    fun setScale(value: Float) {
-        scaleState.floatValue = value
-        Snapshot.sendApplyNotifications()
-    }
 }

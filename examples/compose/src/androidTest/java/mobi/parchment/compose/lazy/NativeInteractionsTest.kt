@@ -4,11 +4,8 @@
 package mobi.parchment.compose.lazy
 
 import android.os.SystemClock
-import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
-import android.view.View.MeasureSpec
-import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,28 +14,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.node.RootForTest
-import androidx.compose.ui.platform.AndroidUiDispatcher
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitFrames
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.findNodeByTag
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.findRootForTest
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.mountMeasuredCompose
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.runOnMain
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.withRecomposer
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTap
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTouch
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTouchSwipe
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.WorkloadHintSink
 import org.junit.Assert.assertEquals
@@ -47,8 +45,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 private const val TOUCH_VIEW_W = 360
 private const val TOUCH_VIEW_H = 480
@@ -79,7 +75,7 @@ class NativeInteractionsTest {
             var swipedKey = -1L
 
             val host =
-                mountCompose(screen, 300, 300) {
+                mountMeasuredCompose(screen, IntSize(300, 300)) {
                     InteractionHarness(
                         state = state,
                         selection = selection,
@@ -117,7 +113,7 @@ class NativeInteractionsTest {
         val state = ParchmentState()
         val hintReasons = mutableListOf<WorkloadHintSink.Reason>()
         val sink = WorkloadHintSink { _, _, reason -> hintReasons.add(reason) }
-        withActiveRecomposer(TOUCH_VIEW_W, TOUCH_VIEW_H, content = {
+        withRecomposer(activity, IntSize(TOUCH_VIEW_W, TOUCH_VIEW_H), content = {
             val density = LocalDensity.current
             val rowHeight = with(density) { ROW_PX.toDp() }
             val snapFling = rememberParchmentSnapFlingBehavior(state, SnapAlignment(0.0, 0.0), maxCellsPerFling = 3)
@@ -134,7 +130,7 @@ class NativeInteractionsTest {
         }) { host ->
             awaitFrames(3)
             dispatchFastFlingSwipe(host, state, hintReasons, startY = 450f, endY = 24f)
-            awaitCondition("Snap fling up settles forward") {
+            awaitCondition("Snap fling up settles forward", SETTLE_TIMEOUT_MS) {
                 !state.isScrollInProgress && state.scrollOffsetPixels > 0L
             }
             awaitFrames(3)
@@ -152,8 +148,8 @@ class NativeInteractionsTest {
                 WorkloadHintSink.Reason.FLING_START in hintReasons,
             )
 
-            dispatchSwipe(host, SwipeStroke(Offset(180f, 30f), Offset(180f, 450f), steps = 6, stepMs = 8L))
-            awaitCondition("Snap fling down settles backward") {
+            dispatchTouchSwipe(host, TouchStroke(Offset(180f, 30f), Offset(180f, 450f), steps = 6, stepMs = 8L))
+            awaitCondition("Snap fling down settles backward", SETTLE_TIMEOUT_MS) {
                 !state.isScrollInProgress && state.scrollOffsetPixels < afterUpOffset
             }
             awaitFrames(2)
@@ -171,7 +167,7 @@ class NativeInteractionsTest {
         val swipedStart = mutableListOf<Long>()
         val swipedEnd = mutableListOf<Long>()
         var gesturesRef: ParchmentItemGestureState? = null
-        withActiveRecomposer(TOUCH_VIEW_W, 360, content = {
+        withRecomposer(activity, IntSize(TOUCH_VIEW_W, 360), content = {
             val density = LocalDensity.current
             val rowHeight = with(density) { ROW_PX.toDp() }
             val thresholdDp = with(density) { SWIPE_THRESHOLD_PX.toDp() }
@@ -204,7 +200,7 @@ class NativeInteractionsTest {
             val gestures = checkNotNull(gesturesRef)
 
             // Below threshold drag on row 0 -> snaps back with zero callbacks.
-            dispatchSwipe(host, SwipeStroke(Offset(120f, 45f), Offset(175f, 45f), steps = 8, stepMs = 20L))
+            dispatchTouchSwipe(host, TouchStroke(Offset(120f, 45f), Offset(175f, 45f), steps = 8, stepMs = 20L))
             awaitFrames(3)
             assertTrue("Sub-threshold swipe must not commit start", swipedStart.isEmpty())
             assertTrue("Sub-threshold swipe must not commit end", swipedEnd.isEmpty())
@@ -212,19 +208,19 @@ class NativeInteractionsTest {
 
             // Cancelled swipe past threshold on row 0 -> must not commit.
             val cancelledSwipe =
-                SwipeStroke(Offset(40f, 45f), Offset(280f, 45f), steps = 8, stepMs = 16L, cancel = true)
-            dispatchSwipe(host, cancelledSwipe)
+                TouchStroke(Offset(40f, 45f), Offset(280f, 45f), steps = 8, stepMs = 16L, cancel = true)
+            dispatchTouchSwipe(host, cancelledSwipe)
             awaitFrames(3)
             assertTrue("Cancelled swipe must not commit end", swipedEnd.isEmpty())
             assertNull("Active swipe clears after cancel", gestures.activeSwipeKey)
 
             // Swipe right past threshold on row 0 -> commits onSwipeEnd.
-            dispatchSwipe(host, SwipeStroke(Offset(40f, 45f), Offset(280f, 45f), steps = 8, stepMs = 16L))
+            dispatchTouchSwipe(host, TouchStroke(Offset(40f, 45f), Offset(280f, 45f), steps = 8, stepMs = 16L))
             awaitFrames(3)
             assertEquals(listOf(1L), swipedEnd)
 
             // Swipe left past threshold on row 1 -> commits onSwipeStart.
-            dispatchSwipe(host, SwipeStroke(Offset(300f, 135f), Offset(40f, 135f), steps = 8, stepMs = 16L))
+            dispatchTouchSwipe(host, TouchStroke(Offset(300f, 135f), Offset(40f, 135f), steps = 8, stepMs = 16L))
             awaitFrames(3)
             assertEquals(listOf(2L), swipedStart)
         }
@@ -240,7 +236,7 @@ class NativeInteractionsTest {
                 ParchmentSection(3L, "Gamma", 20),
             )
         val selectedSections = mutableListOf<Long>()
-        withActiveRecomposer(TOUCH_VIEW_W, 360, content = {
+        withRecomposer(activity, IntSize(TOUCH_VIEW_W, 360), content = {
             val density = LocalDensity.current
             val rowHeight = with(density) { ROW_PX.toDp() }
             val railWidth = with(density) { 48.toDp() }
@@ -263,16 +259,18 @@ class NativeInteractionsTest {
             }
         }) { host ->
             awaitFrames(3)
-            dispatchTap(host, x = 336f, y = 330f)
-            awaitCondition("First Gamma tap jumps to section Gamma") { state.firstVisibleItemIndex >= 15 }
+            dispatchTap(host, Offset(336f, 330f))
+            awaitCondition("First Gamma tap jumps to section Gamma", SETTLE_TIMEOUT_MS) {
+                state.firstVisibleItemIndex >= 15
+            }
             assertEquals(listOf(3L), selectedSections)
 
             // Scroll away back to Alpha, then tap Gamma a second time.
             runOnMain { runBlocking { state.scrollToItem(0) } }
-            awaitCondition("Scrolled back to Alpha") { state.firstVisibleItemIndex == 0 }
+            awaitCondition("Scrolled back to Alpha", SETTLE_TIMEOUT_MS) { state.firstVisibleItemIndex == 0 }
 
-            dispatchTap(host, x = 336f, y = 330f)
-            awaitCondition("Repeat Gamma tap jumps to Gamma again") {
+            dispatchTap(host, Offset(336f, 330f))
+            awaitCondition("Repeat Gamma tap jumps to Gamma again", SETTLE_TIMEOUT_MS) {
                 state.firstVisibleItemIndex >= 15 && selectedSections.count { it == 3L } == 2
             }
             assertEquals(listOf(3L, 3L), selectedSections)
@@ -337,38 +335,6 @@ class NativeInteractionsTest {
         }
     }
 
-    private fun withActiveRecomposer(
-        widthPx: Int,
-        heightPx: Int,
-        content: @Composable () -> Unit,
-        block: (ComposeView) -> Unit,
-    ) {
-        val recomposerJob = Job()
-        val context = AndroidUiDispatcher.Main + ActiveMotionScale + recomposerJob
-        val recomposer = Recomposer(context)
-        var runner: Job? = null
-        lateinit var host: ComposeView
-        try {
-            runOnMain {
-                runner = CoroutineScope(context).launch { recomposer.runRecomposeAndApplyChanges() }
-                activity.scenario.onActivity { screen ->
-                    val view = ComposeView(screen)
-                    view.setParentCompositionContext(recomposer)
-                    view.setContent(content)
-                    screen.setContentView(view, ViewGroup.LayoutParams(widthPx, heightPx))
-                    host = view
-                }
-            }
-            block(host)
-        } finally {
-            runOnMain {
-                recomposer.cancel()
-                runner?.cancel()
-                recomposerJob.cancel()
-            }
-        }
-    }
-
     private fun dispatchFastFlingSwipe(
         view: View,
         state: ParchmentState,
@@ -382,27 +348,31 @@ class NativeInteractionsTest {
         val anchorY = engagedY + dir * 2f
         val downTime = SystemClock.uptimeMillis()
         runOnMain {
-            sendTouch(view, downTime, downTime, MotionEvent.ACTION_DOWN, Offset(x, startY))
-            sendTouch(view, downTime, downTime + 8L, MotionEvent.ACTION_MOVE, Offset(x, engagedY))
+            dispatchTouch(view, downTime, downTime, MotionEvent.ACTION_DOWN, Offset(x, startY))
+            dispatchTouch(view, downTime, downTime + 8L, MotionEvent.ACTION_MOVE, Offset(x, engagedY))
             Snapshot.sendApplyNotifications()
         }
-        awaitCondition("Active drag delivered TOUCH_DOWN") {
+        awaitCondition("Active drag delivered TOUCH_DOWN", SETTLE_TIMEOUT_MS) {
             state.isScrollInProgress && WorkloadHintSink.Reason.TOUCH_DOWN in hintReasons
         }
         val observedDown = SystemClock.uptimeMillis()
-        awaitCondition("Touch hint cooldown elapsed") { SystemClock.uptimeMillis() - observedDown >= 250L }
+        awaitCondition("Touch hint cooldown elapsed", SETTLE_TIMEOUT_MS) {
+            SystemClock.uptimeMillis() - observedDown >= 250L
+        }
         val beforeAnchor = state.scrollOffsetPixels
         val anchorTime = SystemClock.uptimeMillis()
         runOnMain {
-            sendTouch(view, downTime, anchorTime, MotionEvent.ACTION_MOVE, Offset(x, anchorY))
+            dispatchTouch(view, downTime, anchorTime, MotionEvent.ACTION_MOVE, Offset(x, anchorY))
             Snapshot.sendApplyNotifications()
         }
-        awaitCondition("Drag moved to the velocity anchor") {
+        awaitCondition("Drag moved to the velocity anchor", SETTLE_TIMEOUT_MS) {
             state.isScrollInProgress && state.scrollOffsetPixels != beforeAnchor
         }
         // Synthetic event timestamps drive Compose's fling, but the hint observer times real offsets.
         val observedAnchor = System.nanoTime()
-        awaitCondition("Full velocity sample window elapsed") { System.nanoTime() - observedAnchor >= 16_000_000L }
+        awaitCondition("Full velocity sample window elapsed", SETTLE_TIMEOUT_MS) {
+            System.nanoTime() - observedAnchor >= 16_000_000L
+        }
         val burstStartTime = SystemClock.uptimeMillis()
         val steps = 6
         val stepMs = 8L
@@ -410,143 +380,11 @@ class NativeInteractionsTest {
             for (step in 1..steps) {
                 val frac = step.toFloat() / steps.toFloat()
                 val y = anchorY + (endY - anchorY) * frac
-                sendTouch(view, downTime, burstStartTime + step * stepMs, MotionEvent.ACTION_MOVE, Offset(x, y))
+                dispatchTouch(view, downTime, burstStartTime + step * stepMs, MotionEvent.ACTION_MOVE, Offset(x, y))
             }
             val upTime = burstStartTime + (steps + 1) * stepMs
-            sendTouch(view, downTime, upTime, MotionEvent.ACTION_UP, Offset(x, endY))
+            dispatchTouch(view, downTime, upTime, MotionEvent.ACTION_UP, Offset(x, endY))
             Snapshot.sendApplyNotifications()
         }
     }
-
-    private fun dispatchSwipe(
-        view: View,
-        stroke: SwipeStroke,
-    ) {
-        runOnMain {
-            val downTime = SystemClock.uptimeMillis()
-            sendTouch(view, downTime, downTime, MotionEvent.ACTION_DOWN, stroke.start)
-            for (step in 1..stroke.steps) {
-                val frac = step.toFloat() / stroke.steps.toFloat()
-                val point =
-                    Offset(
-                        stroke.start.x + (stroke.end.x - stroke.start.x) * frac,
-                        stroke.start.y + (stroke.end.y - stroke.start.y) * frac,
-                    )
-                sendTouch(view, downTime, downTime + step * stroke.stepMs, MotionEvent.ACTION_MOVE, point)
-            }
-            val terminal = if (stroke.cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP
-            val endTime = downTime + (stroke.steps + 1) * stroke.stepMs
-            sendTouch(view, downTime, endTime, terminal, stroke.end)
-            Snapshot.sendApplyNotifications()
-        }
-    }
-
-    private fun dispatchTap(
-        view: View,
-        x: Float,
-        y: Float,
-    ) {
-        runOnMain {
-            val point = Offset(x, y)
-            val downTime = SystemClock.uptimeMillis()
-            sendTouch(view, downTime, downTime, MotionEvent.ACTION_DOWN, point)
-            sendTouch(view, downTime, downTime + 24L, MotionEvent.ACTION_UP, point)
-            Snapshot.sendApplyNotifications()
-        }
-    }
-
-    private fun sendTouch(
-        view: View,
-        downTime: Long,
-        eventTime: Long,
-        action: Int,
-        point: Offset,
-    ) {
-        val event = MotionEvent.obtain(downTime, eventTime, action, point.x, point.y, 0)
-        try {
-            view.dispatchTouchEvent(event)
-        } finally {
-            event.recycle()
-        }
-    }
-
-    private fun awaitCondition(
-        description: String,
-        predicate: () -> Boolean,
-    ) {
-        val deadline = SystemClock.uptimeMillis() + SETTLE_TIMEOUT_MS
-        var satisfied = false
-        while (!satisfied && SystemClock.uptimeMillis() < deadline) {
-            awaitFrames(1)
-            runOnMain { satisfied = predicate() }
-        }
-        assertTrue(description, satisfied)
-    }
-
-    private fun awaitFrames(count: Int) {
-        repeat(count) {
-            val latch = CountDownLatch(1)
-            runOnMain { Choreographer.getInstance().postFrameCallback { latch.countDown() } }
-            assertTrue("Timed out waiting for frame", latch.await(5, TimeUnit.SECONDS))
-        }
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-    }
-
-    private fun runOnMain(block: () -> Unit) {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
-    }
-
-    private fun mountCompose(
-        screen: ShelfConsumerActivity,
-        width: Int,
-        height: Int,
-        content: @Composable () -> Unit,
-    ): ComposeView {
-        val view = ComposeView(screen)
-        view.setContent(content)
-        screen.setContentView(view, ViewGroup.LayoutParams(width, height))
-        view.measure(
-            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
-        )
-        view.layout(0, 0, width, height)
-        return view
-    }
-
-    private fun findRootForTest(view: View): RootForTest {
-        if (view is RootForTest) return view
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                val found = runCatching { findRootForTest(view.getChildAt(index)) }.getOrNull()
-                if (found != null) return found
-            }
-        }
-        error("No RootForTest found")
-    }
-
-    private fun findNodeByTag(
-        node: SemanticsNode,
-        tag: String,
-    ): SemanticsNode {
-        if (node.config.contains(SemanticsProperties.TestTag) && node.config[SemanticsProperties.TestTag] == tag) {
-            return node
-        }
-        for (child in node.children) {
-            val found = runCatching { findNodeByTag(child, tag) }.getOrNull()
-            if (found != null) return found
-        }
-        error("No node found for tag $tag")
-    }
-}
-
-private class SwipeStroke(
-    val start: Offset,
-    val end: Offset,
-    val steps: Int,
-    val stepMs: Long,
-    val cancel: Boolean = false,
-)
-
-private object ActiveMotionScale : MotionDurationScale {
-    override val scaleFactor: Float = 1f
 }

@@ -6,7 +6,6 @@ package mobi.parchment.compose
 import android.content.Context
 import android.content.res.Configuration
 import android.os.SystemClock
-import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -19,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.NestedScrollingChildHelper
@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTouchscreen
 import mobi.parchment.recyclerview.AndroidXNestedFling
 import mobi.parchment.widget.adapterview.Orientation
 import mobi.parchment.widget.adapterview.ScrollState
@@ -425,14 +426,8 @@ class NestedVerticalListTest {
             }
         val travel = 48f * step.coerceAtMost(3)
         val y = if (reverse) 120f + travel else 320f - travel
-        val event = MotionEvent.obtain(down, down + step * 16L, action, 240f, y, 0)
-        try {
-            event.source = InputDevice.SOURCE_TOUCHSCREEN
-            val handled = host.dispatchTouchEvent(event)
-            if (action != MotionEvent.ACTION_CANCEL) assertTrue(handled)
-        } finally {
-            event.recycle()
-        }
+        val handled = dispatchTouchscreen(host, down, down + step * 16L, action, Offset(240f, y))
+        if (action != MotionEvent.ACTION_CANCEL) assertTrue(handled)
     }
 
     private enum class Host {

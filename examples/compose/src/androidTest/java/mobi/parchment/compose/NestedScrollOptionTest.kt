@@ -4,7 +4,6 @@
 package mobi.parchment.compose
 
 import android.os.SystemClock
-import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -14,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.isEmpty
 import androidx.core.view.isNotEmpty
@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTouchscreen
 import mobi.parchment.widget.adapterview.ScrollState
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.listview.ListView
@@ -184,12 +185,6 @@ class NestedScrollOptionTest {
         val x = location[0] + child.width / 2f
         val y = location[1] + child.height * 0.75f + offsets[step]
         val eventTime = downTime + step * if (fling) 8L else 32L
-        val event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0)
-        event.source = InputDevice.SOURCE_TOUCHSCREEN
-        try {
-            host.dispatchTouchEvent(event)
-        } finally {
-            event.recycle()
-        }
+        dispatchTouchscreen(host, downTime, eventTime, action, Offset(x, y))
     }
 }

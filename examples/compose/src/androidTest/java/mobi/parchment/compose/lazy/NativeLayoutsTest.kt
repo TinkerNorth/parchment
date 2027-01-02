@@ -4,7 +4,6 @@
 package mobi.parchment.compose.lazy
 
 import android.view.View.MeasureSpec
-import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +23,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.rules.ActivityScenarioRule
@@ -32,6 +32,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.measureAndLayoutExact
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.mountMeasuredCompose
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
 import org.junit.Assert.assertEquals
@@ -64,7 +66,7 @@ class NativeLayoutsTest {
                     ): Long = count.toLong() * 60L
                 }
             val view =
-                mountCompose(screen, 240, 300) {
+                mountMeasuredCompose(screen, IntSize(240, 300)) {
                     LazyParchmentList(
                         state = state,
                         extentProvider = provider,
@@ -83,14 +85,14 @@ class NativeLayoutsTest {
                 }
             assertTrue(state.layoutInfo.visibleItemsInfo.isNotEmpty())
             runBlocking { state.scrollToItem(count) }
-            relayout(view, 240, 300)
+            measureAndLayoutExact(view, IntSize(240, 300))
             assertTrue(latestPinProgress[0] in 0f..1f)
             val tailOffset = state.scrollOffsetPixels
 
             // Appending rows while near tail advances scroll to the new bottom.
             count = 25
             Snapshot.sendApplyNotifications()
-            relayout(view, 240, 300)
+            measureAndLayoutExact(view, IntSize(240, 300))
             assertTrue(state.scrollOffsetPixels >= tailOffset)
         }
     }
@@ -99,7 +101,7 @@ class NativeLayoutsTest {
     fun lazyParchmentShelfRendersHorizontalLtrAndRtl() {
         activity.scenario.onActivity { screen ->
             val ltr = ParchmentState()
-            mountCompose(screen, 300, 120) {
+            mountMeasuredCompose(screen, IntSize(300, 120)) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     LazyParchmentShelf(state = ltr, modifier = Modifier.fillMaxSize(), overscrollEffect = null) {
                         items(10, key = { it.toLong() }) { Box(Modifier.width(80.dp).height(120.dp)) }
@@ -110,7 +112,7 @@ class NativeLayoutsTest {
             assertEquals(0, ltrFirst.offset.x)
 
             val rtl = ParchmentState()
-            mountCompose(screen, 300, 120) {
+            mountMeasuredCompose(screen, IntSize(300, 120)) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     LazyParchmentShelf(state = rtl, modifier = Modifier.fillMaxSize(), overscrollEffect = null) {
                         items(10, key = { it.toLong() }) { Box(Modifier.width(80.dp).height(120.dp)) }
@@ -128,7 +130,7 @@ class NativeLayoutsTest {
             val state = ParchmentState()
             val spans = GridSpanSizeLookup { pos, lanes -> if (pos == 0) lanes else 1 }
             val view =
-                mountCompose(screen, 240, 320) {
+                mountMeasuredCompose(screen, IntSize(240, 320)) {
                     LazyParchmentGrid(
                         columns = ParchmentGridCells.Adaptive(100.dp),
                         spanSizeLookup = spans,
@@ -147,10 +149,10 @@ class NativeLayoutsTest {
             assertEquals(240, firstTile.size.width)
 
             runBlocking { state.scrollToItem(10) }
-            relayout(view, 240, 320)
+            measureAndLayoutExact(view, IntSize(240, 320))
             val anchored = state.layoutInfo.visibleItemsInfo.first()
             val anchoredKey = anchored.key
-            relayout(view, 480, 320)
+            measureAndLayoutExact(view, IntSize(480, 320))
             assertTrue(state.layoutInfo.visibleItemsInfo.any { it.key == anchoredKey })
         }
     }
@@ -162,7 +164,7 @@ class NativeLayoutsTest {
             val ratios = ItemAspectRatios { pos -> if (pos % 3 == 0) 1.5f else 0.8f }
             val masonryState = ParchmentState()
             val masonryView =
-                mountCompose(screen, 300, 400) {
+                mountMeasuredCompose(screen, IntSize(300, 400)) {
                     LazyParchmentMasonryGrid(
                         columns = ParchmentGridCells.Adaptive(100.dp),
                         aspectRatios = ratios,
@@ -174,16 +176,16 @@ class NativeLayoutsTest {
                     }
                 }
             runBlocking { masonryState.scrollToItem(12) }
-            relayout(masonryView, 300, 400)
+            measureAndLayoutExact(masonryView, IntSize(300, 400))
             val masonryAnchored = masonryState.layoutInfo.visibleItemsInfo.first()
             val masonryKey = masonryAnchored.key
-            relayout(masonryView, 450, 400)
-            relayout(masonryView, 300, 400)
+            measureAndLayoutExact(masonryView, IntSize(450, 400))
+            measureAndLayoutExact(masonryView, IntSize(300, 400))
             assertTrue(masonryState.layoutInfo.visibleItemsInfo.any { it.key == masonryKey })
 
             val justifiedState = ParchmentState()
             var count by mutableIntStateOf(16)
-            mountCompose(screen, 320, 400) {
+            mountMeasuredCompose(screen, IntSize(320, 400)) {
                 LazyParchmentJustifiedGrid(
                     targetRowHeight = 100.dp,
                     aspectRatios = ratios,
@@ -264,30 +266,5 @@ class NativeLayoutsTest {
         )
         host.layout(0, 0, host.measuredWidth, host.measuredHeight)
         return host
-    }
-
-    private fun mountCompose(
-        screen: ShelfConsumerActivity,
-        width: Int,
-        height: Int,
-        content: @Composable () -> Unit,
-    ): ComposeView {
-        val view = ComposeView(screen)
-        view.setContent(content)
-        screen.setContentView(view, ViewGroup.LayoutParams(width, height))
-        relayout(view, width, height)
-        return view
-    }
-
-    private fun relayout(
-        view: ComposeView,
-        width: Int,
-        height: Int,
-    ) {
-        view.measure(
-            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
-        )
-        view.layout(0, 0, width, height)
     }
 }

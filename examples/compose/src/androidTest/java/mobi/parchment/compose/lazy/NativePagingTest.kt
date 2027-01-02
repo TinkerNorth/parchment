@@ -3,39 +3,33 @@
 
 package mobi.parchment.compose.lazy
 
-import android.view.Choreographer
-import android.view.View
-import android.view.View.MeasureSpec
-import android.view.ViewGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.mountMeasuredCompose
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.settleAndRelayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 private const val PLACEHOLDER_KEY_BASE = -1_000_000L
 
@@ -54,10 +48,10 @@ class NativePagingTest {
         val state = ParchmentState()
         val slots = mutableStateOf<List<Long?>>(listOf(100L, 101L, 102L, 103L, 104L, 105L, null, null))
         val composeView = mountPagedList(state, slots)
-        relayout(composeView, 360, 400)
+        settleAndRelayout(activity, composeView, IntSize(360, 400))
 
         activity.scenario.onActivity { runBlocking { state.scrollToItem(index = 2, scrollOffset = 0) } }
-        relayout(composeView, 360, 400)
+        settleAndRelayout(activity, composeView, IntSize(360, 400))
         assertEquals(
             102L,
             state.layoutInfo.visibleItemsInfo
@@ -67,7 +61,7 @@ class NativePagingTest {
 
         // Prepend 3 items -> stable anchor 102 stays pinned at index 5.
         activity.scenario.onActivity { slots.value = listOf(97L, 98L, 99L) + slots.value }
-        relayout(composeView, 360, 400)
+        settleAndRelayout(activity, composeView, IntSize(360, 400))
         assertEquals(
             102L,
             state.layoutInfo.visibleItemsInfo
@@ -83,7 +77,7 @@ class NativePagingTest {
 
         // Drop head page -> stable anchor 102 shifts cleanly back to index 2.
         activity.scenario.onActivity { slots.value = slots.value.drop(3) }
-        relayout(composeView, 360, 400)
+        settleAndRelayout(activity, composeView, IntSize(360, 400))
         assertEquals(
             102L,
             state.layoutInfo.visibleItemsInfo
@@ -104,10 +98,10 @@ class NativePagingTest {
         val slots = mutableStateOf<List<Long?>>(listOf(100L, 101L, 102L, 103L, 104L, 105L, null, null))
         val appendError = mutableStateOf(true)
         val composeView = mountPagedList(state, slots)
-        relayout(composeView, 360, 400)
+        settleAndRelayout(activity, composeView, IntSize(360, 400))
 
         activity.scenario.onActivity { runBlocking { state.scrollToItem(index = 2, scrollOffset = 0) } }
-        relayout(composeView, 360, 400)
+        settleAndRelayout(activity, composeView, IntSize(360, 400))
         assertTrue(appendError.value)
         assertEquals(
             102L,
@@ -121,7 +115,7 @@ class NativePagingTest {
             appendError.value = false
             slots.value = listOf(100L, 101L, 102L, 103L, 104L, 105L, 106L, 107L)
         }
-        relayout(composeView, 360, 400)
+        settleAndRelayout(activity, composeView, IntSize(360, 400))
         assertFalse(appendError.value)
         assertEquals(
             102L,
@@ -136,7 +130,7 @@ class NativePagingTest {
             slots.value = listOf(200L, 201L, 202L, 203L, 204L)
             runBlocking { state.scrollToItem(index = 0, scrollOffset = 0) }
         }
-        relayout(composeView, 360, 400)
+        settleAndRelayout(activity, composeView, IntSize(360, 400))
         assertEquals(
             200L,
             state.layoutInfo.visibleItemsInfo
@@ -156,7 +150,7 @@ class NativePagingTest {
 
         activity.scenario.onActivity { screen ->
             composeView =
-                mountCompose(screen, 360, 400) {
+                mountMeasuredCompose(screen, IntSize(360, 400)) {
                     val data = items.value
                     LazyParchmentList(
                         modifier = Modifier.fillMaxSize(),
@@ -180,13 +174,13 @@ class NativePagingTest {
                 }
             assertTrue(targetFocus.requestFocus())
         }
-        relayout(composeView, 360, 400)
+        settleAndRelayout(activity, composeView, IntSize(360, 400))
         assertEquals(11L, focusedKey)
 
         activity.scenario.onActivity {
             items.value = listOf(10L, 99L, 12L, 13L, 14L)
         }
-        relayout(composeView, 360, 400)
+        settleAndRelayout(activity, composeView, IntSize(360, 400))
         val visibleKeys = state.layoutInfo.visibleItemsInfo.map { it.key }
         assertTrue(99L in visibleKeys)
         assertFalse(11L in visibleKeys)
@@ -199,7 +193,7 @@ class NativePagingTest {
         lateinit var composeView: ComposeView
         activity.scenario.onActivity { screen ->
             composeView =
-                mountCompose(screen, 360, 400) {
+                mountMeasuredCompose(screen, IntSize(360, 400)) {
                     val currentSlots = slots.value
                     LazyParchmentList(
                         modifier = Modifier.fillMaxSize(),
@@ -219,45 +213,5 @@ class NativePagingTest {
                 }
         }
         return composeView
-    }
-
-    private fun mountCompose(
-        screen: ShelfConsumerActivity,
-        width: Int,
-        height: Int,
-        content: @Composable () -> Unit,
-    ): ComposeView {
-        val view = ComposeView(screen)
-        view.setContent(content)
-        screen.setContentView(view, ViewGroup.LayoutParams(width, height))
-        view.measure(
-            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
-        )
-        view.layout(0, 0, width, height)
-        return view
-    }
-
-    private fun relayout(
-        view: View,
-        width: Int,
-        height: Int,
-    ) {
-        activity.scenario.onActivity { Snapshot.sendApplyNotifications() }
-        repeat(2) {
-            val latch = CountDownLatch(1)
-            activity.scenario.onActivity {
-                Choreographer.getInstance().postFrameCallback { latch.countDown() }
-            }
-            assertTrue(latch.await(2L, TimeUnit.SECONDS))
-        }
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-        activity.scenario.onActivity {
-            view.measure(
-                MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
-            )
-            view.layout(0, 0, width, height)
-        }
     }
 }

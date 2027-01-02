@@ -12,7 +12,6 @@ import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,26 +20,29 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitComposeFrames
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.findNodeByTag
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.findRootForTest
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.measureAndLayoutExact
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.mountMeasuredCompose
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
@@ -86,7 +88,7 @@ class LazyParchmentPatternTest {
             val state = ParchmentState()
             val pattern = ParchmentPattern.vertical(definitions)
             val host =
-                mountCompose(screen, viewWidth, viewHeight) {
+                mountMeasuredCompose(screen, IntSize(viewWidth, viewHeight)) {
                     LazyParchmentPattern(
                         pattern = pattern,
                         state = state,
@@ -122,7 +124,7 @@ class LazyParchmentPatternTest {
                     ),
                 )
             val ltrState = ParchmentState()
-            mountCompose(screen, 300, 200) {
+            mountMeasuredCompose(screen, IntSize(300, 200)) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     LazyHorizontalParchmentPattern(
                         pattern = pattern,
@@ -140,7 +142,7 @@ class LazyParchmentPatternTest {
             assertEquals(0, ltrFirst.offset.x)
 
             val rtlState = ParchmentState()
-            mountCompose(screen, 300, 200) {
+            mountMeasuredCompose(screen, IntSize(300, 200)) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     LazyHorizontalParchmentPattern(
                         pattern = pattern,
@@ -183,7 +185,7 @@ class LazyParchmentPatternTest {
                 )
             val state = ParchmentState()
             val view =
-                mountCompose(screen, 200, 300) {
+                mountMeasuredCompose(screen, IntSize(200, 300)) {
                     LazyParchmentPattern(
                         pattern = pattern,
                         state = state,
@@ -197,12 +199,12 @@ class LazyParchmentPatternTest {
                 }
             assertEquals(0L, state.scrollOffsetPixels)
             runBlocking { state.scrollToItem(sparseCount - 2) }
-            relayout(view, 200, 300)
+            measureAndLayoutExact(view, IntSize(200, 300))
             assertTrue(state.scrollOffsetPixels > 10_000_000L)
             assertTrue(state.layoutInfo.visibleItemsInfo.any { it.index == sparseCount - 1 })
 
             runBlocking { state.scrollToItem(0) }
-            relayout(view, 200, 300)
+            measureAndLayoutExact(view, IntSize(200, 300))
             assertEquals(0L, state.scrollOffsetPixels)
             assertEquals(0, state.firstVisibleItemIndex)
         }
@@ -217,7 +219,7 @@ class LazyParchmentPatternTest {
         var anchoredY = 0
         activity.scenario.onActivity { screen ->
             val view =
-                mountCompose(screen, 200, 300) {
+                mountMeasuredCompose(screen, IntSize(200, 300)) {
                     LazyParchmentPattern(
                         pattern = pattern,
                         state = state,
@@ -230,14 +232,14 @@ class LazyParchmentPatternTest {
                     }
                 }
             runBlocking { state.scrollToItem(index = 5, scrollOffset = 30) }
-            relayout(view, 200, 300)
+            measureAndLayoutExact(view, IntSize(200, 300))
             val firstVisible = state.layoutInfo.visibleItemsInfo.first()
             anchoredKey = firstVisible.key
             anchoredY = firstVisible.offset.y
             ids = listOf(1L, 2L, 3L, 4L) + ids
             Snapshot.sendApplyNotifications()
         }
-        awaitFrames()
+        runBlocking(Dispatchers.Main) { awaitComposeFrames(2) }
         activity.scenario.onActivity {
             assertEquals(24, state.layoutInfo.totalItemsCount)
             val afterPrepend = state.layoutInfo.visibleItemsInfo.first { it.key == anchoredKey }
@@ -245,7 +247,7 @@ class LazyParchmentPatternTest {
             ids = ids.drop(2)
             Snapshot.sendApplyNotifications()
         }
-        awaitFrames()
+        runBlocking(Dispatchers.Main) { awaitComposeFrames(2) }
         activity.scenario.onActivity {
             assertEquals(22, state.layoutInfo.totalItemsCount)
             val afterDelete = state.layoutInfo.visibleItemsInfo.first { it.key == anchoredKey }
@@ -282,7 +284,7 @@ class LazyParchmentPatternTest {
                 }
             var clip by mutableStateOf(false)
             val view =
-                mountCompose(screen, 200, 300) {
+                mountMeasuredCompose(screen, IntSize(200, 300)) {
                     LazyParchmentPattern(
                         pattern = pattern,
                         state = state,
@@ -305,7 +307,7 @@ class LazyParchmentPatternTest {
             // Flip clipToPadding to true and confirm layout remains consistent.
             clip = true
             Snapshot.sendApplyNotifications()
-            relayout(view, 200, 300)
+            measureAndLayoutExact(view, IntSize(200, 300))
             val firstClipped = state.layoutInfo.visibleItemsInfo.first()
             assertEquals(topPadPx, firstClipped.offset.y)
             assertEquals(0, scrollCalls.get())
@@ -362,7 +364,7 @@ class LazyParchmentPatternTest {
         var host: ComposeView? = null
         activity.scenario.onActivity { screen ->
             host =
-                mountCompose(screen, 200, 200) {
+                mountMeasuredCompose(screen, IntSize(200, 200)) {
                     LazyParchmentPattern(
                         pattern = pattern,
                         state = state,
@@ -375,7 +377,7 @@ class LazyParchmentPatternTest {
                     }
                 }
         }
-        awaitFrames()
+        runBlocking(Dispatchers.Main) { awaitComposeFrames(2) }
         activity.scenario.onActivity {
             val view = checkNotNull(host)
             val root = findRootForTest(view)
@@ -388,7 +390,7 @@ class LazyParchmentPatternTest {
             assertFalse(scrollTo(-1))
             assertFalse(scrollTo(10))
             assertTrue(scrollTo(8))
-            relayout(view, 200, 200)
+            measureAndLayoutExact(view, IntSize(200, 200))
             assertTrue(state.layoutInfo.visibleItemsInfo.any { it.index == 8 })
         }
     }
@@ -399,7 +401,7 @@ class LazyParchmentPatternTest {
         val state = ParchmentState()
         var ids by mutableStateOf(listOf(10L, 20L, 30L, 40L))
         activity.scenario.onActivity { screen ->
-            mountCompose(screen, 200, 800) {
+            mountMeasuredCompose(screen, IntSize(200, 800)) {
                 LazyParchmentPattern(
                     pattern = pattern,
                     state = state,
@@ -420,70 +422,12 @@ class LazyParchmentPatternTest {
             ids = listOf(30L, 10L, 40L)
             Snapshot.sendApplyNotifications()
         }
-        awaitFrames()
+        runBlocking(Dispatchers.Main) { awaitComposeFrames(2) }
         activity.scenario.onActivity {
             assertEquals(listOf(30L, 10L, 40L), state.layoutInfo.visibleItemsInfo.map { it.key })
             val reorderedFirst = state.layoutInfo.visibleItemsInfo.first()
             assertEquals(IntOffset(0, 0), reorderedFirst.offset)
         }
-    }
-
-    private fun awaitFrames() {
-        runBlocking(Dispatchers.Main) {
-            awaitFrame()
-            awaitFrame()
-        }
-    }
-
-    private fun mountCompose(
-        screen: ShelfConsumerActivity,
-        width: Int,
-        height: Int,
-        content: @Composable () -> Unit,
-    ): ComposeView {
-        val view = ComposeView(screen)
-        view.setContent(content)
-        screen.setContentView(view, ViewGroup.LayoutParams(width, height))
-        relayout(view, width, height)
-        return view
-    }
-
-    private fun relayout(
-        view: ComposeView,
-        width: Int,
-        height: Int,
-    ) {
-        view.measure(
-            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
-        )
-        view.layout(0, 0, width, height)
-    }
-
-    private fun findRootForTest(view: View): RootForTest {
-        if (view is RootForTest) return view
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                val child = view.getChildAt(index)
-                val found = runCatching { findRootForTest(child) }.getOrNull()
-                if (found != null) return found
-            }
-        }
-        error("No Compose RootForTest found in view hierarchy")
-    }
-
-    private fun findNodeByTag(
-        node: SemanticsNode,
-        tag: String,
-    ): SemanticsNode {
-        if (node.config.contains(SemanticsProperties.TestTag) && node.config[SemanticsProperties.TestTag] == tag) {
-            return node
-        }
-        for (child in node.children) {
-            val found = runCatching { findNodeByTag(child, tag) }.getOrNull()
-            if (found != null) return found
-        }
-        error("No semantics node with tag $tag")
     }
 
     private fun collectTaggedBounds(

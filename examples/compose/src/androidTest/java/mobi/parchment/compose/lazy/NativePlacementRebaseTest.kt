@@ -45,7 +45,7 @@ import org.junit.runner.RunWith
 class NativePlacementRebaseTest {
     @get:Rule
     val compose =
-        createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(effectContext = SharedSwitchableMotionScale()))
+        createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(effectContext = FullMotionScale))
 
     @Test
     fun circularPagerKeepsThePageOnScreenAtResizeAndExit() {

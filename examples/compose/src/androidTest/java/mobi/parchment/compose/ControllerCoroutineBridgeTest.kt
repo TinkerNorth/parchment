@@ -16,12 +16,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitComposeFrames
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitMainCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.onMainScreen
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.ViewportState
@@ -32,8 +33,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 @RunWith(AndroidJUnit4::class)
 class ControllerCoroutineBridgeTest {
@@ -42,7 +41,7 @@ class ControllerCoroutineBridgeTest {
 
     @Test
     fun detachedControllerRejectsSmoothScrollImmediatelyWithoutDeferredReplay() =
-        onMainScreen { screen ->
+        onMainScreen(activity) { screen ->
             val controller = ParchmentListController(ShelfStateStore())
             assertFalse(controller.isAttached)
             assertNull(controller.smoothScrollToPosition(15))
@@ -53,14 +52,14 @@ class ControllerCoroutineBridgeTest {
             val host = ComposeView(screen)
             host.setContent { ParchmentList(1L, adapter, controller, Modifier.fillMaxSize()) }
             screen.setContentView(host, ViewGroup.LayoutParams(360, 320))
-            awaitCondition { controller.isAttached && controller.itemCount == 60 }
-            repeat(3) { awaitFrame() }
+            awaitMainCondition { controller.isAttached && controller.itemCount == 60 }
+            awaitComposeFrames(3)
             assertEquals(0, controller.firstVisiblePosition)
         }
 
     @Test
     fun releaseDuringMotionAndReplacementDeliverCleanTerminalOutcomes() =
-        onMainScreen { screen ->
+        onMainScreen(activity) { screen ->
             val mounted = mutableStateOf(true)
             val controller = ParchmentListController(ShelfStateStore())
             val adapter = BridgeRows(80)
@@ -71,7 +70,7 @@ class ControllerCoroutineBridgeTest {
                 }
             }
             screen.setContentView(host, ViewGroup.LayoutParams(360, 320))
-            awaitCondition { controller.isAttached && controller.itemCount == 80 }
+            awaitMainCondition { controller.isAttached && controller.itemCount == 80 }
 
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             try {
@@ -96,13 +95,13 @@ class ControllerCoroutineBridgeTest {
 
     @Test
     fun rotationHostSwapHasNoStaleHostOrDoubleSubmitAndBridgesViewportFlow() =
-        onMainScreen { screen ->
+        onMainScreen(activity) { screen ->
             val controller = ParchmentListController(ShelfStateStore())
             val adapter = BridgeRows(80)
             val host1 = ComposeView(screen)
             host1.setContent { ParchmentList(3L, adapter, controller, Modifier.fillMaxSize()) }
             screen.setContentView(host1, ViewGroup.LayoutParams(360, 320))
-            awaitCondition { controller.isAttached && controller.itemCount == 80 }
+            awaitMainCondition { controller.isAttached && controller.itemCount == 80 }
 
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             val snapshots = mutableListOf<ViewportState>()
@@ -120,31 +119,17 @@ class ControllerCoroutineBridgeTest {
                 val host2 = ComposeView(screen)
                 host2.setContent { ParchmentList(3L, adapter, controller, Modifier.fillMaxSize()) }
                 screen.setContentView(host2, ViewGroup.LayoutParams(360, 320))
-                awaitCondition { controller.isAttached && controller.itemCount == 80 }
+                awaitMainCondition { controller.isAttached && controller.itemCount == 80 }
 
                 val freshOutcome = withTimeout(8_000) { controller.smoothScrollToItemId(18L) }
                 assertEquals(Outcome.COMPLETED, freshOutcome)
-                awaitCondition { snapshots.any { it.firstVisiblePosition > 0 } }
+                awaitMainCondition { snapshots.any { it.firstVisiblePosition > 0 } }
                 assertTrue(controller.firstVisiblePosition > 0)
             } finally {
                 observer.cancel()
                 scope.cancel()
             }
         }
-
-    private fun onMainScreen(block: suspend (ShelfConsumerActivity) -> Unit) {
-        val screen =
-            runBlocking {
-                suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
-            }
-        runBlocking(Dispatchers.Main) { block(screen) }
-    }
-
-    private suspend fun awaitCondition(predicate: () -> Boolean) {
-        withTimeout(8_000) {
-            while (!predicate()) awaitFrame()
-        }
-    }
 }
 
 private class BridgeRows(

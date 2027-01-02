@@ -23,13 +23,18 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import mobi.parchment.compose.ShelfConsumerActivity
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitFrames
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.runOnMain
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.withRecomposer
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchKey
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTouchSwipe
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,8 +44,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.abs
-
-private const val TV6_SETTLE_TIMEOUT_MS = 6_000L
 
 @RunWith(AndroidJUnit4::class)
 class NativeTvCarouselDeckAnd3DTest {
@@ -54,7 +57,7 @@ class NativeTvCarouselDeckAnd3DTest {
         val outsideReq = FocusRequester()
         var controller: ParchmentAutoPlayController? = null
 
-        withTv6Recomposer(520, 280, content = {
+        withRecomposer(activity, IntSize(520, 280), content = {
             controller =
                 rememberParchmentAutoPlayController(
                     state = state,
@@ -102,7 +105,7 @@ class NativeTvCarouselDeckAnd3DTest {
         val corner = Offset(342f, 338f)
         var parentClicks = 0
         var reserveClicks = 0
-        withTv6Recomposer(360, 360, content = {
+        withRecomposer(activity, IntSize(360, 360), content = {
             Box(Modifier.fillMaxSize().clickable { parentClicks++ }) {
                 LazyParchmentCardDeck(
                     state = state,
@@ -118,18 +121,18 @@ class NativeTvCarouselDeckAnd3DTest {
             }
         }) { host ->
             awaitFrames(3)
-            ComposeAndroidTestHost.dispatchTouchSwipe(host, corner, corner, steps = 0, stepMs = 16L)
+            dispatchTouchSwipe(host, corner, corner, steps = 0, stepMs = 16L)
             awaitFrames(2)
             runOnMain {
                 assertEquals(1, parentClicks)
                 assertEquals(0, reserveClicks)
                 assertEquals(0, state.topIndex)
             }
-            ComposeAndroidTestHost.dispatchTouchSwipe(host, Offset(300f, 120f), Offset(60f, 120f), 6, 16L)
+            dispatchTouchSwipe(host, Offset(300f, 120f), Offset(60f, 120f), 6, 16L)
             awaitCondition("Swipe dismisses the first card") { state.topIndex == 1 }
             awaitFrames(2)
             val peek = Offset(180f, 348f)
-            ComposeAndroidTestHost.dispatchTouchSwipe(host, peek, peek, steps = 0, stepMs = 16L)
+            dispatchTouchSwipe(host, peek, peek, steps = 0, stepMs = 16L)
             awaitCondition("Tapping the exposed fourth card brings it to the front") { state.topIndex == 3 }
             runOnMain {
                 assertEquals(1, parentClicks)
@@ -137,7 +140,7 @@ class NativeTvCarouselDeckAnd3DTest {
                 assertTrue(state.undo())
             }
             awaitFrames(3)
-            ComposeAndroidTestHost.dispatchTouchSwipe(host, corner, corner, steps = 0, stepMs = 16L)
+            dispatchTouchSwipe(host, corner, corner, steps = 0, stepMs = 16L)
             awaitFrames(2)
             runOnMain {
                 assertEquals(2, parentClicks)
@@ -155,7 +158,7 @@ class NativeTvCarouselDeckAnd3DTest {
         val dismissed = ArrayList<Pair<Long, ParchmentCardSwipeDirection>>()
         val parentKeys = ArrayList<Int>()
 
-        withTv6Recomposer(380, 440, content = {
+        withRecomposer(activity, IntSize(380, 440), content = {
             Tv6InstrumentedCardDeckScene(
                 state = state,
                 reqs = reqs,
@@ -212,7 +215,7 @@ class NativeTvCarouselDeckAnd3DTest {
         val req3 = FocusRequester()
         var playbackFocus: ParchmentPlaybackFocusState? = null
 
-        withTv6Recomposer(400, 500, content = {
+        withRecomposer(activity, IntSize(400, 500), content = {
             val density = LocalDensity.current
             val rowH = with(density) { 120.toDp() }
             val pf = rememberParchmentPlaybackFocusState(state, ParchmentPlaybackFocusConfig(dwellMillis = 0L))
@@ -270,7 +273,7 @@ class NativeTvCarouselDeckAnd3DTest {
         val scrubberReq = FocusRequester()
         var scrubberFocused = false
 
-        withTv6Recomposer(400, 480, content = {
+        withRecomposer(activity, IntSize(400, 480), content = {
             Tv6KeyboardAndScrubberScene(
                 state = state,
                 selection = selection,
@@ -348,7 +351,7 @@ class NativeTvCarouselDeckAnd3DTest {
                 with(ParchmentMotionPresets.coverFlow3D()) { evaluate(pose) }
             }
 
-        withTv6Recomposer(420, 420, content = {
+        withRecomposer(activity, IntSize(420, 420), content = {
             Tv6SpatialMorphScene(modeState.value, state, policy, req2) { key, focused ->
                 if (focused) {
                     assertTrue(focusedKeys.add(key))
@@ -424,41 +427,6 @@ class NativeTvCarouselDeckAnd3DTest {
             val live = liveFocusProvider()
             assertTrue("Live focus after CAROUSEL -> LIST must stay on 3L or drop cleanly", live == null || live == 3L)
         }
-    }
-
-    private fun withTv6Recomposer(
-        widthPx: Int,
-        heightPx: Int,
-        content: @Composable () -> Unit,
-        block: (ComposeView) -> Unit,
-    ) {
-        ComposeAndroidTestHost.withRecomposer(
-            activity = activity,
-            size = IntSize(widthPx, heightPx),
-            content = content,
-            block = block,
-        )
-    }
-
-    private fun dispatchKey(
-        view: View,
-        keyCode: Int,
-        metaState: Int = 0,
-    ): Boolean = ComposeAndroidTestHost.dispatchKey(view, keyCode, metaState)
-
-    private fun awaitCondition(
-        description: String,
-        predicate: () -> Boolean,
-    ) {
-        ComposeAndroidTestHost.awaitCondition(description, TV6_SETTLE_TIMEOUT_MS, predicate)
-    }
-
-    private fun awaitFrames(count: Int) {
-        ComposeAndroidTestHost.awaitFrames(count)
-    }
-
-    private fun runOnMain(block: () -> Unit) {
-        ComposeAndroidTestHost.runOnMain(block)
     }
 }
 

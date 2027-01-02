@@ -3,8 +3,6 @@
 
 package mobi.parchment.compose.lazy
 
-import android.view.Choreographer
-import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,8 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Recomposer
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,24 +26,25 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.get
 import androidx.core.view.drawToBitmap
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitFrames
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.runOnMain
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.withRecomposer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -55,8 +52,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import android.graphics.Color as AndroidColor
 
@@ -76,12 +71,12 @@ class Stage10MotionRecipesTest {
     @Test
     fun m5bMultiLayerParallaxStageSharesGenerationAndHonorsReducedMotion() {
         val state = ParchmentState()
-        val motionScale = ToggleableMotionScale(1f)
+        val motionScale = SwitchableMotionScale(1f)
         val layerCoords = HashMap<Pair<Int, Long>, LayoutCoordinates>()
-        withMotionRecomposer(
+        withRecomposer(
+            activity = activityRule,
+            size = IntSize(STAGE_W, STAGE_H),
             motionScale = motionScale,
-            widthPx = STAGE_W,
-            heightPx = STAGE_H,
             content = { MultiLayerStageHarness(state, layerCoords) },
         ) {
             awaitFrames(3)
@@ -120,10 +115,9 @@ class Stage10MotionRecipesTest {
                     ParchmentTransformResult.Identity
                 }
             }
-        withMotionRecomposer(
-            motionScale = ToggleableMotionScale(1f),
-            widthPx = STAGE_W,
-            heightPx = 300,
+        withRecomposer(
+            activity = activityRule,
+            size = IntSize(STAGE_W, 300),
             content = {
                 val scope = rememberCoroutineScope()
                 observedScale = scope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
@@ -147,14 +141,14 @@ class Stage10MotionRecipesTest {
         val backState = ParchmentBackReturnState()
         val mode = mutableStateOf(ParchmentMorphMode.CAROUSEL)
         val count = mutableIntStateOf(12)
-        val motionScale = ToggleableMotionScale(1f)
+        val motionScale = SwitchableMotionScale(1f)
         val targetRect = Rect(40f, 60f, 160f, 180f)
         val detailCoords = arrayOfNulls<LayoutCoordinates>(1)
 
-        withMotionRecomposer(
+        withRecomposer(
+            activity = activityRule,
+            size = IntSize(STAGE_W, STAGE_H),
             motionScale = motionScale,
-            widthPx = STAGE_W,
-            heightPx = STAGE_H,
             content = {
                 Box(modifier = Modifier.fillMaxSize().background(Color.White)) {
                     CarouselOrDetailMorph(
@@ -186,10 +180,9 @@ class Stage10MotionRecipesTest {
         val notesState = ParchmentState()
         val counters = BidirectionalSyncCounters()
 
-        withMotionRecomposer(
-            motionScale = ToggleableMotionScale(1f),
-            widthPx = STAGE_W,
-            heightPx = STAGE_H,
+        withRecomposer(
+            activity = activityRule,
+            size = IntSize(STAGE_W, STAGE_H),
             content = {
                 BidirectionalFilmstripNotesHarness(filmstripState, notesState, counters)
             },
@@ -206,7 +199,7 @@ class Stage10MotionRecipesTest {
                         Snapshot.sendApplyNotifications()
                     }
                 }
-                ComposeAndroidTestHost.awaitCondition(
+                awaitCondition(
                     "Peer synchronized to index $target on step $step",
                 ) {
                     filmstripState.firstVisibleItemIndex == target &&
@@ -229,14 +222,14 @@ class Stage10MotionRecipesTest {
     @Test
     fun r3CoastalFieldJournalChaptersAndReducedMotionCut() {
         val state = ParchmentState()
-        val motionScale = ToggleableMotionScale(1f)
+        val motionScale = SwitchableMotionScale(1f)
         val layerCoords = HashMap<Pair<Int, Long>, LayoutCoordinates>()
         val chromeRef = arrayOfNulls<ParchmentChromeScrollState>(1)
 
-        withMotionRecomposer(
+        withRecomposer(
+            activity = activityRule,
+            size = IntSize(STAGE_W, STAGE_H),
             motionScale = motionScale,
-            widthPx = STAGE_W,
-            heightPx = STAGE_H,
             content = {
                 FieldJournalStageHarness(state, layerCoords) { chromeRef[0] = it }
             },
@@ -274,10 +267,9 @@ class Stage10MotionRecipesTest {
         val activatedKeys = mutableListOf<Long>()
         val focusRef = arrayOfNulls<ParchmentPlaybackFocusState>(1)
 
-        withMotionRecomposer(
-            motionScale = ToggleableMotionScale(1f),
-            widthPx = STAGE_W,
-            heightPx = 220,
+        withRecomposer(
+            activity = activityRule,
+            size = IntSize(STAGE_W, 220),
             content = {
                 TimecodedScrubberScene(timelineState, focusRef) { key ->
                     assertTrue(activatedKeys.add(key))
@@ -294,7 +286,7 @@ class Stage10MotionRecipesTest {
                     }
                 }
             }
-            ComposeAndroidTestHost.awaitCondition(
+            awaitCondition(
                 "Settled frame 29 commits active playback focus after dwell",
             ) {
                 val focusState = focusRef[0] ?: return@awaitCondition false
@@ -408,7 +400,7 @@ class Stage10MotionRecipesTest {
 
     private fun verifyReducedMotionBackCutAndReturn(
         host: ComposeView,
-        motionScale: ToggleableMotionScale,
+        motionScale: SwitchableMotionScale,
         states: BackReturnStates,
     ) {
         runOnMain {
@@ -464,39 +456,6 @@ class Stage10MotionRecipesTest {
         }
         assertTrue("Deeper layer moves less than foreground-proximal layer: $y0 vs $y1", abs(y0) < abs(y1))
         assertEquals("Layer depth ratio matches 0.3 / 0.8", 0.3f / 0.8f, y0 / y1, 0.08f)
-    }
-
-    private fun withMotionRecomposer(
-        motionScale: ToggleableMotionScale,
-        widthPx: Int,
-        heightPx: Int,
-        content: @Composable () -> Unit,
-        block: (ComposeView) -> Unit,
-    ) {
-        val recomposerJob = Job()
-        val context = AndroidUiDispatcher.Main + motionScale + recomposerJob
-        val recomposer = Recomposer(context)
-        var runner: Job? = null
-        lateinit var host: ComposeView
-        try {
-            runOnMain {
-                runner = CoroutineScope(context).launch { recomposer.runRecomposeAndApplyChanges() }
-                activityRule.scenario.onActivity { activity ->
-                    val view = ComposeView(activity)
-                    view.setParentCompositionContext(recomposer)
-                    view.setContent(content)
-                    activity.setContentView(view, ViewGroup.LayoutParams(widthPx, heightPx))
-                    host = view
-                }
-            }
-            block(host)
-        } finally {
-            runOnMain {
-                recomposer.cancel()
-                runner?.cancel()
-                recomposerJob.cancel()
-            }
-        }
     }
 }
 
@@ -786,21 +745,6 @@ private fun CarouselOrDetailMorph(
     }
 }
 
-private fun runOnMain(block: () -> Unit) {
-    InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
-}
-
-private fun awaitFrames(count: Int) {
-    repeat(count) {
-        val latch = CountDownLatch(1)
-        runOnMain {
-            Choreographer.getInstance().postFrameCallback { latch.countDown() }
-        }
-        assertTrue("Timed out waiting for frame", latch.await(5, TimeUnit.SECONDS))
-    }
-    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-}
-
 private class BackReturnStates(
     val mode: androidx.compose.runtime.MutableState<ParchmentMorphMode>,
     val count: androidx.compose.runtime.MutableIntState,
@@ -808,20 +752,6 @@ private class BackReturnStates(
     val carouselState: ParchmentState,
     val detailCoords: Array<LayoutCoordinates?>,
 )
-
-private class ToggleableMotionScale(
-    initialScale: Float = 1f,
-) : MotionDurationScale {
-    private val scaleState = mutableFloatStateOf(initialScale)
-
-    override val scaleFactor: Float
-        get() = scaleState.floatValue
-
-    fun setScale(value: Float) {
-        scaleState.floatValue = value
-        Snapshot.sendApplyNotifications()
-    }
-}
 
 private class BidirectionalSyncCounters {
     var pendingEchoForNotes: Int = -1
