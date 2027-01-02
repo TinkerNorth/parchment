@@ -11,758 +11,67 @@ hardware, and human accessibility gates are always reported explicitly as pendin
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping, Sequence
-import dataclasses
+from collections.abc import Sequence
 import importlib.util
-import json
-import os
 from pathlib import Path
-import subprocess
 import sys
-import time
-from types import MappingProxyType
-from typing import Any
 
 
-ALL_GATES: tuple[str, ...] = (
-    "maven-archives",
-    "bom-artifact",
-    "release-artifacts",
-    "alignment-16kb",
-    "public-abi",
-    "footprint-budgets",
-    "aar-extras",
-    "compose-metrics",
-    "kotlin-kdoc",
-    "compatibility-matrix",
-)
-
-def _manifest():
-    path = Path(__file__).with_name("release_manifest.py")
-    spec = importlib.util.spec_from_file_location("release_manifest", path)
+def _bootstrap_parchment_verify() -> None:
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
     if spec is None or spec.loader is None:
-        raise ImportError(f"Cannot load {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
 
 
-_MANIFEST = _manifest()
+_bootstrap_parchment_verify()
 
-PROFILE_REQUIRED_MODULES: frozenset[str] = frozenset(
-    {"library", "recyclerview", "compose", "compose-native", "coroutines"}
+from parchment_verify.manifest import ALL_ARTIFACTS  # noqa: E402
+from parchment_verify.rehearsal_model import (  # noqa: E402, F401
+    ALL_GATES,
+    LINT_REQUIRED_MODULES,
+    MAX_EXCERPT_CHARS,
+    PENDING_NON_AUTOMATED_DETAILS,
+    PENDING_NON_AUTOMATED_GATES,
+    PROFILE_REQUIRED_MODULES,
+    GateResult,
+    RehearsalConfig,
+    RehearsalReport,
+    StagedModule,
+    child_env as _child_env,
+    discover_staged_modules,
+    format_json_report,
+    format_markdown_report,
+    missing_or_skip as _missing_or_skip,
+    parse_gates as _parse_gates,
+    parse_script_overrides as _parse_script_overrides,
+    resolve_script as _resolve_script,
+    run_commands as _run_commands,
+    trim_excerpt as _trim_excerpt,
+    validate_version as _validate_version,
 )
-LINT_REQUIRED_MODULES: frozenset[str] = frozenset(
-    {"library", "recyclerview", "adpf", "compose", "compose-native", "coroutines"}
+from parchment_verify.rehearsal_plan import (  # noqa: E402, F401
+    plan_gate_commands as _plan_gate_commands,
+    resolve_full_config,
 )
-
-
-
-PENDING_NON_AUTOMATED_GATES: Mapping[str, str] = MappingProxyType(
-    {
-        "signing_and_maven_central": "PENDING_MAINTAINER_ACTION",
-        "stable_docs_promotion": "PENDING_MAINTAINER_ACTION",
-        "physical_hardware_cadence_trials": "PENDING_PHYSICAL_HARDWARE",
-        "manual_talkback_switch_access": "PENDING_HUMAN_REVIEW",
-    }
-)
-
-PENDING_NON_AUTOMATED_DETAILS: Mapping[str, Mapping[str, str]] = MappingProxyType(
-    {
-        "signing_and_maven_central": MappingProxyType(
-            {
-                "status": "PENDING_MAINTAINER_ACTION",
-                "detail": (
-                    "PGP/GPG signing, Maven Central publication, and release tagging "
-                    "are maintainer-only actions never executed by rehearsal scripts."
-                ),
-            }
-        ),
-        "stable_docs_promotion": MappingProxyType(
-            {
-                "status": "PENDING_MAINTAINER_ACTION",
-                "detail": (
-                    "Promoting website Stable documentation and versions.json happens "
-                    "only after Maven Central artifacts are live."
-                ),
-            }
-        ),
-        "physical_hardware_cadence_trials": MappingProxyType(
-            {
-                "status": "PENDING_PHYSICAL_HARDWARE",
-                "detail": (
-                    "Paired 60 Hz and 120 Hz physical-device cadence and sparse mosaic "
-                    "trials must be executed on real hardware outside CI emulators."
-                ),
-            }
-        ),
-        "manual_talkback_switch_access": MappingProxyType(
-            {
-                "status": "PENDING_HUMAN_REVIEW",
-                "detail": (
-                    "Human TalkBack, Switch Access, 200% font scale, and reduced-motion "
-                    "review (see docs/testing/A5_HUMAN_ACCESSIBILITY_PROTOCOL.md)."
-                ),
-            }
-        ),
-    }
-)
-
-MAX_EXCERPT_CHARS = 1200
-
-
-@dataclasses.dataclass(frozen=True)
-class StagedModule:
-    """Resolved artifact paths for a single module inside a staged Maven repository."""
-
-    module: str
-    artifact_id: str
-    extension: str
-    prefix: Path
-    archive: Path
-    marker_pom: Path | None = None
-
-
-@dataclasses.dataclass(frozen=True)
-class RehearsalConfig:
-    """Immutable configuration for an offline release-gate rehearsal run."""
-
-    repo: Path
-    version: str
-    project_root: Path | None = None
-    scripts_dir: Path | None = None
-    gates: tuple[str, ...] | None = None
-    fail_fast: bool = False
-    release_bundle: Path | None = None
-    abi_baseline_dir: Path | None = None
-    abi_compat: bool = False
-    abi_strict_exact: bool = False
-    budgets: Path | None = None
-    allow_missing_d8: bool = False
-    lockfiles_only: bool = False
-    compose_metrics_dir: Path | None = None
-    compose_metrics_allowlist: Path | None = None
-    compose_metrics_public_classes: Path | None = None
-    compose_metrics_archive: Path | None = None
-    apks: tuple[Path, ...] = ()
-    require_uncompressed_apk: bool = False
-    require_profile: bool = False
-    require_lint: bool = False
-    script_overrides: Mapping[str, Path] = dataclasses.field(default_factory=dict)
-    timeout_seconds: int = 300
-    full: bool = False
-
-    def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "script_overrides",
-            MappingProxyType(dict(self.script_overrides)),
-        )
-
-
-@dataclasses.dataclass(frozen=True)
-class GateResult:
-    """Outcome of a single automated release-readiness gate."""
-
-    gate: str
-    status: str  # "PASS", "FAIL", or "SKIPPED"
-    exit_code: int | None
-    duration_ms: int
-    summary: str
-    commands: tuple[tuple[str, ...], ...] = ()
-    output_excerpt: str = ""
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "gate": self.gate,
-            "status": self.status,
-            "exit_code": self.exit_code,
-            "duration_ms": self.duration_ms,
-            "summary": self.summary,
-            "commands": [list(cmd) for cmd in self.commands],
-            "output_excerpt": self.output_excerpt,
-        }
-
-
-@dataclasses.dataclass(frozen=True)
-class RehearsalReport:
-    """Complete immutable release-readiness rehearsal report."""
-
-    repo: Path
-    version: str
-    passed: bool
-    results: tuple[GateResult, ...]
-    staged_modules: tuple[str, ...]
-    pending_gates: Mapping[str, str] = dataclasses.field(default_factory=lambda: PENDING_NON_AUTOMATED_GATES)
-    full: bool = False
-
-    @property
-    def overall_status(self) -> str:
-        if not self.passed:
-            return "FAIL"
-        return "PASS_AUTOMATED_PENDING_MANUAL" if self.full else "PASS_DIAGNOSTIC_ONLY"
-
-    def to_dict(self) -> dict[str, Any]:
-        counts = {
-            "pass": sum(1 for r in self.results if r.status == "PASS"),
-            "fail": sum(1 for r in self.results if r.status == "FAIL"),
-            "skipped": sum(1 for r in self.results if r.status == "SKIPPED"),
-        }
-        return {
-            "version": self.version,
-            "repo": str(self.repo),
-            "staged_modules": list(self.staged_modules),
-            "overall_status": self.overall_status,
-            "mode": "full" if self.full else "diagnostic",
-            "checks_passed": self.passed,
-            "automated_passed": self.passed and self.full,
-            "counts": counts,
-            "gates": [r.to_dict() for r in self.results],
-            "pending_gates": dict(self.pending_gates),
-            "pending_gate_details": {
-                key: dict(info) for key, info in PENDING_NON_AUTOMATED_DETAILS.items()
-            },
-        }
-
-
-def _validate_version(version: str) -> str:
-    stripped = version.strip()
-    if not stripped or stripped != version:
-        raise ValueError(f"Invalid release version: {version!r}")
-    if "/" in stripped or "\\" in stripped or ".." in stripped:
-        raise ValueError(f"Release version must not contain path separators or '..': {version!r}")
-    return stripped
-
-
-def discover_staged_modules(repo: Path, version: str) -> tuple[StagedModule, ...]:
-    """Discover staged Maven modules matching the Parchment release layout."""
-    found: list[StagedModule] = []
-    for spec in _MANIFEST.ALL_ARTIFACTS:
-        prefix = spec.staged_prefix(repo, version)
-        archive = Path(f"{prefix}{spec.primary_suffix}")
-        if archive.is_file():
-            found.append(
-                StagedModule(
-                    module=spec.module,
-                    artifact_id=spec.artifact_id,
-                    extension=spec.primary_suffix,
-                    prefix=prefix,
-                    archive=archive,
-                    marker_pom=spec.marker.staged_pom_path(repo, version) if spec.marker else None,
-                )
-            )
-    return tuple(found)
-
-
-def _trim_excerpt(text: str, limit: int = MAX_EXCERPT_CHARS) -> str:
-    normalized = text.replace("\r\n", "\n").strip()
-    if len(normalized) <= limit:
-        return normalized
-    return normalized[: limit - 16].rstrip() + "\n... [truncated]"
-
-
-def _child_env(scripts_dir: Path) -> dict[str, str]:
-    env = dict(os.environ)
-    existing = env.get("PYTHONPATH", "")
-    scripts_str = str(scripts_dir)
-    env["PYTHONPATH"] = f"{scripts_str}{os.pathsep}{existing}" if existing else scripts_str
-    return env
-
-
-def _run_commands(
-    gate: str,
-    commands: Sequence[tuple[str, ...]],
-    *,
-    cwd: Path,
-    scripts_dir: Path,
-    fail_fast: bool,
-    timeout_seconds: int,
-) -> GateResult:
-    start = time.monotonic()
-    outputs: list[str] = []
-    executed: list[tuple[str, ...]] = []
-    first_failure_code: int | None = None
-    failed_count = 0
-
-    env = _child_env(scripts_dir)
-    for cmd in commands:
-        executed.append(cmd)
-        try:
-            proc = subprocess.run(
-                list(cmd),
-                cwd=cwd,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=timeout_seconds,
-            )
-        except subprocess.TimeoutExpired as exc:
-            first_failure_code = first_failure_code or 124
-            failed_count += 1
-            outputs.append(f"Command timed out after {timeout_seconds}s: {' '.join(cmd)}")
-            if exc.stderr:
-                stderr_text = (
-                    exc.stderr.decode("utf-8", errors="replace")
-                    if isinstance(exc.stderr, bytes)
-                    else exc.stderr
-                )
-                outputs.append(stderr_text)
-            if fail_fast:
-                break
-            continue
-        except OSError as exc:
-            first_failure_code = first_failure_code or 1
-            failed_count += 1
-            outputs.append(f"Failed to launch command {' '.join(cmd)}: {exc}")
-            if fail_fast:
-                break
-            continue
-
-        combined = "\n".join(part for part in (proc.stdout.strip(), proc.stderr.strip()) if part)
-        if combined:
-            outputs.append(combined)
-        if proc.returncode != 0:
-            if first_failure_code is None:
-                first_failure_code = proc.returncode
-            failed_count += 1
-            if fail_fast:
-                break
-
-    duration_ms = max(0, int(round((time.monotonic() - start) * 1000)))
-    excerpt = _trim_excerpt("\n".join(outputs))
-    if failed_count == 0:
-        return GateResult(
-            gate=gate,
-            status="PASS",
-            exit_code=0,
-            duration_ms=duration_ms,
-            summary=f"Passed ({len(executed)} check(s))",
-            commands=tuple(executed),
-            output_excerpt=excerpt,
-        )
-    return GateResult(
-        gate=gate,
-        status="FAIL",
-        exit_code=first_failure_code if first_failure_code is not None else 1,
-        duration_ms=duration_ms,
-        summary=f"Failed ({failed_count}/{len(executed)} check(s) failed)",
-        commands=tuple(executed),
-        output_excerpt=excerpt,
-    )
-
-
-def _missing_or_skip(gate: str, *, explicit: bool, reason: str) -> GateResult:
-    if explicit:
-        return GateResult(
-            gate=gate,
-            status="FAIL",
-            exit_code=1,
-            duration_ms=0,
-            summary=reason,
-        )
-    return GateResult(
-        gate=gate,
-        status="SKIPPED",
-        exit_code=None,
-        duration_ms=0,
-        summary=reason,
-    )
-
-
-def _resolve_script(
-    gate: str,
-    default_names: tuple[str, ...],
-    scripts_dir: Path,
-    overrides: Mapping[str, Path],
-) -> Path | None:
-    if gate in overrides:
-        candidate = overrides[gate]
-        return candidate if candidate.is_file() else None
-    for name in default_names:
-        candidate = scripts_dir / name
-        if candidate.is_file():
-            return candidate
-    return None
-
-
-def _plan_gate_commands(
-    gate: str,
-    config: RehearsalConfig,
-    *,
-    project_root: Path,
-    scripts_dir: Path,
-    staged: tuple[StagedModule, ...],
-    explicit: bool,
-) -> tuple[tuple[str, ...], ...] | GateResult:
-    py = sys.executable
-
-    if gate in ("maven-archives", "bom-artifact"):
-        # Plan against the manifest so a missing artifact cannot silently drop out of a run.
-        # The platform has its own verifier and no binary, sources or documentation.
-        platform = gate == "bom-artifact"
-        verifier = "check_bom_artifact.py" if platform else "check_maven_archives.py"
-        script = _resolve_script(gate, (verifier,), scripts_dir, config.script_overrides)
-        if script is None:
-            return GateResult(gate, "FAIL", 1, 0, f"Script not installed: {verifier}")
-        commands: list[tuple[str, ...]] = []
-        missing = []
-        for spec in _MANIFEST.ALL_ARTIFACTS:
-            if (spec.packaging == "pom") != platform:
-                continue
-            prefix = spec.staged_prefix(config.repo, config.version)
-            files = [Path(f"{prefix}{suffix}") for suffix in spec.all_suffixes]
-            cmd = [py, "-B", str(script)]
-            if platform:
-                cmd.extend(["--bom-dir", str(prefix.parent), "--version", config.version])
-            else:
-                cmd.extend([spec.module, str(prefix)])
-            if spec.marker is not None:
-                marker = spec.marker.staged_pom_path(config.repo, config.version)
-                files.append(marker)
-                cmd.extend(["--marker-pom", str(marker)])
-            missing.extend(path.name for path in files if not path.is_file() or not path.stat().st_size)
-            commands.append(tuple(cmd))
-        if missing:
-            reason = f"Missing or empty staged files in {config.repo}: {', '.join(missing)}"
-            return GateResult(gate, "FAIL", 1, 0, reason)
-        return tuple(commands)
-
-    if gate == "release-artifacts":
-        script = _resolve_script(
-            gate,
-            ("check_release_inventory.py",) if config.full else (
-                "check_release_artifacts.py", "check_release_inventory.py",
-            ),
-            scripts_dir,
-            config.script_overrides,
-        )
-        if script is None:
-            return _missing_or_skip(
-                gate,
-                explicit=explicit,
-                reason="Script not installed: check_release_artifacts.py or check_release_inventory.py",
-            )
-        if script.name == "check_release_inventory.py":
-            if config.release_bundle is None:
-                return _missing_or_skip(
-                    gate,
-                    explicit=explicit,
-                    reason="No --release-bundle provided for check_release_inventory.py",
-                )
-            if not config.release_bundle.exists():
-                return GateResult(
-                    gate=gate,
-                    status="FAIL",
-                    exit_code=1,
-                    duration_ms=0,
-                    summary=f"Release bundle path does not exist: {config.release_bundle}",
-                )
-            return ((
-                py, "-B", str(script), str(config.release_bundle),
-                "--version", config.version, "--staged-repo", str(config.repo),
-            ),)
-        cmd = [py, "-B", str(script), "--repo", str(config.repo), "--version", config.version]
-        if config.release_bundle is not None:
-            if not config.release_bundle.exists():
-                return GateResult(
-                    gate=gate,
-                    status="FAIL",
-                    exit_code=1,
-                    duration_ms=0,
-                    summary=f"Release bundle path does not exist: {config.release_bundle}",
-                )
-            cmd.extend(["--bundle", str(config.release_bundle)])
-        return (tuple(cmd),)
-
-    if gate == "alignment-16kb":
-        script = _resolve_script(
-            gate, ("check_16kb_alignment.py",), scripts_dir, config.script_overrides
-        )
-        if script is None:
-            return _missing_or_skip(
-                gate, explicit=explicit, reason="Script not installed: check_16kb_alignment.py"
-            )
-        commands = []
-        adpf_aars = [m.archive for m in staged if m.module == "adpf" and m.extension == ".aar"]
-        other_aars = [m.archive for m in staged if m.module != "adpf" and m.extension == ".aar"]
-        if adpf_aars:
-            commands.append((py, "-B", str(script), "--require-native", *(str(p) for p in adpf_aars)))
-        if other_aars:
-            commands.append((py, "-B", str(script), *(str(p) for p in other_aars)))
-        for apk in config.apks:
-            if not apk.is_file():
-                return GateResult(
-                    gate=gate,
-                    status="FAIL",
-                    exit_code=1,
-                    duration_ms=0,
-                    summary=f"APK file does not exist: {apk}",
-                )
-            apk_cmd = [py, "-B", str(script)]
-            if config.require_uncompressed_apk:
-                apk_cmd.append("--require-uncompressed")
-            apk_cmd.append(str(apk))
-            commands.append(tuple(apk_cmd))
-        if not commands:
-            return _missing_or_skip(
-                gate,
-                explicit=explicit,
-                reason="No staged AAR or --apk inputs found for 16 KB alignment verification",
-            )
-        return tuple(commands)
-
-    if gate == "public-abi":
-        script = _resolve_script(
-            gate, ("check_public_abi.py",), scripts_dir, config.script_overrides
-        )
-        if script is None:
-            return _missing_or_skip(
-                gate, explicit=explicit, reason="Script not installed: check_public_abi.py"
-            )
-        baseline_dir = config.abi_baseline_dir
-        if baseline_dir is not None:
-            if not baseline_dir.is_dir():
-                return GateResult(
-                    gate=gate,
-                    status="FAIL",
-                    exit_code=1,
-                    duration_ms=0,
-                    summary=f"ABI baseline directory does not exist: {baseline_dir}",
-                )
-        else:
-            default_abi = project_root / "checks/abi"
-            if default_abi.is_dir() and any(default_abi.glob("*.api")):
-                baseline_dir = default_abi
-            else:
-                return _missing_or_skip(
-                    gate,
-                    explicit=explicit,
-                    reason="No --abi-baseline-dir provided and checks/abi has no .api snapshots",
-                )
-        if config.full:
-            for spec in _MANIFEST.PUBLISHED_ARTIFACTS:
-                snapshot = baseline_dir / f"{spec.module}.api"
-                if not snapshot.is_file() or not any(
-                    line.startswith(("public ", "protected "))
-                    for line in snapshot.read_text(encoding="utf-8").splitlines()
-                ):
-                    return GateResult(gate, "FAIL", 1, 0, f"Missing or empty ABI snapshot: {snapshot}")
-        commands = []
-        for item in staged:
-            if item.extension == ".pom":
-                continue
-            snapshot = baseline_dir / f"{item.module}.api"
-            if not snapshot.is_file():
-                continue
-            if config.abi_compat:
-                cmd = [py, "-B", str(script), "--check-compat", str(snapshot), str(item.archive)]
-                if config.abi_strict_exact:
-                    cmd.append("--strict-exact")
-                commands.append(tuple(cmd))
-            else:
-                commands.append(
-                    (
-                        py,
-                        "-B",
-                        str(script),
-                        "--check",
-                        "--archive",
-                        str(item.archive),
-                        "--snapshot",
-                        str(snapshot),
-                    )
-                )
-        if not commands:
-            return GateResult(
-                gate=gate,
-                status="FAIL",
-                exit_code=1,
-                duration_ms=0,
-                summary=f"No matching <module>.api baselines in {baseline_dir} for staged modules",
-            )
-        return tuple(commands)
-
-    if gate == "footprint-budgets":
-        script = _resolve_script(
-            gate, ("check_footprint_budgets.py",), scripts_dir, config.script_overrides
-        )
-        if script is None:
-            return _missing_or_skip(
-                gate, explicit=explicit, reason="Script not installed: check_footprint_budgets.py"
-            )
-        budgets_path = config.budgets
-        if budgets_path is not None:
-            if not budgets_path.is_file():
-                return GateResult(
-                    gate=gate,
-                    status="FAIL",
-                    exit_code=1,
-                    duration_ms=0,
-                    summary=f"Footprint budget config does not exist: {budgets_path}",
-                )
-        else:
-            default_budgets = project_root / "checks/budgets/footprint.json"
-            if default_budgets.is_file():
-                budgets_path = default_budgets
-            else:
-                return _missing_or_skip(
-                    gate,
-                    explicit=explicit,
-                    reason="No --budgets config provided and checks/budgets/footprint.json is absent",
-                )
-        if config.full:
-            required = {a.module for a in _MANIFEST.ALL_ARTIFACTS if a.packaging != "pom"}
-            required.add("lint")
-            content = json.loads(budgets_path.read_text(encoding="utf-8"))
-            modules = content.get("modules") if isinstance(content, dict) else None
-            missing = required.difference(modules) if isinstance(modules, dict) else required
-            if missing:
-                names = ", ".join(sorted(missing))
-                return GateResult(gate, "FAIL", 1, 0, f"Missing footprint budgets for {names}")
-            for spec in _MANIFEST.ALL_ARTIFACTS:
-                if spec.packaging != "aar":
-                    continue
-                budget = modules[spec.module]
-                if not isinstance(budget, dict) or budget.get("max_dex_methods") is None:
-                    return GateResult(gate, "FAIL", 1, 0, f"Missing DEX budget for {spec.module}")
-        cmd = [
-            py,
-            "-B",
-            str(script),
-            "--check",
-            "--repo",
-            str(project_root),
-            "--config",
-            str(budgets_path),
-            "--staged-repo",
-            str(config.repo),
-            "--version",
-            config.version,
-        ]
-        if config.allow_missing_d8:
-            cmd.append("--allow-missing-d8")
-        if config.lockfiles_only:
-            cmd.append("--lockfiles-only")
-        return (tuple(cmd),)
-
-    if gate == "aar-extras":
-        script = _resolve_script(
-            gate, ("check_aar_extras.py",), scripts_dir, config.script_overrides
-        )
-        if script is None:
-            return _missing_or_skip(
-                gate, explicit=explicit, reason="Script not installed: check_aar_extras.py"
-            )
-        aars = [m for m in staged if m.extension == ".aar"]
-        if not aars:
-            return _missing_or_skip(
-                gate, explicit=explicit, reason="No staged AARs found for AAR extras verification"
-            )
-        commands = []
-        for item in aars:
-            cmd = [py, "-B", str(script), "--aar", str(item.archive)]
-            if config.require_profile and item.module in PROFILE_REQUIRED_MODULES:
-                cmd.append("--require-profile")
-            if config.require_lint and item.module in LINT_REQUIRED_MODULES:
-                cmd.append("--require-lint")
-            commands.append(tuple(cmd))
-        return tuple(commands)
-
-    if gate == "compose-metrics":
-        script = _resolve_script(
-            gate, ("check_compose_metrics.py",), scripts_dir, config.script_overrides
-        )
-        if script is None:
-            return _missing_or_skip(
-                gate, explicit=explicit, reason="Script not installed: check_compose_metrics.py"
-            )
-        if config.compose_metrics_dir is None:
-            return _missing_or_skip(
-                gate,
-                explicit=explicit,
-                reason="No --compose-metrics-dir provided for Compose Compiler metrics verification",
-            )
-        if not config.compose_metrics_dir.is_dir():
-            return GateResult(
-                gate=gate,
-                status="FAIL",
-                exit_code=1,
-                duration_ms=0,
-                summary=f"Compose metrics directory does not exist: {config.compose_metrics_dir}",
-            )
-        cmd = [py, "-B", str(script), str(config.compose_metrics_dir)]
-        if config.full:
-            cmd.append("--require-complete")
-        if config.compose_metrics_allowlist is not None:
-            cmd.extend(["--allowlist", str(config.compose_metrics_allowlist)])
-        if config.compose_metrics_public_classes is not None:
-            cmd.extend(["--public-classes", str(config.compose_metrics_public_classes)])
-        if config.compose_metrics_archive is not None:
-            cmd.extend(["--archive", str(config.compose_metrics_archive)])
-        return (tuple(cmd),)
-
-    if gate == "kotlin-kdoc":
-        script = _resolve_script(
-            gate, ("check_kotlin_kdoc.py",), scripts_dir, config.script_overrides
-        )
-        if script is None:
-            return _missing_or_skip(
-                gate, explicit=explicit, reason="Script not installed: check_kotlin_kdoc.py"
-            )
-        return ((py, "-B", str(script), "--strict", "--require-tags", "--repo", str(project_root)),)
-
-    if gate == "compatibility-matrix":
-        script = _resolve_script(
-            gate, ("check_compatibility_matrix.py",), scripts_dir, config.script_overrides
-        )
-        if script is None:
-            return _missing_or_skip(
-                gate,
-                explicit=explicit,
-                reason="Script not installed: check_compatibility_matrix.py",
-            )
-        return ((py, "-B", str(script), "--repo", str(project_root)),)
-
-    raise ValueError(f"Unknown release gate: {gate!r}")
 
 
 def _full_config(config: RehearsalConfig) -> RehearsalConfig:
-    """Bind a full run to this checkout's verifiers, published ABI and footprint limits."""
-    if config.release_bundle is None or config.compose_metrics_dir is None:
-        raise ValueError("--full requires --release-bundle and --compose-metrics-dir")
-    if config.gates is not None or config.script_overrides or config.scripts_dir or config.project_root:
-        raise ValueError("--full runs all gates from this checkout without script or root overrides")
-    if config.allow_missing_d8 or config.lockfiles_only:
-        raise ValueError("--full requires D8 and all footprint checks")
-    if config.budgets or config.abi_baseline_dir or config.compose_metrics_allowlist:
-        raise ValueError("--full uses the checked-in budgets, stable ABI and Compose allowlist")
-    if config.compose_metrics_public_classes or config.compose_metrics_archive:
-        raise ValueError("--full obtains public Compose classes from the staged compose-native AAR")
-
-    root = Path(__file__).resolve().parent.parent
-    try:
-        versions = json.loads((root / "website/versions.json").read_text(encoding="utf-8"))
-        stable = versions["stable"]["version"]
-    except (KeyError, TypeError, OSError, ValueError) as error:
-        raise ValueError("--full requires Stable version metadata in website/versions.json") from error
-    if not isinstance(stable, str):
-        raise ValueError("--full requires a Stable version string")
-    abi = root / "checks/abi" / _validate_version(stable)
-    native = _MANIFEST.all_artifact_for_module("compose-native")
-    prefix = native.staged_prefix(config.repo.resolve(), config.version)
-    return dataclasses.replace(
-        config,
-        repo=config.repo.resolve(),
-        release_bundle=config.release_bundle.resolve(),
-        abi_baseline_dir=abi,
-        abi_compat=True,
-        require_profile=True,
-        require_lint=True,
-        compose_metrics_dir=config.compose_metrics_dir.resolve(),
-        compose_metrics_allowlist=root / "checks/compose-metrics/allowlist.txt",
-        compose_metrics_archive=Path(f"{prefix}{native.primary_suffix}"),
-        apks=tuple(apk.resolve() for apk in config.apks),
-    )
+    return resolve_full_config(config, script_file=Path(__file__))
 
 
 def rehearse_release_gates(config: RehearsalConfig) -> RehearsalReport:
@@ -797,7 +106,6 @@ def rehearse_release_gates(config: RehearsalConfig) -> RehearsalReport:
     staged = discover_staged_modules(config.repo, version)
     results: list[GateResult] = []
     failed_gate: str | None = None
-
     for gate in selected_gates:
         if failed_gate is not None and config.fail_fast:
             results.append(
@@ -838,10 +146,7 @@ def rehearse_release_gates(config: RehearsalConfig) -> RehearsalReport:
     failed_count = sum(1 for r in results if r.status == "FAIL")
     overall_passed = failed_count == 0 and passed_count > 0
     if config.full:
-        overall_passed = (
-            passed_count == len(ALL_GATES)
-            and len(staged) == len(_MANIFEST.ALL_ARTIFACTS)
-        )
+        overall_passed = passed_count == len(ALL_GATES) and len(staged) == len(ALL_ARTIFACTS)
 
     return RehearsalReport(
         repo=config.repo,
@@ -854,105 +159,15 @@ def rehearse_release_gates(config: RehearsalConfig) -> RehearsalReport:
     )
 
 
-def format_json_report(report: RehearsalReport) -> str:
-    """Serialize a rehearsal report as deterministic indented JSON."""
-    return json.dumps(report.to_dict(), indent=2, sort_keys=True) + "\n"
-
-
-def format_markdown_report(report: RehearsalReport) -> str:
-    """Render a concise Markdown readiness report with explicit pending manual gates."""
-    status_label = "FAIL"
-    if report.passed:
-        status_label = (
-            "PASS (all automated gates passed, manual and hardware checks pending)"
-            if report.full else "PASS (diagnostic only, run --full for release readiness)"
-        )
-    staged_list = ", ".join(f"`{m}`" for m in report.staged_modules) if report.staged_modules else "_none_"
-    lines = [
-        f"# Release Readiness Rehearsal (`{report.version}`)",
-        "",
-        f"- **Automated Verdict:** {status_label}",
-        f"- **Staged Repository:** `{report.repo}`",
-        f"- **Discovered Modules:** {staged_list}",
-        "",
-        "## Automated Gates",
-        "",
-        "| Gate | Status | Exit | Duration (ms) | Summary |",
-        "| --- | --- | --- | ---: | --- |",
-    ]
-    for result in report.results:
-        exit_str = "-" if result.exit_code is None else str(result.exit_code)
-        safe_summary = result.summary.replace("|", "\\|").replace("\n", " ")
-        lines.append(
-            f"| `{result.gate}` | {result.status} | {exit_str} | {result.duration_ms} | {safe_summary} |"
-        )
-
-    failures = [r for r in report.results if r.status == "FAIL" and r.output_excerpt]
-    if failures:
-        lines.extend(["", "## Failure Output Excerpts", ""])
-        for failure in failures:
-            lines.append(f"### `{failure.gate}` (exit {failure.exit_code})")
-            lines.append("")
-            lines.append("```text")
-            lines.append(failure.output_excerpt)
-            lines.append("```")
-            lines.append("")
-
-    lines.extend(
-        [
-            "",
-            "## Maintainer-Only & Pending Hardware Gates",
-            "",
-        ]
-    )
-    for key, status in report.pending_gates.items():
-        detail = PENDING_NON_AUTOMATED_DETAILS[key]["detail"]
-        lines.append(f"- `{key}: {status}` — {detail}")
-    lines.append("")
-    return "\n".join(lines)
-
-
-def _parse_gates(raw_values: Sequence[str] | None) -> tuple[str, ...] | None:
-    if not raw_values:
-        return None
-    selected: list[str] = []
-    seen: set[str] = set()
-    for chunk in raw_values:
-        for item in chunk.split(","):
-            name = item.strip()
-            if not name:
-                continue
-            if name not in ALL_GATES:
-                raise ValueError(f"Unknown gate {name!r}. Valid gates: {', '.join(ALL_GATES)}")
-            if name not in seen:
-                seen.add(name)
-                selected.append(name)
-    if not selected:
-        raise ValueError("--gates did not specify any gate names")
-    return tuple(selected)
-
-
-def _parse_script_overrides(raw_values: Sequence[str] | None) -> dict[str, Path]:
-    overrides: dict[str, Path] = {}
-    if not raw_values:
-        return overrides
-    for spec in raw_values:
-        gate, sep, raw_path = spec.partition("=")
-        gate = gate.strip()
-        raw_path = raw_path.strip()
-        if not sep or not gate or not raw_path:
-            raise ValueError(f"Invalid --script override {spec!r}; expected GATE=PATH")
-        if gate not in ALL_GATES:
-            raise ValueError(f"Unknown gate in --script override: {gate!r}")
-        overrides[gate] = Path(raw_path)
-    return overrides
-
-
 def _configuration_failure(args: argparse.Namespace, error: Exception) -> RehearsalReport:
     failure = GateResult("configuration", "FAIL", 2, 0, str(error))
     return RehearsalReport(
-        repo=args.repo, version=args.version, passed=False, results=(failure,),
-        staged_modules=(), full=args.full,
+        repo=args.repo,
+        version=args.version,
+        passed=False,
+        results=(failure,),
+        staged_modules=(),
+        full=args.full,
     )
 
 
@@ -992,9 +207,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Stop executing remaining gates after the first failure",
     )
     parser.add_argument(
-        "--full", action="store_true",
+        "--full",
+        action="store_true",
         help="Require every automated release gate, the staged bundle and Compose metrics. "
-             "By default run diagnostic checks only.",
+        "By default run diagnostic checks only.",
     )
     parser.add_argument("--release-bundle", type=Path, default=None, help="Optional release bundle directory")
     parser.add_argument("--abi-baseline-dir", type=Path, default=None, help="Directory of <module>.api baselines")
