@@ -8,17 +8,17 @@ maps them to `:parchment-compose` and `:parchment-compose-native`.
 
 ## View hosts
 
-[`CollectionHost`](../../compose/src/main/java/mobi/parchment/compose/CollectionHost.kt) mounts a Parchment collection with `AndroidView`. List, grid
+[`CollectionHost`](../../compose/src/main/java/mobi/parchment/compose/internal/CollectionHost.kt) mounts a Parchment collection with `AndroidView`. List, grid
 and pattern hosts construct their Views programmatically. The Android adapter,
 layout manager and recycler keep the [normal View pipeline](frames.md).
 
-[`ParchmentHostController`](../../compose/src/main/java/mobi/parchment/compose/ParchmentHostController.kt) exposes commands and observable state. [`HostMountController`](../../compose/src/main/java/mobi/parchment/compose/HostMountController.kt)
+[`ParchmentHostController`](../../compose/src/main/java/mobi/parchment/compose/ParchmentHostController.kt) exposes commands and observable state. [`HostMountController`](../../compose/src/main/java/mobi/parchment/compose/internal/HostMountController.kt)
 tracks the mounted View and controller, shelf ID, adapter identity, state store
 and configuration. It detaches the previous owner before a switch. Reset, release
 and controller disposal all check which host they are cleaning up.
 
-- [`HostControllerBridge`](../../compose/src/main/java/mobi/parchment/compose/HostControllerBridge.kt) applies settings, observes viewport and item callbacks
-  and releases registrations. [`HostFocusCoordinator`](../../compose/src/main/java/mobi/parchment/compose/HostFocusCoordinator.kt) tracks descendant focus and
+- [`HostControllerBridge`](../../compose/src/main/java/mobi/parchment/compose/internal/HostControllerBridge.kt) applies settings, observes viewport and item callbacks
+  and releases registrations. [`HostFocusCoordinator`](../../compose/src/main/java/mobi/parchment/compose/internal/HostFocusCoordinator.kt) tracks descendant focus and
   pending focus requests across layout and window attachment.
 - [`ParchmentNestedScroll`](../../compose/src/main/java/mobi/parchment/compose/ParchmentNestedScroll.kt) offers a direct host, shared touch drags, or shared
   drags and flings. The nested host updates its axis and returns parent
@@ -135,10 +135,10 @@ return to the previous layout. See [`NativeTvFocusHardeningTest`](../../compose-
   When a projected coast crosses a finite edge, spline motion can carry residual
   velocity to a parent or overscroll effect. A blocked reduced-motion jump also
   computes impact velocity. See [`SnapBoundaryImpactTest`](../../compose-native/src/test/java/mobi/parchment/compose/lazy/SnapBoundaryImpactTest.kt).
-- [`SpatialMotionModifier`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/SpatialMotionModifier.kt) pairs `CardTransformElement` with `CardSurfaceDrawElement`.
+- [`SpatialMotionModifier`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/internal/motion/SpatialMotionModifier.kt) pairs `CardTransformElement` with `CardSurfaceDrawElement`.
   The first applies the layer transform and clipping. The second shades the
   surface. A supplied `clipShape` or deck `cardShape` permits direct `SrcOver`
-  shading. [`SpatialMotionFrameCache`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/SpatialMotionFrameCache.kt) reuses pose calculations and uses padded
+  shading. [`SpatialMotionFrameCache`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/internal/motion/SpatialMotionFrameCache.kt) reuses pose calculations and uses padded
   visibility limits only when clipping to padding is enabled.
 - [`ParchmentDragRangeSelect`](../../compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentDragRangeSelect.kt) separates commit from cancellation. Back, Escape,
   Button B or disposal can restore the pre-gesture selection. A deck has its

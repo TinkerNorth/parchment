@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
 import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
+import mobi.parchment.compose.lazy.internal.core.numericHash
 import mobi.parchment.compose.lazy.internal.layout.ListLayoutConfig
 import mobi.parchment.compose.lazy.internal.layout.ListLayoutController
 import mobi.parchment.compose.lazy.internal.layout.ListLayoutFlags

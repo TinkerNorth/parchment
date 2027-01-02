@@ -226,7 +226,7 @@ class VerifyR8ConsumersTest(unittest.TestCase):
                     if line.startswith("package ")
                 }
                 self.assertIn(package, packages)
-                self.assertEqual({p for p in packages if ".internal." not in p}, {package})
+                self.assertEqual({p for p in packages if "internal" not in p.split(".")}, {package})
 
     def test_verify_aar_proguard_requires_exact_match(self) -> None:
         (self.root / "compose").mkdir()

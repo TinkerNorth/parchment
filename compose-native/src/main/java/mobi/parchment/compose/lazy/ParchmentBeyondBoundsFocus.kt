@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import mobi.parchment.compose.lazy.internal.core.numericHash
 import mobi.parchment.compose.lazy.internal.focus.TvFocusGroupElement
 import mobi.parchment.compose.lazy.internal.focus.isValidBringIntoViewInput
 import kotlin.math.abs

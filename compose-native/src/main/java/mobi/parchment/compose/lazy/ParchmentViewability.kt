@@ -16,6 +16,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalInspectionMode
+import mobi.parchment.compose.lazy.internal.core.DwellEffect
+import mobi.parchment.compose.lazy.internal.core.DwellLayouts
+import mobi.parchment.compose.lazy.internal.core.DwellSample
+import mobi.parchment.compose.lazy.internal.core.NO_DEADLINE
+import mobi.parchment.compose.lazy.internal.core.numericHash
 
 private const val HASH_MULTIPLIER = 31
 private const val DEFAULT_VIEWABILITY_MIN_FRACTION = 0.5f

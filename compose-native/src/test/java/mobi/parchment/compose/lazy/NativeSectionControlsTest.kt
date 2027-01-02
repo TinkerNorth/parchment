@@ -40,6 +40,7 @@ import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
 import mobi.parchment.compose.lazy.internal.focus.AccordionFocusHandoff
 import mobi.parchment.compose.lazy.internal.focus.ItemElement
 import mobi.parchment.compose.lazy.internal.focus.ParchmentFocusMemory
+import mobi.parchment.compose.lazy.internal.interactions.PinchZoomNode
 import mobi.parchment.compose.lazy.internal.layout.StickyPinTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

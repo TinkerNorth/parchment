@@ -58,6 +58,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
+import mobi.parchment.compose.lazy.internal.core.NO_DEADLINE
+import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawNode
+import mobi.parchment.compose.lazy.internal.motion.CardTransformNode
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

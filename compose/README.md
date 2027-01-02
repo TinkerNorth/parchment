@@ -199,7 +199,7 @@ release disposes the composition. The internal `ComposeView` uses `View.NO_ID`
 and the row skips View hierarchy saving. Hoist durable state by item ID.
 See [pooled row tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/ParchmentComposeRowTest.kt).
 
-During IDE preview, the hosts render a [sizing placeholder](src/main/java/mobi/parchment/compose/ParchmentPreview.kt)
+During IDE preview, the hosts render a [sizing placeholder](src/main/java/mobi/parchment/compose/internal/ParchmentPreview.kt)
 without binding the adapter. Use the [Showcase](../examples/compose/README.md#run-the-showcase)
 to inspect real rows and gestures.
 

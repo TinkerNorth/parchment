@@ -62,7 +62,10 @@ import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import mobi.parchment.compose.lazy.internal.core.AnimationFrameContext
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
+import mobi.parchment.compose.lazy.internal.core.ParchmentItemAnimator
+import mobi.parchment.compose.lazy.internal.core.VisibleItemAnimationInput
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutFlags

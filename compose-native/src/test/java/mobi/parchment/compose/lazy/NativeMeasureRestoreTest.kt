@@ -39,6 +39,8 @@ import mobi.parchment.compose.lazy.internal.layout.SpatialGridConfig
 import mobi.parchment.compose.lazy.internal.layout.SpatialGridController
 import mobi.parchment.compose.lazy.internal.layout.SpatialGridFlags
 import mobi.parchment.compose.lazy.internal.layout.StickyPinTracker
+import mobi.parchment.compose.lazy.internal.motion.CardTransformNode
+import mobi.parchment.compose.lazy.internal.motion.populateSpatialPose
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import org.junit.Assert.assertEquals

@@ -9,16 +9,16 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import mobi.parchment.compose.lazy.ParchmentItemAnimator
 import mobi.parchment.compose.lazy.ParchmentItemInfo
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
-import mobi.parchment.compose.lazy.finishRestore
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
 import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
+import mobi.parchment.compose.lazy.internal.core.ParchmentItemAnimator
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
-import mobi.parchment.compose.lazy.predictedPrepend
-import mobi.parchment.compose.lazy.retainForLookahead
+import mobi.parchment.compose.lazy.internal.core.finishRestore
+import mobi.parchment.compose.lazy.internal.core.predictedPrepend
+import mobi.parchment.compose.lazy.internal.core.retainForLookahead
 
 // The platform can measure a full window and then an inset viewport before placing either.
 // A reused extent cache still needs to resolve the original key against the final viewport.

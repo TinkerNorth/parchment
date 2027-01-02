@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.compose
+package mobi.parchment.compose.internal
 
 import android.view.View
 import android.view.ViewTreeObserver

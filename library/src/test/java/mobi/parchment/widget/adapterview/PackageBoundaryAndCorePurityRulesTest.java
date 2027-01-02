@@ -350,6 +350,367 @@ public final class PackageBoundaryAndCorePurityRulesTest {
         assertFalse(isAllowedComposeInternalEdge("motion", "layout"));
     }
 
+    @Test
+    public void composePublicPackagesContainNoInternalOnlyFiles() throws IOException {
+        final File repoRoot = BaselineProfileFreshnessTest.resolveRepoRoot();
+        final String[] publicPackageDirs =
+                new String[] {
+                    "compose/src/main/java/mobi/parchment/compose",
+                    "compose-native/src/main/java/mobi/parchment/compose/lazy"
+                };
+        final List<String> internalOnlyFiles = new ArrayList<String>();
+        for (int dirIndex = 0; dirIndex < publicPackageDirs.length; dirIndex++) {
+            final File dir = new File(repoRoot, publicPackageDirs[dirIndex]);
+            assertTrue("Missing public Compose package directory " + dir, dir.isDirectory());
+            final File[] entries = dir.listFiles();
+            assertTrue("Unable to list " + dir, entries != null);
+            Arrays.sort(entries);
+            int kotlinFileCount = 0;
+            for (int index = 0; index < entries.length; index++) {
+                final File entry = entries[index];
+                if (!entry.isFile() || !entry.getName().endsWith(".kt")) {
+                    continue;
+                }
+                kotlinFileCount++;
+                if (!hasPublicTopLevelKotlinDeclaration(readUtf8(entry))) {
+                    internalOnlyFiles.add(relativize(repoRoot, entry));
+                }
+            }
+            assertTrue("Expected Kotlin files in " + dir, kotlinFileCount > 0);
+        }
+        assertTrue(
+                "Internal-only Kotlin files must live in an .internal package, not public"
+                        + " Compose packages:\n"
+                        + String.join("\n", internalOnlyFiles),
+                internalOnlyFiles.isEmpty());
+    }
+
+    @Test
+    public void kotlinPublicTopLevelDetectorDistinguishesPublicFromInternalOnlyFiles() {
+        assertTrue(
+                hasPublicTopLevelKotlinDeclaration(
+                        "package p\n@Immutable\npublic fun interface Provider { fun get(): Int }"));
+        assertTrue(
+                hasPublicTopLevelKotlinDeclaration(
+                        "package p\n@Composable\npublic fun ListHost(x: Int) {}"));
+        assertTrue(
+                hasPublicTopLevelKotlinDeclaration(
+                        "package p\nprivate const val A = 1\npublic typealias Alias = Int"));
+        assertFalse(
+                hasPublicTopLevelKotlinDeclaration(
+                        "package p\n"
+                                + "/* public class Fake */\n"
+                                + "@Suppress(\"public fun fake()\")\n"
+                                + "@Immutable\n"
+                                + "internal class InternalOnly(val x: Int) {\n"
+                                + "    public fun nested() {}\n"
+                                + "}\n"
+                                + "internal fun interface InternalSam { fun run() }\n"
+                                + "private val ANON = object : Any() { public fun x() {} }\n"
+                                + "private const val RAW = \"\"\"public class InRaw {}\"\"\""));
+    }
+
+    private static boolean hasPublicTopLevelKotlinDeclaration(final String rawSource) {
+        final String source = stripKotlinCommentsAndStrings(rawSource);
+        final int length = source.length();
+        int braceDepth = 0;
+        int parenDepth = 0;
+        int bracketDepth = 0;
+        boolean inHeaderLine = false;
+        String visibility = null;
+        int i = 0;
+        while (i < length) {
+            final char ch = source.charAt(i);
+            if (ch == '\n') {
+                inHeaderLine = false;
+                i++;
+                continue;
+            }
+            if (inHeaderLine || ch == ' ' || ch == '\t' || ch == '\r') {
+                i++;
+                continue;
+            }
+            if (ch == '{') {
+                braceDepth++;
+                visibility = null;
+                i++;
+                continue;
+            }
+            if (ch == '}') {
+                if (braceDepth > 0) {
+                    braceDepth--;
+                }
+                visibility = null;
+                i++;
+                continue;
+            }
+            if (ch == '(') {
+                parenDepth++;
+                i++;
+                continue;
+            }
+            if (ch == ')') {
+                if (parenDepth > 0) {
+                    parenDepth--;
+                }
+                i++;
+                continue;
+            }
+            if (ch == '[') {
+                bracketDepth++;
+                i++;
+                continue;
+            }
+            if (ch == ']') {
+                if (bracketDepth > 0) {
+                    bracketDepth--;
+                }
+                i++;
+                continue;
+            }
+            if (braceDepth > 0 || parenDepth > 0 || bracketDepth > 0) {
+                i++;
+                continue;
+            }
+            if (ch == ';') {
+                visibility = null;
+                i++;
+                continue;
+            }
+            if (ch == '`') {
+                i++;
+                while (i < length && source.charAt(i) != '`') {
+                    i++;
+                }
+                if (i < length) {
+                    i++;
+                }
+                continue;
+            }
+            if (ch == '@') {
+                i = skipKotlinAnnotation(source, i);
+                continue;
+            }
+            if (Character.isJavaIdentifierStart(ch)) {
+                final int start = i;
+                i++;
+                while (i < length && Character.isJavaIdentifierPart(source.charAt(i))) {
+                    i++;
+                }
+                final String token = source.substring(start, i);
+                if ("package".equals(token) || "import".equals(token)) {
+                    inHeaderLine = true;
+                    visibility = null;
+                    continue;
+                }
+                if ("public".equals(token)
+                        || "internal".equals(token)
+                        || "private".equals(token)
+                        || "protected".equals(token)) {
+                    visibility = token;
+                    continue;
+                }
+                if ("fun".equals(token) && "interface".equals(peekNextIdentifier(source, i))) {
+                    continue;
+                }
+                if ("object".equals(token) && isAnonymousObjectHead(source, i)) {
+                    continue;
+                }
+                if (isKotlinTopLevelDeclarationKeyword(token)) {
+                    final boolean isPublic =
+                            !"internal".equals(visibility)
+                                    && !"private".equals(visibility)
+                                    && !"protected".equals(visibility);
+                    visibility = null;
+                    if (isPublic) {
+                        return true;
+                    }
+                }
+                continue;
+            }
+            i++;
+        }
+        return false;
+    }
+
+    private static boolean isKotlinTopLevelDeclarationKeyword(final String token) {
+        return "class".equals(token)
+                || "interface".equals(token)
+                || "object".equals(token)
+                || "fun".equals(token)
+                || "val".equals(token)
+                || "var".equals(token)
+                || "typealias".equals(token);
+    }
+
+    private static String peekNextIdentifier(final String source, final int fromIndex) {
+        final int length = source.length();
+        int i = fromIndex;
+        while (i < length && Character.isWhitespace(source.charAt(i))) {
+            i++;
+        }
+        if (i >= length || !Character.isJavaIdentifierStart(source.charAt(i))) {
+            return "";
+        }
+        final int start = i;
+        i++;
+        while (i < length && Character.isJavaIdentifierPart(source.charAt(i))) {
+            i++;
+        }
+        return source.substring(start, i);
+    }
+
+    private static boolean isAnonymousObjectHead(final String source, final int fromIndex) {
+        final int length = source.length();
+        int i = fromIndex;
+        while (i < length && Character.isWhitespace(source.charAt(i))) {
+            i++;
+        }
+        if (i >= length) {
+            return true;
+        }
+        final char next = source.charAt(i);
+        return next == ':' || next == '{';
+    }
+
+    private static int skipKotlinAnnotation(final String source, final int atIndex) {
+        final int length = source.length();
+        int i = atIndex + 1;
+        while (i < length) {
+            final char c = source.charAt(i);
+            if (Character.isJavaIdentifierPart(c) || c == '.' || c == ':') {
+                i++;
+            } else {
+                break;
+            }
+        }
+        while (i < length && (source.charAt(i) == ' ' || source.charAt(i) == '\t')) {
+            i++;
+        }
+        if (i < length && source.charAt(i) == '<') {
+            int angle = 1;
+            i++;
+            while (i < length && angle > 0) {
+                final char c = source.charAt(i);
+                if (c == '<') {
+                    angle++;
+                } else if (c == '>') {
+                    angle--;
+                }
+                i++;
+            }
+            while (i < length && (source.charAt(i) == ' ' || source.charAt(i) == '\t')) {
+                i++;
+            }
+        }
+        if (i < length && source.charAt(i) == '(') {
+            int parens = 1;
+            i++;
+            while (i < length && parens > 0) {
+                final char c = source.charAt(i);
+                if (c == '(') {
+                    parens++;
+                } else if (c == ')') {
+                    parens--;
+                }
+                i++;
+            }
+        }
+        return i;
+    }
+
+    private static String stripKotlinCommentsAndStrings(final String source) {
+        final StringBuilder out = new StringBuilder(source.length());
+        final int length = source.length();
+        int i = 0;
+        while (i < length) {
+            final char ch = source.charAt(i);
+            final char next = i + 1 < length ? source.charAt(i + 1) : '\0';
+            if (ch == '/' && next == '/') {
+                out.append(' ');
+                i += 2;
+                while (i < length && source.charAt(i) != '\n') {
+                    i++;
+                }
+            } else if (ch == '/' && next == '*') {
+                out.append(' ');
+                int depth = 1;
+                i += 2;
+                while (i < length && depth > 0) {
+                    final char c = source.charAt(i);
+                    final char n = i + 1 < length ? source.charAt(i + 1) : '\0';
+                    if (c == '/' && n == '*') {
+                        depth++;
+                        i += 2;
+                    } else if (c == '*' && n == '/') {
+                        depth--;
+                        i += 2;
+                    } else {
+                        if (c == '\n') {
+                            out.append('\n');
+                        }
+                        i++;
+                    }
+                }
+            } else if (ch == '"'
+                    && i + 2 < length
+                    && source.charAt(i + 1) == '"'
+                    && source.charAt(i + 2) == '"') {
+                out.append("\"\"");
+                i += 3;
+                while (i < length) {
+                    if (source.charAt(i) == '"'
+                            && i + 2 < length
+                            && source.charAt(i + 1) == '"'
+                            && source.charAt(i + 2) == '"') {
+                        i += 3;
+                        while (i < length && source.charAt(i) == '"') {
+                            i++;
+                        }
+                        break;
+                    }
+                    if (source.charAt(i) == '\n') {
+                        out.append('\n');
+                    }
+                    i++;
+                }
+            } else if (ch == '"') {
+                out.append("\"\"");
+                i++;
+                while (i < length) {
+                    if (source.charAt(i) == '\\' && i + 1 < length) {
+                        i += 2;
+                    } else if (source.charAt(i) == '"') {
+                        i++;
+                        break;
+                    } else {
+                        if (source.charAt(i) == '\n') {
+                            out.append('\n');
+                        }
+                        i++;
+                    }
+                }
+            } else if (ch == '\'') {
+                out.append("''");
+                i++;
+                while (i < length) {
+                    if (source.charAt(i) == '\\' && i + 1 < length) {
+                        i += 2;
+                    } else if (source.charAt(i) == '\'') {
+                        i++;
+                        break;
+                    } else {
+                        i++;
+                    }
+                }
+            } else {
+                out.append(ch);
+                i++;
+            }
+        }
+        return out.toString();
+    }
+
     private static String kotlinImportPackage(final String imported) {
         // A Kotlin import can name a lowercase top-level function or property. The pattern
         // also leaves a trailing period for a wildcard, so drop the final identifier first.

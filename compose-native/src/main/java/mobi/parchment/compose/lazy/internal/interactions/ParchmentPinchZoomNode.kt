@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.compose.lazy
+package mobi.parchment.compose.lazy.internal.interactions
 
 import android.content.res.Resources
 import androidx.compose.foundation.gestures.Orientation
@@ -35,9 +35,15 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import mobi.parchment.compose.lazy.ParchmentAnchor
+import mobi.parchment.compose.lazy.ParchmentItemInfo
+import mobi.parchment.compose.lazy.ParchmentLayoutInfo
+import mobi.parchment.compose.lazy.ParchmentPinchZoomState
+import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.internal.core.CriticalSpringDriver
 import mobi.parchment.compose.lazy.internal.core.ParchmentA11y
 import mobi.parchment.compose.lazy.internal.core.PendingScrollTarget
+import mobi.parchment.compose.lazy.internal.core.discardRestore
 import mobi.parchment.engine.ScrollPhysicsEngine
 import kotlin.math.abs
 import kotlin.math.hypot

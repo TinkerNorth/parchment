@@ -32,10 +32,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
+import mobi.parchment.compose.lazy.internal.core.ParchmentItemAnimator
 import mobi.parchment.compose.lazy.internal.layout.ListMeasuredRow
 import mobi.parchment.compose.lazy.internal.layout.MeasuredPage
 import mobi.parchment.compose.lazy.internal.layout.PagerWindowCore
 import mobi.parchment.compose.lazy.internal.layout.placeListRows
+import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawNode
+import mobi.parchment.compose.lazy.internal.motion.CardTransformNode
 import mobi.parchment.compose.lazy.internal.motion.resolveDeckExitTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

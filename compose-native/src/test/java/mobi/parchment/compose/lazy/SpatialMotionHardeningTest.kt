@@ -70,6 +70,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
 import mobi.parchment.compose.lazy.internal.layout.ListLayoutController
+import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawNode
+import mobi.parchment.compose.lazy.internal.motion.CardTransformNode
+import mobi.parchment.compose.lazy.internal.motion.DirectLayerTransformPolicy
+import mobi.parchment.compose.lazy.internal.motion.applyScopeToLayer
+import mobi.parchment.compose.lazy.internal.motion.notifyParentZIndexChanged
+import mobi.parchment.compose.lazy.internal.motion.populateSpatialPose
+import mobi.parchment.compose.lazy.internal.motion.readLiveScrollVelocity
+import mobi.parchment.compose.lazy.internal.motion.resolveSafeLayerCameraDistance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -5,6 +5,8 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.Immutable
+import mobi.parchment.compose.lazy.internal.core.numericHash
+import mobi.parchment.compose.lazy.internal.motion.populateSpatialPose
 import kotlin.math.max
 import kotlin.math.min
 

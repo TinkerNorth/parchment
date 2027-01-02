@@ -39,9 +39,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import mobi.parchment.compose.lazy.ItemAnimationPlacement
 import mobi.parchment.compose.lazy.ParchmentItemAnimationSpec
-import mobi.parchment.compose.lazy.ParchmentItemAnimator
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.extractItemAnimationSpec
 import mobi.parchment.compose.lazy.extractZIndexProvider

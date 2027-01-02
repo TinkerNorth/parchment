@@ -37,6 +37,7 @@ import mobi.parchment.compose.lazy.internal.core.CriticalSpringDriver
 import mobi.parchment.compose.lazy.internal.core.IndexedExtentSource
 import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
 import mobi.parchment.compose.lazy.internal.core.ViewportItemMetrics
+import mobi.parchment.compose.lazy.internal.core.numericHash
 import mobi.parchment.compose.lazy.internal.layout.SNAP_CENTER_FRACTION
 import mobi.parchment.compose.lazy.internal.layout.SNAP_SETTLE_EPSILON_PX
 import mobi.parchment.compose.lazy.internal.layout.SnapAxisMetrics

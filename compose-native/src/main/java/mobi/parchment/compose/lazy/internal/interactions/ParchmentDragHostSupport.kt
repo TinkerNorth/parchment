@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.compose.lazy
+package mobi.parchment.compose.lazy.internal.interactions
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -23,6 +23,10 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import mobi.parchment.compose.lazy.ParchmentCrossCollectionDragState
+import mobi.parchment.compose.lazy.ParchmentDragPayload
+import mobi.parchment.compose.lazy.ParchmentState
+import mobi.parchment.compose.lazy.itemKey
 import kotlin.math.hypot
 
 internal class RegisteredDropZone(

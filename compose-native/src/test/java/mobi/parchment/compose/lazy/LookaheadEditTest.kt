@@ -22,6 +22,7 @@ import mobi.parchment.compose.lazy.NavigationRestoreTest.Host
 import mobi.parchment.compose.lazy.NavigationRestoreTest.Kind
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
 import mobi.parchment.compose.lazy.internal.layout.BaseParchmentLayoutController
+import mobi.parchment.compose.lazy.internal.motion.readLiveScrollVelocity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame

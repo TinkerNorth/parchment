@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import mobi.parchment.compose.lazy.internal.core.WorkloadHintTracker
 import mobi.parchment.engine.ScrollPhysicsEngine
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.WorkloadHintSink

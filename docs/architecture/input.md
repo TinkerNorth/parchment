@@ -55,7 +55,7 @@ non-touch steps even when the child is at its first item. That lets a collapsing
 app bar expand. For an accepted shared fling with a touch parent, natural completion
 closes the non-touch session and delivers the deferred consumed fling. Interruption
 closes the session without that notification. See [`AndroidXNestedFling`](../../recyclerview/src/main/java/mobi/parchment/recyclerview/AndroidXNestedFling.java),
-[`ComposeNestedFling`](../../compose/src/main/java/mobi/parchment/compose/ComposeNestedFling.kt) and [`NestedViewPager2AndAppBarLayoutInteropTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/NestedViewPager2AndAppBarLayoutInteropTest.java).
+[`ComposeNestedFling`](../../compose/src/main/java/mobi/parchment/compose/internal/ComposeNestedFling.kt) and [`NestedViewPager2AndAppBarLayoutInteropTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/NestedViewPager2AndAppBarLayoutInteropTest.java).
 
 ## Prediction and feedback
 

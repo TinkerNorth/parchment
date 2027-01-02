@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
 import mobi.parchment.compose.lazy.ParchmentAxisConfig
-import mobi.parchment.compose.lazy.ParchmentItemAnimator
 import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentPatternScope
 import mobi.parchment.compose.lazy.ParchmentSnapshot
@@ -39,6 +38,7 @@ import mobi.parchment.compose.lazy.PatternItemProvider
 import mobi.parchment.compose.lazy.inputJump
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
 import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
+import mobi.parchment.compose.lazy.internal.core.ParchmentItemAnimator
 import mobi.parchment.compose.lazy.internal.core.ParchmentPrefetcher
 import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding

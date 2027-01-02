@@ -10,7 +10,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import mobi.parchment.compose.lazy.AnimationFrameContext
 import mobi.parchment.compose.lazy.ParchmentAnchor
 import mobi.parchment.compose.lazy.ParchmentAxisConfig
 import mobi.parchment.compose.lazy.ParchmentItemInfo
@@ -18,7 +17,7 @@ import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.PatternItemProvider
-import mobi.parchment.compose.lazy.dispatchPrependEvent
+import mobi.parchment.compose.lazy.internal.core.AnimationFrameContext
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
 import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
@@ -29,6 +28,7 @@ import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
 import mobi.parchment.compose.lazy.internal.core.ResolvedPrependTarget
 import mobi.parchment.compose.lazy.internal.core.SnapshotBoundaryMeta
+import mobi.parchment.compose.lazy.internal.core.dispatchPrependEvent
 import mobi.parchment.compose.lazy.internal.core.setJumpOffset
 import mobi.parchment.engine.SpatialIndexEngine
 import mobi.parchment.widget.adapterview.ItemAspectRatios

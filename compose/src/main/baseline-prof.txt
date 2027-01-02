@@ -5,10 +5,10 @@
 # Hot Compose AndroidView collection hosts, controllers, nested scroll/fling,
 # row recycling, state saver, and value descriptors.
 
-Lmobi/parchment/compose/CollectionHost;
-HSPLmobi/parchment/compose/CollectionHost;->**(**)**
-Lmobi/parchment/compose/HostMountController;
-HSPLmobi/parchment/compose/HostMountController;->**(**)**
+Lmobi/parchment/compose/internal/CollectionHost;
+HSPLmobi/parchment/compose/internal/CollectionHost;->**(**)**
+Lmobi/parchment/compose/internal/HostMountController;
+HSPLmobi/parchment/compose/internal/HostMountController;->**(**)**
 Lmobi/parchment/compose/ParchmentListKt;
 HSPLmobi/parchment/compose/ParchmentListKt;->**(**)**
 Lmobi/parchment/compose/ParchmentShelfKt;
@@ -30,10 +30,10 @@ HSPLmobi/parchment/compose/ParchmentComposeRow;->bindContent(Ljava/lang/Object;L
 HSPLmobi/parchment/compose/ParchmentComposeRow;->onRowUnbound()V
 HSPLmobi/parchment/compose/ParchmentComposeRow;->onRowReleased()V
 HSPLmobi/parchment/compose/ParchmentComposeRow;->**(**)**
-Lmobi/parchment/compose/HostControllerBridge;
-HSPLmobi/parchment/compose/HostControllerBridge;->**(**)**
-Lmobi/parchment/compose/HostFocusCoordinator;
-HSPLmobi/parchment/compose/HostFocusCoordinator;->**(**)**
+Lmobi/parchment/compose/internal/HostControllerBridge;
+HSPLmobi/parchment/compose/internal/HostControllerBridge;->**(**)**
+Lmobi/parchment/compose/internal/HostFocusCoordinator;
+HSPLmobi/parchment/compose/internal/HostFocusCoordinator;->**(**)**
 Lmobi/parchment/compose/ParchmentHostController;
 HSPLmobi/parchment/compose/ParchmentHostController;->**(**)**
 Lmobi/parchment/compose/ParchmentPlaybackFocusHandle;
@@ -59,8 +59,8 @@ HSPLmobi/parchment/compose/ParchmentNestedScrollHost;->dispatchTouchEvent(Landro
 HSPLmobi/parchment/compose/ParchmentNestedScrollHost;->onNestedPreScroll(Landroid/view/View;II[I)V
 HSPLmobi/parchment/compose/ParchmentNestedScrollHost;->onNestedScroll(Landroid/view/View;IIII)V
 HSPLmobi/parchment/compose/ParchmentNestedScrollHost;->**(**)**
-Lmobi/parchment/compose/ComposeNestedFling;
-HSPLmobi/parchment/compose/ComposeNestedFling;->**(**)**
+Lmobi/parchment/compose/internal/ComposeNestedFling;
+HSPLmobi/parchment/compose/internal/ComposeNestedFling;->**(**)**
 Lmobi/parchment/compose/ParchmentDensityKt;
 HSPLmobi/parchment/compose/ParchmentDensityKt;->**(**)**
 Lmobi/parchment/compose/ParchmentHostPrefetchConfig;

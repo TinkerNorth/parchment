@@ -4,6 +4,7 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.runtime.Immutable
+import mobi.parchment.compose.lazy.internal.core.numericHash
 
 private const val HASH_MULTIPLIER = 31
 

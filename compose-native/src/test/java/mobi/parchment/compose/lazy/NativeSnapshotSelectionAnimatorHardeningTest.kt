@@ -18,8 +18,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import mobi.parchment.compose.lazy.internal.core.AnimationFrameContext
+import mobi.parchment.compose.lazy.internal.core.ParchmentItemAnimator
 import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
 import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
+import mobi.parchment.compose.lazy.internal.core.VisibleItemAnimationInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

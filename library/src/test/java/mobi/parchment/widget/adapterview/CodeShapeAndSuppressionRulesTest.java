@@ -253,7 +253,7 @@ public final class CodeShapeAndSuppressionRulesTest {
                 "recyclerview/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/PatternLayoutManager.java",
                 1);
         map.put("compose/src/main/java/mobi/parchment/compose/CarouselStyle.kt", 2);
-        map.put("compose/src/main/java/mobi/parchment/compose/HostControllerBridge.kt", 1);
+        map.put("compose/src/main/java/mobi/parchment/compose/internal/HostControllerBridge.kt", 1);
         map.put("compose/src/main/java/mobi/parchment/compose/ParchmentDensity.kt", 1);
         map.put("compose/src/main/java/mobi/parchment/compose/ParchmentHostController.kt", 1);
         map.put(

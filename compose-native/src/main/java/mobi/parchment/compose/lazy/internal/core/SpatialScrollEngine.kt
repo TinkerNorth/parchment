@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.Job
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
-import mobi.parchment.compose.lazy.discardRestore
 import mobi.parchment.compose.lazy.interruptForInput
 import kotlin.math.roundToLong
 import kotlin.math.withSign

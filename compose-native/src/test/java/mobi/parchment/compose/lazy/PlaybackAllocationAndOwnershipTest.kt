@@ -10,6 +10,7 @@ import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import mobi.parchment.compose.lazy.internal.core.NO_DEADLINE
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame

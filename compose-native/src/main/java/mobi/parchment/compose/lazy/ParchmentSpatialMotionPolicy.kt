@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.util.packFloats
+import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawElement
+import mobi.parchment.compose.lazy.internal.motion.CardTransformElement
 
 private const val DEFAULT_SPATIAL_CAMERA_DISTANCE = 8f
 

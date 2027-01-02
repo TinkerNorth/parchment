@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.OneShotPreDrawListener
+import mobi.parchment.compose.internal.HostMountController
+import mobi.parchment.compose.internal.ParchmentPreviewPlaceholder
+import mobi.parchment.compose.internal.releaseCollection
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.Orientation
 import mobi.parchment.widget.adapterview.ParallaxOptions
