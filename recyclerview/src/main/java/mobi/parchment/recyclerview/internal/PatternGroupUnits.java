@@ -190,7 +190,6 @@ public final class PatternGroupUnits {
         private int[] mMainEdges = new int[INITIAL_CAPACITY];
         private int[] mCrossEdges = new int[INITIAL_CAPACITY];
         private boolean[] mPinnedHeading = new boolean[INITIAL_CAPACITY];
-        private int mCount;
 
         /** Creates an empty reusable visible-tile slice. */
         public VisibleSlice() {}
@@ -210,7 +209,6 @@ public final class PatternGroupUnits {
                 final long windowStart,
                 final long windowEnd,
                 final long scrollOffset) {
-            mCount = 0;
             if (engine == null || windowEnd <= windowStart) return 0;
             final int queryExtent = (int) Math.min(Integer.MAX_VALUE, windowEnd - windowStart);
             final int count = engine.queryVisible(windowStart, queryExtent);
@@ -228,17 +226,7 @@ public final class PatternGroupUnits {
                 mPinnedHeading[slot] =
                         hasPinned && engine.isPinnedHeaderGroup(engine.groupForPosition(position));
             }
-            mCount = count;
             return count;
-        }
-
-        /**
-         * Returns the number of captured visible tiles.
-         *
-         * @return captured tile count
-         */
-        public int count() {
-            return mCount;
         }
 
         /**

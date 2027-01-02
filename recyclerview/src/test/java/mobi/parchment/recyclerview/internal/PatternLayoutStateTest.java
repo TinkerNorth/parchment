@@ -191,6 +191,91 @@ public final class PatternLayoutStateTest {
         assertThat(memory.id()).isEqualTo(100L);
     }
 
+    @Test
+    public void predictiveGuardsVisibilityInsetsDistanceAndPendingRestoreCoverEdgeBranches() {
+        final PatternViewportEngine engine = squareVerticalEngine(10, 100);
+        final PatternSectionIndexCache cache = buildSimpleCache();
+        final PatternLayoutState state = new PatternLayoutState(true, 0, 1f);
+        state.mCount = 10;
+        state.mContent = engine.totalLength();
+        state.mInitialAnchor = false;
+
+        // supportsPredictiveAnimations: null engine, uncommitted cache, desiredReverse mismatch,
+        // pending jump, restored tile, policy anchor, recovering anchor.
+        assertThat(state.supportsPredictiveAnimations(null, cache, View.LAYOUT_DIRECTION_LTR))
+                .isFalse();
+        assertThat(state.supportsPredictiveAnimations(engine, cache, View.LAYOUT_DIRECTION_LTR))
+                .isFalse();
+        cache.measureAndCommit(10, 100, true, null, null, 0);
+        assertThat(state.supportsPredictiveAnimations(engine, cache, View.LAYOUT_DIRECTION_LTR))
+                .isTrue();
+
+        state.mRestoredTile = 3;
+        assertThat(state.supportsPredictiveAnimations(engine, cache, View.LAYOUT_DIRECTION_LTR))
+                .isFalse();
+        state.mRestoredTile = RecyclerView.NO_POSITION;
+
+        cache.setRecoverSectionAnchor(true);
+        assertThat(state.supportsPredictiveAnimations(engine, cache, View.LAYOUT_DIRECTION_LTR))
+                .isFalse();
+        cache.setRecoverSectionAnchor(false);
+
+        final Bundle policyBundle = new Bundle();
+        policyBundle.putInt("position", 2);
+        policyBundle.putLong("id", RecyclerView.NO_ID);
+        policyBundle.putInt("edge", 0);
+        policyBundle.putBoolean("pinned", false);
+        state.mPolicyAnchor = RecyclerPolicyAnchor.read(policyBundle);
+        assertThat(state.supportsPredictiveAnimations(engine, cache, View.LAYOUT_DIRECTION_LTR))
+                .isFalse();
+        state.detachPolicyAnchor();
+        assertThat(state.hasPolicyAnchor()).isTrue();
+
+        // saveInstanceState with pending jump without edge, and with lookup + existing policy.
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final RecyclerView host = new RecyclerView(activity);
+        final StubLayoutManager layout = new StubLayoutManager();
+        final PatternFocusMemory memory = new PatternFocusMemory();
+        final Bundle withPolicySaved =
+                state.saveInstanceState(host, layout, engine, 200, memory, true, null);
+        assertThat(withPolicySaved.getBundle("policyAnchor")).isNotNull();
+
+        state.requestPosition(4, null);
+        final Bundle pendingNoEdge =
+                state.saveInstanceState(host, layout, engine, 200, memory, true, null);
+        assertThat(pendingNoEdge.containsKey("pendingEdge")).isFalse();
+
+        // restoreInstanceState preserves an already-queued pending jump.
+        final PatternLayoutState preQueued = new PatternLayoutState(true, 0, 1f);
+        preQueued.requestPosition(8, 12);
+        assertThat(preQueued.restoreInstanceState(withPolicySaved, new PatternFocusMemory()))
+                .isTrue();
+        assertThat(preQueued.mPendingPosition).isEqualTo(8);
+
+        // isPositionVisible, distanceToTileStart, rememberAnchor, and wasVisibleInPreLayout guards.
+        assertThat(state.isPositionVisible(null, 0, 200)).isFalse();
+        assertThat(state.isPositionVisible(engine, -1, 200)).isFalse();
+        assertThat(state.isPositionVisible(engine, 10, 200)).isFalse();
+        assertThat(state.isPositionVisible(engine, 0, 0)).isFalse();
+        assertThat(state.distanceToTileStart(null, 0)).isZero();
+        assertThat(state.distanceToTileStart(engine, -1)).isZero();
+        assertThat(state.distanceToTileStart(engine, 10)).isZero();
+        assertThat(state.distanceToTileStart(engine, 3)).isEqualTo(300L);
+        assertThat(state.wasVisibleInPreLayout(new Rect(0, 0, 10, 10))).isTrue();
+        state.rememberAnchor(null, cache);
+
+        // Horizontal forward & reverse leadingInset overloads.
+        final PatternLayoutState horizontal = new PatternLayoutState(false, 0, 1f);
+        final Rect bounds = new Rect(20, 0, 70, 50);
+        final Rect viewport = new Rect(10, 0, 210, 50);
+        assertThat(horizontal.leadingInset(bounds, viewport)).isEqualTo(10);
+        horizontal.mReverseLayout = true;
+        assertThat(horizontal.leadingInset(bounds, viewport)).isEqualTo(140);
+        assertThat(horizontal.leadingInset(bounds, layout)).isEqualTo(-70);
+        horizontal.mReverseLayout = false;
+        assertThat(horizontal.leadingInset(bounds, layout)).isEqualTo(20);
+    }
+
     private static PatternViewportEngine squareVerticalEngine(
             final int itemCount, final int breadthPx) {
         final PatternViewportEngine.TileSpec tile = new PatternViewportEngine.TileSpec(0, 0, 1, 1);
