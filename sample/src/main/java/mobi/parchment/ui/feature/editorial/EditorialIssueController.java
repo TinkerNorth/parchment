@@ -23,12 +23,12 @@ import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.AsyncPoolWarmer;
 import mobi.parchment.widget.adapterview.CollapsingChromeTracker;
-import mobi.parchment.widget.adapterview.HapticDetentConfig;
 import mobi.parchment.widget.adapterview.OnViewportChangedListener;
 import mobi.parchment.widget.adapterview.SectionAdapter;
 import mobi.parchment.widget.adapterview.SectionScrubber;
 import mobi.parchment.widget.adapterview.ViewportState;
 import mobi.parchment.widget.adapterview.listview.ListView;
+import mobi.parchment.widget.haptics.HapticDetentConfig;
 
 public final class EditorialIssueController
         implements EditorialIssueChrome.Callbacks, AutoCloseable {

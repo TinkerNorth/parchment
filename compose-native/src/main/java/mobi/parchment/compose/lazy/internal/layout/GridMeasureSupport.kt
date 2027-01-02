@@ -30,8 +30,8 @@ import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
 import mobi.parchment.compose.lazy.internal.core.SafeMeasuredContent
 import mobi.parchment.engine.GridSpanEngine
-import mobi.parchment.widget.adapterview.HingeSpanPolicy
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
+import mobi.parchment.widget.foldable.HingeSpanPolicy
 
 internal class GridLayoutConfig(
     @JvmField val fixedLanes: Int,

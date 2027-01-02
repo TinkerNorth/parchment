@@ -5,7 +5,7 @@ package mobi.parchment.showcase.ui.viewhost
 
 import android.graphics.Rect
 import mobi.parchment.compose.lazy.ParchmentHingeBounds
-import mobi.parchment.widget.adapterview.FoldHingeBounds
+import mobi.parchment.widget.foldable.FoldHingeBounds
 
 internal fun photoBookHinge(bounds: ParchmentHingeBounds): FoldHingeBounds =
     FoldHingeBounds(

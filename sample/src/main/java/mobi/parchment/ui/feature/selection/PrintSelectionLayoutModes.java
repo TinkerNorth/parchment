@@ -17,9 +17,9 @@ import mobi.parchment.domain.selection.HingeRectMath;
 import mobi.parchment.sample.R;
 import mobi.parchment.ui.widget.CoastAdapter;
 import mobi.parchment.widget.adapterview.DragRangeSelectController;
-import mobi.parchment.widget.adapterview.FoldHingeBounds;
 import mobi.parchment.widget.adapterview.GridPinchZoomController;
 import mobi.parchment.widget.adapterview.gridview.GridView;
+import mobi.parchment.widget.foldable.FoldHingeBounds;
 
 final class PrintSelectionLayoutModes implements AutoCloseable {
     private static final String STATE_ZOOM_COLUMNS = "zoomColumns";

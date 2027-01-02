@@ -12,12 +12,12 @@ import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.engine.GridSpanEngine;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
-import mobi.parchment.widget.adapterview.FoldHingeBounds;
-import mobi.parchment.widget.adapterview.HingeSpanPolicy;
 import mobi.parchment.widget.adapterview.LaneCountAdjustable;
 import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
 import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
+import mobi.parchment.widget.foldable.FoldHingeBounds;
+import mobi.parchment.widget.foldable.HingeSpanPolicy;
 
 /** Layout manager for fixed, adaptive, and spanning {@link GridView} collections. */
 public class GridLayoutManager extends LayoutManager<Group> {

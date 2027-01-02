@@ -7,14 +7,14 @@ import android.graphics.Rect
 import android.view.View
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateObserver
-import mobi.parchment.widget.adapterview.FoldHingeBounds
-import mobi.parchment.widget.adapterview.HapticDetentConfig
 import mobi.parchment.widget.adapterview.ItemMotionPolicy
 import mobi.parchment.widget.adapterview.ItemMotionPose
 import mobi.parchment.widget.adapterview.PrependAnchorPolicy
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
+import mobi.parchment.widget.foldable.FoldHingeBounds
+import mobi.parchment.widget.haptics.HapticDetentConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows

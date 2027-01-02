@@ -54,11 +54,11 @@ import mobi.parchment.compose.lazy.internal.motion.StageSlotKey
 import mobi.parchment.compose.lazy.internal.motion.TwoPlaneParallaxCache
 import mobi.parchment.compose.lazy.internal.motion.measureParallaxStage
 import mobi.parchment.compose.lazy.internal.motion.resolveTabletopStageSplit
-import mobi.parchment.widget.adapterview.FoldHingeBounds
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 import mobi.parchment.widget.adapterview.ParallaxOptions
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
+import mobi.parchment.widget.foldable.FoldHingeBounds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -312,7 +312,7 @@ public class NativeAccordionChromeHingeTest {
         val tabletopSnap = tabletop.preferredSnapAlignment(1200, 1000)
         assertNotEquals(SnapAlignment.CENTER, tabletopSnap)
         assertEquals(
-            FoldHingeBounds.snapAlignmentForHinge(FoldHingeBounds(Rect(0, 480, 1200, 520), false, true), 1200, 1000),
+            SnapAlignment.forHinge(FoldHingeBounds(Rect(0, 480, 1200, 520), false, true), 1200, 1000),
             tabletopSnap,
         )
     }

@@ -25,8 +25,8 @@ between positions and bands. When lane count changes, a [reflow](recycling.md#la
 keeps an item edge as the anchor while it regroups the children.
 
 For a separating vertical hinge in a vertical grid, `GridLayoutManager` splits
-lanes between usable panes using [`FoldHingeBounds`](../../library/src/main/java/mobi/parchment/widget/adapterview/FoldHingeBounds.java) and [`GridSpanEngine`](../../library/src/main/java/mobi/parchment/engine/GridSpanEngine.java).
-Single-lane tiles use their pane. [`HingeSpanPolicy`](../../library/src/main/java/mobi/parchment/widget/adapterview/HingeSpanPolicy.java) can confine a banner to one
+lanes between usable panes using [`FoldHingeBounds`](../../library/src/main/java/mobi/parchment/widget/foldable/FoldHingeBounds.java) and [`GridSpanEngine`](../../library/src/main/java/mobi/parchment/engine/GridSpanEngine.java).
+Single-lane tiles use their pane. [`HingeSpanPolicy`](../../library/src/main/java/mobi/parchment/widget/foldable/HingeSpanPolicy.java) can confine a banner to one
 pane or explicitly allow a span across both.
 
 See [`IndexedListLayoutManagerTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/IndexedListLayoutManagerTest.java), [`SpanGridLayoutManagerTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/SpanGridLayoutManagerTest.java) and [`WrappedHingeGridTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/WrappedHingeGridTest.java).

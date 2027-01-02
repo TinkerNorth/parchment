@@ -15,6 +15,8 @@ import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Objects;
+import mobi.parchment.widget.haptics.HapticDetentController;
+import mobi.parchment.widget.haptics.HapticDetentType;
 
 /**
  * 2D drag-to-range-select lasso controller for multi-selection {@link AbstractAdapterView}

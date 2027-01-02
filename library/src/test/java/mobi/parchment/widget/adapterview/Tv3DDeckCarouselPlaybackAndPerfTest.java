@@ -48,6 +48,7 @@ import mobi.parchment.widget.adapterview.ParchmentViewTestFixtures.FakeClock;
 import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.SharedTestViews.FakeThermalSource;
 import mobi.parchment.widget.adapterview.SharedTestViews.HorizontalListView;
+import mobi.parchment.widget.adapterview.backdrop.DepthBackdropLayer;
 import mobi.parchment.widget.adapterview.gridview.GridView;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.After;

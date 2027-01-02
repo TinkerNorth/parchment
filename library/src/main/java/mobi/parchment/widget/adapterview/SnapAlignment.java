@@ -5,6 +5,7 @@ package mobi.parchment.widget.adapterview;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import mobi.parchment.widget.foldable.FoldHingeBounds;
 
 /** A reading line for a list cell, grid row or pattern group. */
 public final class SnapAlignment {
@@ -38,6 +39,10 @@ public final class SnapAlignment {
      * Computes a hinge-aware reading-line alignment that avoids centering items on a foldable
      * display hinge.
      *
+     * <p>For a horizontal tabletop hinge, aligns cells to the center of the upper pane. For a
+     * vertical book hinge, aligns cells to the center of the larger pane (preferring the left pane
+     * on equal splits). Returns {@link #CENTER} when {@code hinge} is {@code null} or empty.
+     *
      * @param hinge foldable hinge geometry in host coordinates, or {@code null}
      * @param hostWidthPx host viewport width in pixels
      * @param hostHeightPx host viewport height in pixels
@@ -46,7 +51,40 @@ public final class SnapAlignment {
     @NonNull
     public static SnapAlignment forHinge(
             @Nullable final FoldHingeBounds hinge, final int hostWidthPx, final int hostHeightPx) {
-        return FoldHingeBounds.snapAlignmentForHinge(hinge, hostWidthPx, hostHeightPx);
+        if (hinge == null || hinge.isEmpty()) {
+            return CENTER;
+        }
+        if (!hinge.isVerticalHinge()) {
+            if (hostHeightPx <= 0) {
+                return CENTER;
+            }
+            final int topHeight = hinge.topPaneHeight(hostHeightPx);
+            if (topHeight <= 0) {
+                return CENTER;
+            }
+            final double fraction = clampFraction(((double) topHeight * 0.5) / hostHeightPx);
+            return new SnapAlignment(fraction, 0.5);
+        }
+        if (hostWidthPx <= 0) {
+            return CENTER;
+        }
+        final int leftWidth = hinge.leftPaneWidth(hostWidthPx);
+        final int rightStart = hinge.rightPaneStart(hostWidthPx);
+        final int rightWidth = hinge.rightPaneWidth(hostWidthPx);
+        if (leftWidth <= 0 && rightWidth <= 0) {
+            return CENTER;
+        }
+        final double centerPx =
+                rightWidth > leftWidth ? rightStart + (rightWidth * 0.5) : (leftWidth * 0.5);
+        final double fraction = clampFraction(centerPx / hostWidthPx);
+        return new SnapAlignment(fraction, 0.5);
+    }
+
+    private static double clampFraction(final double value) {
+        if (!Double.isFinite(value)) {
+            return 0.5;
+        }
+        return Math.max(0.0, Math.min(1.0, value));
     }
 
     /**

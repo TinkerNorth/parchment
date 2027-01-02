@@ -43,6 +43,7 @@ import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView;
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryItemAspectRatios;
+import mobi.parchment.widget.foldable.FoldHingeBounds;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -827,8 +828,7 @@ public final class RealWorldChaosAndParcelStressTest {
         assertArrayEquals(expectedCheckedIds, grid.getCheckedItemIds());
 
         grid.setFoldHingeBounds(tabletopHinge);
-        final SnapAlignment tabletopSnap =
-                FoldHingeBounds.snapAlignmentForHinge(tabletopHinge, 600, 400);
+        final SnapAlignment tabletopSnap = SnapAlignment.forHinge(tabletopHinge, 600, 400);
         assertTrue(tabletopSnap.getViewportFraction() < 0.5);
         layoutView(grid, 600, 400);
         assertValidChildPositions(grid, adapter.getCount());

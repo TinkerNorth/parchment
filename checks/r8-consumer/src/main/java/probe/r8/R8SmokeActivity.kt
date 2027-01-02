@@ -82,14 +82,8 @@ import mobi.parchment.widget.adapterview.CardTransformPresets
 import mobi.parchment.widget.adapterview.CarouselAutoPlayController
 import mobi.parchment.widget.adapterview.CarouselIndicatorView
 import mobi.parchment.widget.adapterview.CollapsingChromeTracker
-import mobi.parchment.widget.adapterview.DepthBackdropLayer
-import mobi.parchment.widget.adapterview.DepthBackdropRenderer
 import mobi.parchment.widget.adapterview.DragRangeSelectController
-import mobi.parchment.widget.adapterview.FoldHingeBounds
 import mobi.parchment.widget.adapterview.GridPinchZoomController
-import mobi.parchment.widget.adapterview.HapticDetentConfig
-import mobi.parchment.widget.adapterview.HapticDetentController
-import mobi.parchment.widget.adapterview.HapticDetentType
 import mobi.parchment.widget.adapterview.ImageCropParallax
 import mobi.parchment.widget.adapterview.ItemMotionPose
 import mobi.parchment.widget.adapterview.MagneticSnapPolicy
@@ -103,6 +97,8 @@ import mobi.parchment.widget.adapterview.SectionAdapter
 import mobi.parchment.widget.adapterview.SectionScrubber
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.WorkloadHintSink
+import mobi.parchment.widget.adapterview.backdrop.DepthBackdropLayer
+import mobi.parchment.widget.adapterview.backdrop.DepthBackdropRenderer
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
@@ -111,6 +107,10 @@ import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout
 import mobi.parchment.widget.adapterview.gridview.GridView
 import mobi.parchment.widget.adapterview.listview.ListView
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryItemAspectRatios
+import mobi.parchment.widget.foldable.FoldHingeBounds
+import mobi.parchment.widget.haptics.HapticDetentConfig
+import mobi.parchment.widget.haptics.HapticDetentController
+import mobi.parchment.widget.haptics.HapticDetentType
 
 class R8SmokeActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.widget.adapterview;
+package mobi.parchment.widget.adapterview.backdrop;
 
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -9,10 +9,11 @@ import android.graphics.RectF;
 import androidx.annotation.NonNull;
 import java.util.List;
 import java.util.Objects;
+import mobi.parchment.engine.ParallaxProjectionEngine;
 
 /**
  * Allocation-free deterministic multi-layer repeating Canvas backdrop renderer driven by scroll
- * travel or {@link ParallaxProjection} scene extents.
+ * travel or projected scene extents.
  *
  * <p>Honors reduced motion by freezing every layer cleanly at its static zero-offset pose.
  */
@@ -24,7 +25,9 @@ public final class DepthBackdropRenderer {
     private final DepthBackdropLayer[] mLayers;
     private final Paint mPaint = new Paint();
     private final RectF mTileRect = new RectF();
-    private final ParallaxProjection mProjection = new ParallaxProjection();
+    private final ParallaxProjectionEngine mProjection = new ParallaxProjectionEngine();
+    private final ParallaxProjectionEngine.Config mProjectionConfig =
+            new ParallaxProjectionEngine.Config();
     private final FixedSpanPlane mForegroundPlane = new FixedSpanPlane();
     private final FixedSpanPlane mBackgroundPlane = new FixedSpanPlane();
 
@@ -82,9 +85,8 @@ public final class DepthBackdropRenderer {
     }
 
     /**
-     * Projects a foreground scroll position onto a layer's background strip via {@link
-     * ParallaxProjection}, honoring {@link ParallaxOptions#DEFAULT} and reduced-motion static
-     * fallback.
+     * Projects a foreground scroll position onto a layer's background strip using Parchment's
+     * default continuous-strip parallax projection, honoring reduced-motion static fallback.
      *
      * @param layerIndex zero-based layer index
      * @param foregroundScrollPx signed foreground scroll offset in pixels
@@ -119,17 +121,20 @@ public final class DepthBackdropRenderer {
         final boolean resolved =
                 mProjection.resolve(
                         mForegroundPlane,
+                        mForegroundPlane,
                         0,
                         -foregroundScrollPx,
-                        SnapPosition.start,
+                        0.0,
+                        ParallaxProjectionEngine.SNAP_START,
                         mBackgroundPlane,
-                        ParallaxOptions.DEFAULT,
+                        mBackgroundPlane,
+                        mProjectionConfig,
                         false);
         if (!resolved) {
             return computeFallbackProjectedOffsetPx(
                     foregroundScrollPx, foregroundExtentPx, backgroundExtentPx, viewportExtentPx);
         }
-        final double projectedScroll = -(mProjection.mStart + mProjection.mSubpixel);
+        final double projectedScroll = -(mProjection.start() + mProjection.subpixel());
         return (!Double.isFinite(projectedScroll) || projectedScroll == 0.0)
                 ? 0f
                 : (float) projectedScroll;
@@ -253,7 +258,7 @@ public final class DepthBackdropRenderer {
         canvas.drawRect(mTileRect, mPaint);
     }
 
-    private static final class FixedSpanPlane implements ParallaxProjection.ViewPlane {
+    private static final class FixedSpanPlane implements ParallaxProjectionEngine.Plane {
         private long mExtent;
         private int mViewport;
         private long mGeneration;

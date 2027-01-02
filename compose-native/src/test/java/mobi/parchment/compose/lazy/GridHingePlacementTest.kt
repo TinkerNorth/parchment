@@ -15,8 +15,8 @@ import kotlinx.coroutines.cancel
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutFlags
-import mobi.parchment.widget.adapterview.HingeSpanPolicy
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
+import mobi.parchment.widget.foldable.HingeSpanPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame

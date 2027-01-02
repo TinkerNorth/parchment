@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.widget.adapterview;
+package mobi.parchment.widget.foldable;
 
 /** Controls how multi-lane items or banners align relative to a foldable display hinge. */
 public enum HingeSpanPolicy {

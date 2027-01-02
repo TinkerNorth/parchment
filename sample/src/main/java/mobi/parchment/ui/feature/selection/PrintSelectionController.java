@@ -25,8 +25,8 @@ import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.AsyncPoolWarmer;
 import mobi.parchment.widget.adapterview.DragRangeSelectController;
 import mobi.parchment.widget.adapterview.GridPinchZoomController;
-import mobi.parchment.widget.adapterview.HapticDetentConfig;
 import mobi.parchment.widget.adapterview.gridview.GridView;
+import mobi.parchment.widget.haptics.HapticDetentConfig;
 
 public final class PrintSelectionController
         implements View.OnClickListener,
