@@ -13,10 +13,10 @@ import android.graphics.Rect;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import java.util.Objects;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.After;
 import org.junit.Before;
@@ -155,10 +155,10 @@ public final class ParallaxOptionsEqualityTest {
     @Test
     public void parallaxStage_valueEqualSetOptions_preservesIdentityAndSkipsDirtyResetAndLayout() {
         mStage = new CountingParallaxStage(mActivity);
-        final ListView<RowsAdapter> background = inflateVerticalList();
-        final ListView<RowsAdapter> foreground = inflateVerticalList();
-        background.setAdapter(new RowsAdapter(ITEM_COUNT));
-        foreground.setAdapter(new RowsAdapter(ITEM_COUNT));
+        final ListView<FixedRows> background = inflateVerticalList();
+        final ListView<FixedRows> foreground = inflateVerticalList();
+        background.setAdapter(FixedRows.stable(ITEM_COUNT, VIEWPORT_SIZE, ROW_HEIGHT));
+        foreground.setAdapter(FixedRows.stable(ITEM_COUNT, VIEWPORT_SIZE, ROW_HEIGHT));
         mStage.addView(background);
         mStage.addView(foreground);
         mRoot.addView(mStage, VIEWPORT_SIZE, VIEWPORT_SIZE);
@@ -215,11 +215,11 @@ public final class ParallaxOptionsEqualityTest {
     }
 
     @SuppressWarnings("unchecked") // Test helper inflating typed vertical ListView layout.
-    private ListView<RowsAdapter> inflateVerticalList() {
+    private ListView<FixedRows> inflateVerticalList() {
         final ViewGroup inflated =
                 (ViewGroup)
                         View.inflate(mActivity, R.layout.attribute_parsing_snap_positions, null);
-        final ListView<RowsAdapter> list = inflated.findViewById(R.id.snap_position_on_screen);
+        final ListView<FixedRows> list = inflated.findViewById(R.id.snap_position_on_screen);
         inflated.removeView(list);
         return list;
     }
@@ -265,41 +265,6 @@ public final class ParallaxOptionsEqualityTest {
         public void requestLayout() {
             mRequestLayoutCalls++;
             super.requestLayout();
-        }
-    }
-
-    private static final class RowsAdapter extends BaseAdapter {
-        private final int mCount;
-
-        private RowsAdapter(final int count) {
-            mCount = count;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public boolean hasStableIds() {
-            return true;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final View row = convertView != null ? convertView : new View(parent.getContext());
-            row.setLayoutParams(new ViewGroup.LayoutParams(VIEWPORT_SIZE, ROW_HEIGHT));
-            return row;
         }
     }
 

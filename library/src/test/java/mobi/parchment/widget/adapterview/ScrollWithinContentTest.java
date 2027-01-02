@@ -5,15 +5,11 @@ package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import android.content.Context;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import androidx.test.core.app.ApplicationProvider;
-import java.util.ArrayList;
-import java.util.List;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.TestAdapter;
+import mobi.parchment.widget.adapterview.SharedTestViews.MyViewGroup;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -87,7 +83,7 @@ public class ScrollWithinContentTest {
     private final AdapterViewManager mAdapterViewManager = new AdapterViewManager();
     private final CountingAnimationStoppedListener mStoppedListener =
             new CountingAnimationStoppedListener();
-    private final TestAdapter mTestAdapter = new TestAdapter();
+    private final TestAdapter mTestAdapter = TestAdapter.horizontal(VIEW_SIZE);
     private final Animation mAnimation = new Animation();
     private CountingListLayoutManager mListLayoutManager;
     private boolean mIsVertical;
@@ -1023,88 +1019,6 @@ public class ScrollWithinContentTest {
         @Override
         public void onAnimationStopped() {
             mCount++;
-        }
-    }
-
-    public static final class MyViewGroup extends LinearLayout implements AdapterViewHandler {
-        public final List<View> mViews = new ArrayList<View>();
-
-        public MyViewGroup(final Context context) {
-            super(context);
-        }
-
-        @Override
-        public boolean addViewInAdapterView(
-                final View view, final int index, final ViewGroup.LayoutParams layoutParams) {
-            mViews.add(index, view);
-            return true;
-        }
-
-        @Override
-        public void removeViewInAdapterView(final View view) {
-            mViews.remove(view);
-        }
-    }
-
-    public static final class TestAdapter extends BaseAdapter {
-        private static final int NO_OVERSIZED_VIEW = -1;
-
-        private int mAdapterSize;
-        private int mViewSize = VIEW_SIZE;
-        private int mOversizedPosition = NO_OVERSIZED_VIEW;
-        private int mOversizedViewSize;
-        private boolean mIsVertical;
-
-        public void setAdapterSize(final int adapterSize) {
-            mAdapterSize = adapterSize;
-            notifyDataSetChanged();
-        }
-
-        public void setViewSize(final int viewSize, final boolean isVertical) {
-            mViewSize = viewSize;
-            mIsVertical = isVertical;
-        }
-
-        public void setOversizedView(final int position, final int viewSize) {
-            mOversizedPosition = position;
-            mOversizedViewSize = viewSize;
-        }
-
-        @Override
-        public int getCount() {
-            return mAdapterSize;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final FrameLayout view = new FrameLayout(ApplicationProvider.getApplicationContext());
-            view.setTag(position);
-            final int viewSize = viewSizeAt(position);
-            view.setLayoutParams(layoutParams(viewSize));
-            return view;
-        }
-
-        private int viewSizeAt(final int position) {
-            final boolean isOversized = position == mOversizedPosition;
-            if (isOversized) return mOversizedViewSize;
-            return mViewSize;
-        }
-
-        private ViewGroup.LayoutParams layoutParams(final int viewSize) {
-            if (mIsVertical) {
-                return new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, viewSize);
-            }
-            return new ViewGroup.LayoutParams(viewSize, ViewGroup.LayoutParams.MATCH_PARENT);
         }
     }
 }

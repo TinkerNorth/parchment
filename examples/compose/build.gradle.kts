@@ -18,6 +18,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets {
+        getByName("androidTest").java.directories.add("../../library/src/androidRulesFixture/java")
         getByName("androidTest").kotlin.directories.add("src/mosaicTrial/kotlin")
         getByName("androidTest").kotlin.directories.add(
             "../../compose-native/src/test/java/mobi/parchment/compose/lazy/interop",

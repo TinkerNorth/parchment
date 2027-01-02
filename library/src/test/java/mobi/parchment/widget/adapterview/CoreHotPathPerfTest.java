@@ -42,6 +42,7 @@ import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.ParchmentViewTestFixtures.FakeClock;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternLayoutManager;
@@ -239,13 +240,13 @@ public final class CoreHotPathPerfTest {
 
         // ScrollTrajectoryPredictor hoisted-endpoint overloads match 5/7-arg overloads identically
         // and fill MAX_CANDIDATES cleanly with landing + display + preload cutoff.
-        final MutableClock clock = new MutableClock();
+        final FakeClock clock = new FakeClock(1_000_000_000L);
         final ScrollAnimator animator = new ScrollAnimator(mActivity, true, clock);
         animator.flingBy(0f, -6000f);
-        clock.mNowNanos += 16_000_000L;
-        assertThat(animator.computeScrollOffset(clock.mNowNanos)).isTrue();
+        clock.advanceNanos(16_000_000L);
+        assertThat(animator.computeScrollOffset(clock.nowNanos())).isTrue();
 
-        final long nowNanos = clock.mNowNanos;
+        final long nowNanos = clock.nowNanos();
         final double remainingPx = animator.predictRemainingTotalOffset();
         final long remainingDurationNanos = animator.remainingDurationNanos(nowNanos);
         final double baseOffset = animator.predictOffsetAtNanos(nowNanos);
@@ -896,15 +897,6 @@ public final class CoreHotPathPerfTest {
         public void postInvalidateOnAnimation() {
             mPostInvalidateCount++;
             super.postInvalidateOnAnimation();
-        }
-    }
-
-    private static final class MutableClock implements ScrollAnimator.FrameClock {
-        long mNowNanos = 1_000_000_000L;
-
-        @Override
-        public long nowNanos() {
-            return mNowNanos;
         }
     }
 

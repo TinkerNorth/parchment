@@ -35,6 +35,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Predicate;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.test.R;
+import mobi.parchment.testing.rules.AccessibilitySyncRule;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;

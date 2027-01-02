@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.widget.adapterview;
+package mobi.parchment.testing.rules;
 
 import static org.junit.Assert.assertNotNull;
 
@@ -15,10 +15,12 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
+import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.junit.rules.TestRule;
 import org.junit.runner.Description;
@@ -35,7 +37,7 @@ import org.junit.runners.model.Statement;
  */
 public final class AccessibilitySyncRule implements TestRule {
     /** Default synchronization timeout in milliseconds for accessibility state and tree polling. */
-    public static final long DEFAULT_TIMEOUT_MS = 5_000L;
+    public static final long DEFAULT_TIMEOUT_MS = 8_000L;
 
     private static final long POLL_INTERVAL_MS = 16L;
 
@@ -73,6 +75,37 @@ public final class AccessibilitySyncRule implements TestRule {
     @Override
     public Statement apply(final Statement base, final Description description) {
         return new SyncedStatement(base, mRequireTouchExploration, mTimeoutMs);
+    }
+
+    /**
+     * Temporarily enables {@link AccessibilityServiceInfo#FLAG_REQUEST_TOUCH_EXPLORATION_MODE},
+     * awaits accessibility and touch-exploration synchronization, executes {@code block}, and
+     * restores the previous {@link UiAutomation} service flags in {@code finally}.
+     *
+     * @param context target application context
+     * @param block action to execute while touch exploration is active
+     */
+    public void withTouchExploration(final Context context, final Consumer<UiAutomation> block) {
+        Objects.requireNonNull(block, "block");
+        final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        final int originalFlags = enableTouchExploration(service, context, mTimeoutMs);
+        Throwable primaryFailure = null;
+        try {
+            block.accept(service);
+        } catch (final Throwable thrown) {
+            primaryFailure = thrown;
+            throw thrown;
+        } finally {
+            try {
+                restoreServiceFlags(service, context, originalFlags, mTimeoutMs);
+            } catch (final Throwable restoreFailure) {
+                if (primaryFailure != null) {
+                    primaryFailure.addSuppressed(restoreFailure);
+                } else {
+                    throw restoreFailure;
+                }
+            }
+        }
     }
 
     /**
@@ -225,6 +258,19 @@ public final class AccessibilitySyncRule implements TestRule {
         if (service != null && Build.VERSION.SDK_INT >= 34) {
             Api34UiAutomation.clearCache(service);
         }
+    }
+
+    /**
+     * Returns a refreshed {@link UiAutomation#getRootInActiveWindow()}, clearing the API 34+
+     * accessibility node cache first, or {@code null} if no active root is ready yet.
+     *
+     * @param service active {@link UiAutomation} instance
+     * @return refreshed active window root node or {@code null}
+     */
+    @Nullable
+    public static AccessibilityNodeInfo freshRoot(final UiAutomation service) {
+        Objects.requireNonNull(service, "service");
+        return tryFreshRoot(service, null);
     }
 
     /**
@@ -478,16 +524,28 @@ public final class AccessibilitySyncRule implements TestRule {
             final AccessibilityServiceInfo initialInfo = service.getServiceInfo();
             final int originalFlags = initialInfo != null ? initialInfo.flags : 0;
             final boolean hadInfo = initialInfo != null;
+            Throwable primaryFailure = null;
             try {
                 awaitAccessibilityEnabled(context, mTimeoutMs);
                 if (mRequireTouchExploration) {
                     enableTouchExploration(service, context, mTimeoutMs);
                 }
                 mBase.evaluate();
+            } catch (final Throwable thrown) {
+                primaryFailure = thrown;
+                throw thrown;
             } finally {
-                final UiAutomation restored = instrumentation.getUiAutomation();
                 if (hadInfo) {
-                    restoreServiceFlags(restored, context, originalFlags, mTimeoutMs);
+                    try {
+                        final UiAutomation restored = instrumentation.getUiAutomation();
+                        restoreServiceFlags(restored, context, originalFlags, mTimeoutMs);
+                    } catch (final Throwable restoreFailure) {
+                        if (primaryFailure != null) {
+                            primaryFailure.addSuppressed(restoreFailure);
+                        } else {
+                            throw restoreFailure;
+                        }
+                    }
                 }
             }
         }

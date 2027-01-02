@@ -44,8 +44,11 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import mobi.parchment.R;
+import mobi.parchment.widget.adapterview.ParchmentViewTestFixtures.FakeClock;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
+import mobi.parchment.widget.adapterview.SharedTestViews.FakeThermalSource;
+import mobi.parchment.widget.adapterview.SharedTestViews.HorizontalListView;
 import mobi.parchment.widget.adapterview.gridview.GridView;
-import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.After;
 import org.junit.Before;
@@ -357,7 +360,9 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
                         store.bind(
                                 100L + position,
                                 shelf,
-                                new FixedBoxAdapter(mActivity, 8, 120, 100, true));
+                                FixedRows.stable(8, 120, 100)
+                                        .withFirstId(100L)
+                                        .withFocusable(true));
                         while (rails.size() <= position) {
                             rails.add(null);
                         }
@@ -399,7 +404,7 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         // Mount a centered horizontal ListView with 3D CoverFlow (cards 200px wide in 600px host).
         final HorizontalListView list = new HorizontalListView(mActivity);
         list.setSnapAlignment(SnapAlignment.CENTER);
-        list.setAdapter(new FixedBoxAdapter(mActivity, 5, 200, 160, false));
+        list.setAdapter(FixedRows.stable(5, 200, 160).withFirstId(100L).withFocusable(false));
         list.setItemMotionPolicy(CardTransformPresets.coverFlow3D());
         mRoot.addView(list, new LinearLayout.LayoutParams(600, 160));
         mRoot.addView(indicator, new LinearLayout.LayoutParams(200, 24));
@@ -452,7 +457,7 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         assertThat(carousel.hasFocus()).isFalse();
         assertThat(carousel.isInTouchMode()).isFalse();
 
-        final FakeClock clock = new FakeClock(10_000L);
+        final FakeClock clock = FakeClock.fromMillis(10_000L);
         final CarouselAutoPlayController controller = new CarouselAutoPlayController(clock);
         controller.setIntervalMillis(4_000L);
         controller.setResumeDelayMillis(1_500L);
@@ -468,7 +473,7 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         assertThat(carousel.hasFocus()).isTrue();
         assertThat(controller.isRunning()).isFalse();
 
-        clock.advanceBy(8_000L);
+        clock.advanceMillis(8_000L);
         controller.onScheduledRun();
         assertThat(controller.getCurrentPosition()).isZero();
 
@@ -481,7 +486,7 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         controller.setPauseOnFocus(false);
         assertThat(card0.requestFocus()).isTrue();
         assertThat(controller.isRunning()).isTrue();
-        clock.advanceBy(2_000L);
+        clock.advanceMillis(2_000L);
         controller.onScheduledRun();
         assertThat(controller.getProgress()).isCloseTo(0.5f, within(0.02f));
 
@@ -490,11 +495,11 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         assertThat(controller.getProgress()).isCloseTo(0f, within(0.001f));
         assertThat(controller.isRunning()).isFalse(); // Waiting during mResumeDelayMillis!
 
-        clock.advanceBy(1_000L);
+        clock.advanceMillis(1_000L);
         controller.onScheduledRun();
         assertThat(controller.isRunning()).isFalse();
 
-        clock.advanceBy(500L);
+        clock.advanceMillis(500L);
         controller.onScheduledRun();
         assertThat(controller.isRunning()).isTrue();
 
@@ -523,7 +528,7 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         final SoundRecordingHorizontalListView deck =
                 new SoundRecordingHorizontalListView(mActivity);
         deck.setSnapAlignment(SnapAlignment.CENTER);
-        deck.setAdapter(new FixedBoxAdapter(mActivity, 5, 160, 200, true));
+        deck.setAdapter(FixedRows.stable(5, 160, 200).withFirstId(100L).withFocusable(true));
         deck.setItemMotionPolicy(CardTransformPresets.cardDeckStack());
         mRoot.addView(deck, new LinearLayout.LayoutParams(600, 240));
         layoutView(deck, 600, 240);
@@ -615,7 +620,7 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         // 4a. Non-touch D-pad centers focused card cleanly under CoverFlow3D.
         final NonTouchHorizontalListView list = new NonTouchHorizontalListView(mActivity);
         list.setSnapAlignment(SnapAlignment.CENTER);
-        list.setAdapter(new FixedBoxAdapter(mActivity, 8, 200, 180, true));
+        list.setAdapter(FixedRows.stable(8, 200, 180).withFirstId(100L).withFocusable(true));
         list.setItemMotionPolicy(CardTransformPresets.coverFlow3D());
         mRoot.addView(list, new LinearLayout.LayoutParams(600, 200));
         layoutView(list, 600, 200);
@@ -765,7 +770,7 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         final TouchModeGridView grid = new TouchModeGridView(mActivity);
         grid.setFixedLaneCount(3);
         grid.setSnapAlignment(SnapAlignment.START);
-        grid.setAdapter(new FixedBoxAdapter(mActivity, 12, 100, 100, true));
+        grid.setAdapter(FixedRows.stable(12, 100, 100).withFirstId(100L).withFocusable(true));
         mRoot.addView(grid, new LinearLayout.LayoutParams(300, 300));
         layoutView(grid, 300, 300);
         makeWindowVisible(grid);
@@ -828,10 +833,10 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
 
     @Test
     public void gridPinchZoom_discreteTransitionPrefersFocusedChildInNonTouchMode() {
-        final GridView<FixedBoxAdapter> grid = new GridView<>(mActivity);
+        final GridView<FixedRows> grid = new GridView<>(mActivity);
         grid.setFixedLaneCount(3);
         grid.setSnapAlignment(SnapAlignment.START);
-        grid.setAdapter(new FixedBoxAdapter(mActivity, 30, 100, 100, true));
+        grid.setAdapter(FixedRows.stable(30, 100, 100).withFirstId(100L).withFocusable(true));
         mRoot.addView(grid, new LinearLayout.LayoutParams(300, 300));
         layoutView(grid, 300, 300);
         makeWindowVisible(grid);
@@ -856,9 +861,9 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
 
     @Test
     public void collapsingChromeTracker_snapsHeaderAfterDiscreteDpadScrollSettle() {
-        final ListView<FixedBoxAdapter> list = new ListView<>(mActivity);
+        final ListView<FixedRows> list = new ListView<>(mActivity);
         list.setSnapAlignment(SnapAlignment.START);
-        list.setAdapter(new FixedBoxAdapter(mActivity, 20, 300, 70, true));
+        list.setAdapter(FixedRows.stable(20, 300, 70).withFirstId(100L).withFocusable(true));
         mRoot.addView(list, new LinearLayout.LayoutParams(300, 300));
         layoutView(list, 300, 300);
         makeWindowVisible(list);
@@ -889,10 +894,10 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
     @Test
     public void dragRangeSelectAndItemGestures_tvDpadKeyboardFallbacksWorkCleanly() {
         // 6a. DragRangeSelectController keyboard/D-pad range select, confirm & BACK cancel.
-        final GridView<FixedBoxAdapter> grid = new GridView<>(mActivity);
+        final GridView<FixedRows> grid = new GridView<>(mActivity);
         grid.setFixedLaneCount(3);
         grid.setSnapAlignment(SnapAlignment.START);
-        grid.setAdapter(new FixedBoxAdapter(mActivity, 12, 100, 100, true));
+        grid.setAdapter(FixedRows.stable(12, 100, 100).withFirstId(100L).withFocusable(true));
         grid.setMultiSelectEnabled(true);
         mRoot.addView(grid, new LinearLayout.LayoutParams(300, 300));
         layoutView(grid, 300, 300);
@@ -942,9 +947,9 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
 
         // 6b. ItemGestures programmatic moveItem() + TV keyboard long-press reorder mode.
         mRoot.removeAllViews();
-        final ListView<FixedBoxAdapter> reorderList = new ListView<>(mActivity);
+        final ListView<FixedRows> reorderList = new ListView<>(mActivity);
         reorderList.setSnapAlignment(SnapAlignment.START);
-        reorderList.setAdapter(new FixedBoxAdapter(mActivity, 5, 300, 80, true));
+        reorderList.setAdapter(FixedRows.stable(5, 300, 80).withFirstId(100L).withFocusable(true));
         mRoot.addView(reorderList, new LinearLayout.LayoutParams(300, 400));
         layoutView(reorderList, 300, 400);
         makeWindowVisible(reorderList);
@@ -1011,8 +1016,8 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
     public void tvHdmiRefreshRateCacheInvalidatesOnDisplayModeChangeAndClampsArrVotes() {
         // 7a. Mode ID switch (60Hz -> 50Hz -> 24Hz) invalidates refresh caches WITHOUT
         //     onConfigurationChanged!
-        final ListView<FixedBoxAdapter> list = new ListView<>(mActivity);
-        list.setAdapter(new FixedBoxAdapter(mActivity, 4, 300, 100, false));
+        final ListView<FixedRows> list = new ListView<>(mActivity);
+        list.setAdapter(FixedRows.stable(4, 300, 100).withFirstId(100L).withFocusable(false));
         mRoot.addView(list, new LinearLayout.LayoutParams(300, 300));
         layoutView(list, 300, 300);
 
@@ -1336,56 +1341,6 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         }
     }
 
-    private static final class FixedBoxAdapter extends BaseAdapter {
-        private final Context mContext;
-        private final int mCount;
-        private final int mWidth;
-        private final int mHeight;
-        private final boolean mFocusable;
-
-        FixedBoxAdapter(
-                final Context context,
-                final int count,
-                final int width,
-                final int height,
-                final boolean focusable) {
-            mContext = context;
-            mCount = count;
-            mWidth = width;
-            mHeight = height;
-            mFocusable = focusable;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return 100L + position;
-        }
-
-        @Override
-        public boolean hasStableIds() {
-            return true;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final View view = convertView != null ? convertView : new View(mContext);
-            view.setFocusable(mFocusable);
-            view.setFocusableInTouchMode(mFocusable);
-            view.setLayoutParams(new ViewGroup.LayoutParams(mWidth, mHeight));
-            return view;
-        }
-    }
-
     private static final class RoundedCardAdapter extends BaseAdapter {
         private final Context mContext;
         private final int mCount;
@@ -1436,33 +1391,6 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         }
     }
 
-    private static class HorizontalListView extends ListView<BaseAdapter> {
-        HorizontalListView(final Context context) {
-            super(context);
-        }
-
-        @Override
-        protected AdapterViewInitializer<View> getAdapterViewInitializer(
-                final Context context, final android.util.AttributeSet attributes) {
-            final AdapterViewManager recycler = new AdapterViewManager();
-            final LayoutManagerAttributes layoutAttributes =
-                    new LayoutManagerAttributes(
-                            false,
-                            false,
-                            false,
-                            0,
-                            SnapPosition.onScreen,
-                            false,
-                            0,
-                            false,
-                            false,
-                            false);
-            final ListLayoutManager layout =
-                    new ListLayoutManager(this, this, recycler, layoutAttributes);
-            return createAdapterViewInitializer(context, false, recycler, layout, false, null, 0);
-        }
-    }
-
     private static final class NonTouchHorizontalListView extends HorizontalListView {
         NonTouchHorizontalListView(final Context context) {
             super(context);
@@ -1488,7 +1416,7 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         }
     }
 
-    private static final class TouchModeGridView extends GridView<FixedBoxAdapter> {
+    private static final class TouchModeGridView extends GridView<FixedRows> {
         boolean mTouchMode;
 
         TouchModeGridView(final Context context) {
@@ -1580,42 +1508,6 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
                 final float density,
                 @NonNull final MotionTransform3D out) {
             mObserver.onEvaluate(itemPosition, axisReversed);
-        }
-    }
-
-    private static final class FakeClock implements CarouselAutoPlayController.Clock {
-        private long mNowMs;
-
-        FakeClock(final long initialMs) {
-            mNowMs = initialMs;
-        }
-
-        void advanceBy(final long deltaMs) {
-            mNowMs += deltaMs;
-        }
-
-        @Override
-        public long uptimeMillis() {
-            return mNowMs;
-        }
-    }
-
-    private static final class FakeThermalSource implements ThermalGovernor.ThermalSignalSource {
-        int mStatus = ThermalGovernor.STATUS_NONE;
-
-        @Override
-        public float getThermalHeadroom(final int forecastSeconds) {
-            return Float.NaN;
-        }
-
-        @Override
-        public int getCurrentThermalStatus() {
-            return mStatus;
-        }
-
-        @Override
-        public Map<Integer, Float> getThermalHeadroomThresholds() {
-            return null;
         }
     }
 

@@ -11,7 +11,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import androidx.test.core.app.ApplicationProvider;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -762,7 +761,7 @@ public class MeasuredBreadthTest {
      * recycler the harness will hold, with every field final.
      */
     private abstract static class Harness<Cell> {
-        final MyViewGroup mViewGroup;
+        final TrackingViewGroup mViewGroup;
         final AdapterViewManager mAdapterViewManager;
         final BreadthsAdapter mAdapter;
         final boolean mIsVertical;
@@ -835,7 +834,7 @@ public class MeasuredBreadthTest {
 
     /** The view group and the recycler a layout manager is built over. */
     private static final class Parts {
-        final MyViewGroup mViewGroup;
+        final TrackingViewGroup mViewGroup;
         final AdapterViewManager mAdapterViewManager = new AdapterViewManager();
         final int mSize;
 
@@ -845,7 +844,7 @@ public class MeasuredBreadthTest {
 
         Parts(final int padding, final int size, final boolean runsPostsAtOnce) {
             mViewGroup =
-                    new MyViewGroup(
+                    new TrackingViewGroup(
                             ApplicationProvider.getApplicationContext(), padding, runsPostsAtOnce);
             mSize = size;
         }
@@ -963,17 +962,15 @@ public class MeasuredBreadthTest {
      * Stands in for the view: what the layout manager posts to it runs at once, or is held until a
      * test runs it, and every layout asked for is counted.
      */
-    public static final class MyViewGroup extends LinearLayout implements AdapterViewHandler {
-        public final List<View> mViews = new ArrayList<View>();
+    public static final class TrackingViewGroup extends SharedTestViews.MyViewGroup {
         private final boolean mRunsPostsAtOnce;
         private Runnable mPendingPost;
         private int mLayoutRequests;
 
-        public MyViewGroup(
+        public TrackingViewGroup(
                 final Context context, final int padding, final boolean runsPostsAtOnce) {
-            super(context);
+            super(context, padding);
             mRunsPostsAtOnce = runsPostsAtOnce;
-            setPadding(padding, padding, padding, padding);
         }
 
         boolean hasAPendingPost() {
@@ -1015,18 +1012,6 @@ public class MeasuredBreadthTest {
             final boolean isThePendingPost = action == mPendingPost;
             if (isThePendingPost) mPendingPost = null;
             return super.removeCallbacks(action);
-        }
-
-        @Override
-        public boolean addViewInAdapterView(
-                final View view, final int index, final ViewGroup.LayoutParams layoutParams) {
-            mViews.add(index, view);
-            return true;
-        }
-
-        @Override
-        public void removeViewInAdapterView(final View view) {
-            mViews.remove(view);
         }
     }
 

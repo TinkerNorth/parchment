@@ -10,6 +10,7 @@ import android.content.Context;
 import androidx.test.core.app.ApplicationProvider;
 import java.util.HashSet;
 import java.util.Set;
+import mobi.parchment.widget.adapterview.ParchmentViewTestFixtures.FakeClock;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -21,15 +22,6 @@ public final class ScrollTrajectoryPredictorTest {
     private static final long FRAME_60HZ_NANOS = 16_666_667L;
     private static final long FRAME_120HZ_NANOS = 8_333_333L;
     private static final double NANOS_PER_SECOND = 1_000_000_000.0;
-
-    private static final class MutableClock implements ScrollAnimator.FrameClock {
-        long mNowNanos = BASE_TIME_NANOS;
-
-        @Override
-        public long nowNanos() {
-            return mNowNanos;
-        }
-    }
 
     @Test
     public void kalmanFilter_tracksConstantVelocityDragAccuratelyAndBoundsHorizon() {
@@ -203,38 +195,38 @@ public final class ScrollTrajectoryPredictorTest {
         final Context context = ApplicationProvider.getApplicationContext();
 
         // 1. Cubic spline fling curve
-        final MutableClock flingClock = new MutableClock();
+        final FakeClock flingClock = new FakeClock(BASE_TIME_NANOS);
         final ScrollAnimator flingAnimator = new ScrollAnimator(context, true, flingClock);
         flingAnimator.flingBy(0f, -4500f);
-        flingClock.mNowNanos += 50_000_000L;
-        assertThat(flingAnimator.computeScrollOffset(flingClock.mNowNanos)).isTrue();
-        verifyOracleAcrossFractions("spline-fling", flingAnimator, flingClock.mNowNanos);
+        flingClock.advanceNanos(50_000_000L);
+        assertThat(flingAnimator.computeScrollOffset(flingClock.nowNanos())).isTrue();
+        verifyOracleAcrossFractions("spline-fling", flingAnimator, flingClock.nowNanos());
 
         // 2. Quadratic deceleration curve (snapTo)
-        final MutableClock decelClock = new MutableClock();
+        final FakeClock decelClock = new FakeClock(BASE_TIME_NANOS);
         final ScrollAnimator decelAnimator = new ScrollAnimator(context, true, decelClock);
         decelAnimator.snapTo(900);
-        decelClock.mNowNanos += 25_000_000L;
-        assertThat(decelAnimator.computeScrollOffset(decelClock.mNowNanos)).isTrue();
-        verifyOracleAcrossFractions("decelerate", decelAnimator, decelClock.mNowNanos);
+        decelClock.advanceNanos(25_000_000L);
+        assertThat(decelAnimator.computeScrollOffset(decelClock.nowNanos())).isTrue();
+        verifyOracleAcrossFractions("decelerate", decelAnimator, decelClock.nowNanos());
 
         // 3. Linear seek curve (seekBy)
-        final MutableClock linearClock = new MutableClock();
+        final FakeClock linearClock = new FakeClock(BASE_TIME_NANOS);
         final ScrollAnimator linearAnimator = new ScrollAnimator(context, true, linearClock);
         linearAnimator.seekBy(-1500);
-        linearClock.mNowNanos += 10_000_000L;
-        assertThat(linearAnimator.computeScrollOffset(linearClock.mNowNanos)).isTrue();
-        verifyOracleAcrossFractions("linear", linearAnimator, linearClock.mNowNanos);
+        linearClock.advanceNanos(10_000_000L);
+        assertThat(linearAnimator.computeScrollOffset(linearClock.nowNanos())).isTrue();
+        verifyOracleAcrossFractions("linear", linearAnimator, linearClock.nowNanos());
 
         // 4. Critically-damped spring settling curve (settleFlingWithSpring)
-        final MutableClock springClock = new MutableClock();
+        final FakeClock springClock = new FakeClock(BASE_TIME_NANOS);
         final ScrollAnimator springAnimator = new ScrollAnimator(context, true, springClock);
         springAnimator.flingBy(0f, 3200f);
         // Pick a spring target shorter than matched deceleration to force MODE_CRITICAL_SPRING.
         springAnimator.settleFlingWithSpring(120);
-        springClock.mNowNanos += 12_000_000L;
-        assertThat(springAnimator.computeScrollOffset(springClock.mNowNanos)).isTrue();
-        verifyOracleAcrossFractions("critical-spring", springAnimator, springClock.mNowNanos);
+        springClock.advanceNanos(12_000_000L);
+        assertThat(springAnimator.computeScrollOffset(springClock.nowNanos())).isTrue();
+        verifyOracleAcrossFractions("critical-spring", springAnimator, springClock.nowNanos());
     }
 
     private static void verifyOracleAcrossFractions(
@@ -579,11 +571,11 @@ public final class ScrollTrajectoryPredictorTest {
     @Test
     public void planSettlingCandidates_integratesWorkingRangeSnapshotAndScrollAnimatorOracle() {
         final Context context = ApplicationProvider.getApplicationContext();
-        final MutableClock clock = new MutableClock();
+        final FakeClock clock = new FakeClock(BASE_TIME_NANOS);
         final ScrollAnimator animator = new ScrollAnimator(context, true, clock);
         animator.flingBy(0f, -3600f);
-        clock.mNowNanos += 16_000_000L;
-        animator.computeScrollOffset(clock.mNowNanos);
+        clock.advanceNanos(16_000_000L);
+        animator.computeScrollOffset(clock.nowNanos());
 
         final WorkingRangeTracker tracker = new WorkingRangeTracker();
         tracker.update(null, ThermalGovernor.Tier.NOMINAL, 5, 9, 200, 1000, 200, 1, 25, 29);
@@ -595,10 +587,10 @@ public final class ScrollTrajectoryPredictorTest {
                         0,
                         200,
                         1000,
-                        clock.mNowNanos,
+                        clock.nowNanos(),
                         animator.predictRemainingTotalOffset(),
-                        animator.remainingDurationNanos(clock.mNowNanos),
-                        animator.predictVelocityAtNanos(clock.mNowNanos),
+                        animator.remainingDurationNanos(clock.nowNanos()),
+                        animator.predictVelocityAtNanos(clock.nowNanos()),
                         animator,
                         4_000_000L,
                         1_500_000L,
@@ -623,17 +615,17 @@ public final class ScrollTrajectoryPredictorTest {
     @Test
     public void settlingOracle_nowBeforeStartNanos_includesLeadOffsetAndReachesLandingZone() {
         final Context context = ApplicationProvider.getApplicationContext();
-        final MutableClock clock = new MutableClock();
+        final FakeClock clock = new FakeClock(BASE_TIME_NANOS);
         // Simulate CALLBACK_INPUT starting a fling 3 ms after VSYNC, while CALLBACK_ANIMATION runs
         // at nowNanos = VSYNC < startNanos.
         final long vsyncNanos = BASE_TIME_NANOS;
         final long leadNanos = 3_000_000L;
-        clock.mNowNanos = vsyncNanos + leadNanos;
+        clock.setNanos(vsyncNanos + leadNanos);
 
         final ScrollAnimator animator = new ScrollAnimator(context, true, clock);
         animator.flingBy(0f, -3000f);
 
-        final long rawDurationNanos = animator.remainingDurationNanos(clock.mNowNanos);
+        final long rawDurationNanos = animator.remainingDurationNanos(clock.nowNanos());
         final long remainingFromVsync = animator.remainingDurationNanos(vsyncNanos);
         assertThat(remainingFromVsync).isEqualTo(leadNanos + rawDurationNanos);
 
@@ -682,11 +674,11 @@ public final class ScrollTrajectoryPredictorTest {
         assertThat(ScrollTrajectoryPredictor.computeStepsAhead(18, 17, 19, true, true, 20))
                 .isEqualTo(-1);
 
-        final MutableClock fwdClock = new MutableClock();
+        final FakeClock fwdClock = new FakeClock(BASE_TIME_NANOS);
         final ScrollAnimator fwdAnimator = new ScrollAnimator(context, true, fwdClock);
         fwdAnimator.flingBy(0f, -2400f);
-        fwdClock.mNowNanos += FRAME_60HZ_NANOS;
-        fwdAnimator.computeScrollOffset(fwdClock.mNowNanos);
+        fwdClock.advanceNanos(FRAME_60HZ_NANOS);
+        fwdAnimator.computeScrollOffset(fwdClock.nowNanos());
 
         final WorkingRangeTracker fwdTracker = new WorkingRangeTracker();
         fwdTracker.update(null, ThermalGovernor.Tier.NOMINAL, 17, 19, 20, 600, 200, 1, 2, 4, true);
@@ -698,10 +690,10 @@ public final class ScrollTrajectoryPredictorTest {
                         0,
                         200,
                         600,
-                        fwdClock.mNowNanos,
+                        fwdClock.nowNanos(),
                         fwdAnimator.predictRemainingTotalOffset(),
-                        fwdAnimator.remainingDurationNanos(fwdClock.mNowNanos),
-                        fwdAnimator.predictVelocityAtNanos(fwdClock.mNowNanos),
+                        fwdAnimator.remainingDurationNanos(fwdClock.nowNanos()),
+                        fwdAnimator.predictVelocityAtNanos(fwdClock.nowNanos()),
                         fwdAnimator,
                         4_000_000L,
                         1_500_000L,
@@ -724,11 +716,11 @@ public final class ScrollTrajectoryPredictorTest {
         assertThat(ScrollTrajectoryPredictor.computeStepsAhead(1, 0, 2, false, true, 20))
                 .isEqualTo(-1);
 
-        final MutableClock revClock = new MutableClock();
+        final FakeClock revClock = new FakeClock(BASE_TIME_NANOS);
         final ScrollAnimator revAnimator = new ScrollAnimator(context, true, revClock);
         revAnimator.flingBy(0f, 2400f);
-        revClock.mNowNanos += FRAME_60HZ_NANOS;
-        revAnimator.computeScrollOffset(revClock.mNowNanos);
+        revClock.advanceNanos(FRAME_60HZ_NANOS);
+        revAnimator.computeScrollOffset(revClock.nowNanos());
 
         final WorkingRangeTracker revTracker = new WorkingRangeTracker();
         revTracker.update(null, ThermalGovernor.Tier.NOMINAL, 0, 2, 20, 600, 200, -1, 16, 18, true);
@@ -740,10 +732,10 @@ public final class ScrollTrajectoryPredictorTest {
                         0,
                         200,
                         600,
-                        revClock.mNowNanos,
+                        revClock.nowNanos(),
                         revAnimator.predictRemainingTotalOffset(),
-                        revAnimator.remainingDurationNanos(revClock.mNowNanos),
-                        revAnimator.predictVelocityAtNanos(revClock.mNowNanos),
+                        revAnimator.remainingDurationNanos(revClock.nowNanos()),
+                        revAnimator.predictVelocityAtNanos(revClock.nowNanos()),
                         revAnimator,
                         4_000_000L,
                         1_500_000L,

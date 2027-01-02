@@ -11,9 +11,8 @@ import static org.junit.Assert.assertTrue;
 import android.app.Activity;
 import android.view.View;
 import android.view.View.MeasureSpec;
-import android.view.ViewGroup;
-import android.widget.BaseAdapter;
 import java.util.Collections;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridview.GridView;
@@ -28,36 +27,6 @@ import org.robolectric.annotation.Config;
 @Config(sdk = 35)
 public final class ProgrammaticCollectionConstructorsTest {
 
-    private static final class FixedBoxAdapter extends BaseAdapter {
-        private final int mCount;
-
-        FixedBoxAdapter(final int count) {
-            mCount = count;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final View view = convertView != null ? convertView : new View(parent.getContext());
-            view.setLayoutParams(new ViewGroup.LayoutParams(120, 100));
-            return view;
-        }
-    }
-
     private static void layoutHost(final View host) {
         host.measure(
                 MeasureSpec.makeMeasureSpec(480, MeasureSpec.EXACTLY),
@@ -68,23 +37,23 @@ public final class ProgrammaticCollectionConstructorsTest {
     @Test
     public void listViewProgrammaticConstructorSetsOrientationSnapAndNoId() {
         final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
-        final ListView<FixedBoxAdapter> horizontal =
+        final ListView<FixedRows> horizontal =
                 new ListView<>(activity, Orientation.horizontal, SnapPosition.onScreen);
         assertEquals(View.NO_ID, horizontal.getId());
         assertFalse(horizontal.sceneLayout().isVerticalScroll());
         assertEquals(SnapPosition.onScreen, horizontal.sceneLayout().getEffectiveSnapPosition());
-        horizontal.setAdapter(new FixedBoxAdapter(10));
+        horizontal.setAdapter(new FixedRows(10, 120, 100));
         layoutHost(horizontal);
         assertTrue(horizontal.getChildCount() > 0);
 
-        final ListView<FixedBoxAdapter> vertical =
+        final ListView<FixedRows> vertical =
                 new ListView<>(activity, Orientation.vertical, SnapPosition.start);
         assertEquals(View.NO_ID, vertical.getId());
         assertTrue(vertical.sceneLayout().isVerticalScroll());
         assertEquals(SnapPosition.start, vertical.sceneLayout().getEffectiveSnapPosition());
 
         // Subsequent default constructor must not inherit stale programmatic config.
-        final ListView<FixedBoxAdapter> defaultView = new ListView<>(activity);
+        final ListView<FixedRows> defaultView = new ListView<>(activity);
         assertTrue(defaultView.sceneLayout().isVerticalScroll());
         assertEquals(SnapPosition.center, defaultView.sceneLayout().getEffectiveSnapPosition());
 
@@ -99,17 +68,17 @@ public final class ProgrammaticCollectionConstructorsTest {
     @Test
     public void gridViewProgrammaticConstructorSetsOrientationSnapAndNoId() {
         final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
-        final GridView<FixedBoxAdapter> horizontal =
+        final GridView<FixedRows> horizontal =
                 new GridView<>(activity, Orientation.horizontal, SnapPosition.onScreen);
         assertEquals(View.NO_ID, horizontal.getId());
         assertFalse(horizontal.sceneLayout().isVerticalScroll());
         assertEquals(SnapPosition.onScreen, horizontal.sceneLayout().getEffectiveSnapPosition());
         horizontal.setFixedLaneCount(2);
-        horizontal.setAdapter(new FixedBoxAdapter(12));
+        horizontal.setAdapter(new FixedRows(12, 120, 100));
         layoutHost(horizontal);
         assertTrue(horizontal.getChildCount() > 0);
 
-        final GridView<FixedBoxAdapter> defaultView = new GridView<>(activity);
+        final GridView<FixedRows> defaultView = new GridView<>(activity);
         assertTrue(defaultView.sceneLayout().isVerticalScroll());
         assertEquals(SnapPosition.center, defaultView.sceneLayout().getEffectiveSnapPosition());
     }
@@ -117,18 +86,18 @@ public final class ProgrammaticCollectionConstructorsTest {
     @Test
     public void gridPatternViewProgrammaticConstructorSetsOrientationSnapAndNoId() {
         final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
-        final GridPatternView<FixedBoxAdapter> horizontal =
+        final GridPatternView<FixedRows> horizontal =
                 new GridPatternView<>(activity, Orientation.horizontal, SnapPosition.onScreen);
         assertEquals(View.NO_ID, horizontal.getId());
         assertFalse(horizontal.sceneLayout().isVerticalScroll());
         assertEquals(SnapPosition.onScreen, horizontal.sceneLayout().getEffectiveSnapPosition());
         horizontal.addGridPatternGroupDefinition(
                 Collections.singletonList(new GridPatternItemDefinition(0, 0, 1, 1)));
-        horizontal.setAdapter(new FixedBoxAdapter(8));
+        horizontal.setAdapter(new FixedRows(8, 120, 100));
         layoutHost(horizontal);
         assertTrue(horizontal.getChildCount() > 0);
 
-        final GridPatternView<FixedBoxAdapter> defaultView = new GridPatternView<>(activity);
+        final GridPatternView<FixedRows> defaultView = new GridPatternView<>(activity);
         assertTrue(defaultView.sceneLayout().isVerticalScroll());
         assertEquals(SnapPosition.center, defaultView.sceneLayout().getEffectiveSnapPosition());
     }

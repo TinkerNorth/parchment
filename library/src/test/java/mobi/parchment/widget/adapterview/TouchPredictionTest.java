@@ -37,6 +37,9 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.AspectRatioRows;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
+import mobi.parchment.widget.adapterview.SharedTestViews.FakeThermalSource;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionDecoration;
@@ -145,14 +148,14 @@ public final class TouchPredictionTest {
         // 2. End-to-end 240 Hz multi-packet coalescing into ONE VSYNC layout pass + zero dropped
         // pixels on ACTION_UP and ACTION_CANCEL, and zero extra binds vs synchronous drag.
         final ProbeListView syncList = ProbeListView.create(mActivity, true, false);
-        final CountingRowsAdapter syncAdapter = new CountingRowsAdapter(40, VIEWPORT, CELL_SIZE);
+        final FixedRows syncAdapter = new FixedRows(40, VIEWPORT, CELL_SIZE);
         syncList.setAdapter(syncAdapter);
         mount(syncList, VIEWPORT, VIEWPORT);
         assertThat(syncList.isTouchPredictionEnabled()).isFalse();
         assertThat(syncList.getVisualDragPredictionOffsetPx()).isZero();
 
         final ProbeListView predList = ProbeListView.create(mActivity, true, false);
-        final CountingRowsAdapter predAdapter = new CountingRowsAdapter(40, VIEWPORT, CELL_SIZE);
+        final FixedRows predAdapter = new FixedRows(40, VIEWPORT, CELL_SIZE);
         predList.setAdapter(predAdapter);
         predList.setTouchPredictionEnabled(true);
         assertThat(predList.isTouchPredictionEnabled()).isTrue();
@@ -166,8 +169,8 @@ public final class TouchPredictionTest {
 
         syncList.resetCounts();
         predList.resetCounts();
-        syncAdapter.mBindCount = 0;
-        predAdapter.mBindCount = 0;
+        syncAdapter.resetBindCount();
+        predAdapter.resetBindCount();
 
         long downTime = SystemClock.uptimeMillis();
         long eventTime = downTime;
@@ -215,7 +218,7 @@ public final class TouchPredictionTest {
         assertThat(predScroll.mDisplacements).hasSize(1);
         assertThat(sum(predScroll.mDisplacements)).isEqualTo(sum(syncScroll.mDisplacements));
         assertThat(predList.getVisualDragPredictionOffsetPx()).isNegative();
-        assertThat(predAdapter.mBindCount).isEqualTo(syncAdapter.mBindCount);
+        assertThat(predAdapter.bindCount()).isEqualTo(syncAdapter.bindCount());
 
         // Accumulate two more unbuffered 240 Hz moves BEFORE VSYNC, then lift with ACTION_UP.
         for (int i = 0; i < 2; i++) {
@@ -237,7 +240,7 @@ public final class TouchPredictionTest {
         assertThat(sum(predScroll.mDisplacements)).isEqualTo(sum(syncScroll.mDisplacements));
         assertThat(predList.getVisualDragPredictionOffsetPx()).isZero();
         assertThat(predList.getScrollOffsetPixels()).isEqualTo(syncList.getScrollOffsetPixels());
-        assertThat(predAdapter.mBindCount).isEqualTo(syncAdapter.mBindCount);
+        assertThat(predAdapter.bindCount()).isEqualTo(syncAdapter.bindCount());
 
         // Verify ACTION_CANCEL also flushes coalesced drag with zero dropped pixels and zeroes
         // prediction immediately.
@@ -455,7 +458,7 @@ public final class TouchPredictionTest {
             finiteContentHeadroomClamping_clampsAtBoundariesAcrossAllLayoutsRtlReverseCircular() {
         // 1. Vertical finite ListView: start edge, near start, middle, near end, end edge.
         final ProbeListView vList = ProbeListView.create(mActivity, true, false);
-        vList.setAdapter(new CountingRowsAdapter(10, VIEWPORT, CELL_SIZE));
+        vList.setAdapter(new FixedRows(10, VIEWPORT, CELL_SIZE));
         vList.setTouchPredictionEnabled(true);
         mount(vList, VIEWPORT, VIEWPORT);
         assertThat(vList.sceneLayout().getRemainingDragHeadroomPx(+1)).isZero();
@@ -484,7 +487,7 @@ public final class TouchPredictionTest {
         mRoot.removeAllViews();
         final ProbeListView revList = ProbeListView.create(mActivity, true, false);
         revList.setReverseLayout(true);
-        revList.setAdapter(new CountingRowsAdapter(10, VIEWPORT, CELL_SIZE));
+        revList.setAdapter(new FixedRows(10, VIEWPORT, CELL_SIZE));
         revList.setTouchPredictionEnabled(true);
         mount(revList, VIEWPORT, VIEWPORT);
         assertThat(revList.sceneLayout().getRemainingDragHeadroomPx(-1)).isZero();
@@ -502,7 +505,7 @@ public final class TouchPredictionTest {
         final ProbeListView rtlList = ProbeListView.create(mActivity, false, false);
         rtlList.setUseLogicalDirection(true);
         rtlList.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        rtlList.setAdapter(new CountingRowsAdapter(10, CELL_SIZE, VIEWPORT));
+        rtlList.setAdapter(new FixedRows(10, CELL_SIZE, VIEWPORT));
         rtlList.setTouchPredictionEnabled(true);
         mount(rtlList, VIEWPORT, VIEWPORT);
         assertThat(rtlList.getLayoutDirection()).isEqualTo(View.LAYOUT_DIRECTION_RTL);
@@ -517,7 +520,7 @@ public final class TouchPredictionTest {
         // 4. Circular ListView: unbounded headroom in both directions.
         mRoot.removeAllViews();
         final ProbeListView circular = ProbeListView.create(mActivity, true, true);
-        circular.setAdapter(new CountingRowsAdapter(6, VIEWPORT, CELL_SIZE));
+        circular.setAdapter(new FixedRows(6, VIEWPORT, CELL_SIZE));
         circular.setTouchPredictionEnabled(true);
         mount(circular, VIEWPORT, VIEWPORT);
         assertThat(circular.sceneLayout().getRemainingDragHeadroomPx(-1))
@@ -530,7 +533,7 @@ public final class TouchPredictionTest {
         // 5. GridView (2 columns, finite).
         mRoot.removeAllViews();
         final ProbeGridView grid = ProbeGridView.create(mActivity, 2);
-        grid.setAdapter(new CountingRowsAdapter(20, VIEWPORT / 2, CELL_SIZE));
+        grid.setAdapter(new FixedRows(20, VIEWPORT / 2, CELL_SIZE));
         grid.setTouchPredictionEnabled(true);
         mount(grid, VIEWPORT, VIEWPORT);
         assertThat(grid.sceneLayout().getRemainingDragHeadroomPx(+1)).isZero();
@@ -545,7 +548,7 @@ public final class TouchPredictionTest {
         defs.add(new GridPatternItemDefinition(0, 0, 1, 1));
         defs.add(new GridPatternItemDefinition(0, 1, 1, 1));
         pattern.addGridPatternGroupDefinition(defs);
-        pattern.setAdapter(new CountingRowsAdapter(20, VIEWPORT / 2, CELL_SIZE));
+        pattern.setAdapter(new FixedRows(20, VIEWPORT / 2, CELL_SIZE));
         pattern.setTouchPredictionEnabled(true);
         mount(pattern, VIEWPORT, VIEWPORT);
         assertThat(pattern.sceneLayout().getRemainingDragHeadroomPx(+1)).isZero();
@@ -556,7 +559,7 @@ public final class TouchPredictionTest {
         // 7. MasonryGridView (SpatialLayoutManager, finite).
         mRoot.removeAllViews();
         final MasonryGridView<Adapter> masonry = new MasonryGridView<>(mActivity);
-        masonry.setAdapter(new AspectRatioRowsAdapter(24, 1.0f));
+        masonry.setAdapter(new AspectRatioRows(24, 1.0f));
         masonry.setTouchPredictionEnabled(true);
         mount(masonry, VIEWPORT, VIEWPORT);
         assertThat(masonry.sceneLayout().getRemainingDragHeadroomPx(+1)).isZero();
@@ -573,7 +576,7 @@ public final class TouchPredictionTest {
         // 8. JustifiedGridView (SpatialLayoutManager, finite).
         mRoot.removeAllViews();
         final JustifiedGridView<Adapter> justified = new JustifiedGridView<>(mActivity);
-        justified.setAdapter(new AspectRatioRowsAdapter(24, 1.5f));
+        justified.setAdapter(new AspectRatioRows(24, 1.5f));
         justified.setTouchPredictionEnabled(true);
         mount(justified, VIEWPORT, VIEWPORT);
         assertThat(justified.sceneLayout().getRemainingDragHeadroomPx(+1)).isZero();
@@ -592,7 +595,7 @@ public final class TouchPredictionTest {
         // 1. ListView: canvas translates by exact visual drag prediction; child translation stays
         // 0f.
         final ProbeListView list = ProbeListView.create(mActivity, true, false);
-        list.setAdapter(new CountingRowsAdapter(30, VIEWPORT, CELL_SIZE));
+        list.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
         list.setTouchPredictionEnabled(true);
         mount(list, VIEWPORT, VIEWPORT);
 
@@ -613,8 +616,8 @@ public final class TouchPredictionTest {
         mRoot.removeAllViews();
         final ProbeGridPatternView pattern = ProbeGridPatternView.createVertical(mActivity);
         final SectionAdapter sections = new SectionAdapter(4, false);
-        sections.insertSection(0, new CountingRowsAdapter(16, VIEWPORT / 2, 80));
-        sections.insertSection(1, new CountingRowsAdapter(16, VIEWPORT / 2, 80));
+        sections.insertSection(0, new FixedRows(16, VIEWPORT / 2, 80));
+        sections.insertSection(1, new FixedRows(16, VIEWPORT / 2, 80));
         pattern.setAdapter(sections);
         pattern.setSectionLayoutLookup(child -> SectionLayout.grid(2).withPinnedHeader(60));
         pattern.setTouchPredictionEnabled(true);
@@ -653,7 +656,7 @@ public final class TouchPredictionTest {
     public void strictZeroingInvariants_zeroOffsetAcrossAllOptOutsAndInterruptions() {
         // 1. MaskedCarouselView always zeroes prediction.
         final MaskedCarouselView<Adapter> carousel = new MaskedCarouselView<>(mActivity);
-        carousel.setAdapter(new CountingRowsAdapter(20, 180, VIEWPORT));
+        carousel.setAdapter(new FixedRows(20, 180, VIEWPORT));
         carousel.setTouchPredictionEnabled(true);
         mount(carousel, 400, VIEWPORT);
         assertThat(carousel.sceneLayout().getRemainingDragHeadroomPx(-1)).isZero();
@@ -663,7 +666,7 @@ public final class TouchPredictionTest {
         // 2. Active EdgeEffect zeroes prediction.
         mRoot.removeAllViews();
         final ProbeListView edgeList = ProbeListView.create(mActivity, true, false);
-        edgeList.setAdapter(new CountingRowsAdapter(10, VIEWPORT, CELL_SIZE));
+        edgeList.setAdapter(new FixedRows(10, VIEWPORT, CELL_SIZE));
         edgeList.setOverScrollMode(View.OVER_SCROLL_ALWAYS);
         final int[] edgesCreated = new int[1];
         edgeList.setEdgeEffectFactory((host, edge) -> {
@@ -694,7 +697,7 @@ public final class TouchPredictionTest {
         // scrolling is disabled, or on first MOVE after startNestedScroll confirms no parent.
         mRoot.removeAllViews();
         final ProbeListView nonNested = ProbeListView.create(mActivity, true, false);
-        nonNested.setAdapter(new CountingRowsAdapter(30, VIEWPORT, CELL_SIZE));
+        nonNested.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
         nonNested.setNestedScrollingEnabled(false);
         nonNested.setTouchPredictionEnabled(true);
         mount(nonNested, VIEWPORT, VIEWPORT);
@@ -706,7 +709,7 @@ public final class TouchPredictionTest {
 
         mRoot.removeAllViews();
         final ProbeListView standaloneNestedEnabled = ProbeListView.create(mActivity, true, false);
-        standaloneNestedEnabled.setAdapter(new CountingRowsAdapter(30, VIEWPORT, CELL_SIZE));
+        standaloneNestedEnabled.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
         standaloneNestedEnabled.setTouchPredictionEnabled(true);
         mount(standaloneNestedEnabled, VIEWPORT, VIEWPORT);
         t = SystemClock.uptimeMillis();
@@ -727,7 +730,7 @@ public final class TouchPredictionTest {
         mRoot.removeAllViews();
         final ConsumingNestedParent nestedParent = new ConsumingNestedParent(mActivity);
         final ProbeListView nestedList = ProbeListView.create(mActivity, true, false);
-        nestedList.setAdapter(new CountingRowsAdapter(30, VIEWPORT, CELL_SIZE));
+        nestedList.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
         nestedList.setTouchPredictionEnabled(true);
         nestedParent.addView(nestedList, VIEWPORT, VIEWPORT);
         mRoot.addView(nestedParent, VIEWPORT, VIEWPORT);
@@ -744,7 +747,7 @@ public final class TouchPredictionTest {
         final PostScrollConsumingNestedParent postParent =
                 new PostScrollConsumingNestedParent(mActivity);
         final ProbeListView postList = ProbeListView.create(mActivity, true, false);
-        postList.setAdapter(new CountingRowsAdapter(30, VIEWPORT, CELL_SIZE));
+        postList.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
         postList.setTouchPredictionEnabled(true);
         postParent.addView(postList, VIEWPORT, VIEWPORT);
         mRoot.addView(postParent, VIEWPORT, VIEWPORT);
@@ -763,7 +766,7 @@ public final class TouchPredictionTest {
         mRoot.removeAllViews();
         final ProbeListView list = ProbeListView.create(mActivity, true, false);
         final IncrementalRowsAdapter adapter = new IncrementalRowsAdapter(40, VIEWPORT, CELL_SIZE);
-        final FakeThermalSource thermal = new FakeThermalSource();
+        final FakeThermalSource thermal = new FakeThermalSource(0.20f);
         host(list)
                 .mFramePipeline
                 .mTelemetry
@@ -893,8 +896,8 @@ public final class TouchPredictionTest {
                         .build());
         final ProbeListView bg = ProbeListView.create(mActivity, true, false);
         final ProbeListView fg = ProbeListView.create(mActivity, true, false);
-        bg.setAdapter(new CountingRowsAdapter(20, VIEWPORT, 150));
-        fg.setAdapter(new CountingRowsAdapter(20, VIEWPORT, 200));
+        bg.setAdapter(new FixedRows(20, VIEWPORT, 150));
+        fg.setAdapter(new FixedRows(20, VIEWPORT, 200));
         bg.setTouchPredictionEnabled(true);
         fg.setTouchPredictionEnabled(true);
         stage.addView(bg);
@@ -920,7 +923,7 @@ public final class TouchPredictionTest {
         // setSceneHost(..., true) with a non-zero sub-pixel offset zeroes it and invalidates.
         mRoot.removeAllViews();
         final ProbeListView orphan = ProbeListView.create(mActivity, true, false);
-        orphan.setAdapter(new CountingRowsAdapter(10, VIEWPORT, CELL_SIZE));
+        orphan.setAdapter(new FixedRows(10, VIEWPORT, CELL_SIZE));
         mount(orphan, VIEWPORT, VIEWPORT);
         host(orphan).mFramePipeline.setSubpixelOffset(0.35f);
         orphan.mInvalidates = 0;
@@ -1136,7 +1139,7 @@ public final class TouchPredictionTest {
         assertThat(Build.VERSION.SDK_INT).isEqualTo(24);
 
         final ProbeListView list = ProbeListView.create(mActivity, true, false);
-        list.setAdapter(new CountingRowsAdapter(30, VIEWPORT, CELL_SIZE));
+        list.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
         list.setTouchPredictionEnabled(true);
         mount(list, VIEWPORT, VIEWPORT);
 
@@ -1438,7 +1441,7 @@ public final class TouchPredictionTest {
         // 1. Hardware-suppressed stationary hold: 1 follow-up VSYNC clears prediction to 0f and
         // stops scheduling further VSYNC frames!
         final ProbeListView list = ProbeListView.create(mActivity, true, false);
-        list.setAdapter(new CountingRowsAdapter(30, VIEWPORT, CELL_SIZE));
+        list.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
         list.setTouchPredictionEnabled(true);
         mount(list, VIEWPORT, VIEWPORT);
 
@@ -1637,7 +1640,7 @@ public final class TouchPredictionTest {
         // is never requested!
         final DeferredNestedParent coordParent = new DeferredNestedParent(mActivity);
         final ProbeListView nestedList = ProbeListView.create(mActivity, true, false);
-        nestedList.setAdapter(new CountingRowsAdapter(30, VIEWPORT, CELL_SIZE));
+        nestedList.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
         nestedList.setTouchPredictionEnabled(true);
         coordParent.addView(nestedList, VIEWPORT, VIEWPORT);
         mRoot.addView(coordParent, VIEWPORT, VIEWPORT);
@@ -1667,7 +1670,7 @@ public final class TouchPredictionTest {
         // pending drag pixels flush first AND fling transitions to ScrollState.settling!
         mRoot.removeAllViews();
         final ProbeListView flingList = ProbeListView.create(mActivity, true, false);
-        flingList.setAdapter(new CountingRowsAdapter(40, VIEWPORT, CELL_SIZE));
+        flingList.setAdapter(new FixedRows(40, VIEWPORT, CELL_SIZE));
         flingList.setTouchPredictionEnabled(true);
         mount(flingList, VIEWPORT, VIEWPORT);
 
@@ -1698,8 +1701,8 @@ public final class TouchPredictionTest {
         mRoot.removeAllViews();
         final ProbeListView syncEdge = ProbeListView.create(mActivity, true, false);
         final ProbeListView coalEdge = ProbeListView.create(mActivity, true, false);
-        syncEdge.setAdapter(new CountingRowsAdapter(10, VIEWPORT, CELL_SIZE));
-        coalEdge.setAdapter(new CountingRowsAdapter(10, VIEWPORT, CELL_SIZE));
+        syncEdge.setAdapter(new FixedRows(10, VIEWPORT, CELL_SIZE));
+        coalEdge.setAdapter(new FixedRows(10, VIEWPORT, CELL_SIZE));
         syncEdge.setOverScrollMode(View.OVER_SCROLL_ALWAYS);
         coalEdge.setOverScrollMode(View.OVER_SCROLL_ALWAYS);
         final RecordingEdgeEffect[] syncFx = new RecordingEdgeEffect[1];
@@ -1760,7 +1763,7 @@ public final class TouchPredictionTest {
         // so the fresh adapter starts cleanly at offset 0 (NOT -30 px!).
         mRoot.removeAllViews();
         final ProbeListView resetList = ProbeListView.create(mActivity, true, false);
-        final CountingRowsAdapter firstAdapter = new CountingRowsAdapter(30, VIEWPORT, CELL_SIZE);
+        final FixedRows firstAdapter = new FixedRows(30, VIEWPORT, CELL_SIZE);
         resetList.setAdapter(firstAdapter);
         resetList.setTouchPredictionEnabled(true);
         mount(resetList, VIEWPORT, VIEWPORT);
@@ -1773,12 +1776,12 @@ public final class TouchPredictionTest {
         y -= (slop + 30f);
         dispatchPointer(resetList, downTime, eventTime, MotionEvent.ACTION_MOVE, 150f, y);
         assertThat(resetList.getScrollOffsetPixels()).isZero();
-        resetList.setAdapter(new CountingRowsAdapter(30, VIEWPORT, CELL_SIZE));
+        resetList.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
         layoutExact(resetList, VIEWPORT, VIEWPORT);
         assertThat(resetList.getScrollOffsetPixels()).isZero();
         endDragCancel(resetList);
 
-        final CountingRowsAdapter notifyAdapter = new CountingRowsAdapter(30, VIEWPORT, CELL_SIZE);
+        final FixedRows notifyAdapter = new FixedRows(30, VIEWPORT, CELL_SIZE);
         resetList.setAdapter(notifyAdapter);
         layoutExact(resetList, VIEWPORT, VIEWPORT);
         downTime = SystemClock.uptimeMillis() + 250L;
@@ -1798,7 +1801,7 @@ public final class TouchPredictionTest {
     public void viewPagerDirectionalHeadroomAndSingleShortCircular_clampExactly() {
         // 1. Single short item in circular ListView: cannot scroll, headroom = 0, prediction = 0f.
         final ProbeListView shortCircular = ProbeListView.create(mActivity, true, true);
-        shortCircular.setAdapter(new CountingRowsAdapter(1, VIEWPORT, CELL_SIZE));
+        shortCircular.setAdapter(new FixedRows(1, VIEWPORT, CELL_SIZE));
         shortCircular.setTouchPredictionEnabled(true);
         mount(shortCircular, VIEWPORT, VIEWPORT);
         assertThat(shortCircular.sceneLayout().getRemainingDragHeadroomPx(-1)).isZero();
@@ -2088,7 +2091,7 @@ public final class TouchPredictionTest {
         // 1. Stylus MotionPredictor.predict() is invoked STRICTLY ONCE per drag VSYNC (never
         // duplicated before & after layOutCells).
         final ProbeListView stylusList = ProbeListView.create(mActivity, true, false);
-        stylusList.setAdapter(new CountingRowsAdapter(30, VIEWPORT, CELL_SIZE));
+        stylusList.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
         stylusList.setTouchPredictionEnabled(true);
         mount(stylusList, VIEWPORT, VIEWPORT);
         final RecordingStylusBridge bridge = new RecordingStylusBridge();
@@ -2521,26 +2524,6 @@ public final class TouchPredictionTest {
         }
     }
 
-    private static final class FakeThermalSource implements ThermalGovernor.ThermalSignalSource {
-        float mHeadroom = 0.20f;
-        int mStatus = ThermalGovernor.STATUS_NONE;
-
-        @Override
-        public float getThermalHeadroom(final int forecastSeconds) {
-            return mHeadroom;
-        }
-
-        @Override
-        public int getCurrentThermalStatus() {
-            return mStatus;
-        }
-
-        @Override
-        public Map<Integer, Float> getThermalHeadroomThresholds() {
-            return null;
-        }
-    }
-
     private static final class ActiveEdgeEffect extends EdgeEffect {
         private boolean mPulled;
 
@@ -2880,42 +2863,6 @@ public final class TouchPredictionTest {
         }
     }
 
-    private static final class CountingRowsAdapter extends BaseAdapter {
-        private final int mCount;
-        private final int mWidth;
-        private final int mHeight;
-        int mBindCount;
-
-        CountingRowsAdapter(final int count, final int width, final int height) {
-            mCount = count;
-            mWidth = width;
-            mHeight = height;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            mBindCount++;
-            final View view = convertView != null ? convertView : new View(parent.getContext());
-            view.setLayoutParams(new ViewGroup.LayoutParams(mWidth, mHeight));
-            return view;
-        }
-    }
-
     private static final class IncrementalRowsAdapter extends IncrementalAdapter {
         private int mCount;
         private final int mWidth;
@@ -2952,42 +2899,6 @@ public final class TouchPredictionTest {
             final View view = convertView != null ? convertView : new View(parent.getContext());
             view.setLayoutParams(new ViewGroup.LayoutParams(mWidth, mHeight));
             return view;
-        }
-    }
-
-    private static final class AspectRatioRowsAdapter extends BaseAdapter
-            implements ItemAspectRatios {
-        private final int mCount;
-        private final float mRatio;
-
-        AspectRatioRowsAdapter(final int count, final float ratio) {
-            mCount = count;
-            mRatio = ratio;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public float getItemAspectRatio(final int position) {
-            return mRatio;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            return convertView != null ? convertView : new View(parent.getContext());
         }
     }
 

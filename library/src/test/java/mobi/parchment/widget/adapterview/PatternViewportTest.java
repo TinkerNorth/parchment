@@ -803,8 +803,7 @@ public final class PatternViewportTest {
 
     private void checkCustomRecycler(final int spacing, final Integer... expected) {
         mActivity.getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
-        final GridPatternLayoutManagerTest.MyViewGroup host =
-                new GridPatternLayoutManagerTest.MyViewGroup(mActivity);
+        final SharedTestViews.MyViewGroup host = new SharedTestViews.MyViewGroup(mActivity);
         host.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         layout(host, WIDTH, HEIGHT);
         assertThat(host.getLayoutDirection()).isEqualTo(View.LAYOUT_DIRECTION_RTL);
@@ -837,8 +836,7 @@ public final class PatternViewportTest {
     }
 
     private void assertFullCellFallback(final int spacing, final boolean custom) {
-        final GridPatternLayoutManagerTest.MyViewGroup host =
-                new GridPatternLayoutManagerTest.MyViewGroup(mActivity);
+        final SharedTestViews.MyViewGroup host = new SharedTestViews.MyViewGroup(mActivity);
         layout(host, WIDTH, HEIGHT);
         final AdapterViewManager views = new AdapterViewManager();
         views.setAdapter(mTiles);
@@ -881,8 +879,7 @@ public final class PatternViewportTest {
 
     @Test
     public void customPatternGeometryDoesNotChangeItsFlingTiming() {
-        final GridPatternLayoutManagerTest.MyViewGroup host =
-                new GridPatternLayoutManagerTest.MyViewGroup(mActivity);
+        final SharedTestViews.MyViewGroup host = new SharedTestViews.MyViewGroup(mActivity);
         layout(host, WIDTH, HEIGHT);
         final AdapterViewManager views = new AdapterViewManager();
         views.setAdapter(mTiles);

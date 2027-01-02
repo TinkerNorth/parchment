@@ -25,7 +25,6 @@ import android.os.Bundle;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
-import android.util.AttributeSet;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
@@ -45,7 +44,9 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import mobi.parchment.R;
-import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
+import mobi.parchment.widget.adapterview.SharedTestViews.HorizontalListView;
+import mobi.parchment.widget.adapterview.SharedTestViews.NoOpLayoutManagerBridge;
+import mobi.parchment.widget.adapterview.SharedTestViews.VerticalListView;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.After;
 import org.junit.Before;
@@ -1083,7 +1084,7 @@ public final class SpatialMotionAndCardDeckFixesTest {
         final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         final FrameLayout root = new FrameLayout(activity);
         activity.setContentView(root);
-        final ListView<BaseAdapter> listView = new VerticalListView(activity);
+        final ListView<BaseAdapter> listView = new VerticalListView<BaseAdapter>(activity);
         listView.setAdapter(adapter);
         root.addView(listView, new FrameLayout.LayoutParams(widthPx, heightPx));
         layoutView(listView, widthPx, heightPx);
@@ -1346,84 +1347,6 @@ public final class SpatialMotionAndCardDeckFixesTest {
             ((TextView) container.getChildAt(0)).setText("Deck " + mIds.get(position));
             container.setLayoutParams(new ViewGroup.LayoutParams(mExtentPx, mExtentPx));
             return container;
-        }
-    }
-
-    private static final class HorizontalListView extends ListView<BaseAdapter> {
-        HorizontalListView(final Context context) {
-            super(context);
-        }
-
-        @Override
-        protected AdapterViewInitializer<View> getAdapterViewInitializer(
-                final Context context, final AttributeSet attributes) {
-            final AdapterViewManager recycler = new AdapterViewManager();
-            final LayoutManagerAttributes layoutAttributes =
-                    new LayoutManagerAttributes(
-                            false,
-                            false,
-                            false,
-                            0,
-                            SnapPosition.onScreen,
-                            false,
-                            0,
-                            false,
-                            false,
-                            false);
-            final ListLayoutManager layout =
-                    new ListLayoutManager(this, this, recycler, layoutAttributes);
-            return createAdapterViewInitializer(context, false, recycler, layout, false, null, 0);
-        }
-    }
-
-    private static final class VerticalListView extends ListView<BaseAdapter> {
-        VerticalListView(final Context context) {
-            super(context);
-        }
-
-        @Override
-        protected AdapterViewInitializer<View> getAdapterViewInitializer(
-                final Context context, final AttributeSet attributes) {
-            final AdapterViewManager recycler = new AdapterViewManager();
-            final LayoutManagerAttributes layoutAttributes =
-                    new LayoutManagerAttributes(
-                            false,
-                            false,
-                            false,
-                            0,
-                            SnapPosition.onScreen,
-                            false,
-                            0,
-                            false,
-                            false,
-                            true);
-            final ListLayoutManager layout =
-                    new ListLayoutManager(this, this, recycler, layoutAttributes);
-            return createAdapterViewInitializer(context, false, recycler, layout, true, null, 0);
-        }
-    }
-
-    private static final class NoOpLayoutManagerBridge extends LayoutManagerBridge {
-        private NoOpLayoutManagerBridge() {
-            super(null);
-        }
-
-        @Override
-        public void setAnimationStoppedListener(final AnimationStoppedListener listener) {}
-
-        @Override
-        public int onSingleTapUp(final ViewGroup parent, final View view) {
-            return 0;
-        }
-
-        @Override
-        public int snapTo(final ViewGroup parent) {
-            return 0;
-        }
-
-        @Override
-        public boolean snapsToItem() {
-            return false;
         }
     }
 }

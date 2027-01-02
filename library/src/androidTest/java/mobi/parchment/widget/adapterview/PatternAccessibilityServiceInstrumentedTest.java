@@ -28,6 +28,7 @@ import java.util.concurrent.TimeoutException;
 import mobi.parchment.harness.FixedSizeAdapter;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.test.R;
+import mobi.parchment.testing.rules.AccessibilitySyncRule;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import org.junit.Rule;

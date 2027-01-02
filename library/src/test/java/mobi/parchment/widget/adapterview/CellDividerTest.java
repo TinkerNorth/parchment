@@ -5,18 +5,15 @@ package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import androidx.test.core.app.ApplicationProvider;
-import java.util.ArrayList;
 import java.util.List;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.TestAdapter;
+import mobi.parchment.widget.adapterview.SharedTestViews.MyViewGroup;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -37,7 +34,6 @@ public class CellDividerTest {
     private static final int END_BREADTH_PADDING = 40;
     private static final int START_SIZE_PADDING = 30;
     private static final int END_SIZE_PADDING = 50;
-    private static final int BREADTH_END = VIEW_GROUP_SIZE - END_BREADTH_PADDING;
     private static final int PADDED_ROW_BREADTH =
             VIEW_GROUP_SIZE - START_BREADTH_PADDING - END_BREADTH_PADDING;
     private static final int PADDED_ROW_START = (VIEW_GROUP_SIZE - PADDED_ROW_BREADTH) / 2;
@@ -537,70 +533,6 @@ public class CellDividerTest {
                 if (viewStart == cellStart) return mLayoutManager.getPosition(view);
             }
             return LayoutManager.INVALID_POSITION;
-        }
-    }
-
-    private static final class MyViewGroup extends LinearLayout implements AdapterViewHandler {
-        private final List<View> mViews = new ArrayList<View>();
-
-        private MyViewGroup(final Context context) {
-            super(context);
-        }
-
-        @Override
-        public boolean addViewInAdapterView(
-                final View view, final int index, final ViewGroup.LayoutParams layoutParams) {
-            mViews.add(index, view);
-            return true;
-        }
-
-        @Override
-        public void removeViewInAdapterView(final View view) {
-            mViews.remove(view);
-        }
-    }
-
-    private static final class TestAdapter extends BaseAdapter {
-        private final int mViewSize;
-        private final boolean mIsVertical;
-        private final int mRowBreadth;
-        private int mAdapterSize;
-
-        private TestAdapter(final int viewSize, final boolean isVertical, final int rowBreadth) {
-            mViewSize = viewSize;
-            mIsVertical = isVertical;
-            mRowBreadth = rowBreadth;
-        }
-
-        private void setAdapterSize(final int adapterSize) {
-            mAdapterSize = adapterSize;
-            notifyDataSetChanged();
-        }
-
-        @Override
-        public int getCount() {
-            return mAdapterSize;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final FrameLayout view = new FrameLayout(parent.getContext());
-            if (mIsVertical) {
-                view.setLayoutParams(new ViewGroup.LayoutParams(mRowBreadth, mViewSize));
-            } else {
-                view.setLayoutParams(new ViewGroup.LayoutParams(mViewSize, mRowBreadth));
-            }
-            return view;
         }
     }
 }

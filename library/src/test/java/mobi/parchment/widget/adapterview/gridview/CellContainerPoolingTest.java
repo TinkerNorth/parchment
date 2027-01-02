@@ -21,6 +21,7 @@ import mobi.parchment.widget.adapterview.AdapterViewDataSetObserver;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.RowLifecycle;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.SnapAlignment;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -129,7 +130,10 @@ public final class CellContainerPoolingTest {
         activity.setContentView(container);
         final InspectableGridView grid = new InspectableGridView(activity);
         grid.setFixedLaneCount(3);
-        grid.setAdapter(new FixedRowsAdapter(activity, 30, ROW_HEIGHT));
+        grid.setAdapter(
+                new FixedRows(30, ViewGroup.LayoutParams.MATCH_PARENT, ROW_HEIGHT)
+                        .withContext(activity)
+                        .withPositionTag());
         container.addView(
                 grid,
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, VIEWPORT_HEIGHT));
@@ -159,7 +163,10 @@ public final class CellContainerPoolingTest {
         final InspectableGridView grid = new InspectableGridView(activity);
         grid.setFixedLaneCount(3);
         final boolean[] triggered = new boolean[1];
-        final BaseAdapter replacement = new FixedRowsAdapter(activity, 6, ROW_HEIGHT);
+        final BaseAdapter replacement =
+                new FixedRows(6, ViewGroup.LayoutParams.MATCH_PARENT, ROW_HEIGHT)
+                        .withContext(activity)
+                        .withPositionTag();
         final BaseAdapter reentrantAdapter =
                 new BaseAdapter() {
                     @Override
@@ -405,7 +412,10 @@ public final class CellContainerPoolingTest {
         final InspectableGridView grid = new InspectableGridView(activity);
         grid.setSnapAlignment(new SnapAlignment(0.0, 0.0));
         grid.setFixedLaneCount(3);
-        grid.setAdapter(new FixedRowsAdapter(activity, count, rowHeight));
+        grid.setAdapter(
+                new FixedRows(count, ViewGroup.LayoutParams.MATCH_PARENT, rowHeight)
+                        .withContext(activity)
+                        .withPositionTag());
         container.addView(grid, new FrameLayout.LayoutParams(width, height));
         layout(grid, width, height);
         return grid;
@@ -439,45 +449,6 @@ public final class CellContainerPoolingTest {
 
         GridLayoutManager layoutManager() {
             return (GridLayoutManager) sceneLayout();
-        }
-    }
-
-    private static final class FixedRowsAdapter extends BaseAdapter {
-        private final Context mContext;
-        private final int mCount;
-        private final int mRowHeight;
-
-        FixedRowsAdapter(final Context context, final int count, final int rowHeight) {
-            mContext = context;
-            mCount = count;
-            mRowHeight = rowHeight;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final View view = convertView != null ? convertView : new View(mContext);
-            view.setTag(position);
-            if (convertView == null) {
-                view.setLayoutParams(
-                        new ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT, mRowHeight));
-            }
-            return view;
         }
     }
 

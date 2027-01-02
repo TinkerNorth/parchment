@@ -16,6 +16,7 @@ import android.view.ViewGroup;
 import android.widget.Adapter;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Before;
@@ -364,43 +365,6 @@ public final class AdjacentPrefetchHostsTest {
             mLastPosition = position;
             mLastDeadline = deadline;
             return true;
-        }
-    }
-
-    private static final class FixedRows extends BaseAdapter {
-        private final int mCount;
-        private final int mWidth;
-        private final int mHeight;
-
-        private FixedRows(final int count, final int width, final int height) {
-            mCount = count;
-            mWidth = width;
-            mHeight = height;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convert, final ViewGroup parent) {
-            if (convert != null) {
-                return convert;
-            }
-            final View row = new View(parent.getContext());
-            row.setLayoutParams(new ViewGroup.LayoutParams(mWidth, mHeight));
-            return row;
         }
     }
 

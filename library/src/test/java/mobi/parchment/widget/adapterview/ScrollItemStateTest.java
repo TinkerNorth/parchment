@@ -11,13 +11,12 @@ import android.app.Activity;
 import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import java.time.Duration;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.SnapSettleTest.SettleListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -28,7 +27,7 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(qualifiers = "mdpi")
 public final class ScrollItemStateTest {
-    private final Rows mRows = new Rows();
+    private final FixedRows mRows = new FixedRows(50, 100, 100);
     private SettleListView mView;
     private FrameLayout mScreen;
 
@@ -281,32 +280,5 @@ public final class ScrollItemStateTest {
         mView.setAdapter(mRows);
         mScreen.addView(mView, new FrameLayout.LayoutParams(300, 300));
         shadowOf(Looper.getMainLooper()).idle();
-    }
-
-    private static final class Rows extends BaseAdapter {
-        int mCount = 50;
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Long getItem(final int position) {
-            return (long) position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View recycled, final ViewGroup parent) {
-            if (recycled != null) return recycled;
-            final View row = new View(parent.getContext());
-            row.setLayoutParams(new ViewGroup.LayoutParams(100, 100));
-            return row;
-        }
     }
 }

@@ -32,6 +32,7 @@ import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import mobi.parchment.testing.rules.AccessibilitySyncRule
 import mobi.parchment.widget.adapterview.gridpatternview.MosaicPattern
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,7 +47,7 @@ private const val HEIGHT = 120
 @RunWith(AndroidJUnit4::class)
 class MosaicFocusTest {
     @get:Rule(order = 0)
-    val accessibilitySync = ComposeAccessibilitySyncRule(enableTouchExploration = true)
+    val accessibilitySync = AccessibilitySyncRule(true)
 
     @get:Rule(order = 1)
     val activity = ActivityScenarioRule(ShelfConsumerActivity::class.java)
@@ -117,7 +118,7 @@ class MosaicFocusTest {
                 do {
                     delay(16)
                     nodes.clear()
-                    ComposeAccessibilitySyncRule.freshRoot(instrumentation.uiAutomation)?.let { collect(it, nodes) }
+                    AccessibilitySyncRule.freshRoot(instrumentation.uiAutomation)?.let { collect(it, nodes) }
                     match = nodes[label]
                 } while (match == null || match.isAccessibilityFocused != expected)
                 match
@@ -132,7 +133,7 @@ class MosaicFocusTest {
                 do {
                     delay(16)
                     nodes.clear()
-                    ComposeAccessibilitySyncRule.freshRoot(instrumentation.uiAutomation)?.let { collect(it, nodes) }
+                    AccessibilitySyncRule.freshRoot(instrumentation.uiAutomation)?.let { collect(it, nodes) }
                     match = nodes[label]
                 } while (match == null)
                 match
@@ -159,7 +160,7 @@ class MosaicFocusTest {
                 do {
                     delay(16)
                     nodes.clear()
-                    ComposeAccessibilitySyncRule.freshRoot(instrumentation.uiAutomation)?.let { collect(it, nodes) }
+                    AccessibilitySyncRule.freshRoot(instrumentation.uiAutomation)?.let { collect(it, nodes) }
                     val focused = nodes.values.singleOrNull { it.isFocused }
                     focused?.getBoundsInScreen(bounds)
                 } while (focused?.contentDescription != expected || bounds.height() != height)

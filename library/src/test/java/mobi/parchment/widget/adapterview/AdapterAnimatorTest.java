@@ -20,6 +20,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import mobi.parchment.widget.adapterview.ScrollCompletionTest.Receipt;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.TestAdapter;
+import mobi.parchment.widget.adapterview.SharedTestViews.MyViewGroup;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import org.junit.Before;
 import org.junit.Test;
@@ -224,7 +226,7 @@ public class AdapterAnimatorTest {
                 SCROLL_PAST_CONTENT,
                 NOT_CIRCULAR,
                 null,
-                new TestAdapter());
+                TestAdapter.horizontal(VIEW_SIZE));
     }
 
     private void layOutList(
@@ -454,6 +456,11 @@ public class AdapterAnimatorTest {
 
     private final class SeekingCountAdapter extends TestAdapter {
         private int mTarget = SEVENTH_CELL;
+
+        SeekingCountAdapter() {
+            super(VIEW_SIZE, false);
+        }
+
         private final List<String> mReceipts = new ArrayList<>();
         private boolean mSeekOnNextCount;
 
@@ -576,7 +583,7 @@ public class AdapterAnimatorTest {
                 SCROLL_PAST_CONTENT,
                 CIRCULAR,
                 null,
-                new TestAdapter());
+                TestAdapter.horizontal(VIEW_SIZE));
         flingBeforeTheFirstDragFrame(-FLING_VELOCITY);
         assertThat(mLayoutManager.getViewForPosition(LAST_CELL).getLeft())
                 .isEqualTo(START_OF_THE_VIEW);
@@ -1107,7 +1114,7 @@ public class AdapterAnimatorTest {
                 SCROLL_PAST_CONTENT,
                 NOT_CIRCULAR,
                 null,
-                new TestAdapter(),
+                TestAdapter.horizontal(VIEW_SIZE),
                 REFUSES_EVERY_FRAME);
         final List<String> outcomes = new ArrayList<>();
         assertThat(
@@ -1208,7 +1215,7 @@ public class AdapterAnimatorTest {
     public void smoothScrollToPosition_thenAnEmptyAdapterIsSet_rests() {
         layOutCenterSnappingList();
         mAdapterAnimator.smoothScrollToPosition(SEVENTH_CELL);
-        final TestAdapter emptyAdapter = new TestAdapter();
+        final TestAdapter emptyAdapter = TestAdapter.horizontal(VIEW_SIZE);
         mAdapterViewManager.setAdapter(emptyAdapter);
         assertThat(mAdapterAnimator.getState()).isEqualTo(AdapterAnimator.State.seekingTo);
 
@@ -1418,7 +1425,7 @@ public class AdapterAnimatorTest {
     @Test
     public void smoothScrollToPosition_beforeAnyLayout_doesNothing() {
         setup(true, SnapPosition.center);
-        final TestAdapter adapter = new TestAdapter();
+        final TestAdapter adapter = TestAdapter.horizontal(VIEW_SIZE);
         mAdapterViewManager.setAdapter(adapter);
         adapter.setAdapterSize(ADAPTER_SIZE);
         mFrameScheduler.mRequests = 0;
@@ -1465,7 +1472,7 @@ public class AdapterAnimatorTest {
     @Test
     public void
             smoothScrollToPosition_thenADataSetChangeRemovingTheTarget_restsWithoutSeekingForever() {
-        final TestAdapter adapter = new TestAdapter();
+        final TestAdapter adapter = TestAdapter.horizontal(VIEW_SIZE);
         layOutCenterSnappingList(adapter);
         mAdapterAnimator.smoothScrollToPosition(SEVENTH_CELL);
 
@@ -1481,7 +1488,7 @@ public class AdapterAnimatorTest {
     public void smoothScrollToPosition_thenASmallerAdapterIsSet_restsOnItsLastCell() {
         layOutCenterSnappingList();
         mAdapterAnimator.smoothScrollToPosition(SEVENTH_CELL);
-        final TestAdapter smallerAdapter = new TestAdapter();
+        final TestAdapter smallerAdapter = TestAdapter.horizontal(VIEW_SIZE);
         smallerAdapter.setAdapterSize(TWO_CELLS);
         mAdapterViewManager.setAdapter(smallerAdapter);
         assertThat(mAdapterAnimator.getState()).isEqualTo(AdapterAnimator.State.seekingTo);
@@ -1505,7 +1512,7 @@ public class AdapterAnimatorTest {
                 SCROLL_PAST_CONTENT,
                 NOT_CIRCULAR,
                 selections,
-                new TestAdapter());
+                TestAdapter.horizontal(VIEW_SIZE));
         selections.mSelections = 0;
 
         mAdapterAnimator.smoothScrollToPosition(SECOND_CELL);
@@ -1551,7 +1558,7 @@ public class AdapterAnimatorTest {
                 SCROLL_WITHIN_CONTENT,
                 NOT_CIRCULAR,
                 null,
-                new TestAdapter());
+                TestAdapter.horizontal(VIEW_SIZE));
 
         mAdapterAnimator.smoothScrollToPosition(LAST_CELL);
         runToRest();
@@ -1572,7 +1579,7 @@ public class AdapterAnimatorTest {
                 SCROLL_PAST_CONTENT,
                 CIRCULAR,
                 null,
-                new TestAdapter());
+                TestAdapter.horizontal(VIEW_SIZE));
 
         mAdapterAnimator.smoothScrollToPosition(LAST_CELL);
         runToRest();
@@ -1700,59 +1707,6 @@ public class AdapterAnimatorTest {
         @Override
         public void requestAnimationFrame() {
             mRequests++;
-        }
-    }
-
-    public static final class MyViewGroup extends FrameLayout implements AdapterViewHandler {
-        public final List<View> mViews = new ArrayList<View>();
-
-        public MyViewGroup(final Context context) {
-            super(context);
-        }
-
-        @Override
-        public boolean addViewInAdapterView(
-                final View view, final int index, final ViewGroup.LayoutParams layoutParams) {
-            mViews.add(index, view);
-            return true;
-        }
-
-        @Override
-        public void removeViewInAdapterView(final View view) {
-            mViews.remove(view);
-        }
-    }
-
-    public static class TestAdapter extends BaseAdapter {
-        private int mAdapterSize;
-
-        public void setAdapterSize(final int adapterSize) {
-            mAdapterSize = adapterSize;
-            notifyDataSetChanged();
-        }
-
-        @Override
-        public int getCount() {
-            return mAdapterSize;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final FrameLayout view = new FrameLayout(ApplicationProvider.getApplicationContext());
-            view.setTag(position);
-            view.setLayoutParams(
-                    new ViewGroup.LayoutParams(VIEW_SIZE, ViewGroup.LayoutParams.MATCH_PARENT));
-            return view;
         }
     }
 

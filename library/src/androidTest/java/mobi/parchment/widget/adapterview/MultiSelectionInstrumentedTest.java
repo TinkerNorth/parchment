@@ -47,6 +47,7 @@ import java.util.function.Predicate;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.harness.ParchmentViewHarness;
 import mobi.parchment.test.R;
+import mobi.parchment.testing.rules.AccessibilitySyncRule;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.After;
 import org.junit.Rule;

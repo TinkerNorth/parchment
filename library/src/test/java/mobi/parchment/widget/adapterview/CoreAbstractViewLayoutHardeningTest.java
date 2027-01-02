@@ -42,6 +42,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup;
@@ -93,7 +94,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final ConfigurableListView zeroStepList =
                 ConfigurableListView.create(
                         mActivity, new ListConfig(true, false, SnapPosition.onScreen, 0, true));
-        zeroStepList.setAdapter(new FixedExtentAdapter(mActivity, 4, VIEWPORT_W, 0));
+        zeroStepList.setAdapter(FixedRows.stable(4, VIEWPORT_W, 0).withContext(mActivity));
         mount(zeroStepList, VIEWPORT_W, VIEWPORT_H);
 
         // Moving far past the leading edge causes appendCells() to recycle cells with size+spacing
@@ -104,7 +105,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final ConfigurableListView negativeStepList =
                 ConfigurableListView.create(
                         mActivity, new ListConfig(true, false, SnapPosition.onScreen, -15, true));
-        negativeStepList.setAdapter(new FixedExtentAdapter(mActivity, 4, VIEWPORT_W, 10));
+        negativeStepList.setAdapter(FixedRows.stable(4, VIEWPORT_W, 10).withContext(mActivity));
         mount(negativeStepList, VIEWPORT_W, VIEWPORT_H);
 
         host(negativeStepList).scrollForInput(-500);
@@ -116,7 +117,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final ConfigurableListView zeroStepList =
                 ConfigurableListView.create(
                         mActivity, new ListConfig(true, false, SnapPosition.onScreen, 0, true));
-        zeroStepList.setAdapter(new FixedExtentAdapter(mActivity, 4, VIEWPORT_W, 0));
+        zeroStepList.setAdapter(FixedRows.stable(4, VIEWPORT_W, 0).withContext(mActivity));
         mount(zeroStepList, VIEWPORT_W, VIEWPORT_H);
 
         // Moving far past the trailing edge triggers prependCells() recycling with size+spacing <=
@@ -127,7 +128,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final ConfigurableListView negativeStepList =
                 ConfigurableListView.create(
                         mActivity, new ListConfig(true, false, SnapPosition.onScreen, -15, true));
-        negativeStepList.setAdapter(new FixedExtentAdapter(mActivity, 4, VIEWPORT_W, 10));
+        negativeStepList.setAdapter(FixedRows.stable(4, VIEWPORT_W, 10).withContext(mActivity));
         mount(negativeStepList, VIEWPORT_W, VIEWPORT_H);
 
         host(negativeStepList).scrollForInput(600);
@@ -155,7 +156,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final ConfigurableListView zeroStepList =
                 ConfigurableListView.create(
                         mActivity, new ListConfig(false, true, SnapPosition.start, 0, true));
-        zeroStepList.setAdapter(new FixedExtentAdapter(mActivity, 10, VIEWPORT_W, 0));
+        zeroStepList.setAdapter(FixedRows.stable(10, VIEWPORT_W, 0).withContext(mActivity));
         mount(zeroStepList, VIEWPORT_W, VIEWPORT_H);
 
         final LayoutManager<?> zeroLayout = layout(zeroStepList.mLayout);
@@ -170,7 +171,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final ConfigurableListView negativeStepList =
                 ConfigurableListView.create(
                         mActivity, new ListConfig(false, true, SnapPosition.start, -20, true));
-        negativeStepList.setAdapter(new FixedExtentAdapter(mActivity, 10, VIEWPORT_W, 10));
+        negativeStepList.setAdapter(FixedRows.stable(10, VIEWPORT_W, 10).withContext(mActivity));
         mount(negativeStepList, VIEWPORT_W, VIEWPORT_H);
 
         final LayoutManager<?> negativeLayout = layout(negativeStepList.mLayout);
@@ -190,7 +191,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
                         mActivity, new ListConfig(true, true, SnapPosition.center, 0, true));
         final LayoutManager<?> lm = layout(list.mLayout);
         lm.mSnap.alignCircularItems();
-        list.setAdapter(new FixedExtentAdapter(mActivity, 1_000_000, VIEWPORT_W, 300));
+        list.setAdapter(FixedRows.stable(1_000_000, VIEWPORT_W, 300).withContext(mActivity));
         // Viewport height 200, single 300px cell centered at [-50, 250].
         mount(list, VIEWPORT_W, 200);
 
@@ -227,7 +228,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
                 ConfigurableListView.create(
                         mActivity, new ListConfig(false, false, SnapPosition.onScreen, 0, true));
         list.setPadding(0, 48, 0, 24);
-        list.setAdapter(new FixedExtentAdapter(mActivity, 20, VIEWPORT_W, 100));
+        list.setAdapter(FixedRows.stable(20, VIEWPORT_W, 100).withContext(mActivity));
         mount(list, VIEWPORT_W, VIEWPORT_H);
 
         assertThat(list.mLayout.getScrollBarOffset()).isEqualTo(0f);
@@ -241,7 +242,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final ConfigurableListView shortList =
                 ConfigurableListView.create(
                         mActivity, new ListConfig(false, false, SnapPosition.onScreen, 0, true));
-        shortList.setAdapter(new FixedExtentAdapter(mActivity, 1, VIEWPORT_W, 80));
+        shortList.setAdapter(FixedRows.stable(1, VIEWPORT_W, 80).withContext(mActivity));
         mount(shortList, VIEWPORT_W, VIEWPORT_H);
         assertThat(shortList.mLayout.getScrollBarOffset()).isEqualTo(0f);
         assertThat(host(shortList).computeVerticalScrollOffset()).isEqualTo(0);
@@ -252,7 +253,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final ConfigurableListView verticalList =
                 ConfigurableListView.create(
                         mActivity, new ListConfig(false, false, SnapPosition.onScreen, 0, true));
-        verticalList.setAdapter(new FixedExtentAdapter(mActivity, 20, VIEWPORT_W, 100));
+        verticalList.setAdapter(FixedRows.stable(20, VIEWPORT_W, 100).withContext(mActivity));
         mount(verticalList, VIEWPORT_W, VIEWPORT_H);
         host(verticalList).scrollForInput(-150);
 
@@ -266,7 +267,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final ConfigurableListView horizontalList =
                 ConfigurableListView.create(
                         mActivity, new ListConfig(false, false, SnapPosition.onScreen, 0, false));
-        horizontalList.setAdapter(new FixedExtentAdapter(mActivity, 20, 100, VIEWPORT_H));
+        horizontalList.setAdapter(FixedRows.stable(20, 100, VIEWPORT_H).withContext(mActivity));
         mount(horizontalList, VIEWPORT_W, VIEWPORT_H);
         host(horizontalList).scrollForInput(-150);
 
@@ -283,7 +284,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final ConfigurableListView list =
                 ConfigurableListView.create(
                         mActivity, new ListConfig(false, false, SnapPosition.onScreen, 0, true));
-        list.setAdapter(new FixedExtentAdapter(mActivity, 20, VIEWPORT_W, 100));
+        list.setAdapter(FixedRows.stable(20, VIEWPORT_W, 100).withContext(mActivity));
         mount(list, VIEWPORT_W, VIEWPORT_H);
 
         final RecordingMotionPolicy policy = new RecordingMotionPolicy();
@@ -303,7 +304,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final ConfigurableListView passiveList =
                 ConfigurableListView.create(
                         mActivity, new ListConfig(false, false, SnapPosition.onScreen, 0, true));
-        passiveList.setAdapter(new FixedExtentAdapter(mActivity, 10, VIEWPORT_W, 100));
+        passiveList.setAdapter(FixedRows.stable(10, VIEWPORT_W, 100).withContext(mActivity));
         mount(passiveList, VIEWPORT_W, VIEWPORT_H);
         host(passiveList).setSceneHost(null, true);
         final RecordingMotionPolicy passivePolicy = new RecordingMotionPolicy();
@@ -329,7 +330,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
                 ConfigurableListView.create(
                         countingContext,
                         new ListConfig(false, false, SnapPosition.onScreen, 0, true));
-        list.setAdapter(new FixedExtentAdapter(countingContext, 20, VIEWPORT_W, 100));
+        list.setAdapter(FixedRows.stable(20, VIEWPORT_W, 100).withContext(countingContext));
         mount(list, VIEWPORT_W, VIEWPORT_H);
 
         final RecordingMotionPolicy policy = new RecordingMotionPolicy();
@@ -358,7 +359,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final ConfigurableListView list =
                 ConfigurableListView.create(
                         mActivity, new ListConfig(false, false, SnapPosition.onScreen, 0, true));
-        list.setAdapter(new FixedExtentAdapter(mActivity, 40, VIEWPORT_W, 100));
+        list.setAdapter(FixedRows.stable(40, VIEWPORT_W, 100).withContext(mActivity));
         mount(list, VIEWPORT_W, VIEWPORT_H);
         list.scrollByPixels(1000);
 
@@ -469,7 +470,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final ConfigurableListView list =
                 ConfigurableListView.create(
                         mActivity, new ListConfig(false, false, SnapPosition.onScreen, 0, true));
-        list.setAdapter(new FixedExtentAdapter(mActivity, 10, VIEWPORT_W, 100));
+        list.setAdapter(FixedRows.stable(10, VIEWPORT_W, 100).withContext(mActivity));
         mount(list, VIEWPORT_W, VIEWPORT_H);
 
         final RecordingArrTarget arrTarget = new RecordingArrTarget();
@@ -680,7 +681,7 @@ public final class CoreAbstractViewLayoutHardeningTest {
         final ConfigurableListView list =
                 ConfigurableListView.create(
                         mActivity, new ListConfig(false, false, SnapPosition.onScreen, 0, true));
-        list.setAdapter(new FixedExtentAdapter(mActivity, 30, VIEWPORT_W, 100));
+        list.setAdapter(FixedRows.stable(30, VIEWPORT_W, 100).withContext(mActivity));
         mount(list, VIEWPORT_W, VIEWPORT_H);
 
         // 1. Surface turns invalid between initial check and draw() (during scrollForInput).
@@ -911,48 +912,6 @@ public final class CoreAbstractViewLayoutHardeningTest {
                             context, false, mRecycler, mLayout, config.mVertical, null, 0);
             mTouchListener = initializer.getChildTouchListener();
             return initializer;
-        }
-    }
-
-    private static final class FixedExtentAdapter extends BaseAdapter {
-        private final Context mContext;
-        private final int mCount;
-        private final int mWidth;
-        private final int mHeight;
-
-        FixedExtentAdapter(
-                final Context context, final int count, final int width, final int height) {
-            mContext = context;
-            mCount = count;
-            mWidth = width;
-            mHeight = height;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Integer getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public boolean hasStableIds() {
-            return true;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final View view = convertView != null ? convertView : new View(mContext);
-            view.setLayoutParams(new ViewGroup.LayoutParams(mWidth, mHeight));
-            return view;
         }
     }
 

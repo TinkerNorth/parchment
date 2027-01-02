@@ -17,11 +17,11 @@ import android.os.Bundle;
 import android.os.Parcel;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import java.util.Arrays;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Before;
 import org.junit.Test;
@@ -34,7 +34,7 @@ import org.robolectric.annotation.Config;
 public final class ShelfStateStoreTest {
     private static final int SIZE = 192;
     private static final int TILE = 64;
-    private final Cards mCards = new Cards();
+    private final FixedRows mCards = FixedRows.stable(20, TILE, TILE).withFirstId(90L).withIdTag();
     private final ShelfStateStore mStore = new ShelfStateStore();
     private FrameLayout mScreen;
 
@@ -47,7 +47,7 @@ public final class ShelfStateStoreTest {
 
     @Test
     public void repeatedBindKeepsTheLiveRowAndAFreshKeyGetsTheInitialViewport() {
-        final ListView<Cards> holder = newShelf();
+        final ListView<FixedRows> holder = newShelf();
         attach(holder);
         mStore.bind(10, holder, mCards);
         size(holder);
@@ -56,7 +56,7 @@ public final class ShelfStateStoreTest {
         mStore.bind(10, holder, mCards);
         size(holder);
         assertSame(current, holder.getSelectedView());
-        final ListView<Cards> fresh = newShelf();
+        final ListView<FixedRows> fresh = newShelf();
         attach(fresh);
         mStore.bind(20, fresh, mCards);
         size(fresh);
@@ -70,7 +70,7 @@ public final class ShelfStateStoreTest {
     @Test
     @Config(sdk = {24, 33, 36})
     public void parcelRestoresLiveAndOffscreenStatesUnderSignedKeysWithOverlappingCardIds() {
-        final ListView<Cards> holder = newShelf();
+        final ListView<FixedRows> holder = newShelf();
         attach(holder);
         mStore.bind(Long.MIN_VALUE, holder, mCards);
         size(holder);
@@ -86,10 +86,10 @@ public final class ShelfStateStoreTest {
         final ShelfStateStore restored = new ShelfStateStore();
         restored.restoreState(parcelled);
         assertNull(parcelled.getClassLoader());
-        final ListView<Cards> next = newShelf();
+        final ListView<FixedRows> next = newShelf();
         attach(next);
-        final Cards inserted = new Cards();
-        inserted.mStart--;
+        final FixedRows inserted = FixedRows.stable(20, TILE, TILE).withFirstId(90L).withIdTag();
+        inserted.mFirstId--;
         inserted.mCount++;
         restored.bind(Long.MAX_VALUE, next, inserted);
         size(next);
@@ -106,8 +106,8 @@ public final class ShelfStateStoreTest {
         mScreen.addView(outside, new FrameLayout.LayoutParams(8, 8));
         assertTrue(outside.requestFocus());
         final ButtonCards cards = new ButtonCards();
-        final ListView<Cards> first = focusedShelf(mStore, Long.MIN_VALUE, cards);
-        final ListView<Cards> second = focusedShelf(mStore, Long.MAX_VALUE, cards);
+        final ListView<FixedRows> first = focusedShelf(mStore, Long.MIN_VALUE, cards);
+        final ListView<FixedRows> second = focusedShelf(mStore, Long.MAX_VALUE, cards);
         move(first, 4, 13);
         move(second, 9, 25);
         assertTrue(buttonAt(second, 9).requestFocus());
@@ -119,8 +119,8 @@ public final class ShelfStateStoreTest {
 
         final ShelfStateStore restored = new ShelfStateStore();
         restored.restoreState(saved);
-        final ListView<Cards> nextSecond = focusedShelf(restored, Long.MAX_VALUE, cards);
-        final ListView<Cards> nextFirst = focusedShelf(restored, Long.MIN_VALUE, cards);
+        final ListView<FixedRows> nextSecond = focusedShelf(restored, Long.MAX_VALUE, cards);
+        final ListView<FixedRows> nextFirst = focusedShelf(restored, Long.MIN_VALUE, cards);
         assertFalse(restored.ownsFocus(nextSecond));
         assertTrue(restored.ownsFocus(nextFirst));
         assertSame(outside, mScreen.findFocus());
@@ -132,9 +132,9 @@ public final class ShelfStateStoreTest {
         assertTrue(restored.ownsFocus(nextSecond));
     }
 
-    private ListView<Cards> focusedShelf(
-            final ShelfStateStore store, final long key, final Cards cards) {
-        final ListView<Cards> shelf = newShelf();
+    private ListView<FixedRows> focusedShelf(
+            final ShelfStateStore store, final long key, final FixedRows cards) {
+        final ListView<FixedRows> shelf = newShelf();
         shelf.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         attach(shelf);
         store.bind(key, shelf, cards);
@@ -142,7 +142,7 @@ public final class ShelfStateStoreTest {
         return shelf;
     }
 
-    private static View buttonAt(final ListView<Cards> shelf, final int position) {
+    private static View buttonAt(final ListView<FixedRows> shelf, final int position) {
         final AbstractAdapterView<?, ?> host = shelf;
         return host.sceneLayout().getViewForPosition(position).findViewById(ButtonCards.SECONDARY);
     }
@@ -169,9 +169,9 @@ public final class ShelfStateStoreTest {
     @Test
     @Config(sdk = {24, 33, 36})
     public void aPositionalSelectionSavedDuringRefreshKeepsTheFocusedButtonWhenDataArrives() {
-        final Cards cards = new ButtonCards();
-        cards.mStable = false;
-        final ListView<Cards> shelf = snappingShelf();
+        final FixedRows cards = new ButtonCards();
+        cards.mStableIds = false;
+        final ListView<FixedRows> shelf = snappingShelf();
         mStore.bind(-1, shelf, cards);
         size(shelf);
         shelf.setSelection(12);
@@ -185,14 +185,14 @@ public final class ShelfStateStoreTest {
 
         final ShelfStateStore restored = new ShelfStateStore();
         restored.restoreState(saved);
-        final Cards waiting = new ButtonCards();
-        waiting.mStable = false;
+        final FixedRows waiting = new ButtonCards();
+        waiting.mStableIds = false;
         waiting.mCount = 0;
-        final ListView<Cards> next = snappingShelf();
+        final ListView<FixedRows> next = snappingShelf();
         restored.bind(-1, next, waiting);
         size(next);
         assertEquals(0, next.getChildCount());
-        waiting.mStart = cards.mStart - 1;
+        waiting.mFirstId = cards.mFirstId - 1;
         waiting.mCount = cards.mCount + 1;
         waiting.notifyDataSetChanged();
         size(next);
@@ -207,8 +207,8 @@ public final class ShelfStateStoreTest {
     @Test
     @Config(sdk = {24, 33, 36})
     public void aSelectionSavedBeforeFirstLayoutSnapsWhenThePrependedCardsArrive() {
-        mCards.mStart = Long.MAX_VALUE - 11;
-        final ListView<Cards> shelf = snappingShelf();
+        mCards.mFirstId = Long.MAX_VALUE - 11;
+        final ListView<FixedRows> shelf = snappingShelf();
         mStore.bind(Long.MIN_VALUE, shelf, mCards);
         shelf.setSelection(12);
         assertEquals(0, shelf.getChildCount());
@@ -217,13 +217,13 @@ public final class ShelfStateStoreTest {
 
         final ShelfStateStore restored = new ShelfStateStore();
         restored.restoreState(saved);
-        final Cards waiting = new Cards();
+        final FixedRows waiting = FixedRows.stable(20, TILE, TILE).withFirstId(90L).withIdTag();
         waiting.mCount = 0;
-        final ListView<Cards> next = snappingShelf();
+        final ListView<FixedRows> next = snappingShelf();
         restored.bind(Long.MIN_VALUE, next, waiting);
         size(next);
         assertEquals(0, next.getChildCount());
-        waiting.mStart = mCards.mStart - 1;
+        waiting.mFirstId = mCards.mFirstId - 1;
         waiting.mCount = mCards.mCount + 1;
         waiting.notifyDataSetChanged();
         size(next);
@@ -238,9 +238,9 @@ public final class ShelfStateStoreTest {
     @Test
     @Config(sdk = {24, 33, 36})
     public void aSelectionSavedDuringRefreshKeepsTheFocusedButtonOnTheNeighborAfterAPrepend() {
-        final Cards cards = new ButtonCards();
-        cards.mStart = -14;
-        final ListView<Cards> shelf = snappingShelf();
+        final FixedRows cards = new ButtonCards();
+        cards.mFirstId = -14;
+        final ListView<FixedRows> shelf = snappingShelf();
         mStore.bind(-1, shelf, cards);
         size(shelf);
         shelf.setSelection(12);
@@ -254,10 +254,10 @@ public final class ShelfStateStoreTest {
 
         final ShelfStateStore restored = new ShelfStateStore();
         restored.restoreState(saved);
-        final Cards inserted = new ButtonCards();
-        inserted.mStart = cards.mStart - 1;
+        final FixedRows inserted = new ButtonCards();
+        inserted.mFirstId = cards.mFirstId - 1;
         inserted.mCount = cards.mCount + 1;
-        final ListView<Cards> next = snappingShelf();
+        final ListView<FixedRows> next = snappingShelf();
         restored.bind(-1, next, inserted);
         size(next);
         assertEquals(14, next.getSelectedItemPosition());
@@ -269,11 +269,11 @@ public final class ShelfStateStoreTest {
         assertSame(buttonAt(next, 13), mScreen.findFocus());
     }
 
-    private ListView<Cards> snappingShelf() {
+    private ListView<FixedRows> snappingShelf() {
         final View inflated =
                 View.inflate(mScreen.getContext(), R.layout.reveal_selecting_horizontal, null);
-        @SuppressWarnings("unchecked") // Each snapping shelf is populated only with Cards.
-        final ListView<Cards> shelf = (ListView<Cards>) inflated;
+        @SuppressWarnings("unchecked") // Each snapping shelf is populated only with FixedRows.
+        final ListView<FixedRows> shelf = (ListView<FixedRows>) inflated;
         shelf.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         attach(shelf);
         return shelf;
@@ -281,7 +281,7 @@ public final class ShelfStateStoreTest {
 
     @Test
     public void anEmptyRestoredShelfCanBeSavedAndRestoredAgainBeforeItsCardsArrive() {
-        final ListView<Cards> holder = newShelf();
+        final ListView<FixedRows> holder = newShelf();
         attach(holder);
         mStore.bind(7, holder, mCards);
         size(holder);
@@ -289,15 +289,15 @@ public final class ShelfStateStoreTest {
         final Snapshot first = new Snapshot(holder);
         final ShelfStateStore empty = new ShelfStateStore();
         empty.restoreState(roundTrip(mStore.saveState()));
-        final Cards waiting = new Cards();
+        final FixedRows waiting = FixedRows.stable(20, TILE, TILE).withFirstId(90L).withIdTag();
         waiting.mCount = 0;
-        final ListView<Cards> pending = newShelf();
+        final ListView<FixedRows> pending = newShelf();
         attach(pending);
         empty.bind(7, pending, waiting);
         size(pending);
         final ShelfStateStore finalStore = new ShelfStateStore();
         finalStore.restoreState(roundTrip(empty.saveState()));
-        final ListView<Cards> next = newShelf();
+        final ListView<FixedRows> next = newShelf();
         attach(next);
         finalStore.bind(7, next, waiting);
         size(next);
@@ -309,7 +309,7 @@ public final class ShelfStateStoreTest {
 
     @Test
     public void aSavedSnapshotSurvivesLaterScrollingAndMayRestoreTwoIndependentStores() {
-        final ListView<Cards> holder = newShelf();
+        final ListView<FixedRows> holder = newShelf();
         attach(holder);
         mStore.bind(-11, holder, mCards);
         size(holder);
@@ -320,7 +320,7 @@ public final class ShelfStateStoreTest {
         for (int i = 0; i < 2; i++) {
             final ShelfStateStore restored = new ShelfStateStore();
             restored.restoreState(saved);
-            final ListView<Cards> next = newShelf();
+            final ListView<FixedRows> next = newShelf();
             attach(next);
             restored.bind(-11, next, mCards);
             size(next);
@@ -332,14 +332,14 @@ public final class ShelfStateStoreTest {
 
     @Test
     public void aSnapshotRestoredAfterBindingReplacesAnAlreadyDrawnViewport() {
-        final ListView<Cards> source = newShelf();
+        final ListView<FixedRows> source = newShelf();
         attach(source);
         mStore.bind(17, source, mCards);
         size(source);
         move(source, 6, 11);
         final Snapshot expected = new Snapshot(source);
         final ShelfStateStore restored = new ShelfStateStore();
-        final ListView<Cards> target = newShelf();
+        final ListView<FixedRows> target = newShelf();
         attach(target);
         restored.bind(17, target, mCards);
         size(target);
@@ -351,14 +351,14 @@ public final class ShelfStateStoreTest {
 
     @Test
     public void replacingTheAdapterForTheSameShelfResolvesItsOldCardsInTheNewAdapter() {
-        final ListView<Cards> holder = newShelf();
+        final ListView<FixedRows> holder = newShelf();
         attach(holder);
         mStore.bind(24, holder, mCards);
         size(holder);
         move(holder, 8, 21);
         final Snapshot expected = new Snapshot(holder);
-        final Cards inserted = new Cards();
-        inserted.mStart -= 2;
+        final FixedRows inserted = FixedRows.stable(20, TILE, TILE).withFirstId(90L).withIdTag();
+        inserted.mFirstId -= 2;
         inserted.mCount += 2;
         mStore.bind(24, holder, inserted);
         size(holder);
@@ -372,8 +372,8 @@ public final class ShelfStateStoreTest {
         outside.setFocusableInTouchMode(true);
         mScreen.addView(outside, new FrameLayout.LayoutParams(8, 8));
         assertTrue(outside.requestFocus());
-        final Cards cards = new ButtonCards();
-        final ListView<Cards> holder = newShelf();
+        final FixedRows cards = new ButtonCards();
+        final ListView<FixedRows> holder = newShelf();
         holder.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         attach(holder);
         mStore.bind(1, holder, cards);
@@ -460,7 +460,7 @@ public final class ShelfStateStoreTest {
 
     @Test
     public void changingStoresOnOneHolderKeepsTheirMatchingKeysIndependent() {
-        final ListView<Cards> holder = newShelf();
+        final ListView<FixedRows> holder = newShelf();
         attach(holder);
         mStore.bind(15, holder, mCards);
         size(holder);
@@ -481,12 +481,12 @@ public final class ShelfStateStoreTest {
 
     @Test
     public void laterAttachmentWinsEvenWhenThePreviousHolderDetachesAfterTheNewOwner() {
-        final ListView<Cards> old = newShelf();
+        final ListView<FixedRows> old = newShelf();
         attach(old);
         mStore.bind(4, old, mCards);
         size(old);
         move(old, 4, 13);
-        final ListView<Cards> replacement = newShelf();
+        final ListView<FixedRows> replacement = newShelf();
         mStore.bind(4, replacement, mCards);
         attach(replacement);
         size(replacement);
@@ -494,7 +494,7 @@ public final class ShelfStateStoreTest {
         final Snapshot latest = new Snapshot(replacement);
         mScreen.removeView(replacement);
         mScreen.removeView(old);
-        final ListView<Cards> next = newShelf();
+        final ListView<FixedRows> next = newShelf();
         attach(next);
         mStore.bind(4, next, mCards);
         size(next);
@@ -503,11 +503,11 @@ public final class ShelfStateStoreTest {
 
     @Test
     public void merelyBindingAndMeasuringADuplicateCannotSupersedeItsLiveShelf() {
-        final ListView<Cards> visible = newShelf();
+        final ListView<FixedRows> visible = newShelf();
         attach(visible);
         mStore.bind(5, visible, mCards);
         size(visible);
-        final ListView<Cards> prefetched = newShelf();
+        final ListView<FixedRows> prefetched = newShelf();
         mStore.bind(5, prefetched, mCards);
         final int exact = View.MeasureSpec.makeMeasureSpec(SIZE, View.MeasureSpec.EXACTLY);
         prefetched.measure(exact, exact);
@@ -515,7 +515,7 @@ public final class ShelfStateStoreTest {
         final Snapshot latest = new Snapshot(visible);
         final ShelfStateStore restored = new ShelfStateStore();
         restored.restoreState(roundTrip(mStore.saveState()));
-        final ListView<Cards> next = newShelf();
+        final ListView<FixedRows> next = newShelf();
         attach(next);
         restored.bind(5, next, mCards);
         size(next);
@@ -528,17 +528,17 @@ public final class ShelfStateStoreTest {
 
     @Test
     public void aPreparedShelfRestoresItsLeadingStableCardAfterADetachedPrepend() {
-        final ListView<Cards> visible = newShelf();
+        final ListView<FixedRows> visible = newShelf();
         attach(visible);
         mStore.bind(7, visible, mCards);
         size(visible);
         move(visible, 8, 21);
         final Snapshot expected = new Snapshot(visible);
         mScreen.removeView(visible);
-        final ListView<Cards> prepared = newShelf();
+        final ListView<FixedRows> prepared = newShelf();
         mStore.bind(7, prepared, mCards);
         size(prepared);
-        mCards.mStart--;
+        mCards.mFirstId--;
         mCards.mCount++;
         mCards.notifyDataSetChanged();
         attach(prepared);
@@ -548,7 +548,7 @@ public final class ShelfStateStoreTest {
 
     @Test
     public void attachingAFreshPreparedShelfKeepsTheRowsMeasuredByTheOuterList() {
-        final ListView<Cards> prepared = newShelf();
+        final ListView<FixedRows> prepared = newShelf();
         mStore.bind(17, prepared, mCards);
         size(prepared);
         final View first = prepared.getChildAt(0);
@@ -559,7 +559,7 @@ public final class ShelfStateStoreTest {
 
     @Test
     public void detachedPrefetchCreatesNoSavedHistoryUntilAShelfIsVisited() {
-        final ListView<Cards> prefetched = newShelf();
+        final ListView<FixedRows> prefetched = newShelf();
         for (int key = 0; key < 8; key++) {
             mStore.bind(key, prefetched, mCards);
             size(prefetched);
@@ -574,7 +574,7 @@ public final class ShelfStateStoreTest {
 
     @Test
     public void forgottenLiveAndPrefetchedHoldersCannotResurrectAKeyOrDiscardOtherShelves() {
-        final ListView<Cards> holder = newShelf();
+        final ListView<FixedRows> holder = newShelf();
         attach(holder);
         mStore.bind(1, holder, mCards);
         size(holder);
@@ -583,7 +583,7 @@ public final class ShelfStateStoreTest {
         mStore.bind(0, holder, mCards);
         size(holder);
         move(holder, 7, 7);
-        final ListView<Cards> prefetched = newShelf();
+        final ListView<FixedRows> prefetched = newShelf();
         mStore.bind(0, prefetched, mCards);
         mStore.forget(0);
         mScreen.removeView(holder);
@@ -592,7 +592,7 @@ public final class ShelfStateStoreTest {
         mScreen.removeView(prefetched);
         final ShelfStateStore restored = new ShelfStateStore();
         restored.restoreState(roundTrip(mStore.saveState()));
-        final ListView<Cards> next = newShelf();
+        final ListView<FixedRows> next = newShelf();
         attach(next);
         restored.bind(0, next, mCards);
         size(next);
@@ -606,7 +606,7 @@ public final class ShelfStateStoreTest {
     @Test
     @Config(sdk = {24, 33, 36})
     public void aPrimitiveSnapshotPreservesEveryTargetFormAndOwnsItsDecodedValues() {
-        final ListView<Cards> shelf = newShelf();
+        final ListView<FixedRows> shelf = newShelf();
         attach(shelf);
         mCards.mCount = 0;
         final AbstractAdapterView<?, ?> host = shelf;
@@ -649,7 +649,7 @@ public final class ShelfStateStoreTest {
         Arrays.fill(keys, 71);
         Arrays.fill(fields, 71);
         Arrays.fill(ids, 71);
-        final ListView<Cards> next = newShelf();
+        final ListView<FixedRows> next = newShelf();
         attach(next);
         final AbstractAdapterView<?, ?> nextHost = next;
         restored.bind(-1, next, mCards);
@@ -681,7 +681,7 @@ public final class ShelfStateStoreTest {
     @Test
     public void aThousandVisitedShelvesUseBoundedParcelSpaceAndPrefetchAddsNoBytes() {
         final int count = 1000;
-        final ListView<Cards> shelf = newShelf();
+        final ListView<FixedRows> shelf = newShelf();
         final int emptyBytes = parcelBytes(mStore.saveState());
         mStore.bind(0, shelf, mCards);
         assertEquals(emptyBytes, parcelBytes(mStore.saveState()));
@@ -717,12 +717,12 @@ public final class ShelfStateStoreTest {
         }
     }
 
-    private ListView<Cards> newShelf() {
+    private ListView<FixedRows> newShelf() {
         final View inflated = View.inflate(mScreen.getContext(), R.layout.surface_list_view, null);
         return inflated.findViewById(R.id.surface_list_view);
     }
 
-    private void attach(final ListView<Cards> shelf) {
+    private void attach(final ListView<FixedRows> shelf) {
         mScreen.addView(shelf, new FrameLayout.LayoutParams(SIZE, SIZE));
     }
 
@@ -732,7 +732,8 @@ public final class ShelfStateStoreTest {
         shelf.layout(0, 0, SIZE, SIZE);
     }
 
-    private static void move(final ListView<Cards> shelf, final int position, final int travel) {
+    private static void move(
+            final ListView<FixedRows> shelf, final int position, final int travel) {
         final AbstractAdapterView<?, ?> host = shelf;
         host.onRestoreInstanceState(
                 new LayoutManagerState<>(View.BaseSavedState.EMPTY_STATE, -travel, position - 1));
@@ -775,22 +776,28 @@ public final class ShelfStateStoreTest {
         private final long mAnchorId;
         private final int mOffset;
 
-        private Snapshot(final ListView<Cards> shelf) {
+        private Snapshot(final ListView<FixedRows> shelf) {
             mSelectedId = shelf.getSelectedItemId();
             mAnchorId = (Long) shelf.getChildAt(0).getTag();
             mOffset = shelf.getChildAt(0).getLeft();
             assertTrue(mOffset < 0);
         }
 
-        private void check(final ListView<Cards> shelf) {
+        private void check(final ListView<FixedRows> shelf) {
             assertEquals(mSelectedId, shelf.getSelectedItemId());
             assertEquals(mAnchorId, shelf.getChildAt(0).getTag());
             assertEquals(mOffset, shelf.getChildAt(0).getLeft());
         }
     }
 
-    private static final class ButtonCards extends Cards {
+    private static final class ButtonCards extends FixedRows {
         static final int SECONDARY = 0x10010;
+
+        ButtonCards() {
+            super(20, TILE, TILE);
+            mStableIds = true;
+            mFirstId = 90L;
+        }
 
         @Override
         public View getView(final int position, final View recycled, final ViewGroup parent) {
@@ -809,40 +816,6 @@ public final class ShelfStateStoreTest {
             } else {
                 row = (LinearLayout) recycled;
             }
-            row.setTag(getItemId(position));
-            return row;
-        }
-    }
-
-    private static class Cards extends BaseAdapter {
-        private boolean mStable = true;
-        private int mCount = 20;
-        private long mStart = 90;
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Long getItem(final int position) {
-            return getItemId(position);
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return mStart + position;
-        }
-
-        @Override
-        public boolean hasStableIds() {
-            return mStable;
-        }
-
-        @Override
-        public View getView(final int position, final View recycled, final ViewGroup parent) {
-            final View row = recycled == null ? new View(parent.getContext()) : recycled;
-            row.setLayoutParams(new ViewGroup.LayoutParams(TILE, TILE));
             row.setTag(getItemId(position));
             return row;
         }

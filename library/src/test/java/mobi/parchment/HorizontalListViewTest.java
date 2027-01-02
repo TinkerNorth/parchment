@@ -107,11 +107,6 @@ public class HorizontalListViewTest {
         horizontalListView.measure(measureSpec, measureSpec);
         horizontalListView.layout(0, 0, HORIZONTAL_LIST_VIEW_WIDTH, HORIZONTAL_LIST_VIEW_WIDTH);
 
-        final Resources resources = testActivity.getResources();
-        final int viewWidth = resources.getDimensionPixelSize(R.dimen.list_item_test_width);
-        final int margin =
-                resources.getDimensionPixelSize(R.dimen.horizontal_list_view_test_margin);
-
         assertThat(horizontalListView.getWidth()).isEqualTo(HORIZONTAL_LIST_VIEW_WIDTH);
         assertThat(horizontalListView.getChildCount()).isGreaterThan(0);
         // onScreen snap positions the first child at offset 0 (no leading padding)
@@ -702,12 +697,7 @@ public class HorizontalListViewTest {
 
         public class TestAdapter extends BaseAdapter {
 
-            private int mAdapterSize = TEST_ADAPTER_COUNT;
-
-            public void setAdapterSize(final int adapterSize) {
-                mAdapterSize = adapterSize;
-                notifyDataSetChanged();
-            }
+            private final int mAdapterSize = TEST_ADAPTER_COUNT;
 
             @Override
             public int getCount() {

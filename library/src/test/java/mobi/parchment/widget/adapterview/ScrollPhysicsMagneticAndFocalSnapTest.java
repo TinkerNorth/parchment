@@ -14,11 +14,11 @@ import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import androidx.test.core.app.ApplicationProvider;
 import mobi.parchment.engine.CarouselEngine;
+import mobi.parchment.widget.adapterview.ParchmentViewTestFixtures.FakeClock;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.assertj.core.api.ThrowableAssert;
@@ -61,7 +61,7 @@ public final class ScrollPhysicsMagneticAndFocalSnapTest {
     @Test
     public void boundedFrictionAndSettlingControlsRejectInvalidValuesAndClampExtremes() {
         final Context context = ApplicationProvider.getApplicationContext();
-        final ListView<FixedItemAdapter> list = new ListView<>(context);
+        final ListView<FixedRows> list = new ListView<>(context);
 
         assertThat(list.getMaxSnapDurationMillis())
                 .isEqualTo(ScrollAnimator.DEFAULT_MAX_SNAP_DURATION_MS);
@@ -365,7 +365,7 @@ public final class ScrollPhysicsMagneticAndFocalSnapTest {
 
     private ProbeListView createVerticalList(final int count) {
         final ProbeListView list = new ProbeListView(mActivity);
-        list.setAdapter(new FixedItemAdapter(count, VIEWPORT_WIDTH, ITEM_EXTENT));
+        list.setAdapter(FixedRows.stable(count, VIEWPORT_WIDTH, ITEM_EXTENT));
         mRoot.addView(list, new FrameLayout.LayoutParams(VIEWPORT_WIDTH, VIEWPORT_HEIGHT));
         layoutView(list, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
         return list;
@@ -376,7 +376,7 @@ public final class ScrollPhysicsMagneticAndFocalSnapTest {
         final ProbeCarouselView carousel = new ProbeCarouselView(mActivity);
         carousel.setLayoutDirection(layoutDirection);
         carousel.setPreset(preset);
-        carousel.setAdapter(new FixedItemAdapter(count, 200, VIEWPORT_HEIGHT));
+        carousel.setAdapter(FixedRows.stable(count, 200, VIEWPORT_HEIGHT));
         mRoot.addView(carousel, new FrameLayout.LayoutParams(VIEWPORT_WIDTH, VIEWPORT_HEIGHT));
         layoutView(carousel, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
         return carousel;
@@ -510,7 +510,7 @@ public final class ScrollPhysicsMagneticAndFocalSnapTest {
         for (int guard = 0; guard < 1000 && !animator.isFinished(); guard++) {
             final long delta = stepsNanos[index % stepsNanos.length];
             index++;
-            clock.advance(delta);
+            clock.advanceNanos(delta);
             animator.computeScrollOffset(clock.nowNanos());
             final double offset = animator.getCurrentExactOffset();
             final float signedVelocity = animator.getCurrentSignedVelocity();
@@ -535,7 +535,7 @@ public final class ScrollPhysicsMagneticAndFocalSnapTest {
                 target, animator.getCurrrentOffset(), monotonic, allFinite, velocityContinuous);
     }
 
-    private static final class ProbeListView extends ListView<FixedItemAdapter> {
+    private static final class ProbeListView extends ListView<FixedRows> {
         ChildTouchGestureListener mGestureListener;
 
         ProbeListView(final Context context) {
@@ -567,7 +567,7 @@ public final class ScrollPhysicsMagneticAndFocalSnapTest {
         }
     }
 
-    private static final class ProbeCarouselView extends MaskedCarouselView<FixedItemAdapter> {
+    private static final class ProbeCarouselView extends MaskedCarouselView<FixedRows> {
         ChildTouchGestureListener mGestureListener;
 
         ProbeCarouselView(final Context context) {
@@ -581,23 +581,6 @@ public final class ScrollPhysicsMagneticAndFocalSnapTest {
                     super.getAdapterViewInitializer(context, attrs);
             mGestureListener = init.getChildTouchListener();
             return init;
-        }
-    }
-
-    private static final class FakeClock implements ScrollAnimator.FrameClock {
-        private long mNowNanos;
-
-        FakeClock(final long initialNanos) {
-            mNowNanos = initialNanos;
-        }
-
-        void advance(final long deltaNanos) {
-            mNowNanos += deltaNanos;
-        }
-
-        @Override
-        public long nowNanos() {
-            return mNowNanos;
         }
     }
 
@@ -619,45 +602,6 @@ public final class ScrollPhysicsMagneticAndFocalSnapTest {
             mMonotonic = monotonic;
             mAllFinite = allFinite;
             mVelocityContinuous = velocityContinuous;
-        }
-    }
-
-    private static final class FixedItemAdapter extends BaseAdapter {
-        private final int mCount;
-        private final int mWidth;
-        private final int mHeight;
-
-        FixedItemAdapter(final int count, final int width, final int height) {
-            mCount = count;
-            mWidth = width;
-            mHeight = height;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public boolean hasStableIds() {
-            return true;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final View row = convertView != null ? convertView : new View(parent.getContext());
-            row.setLayoutParams(new ViewGroup.LayoutParams(mWidth, mHeight));
-            return row;
         }
     }
 

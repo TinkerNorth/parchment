@@ -22,15 +22,15 @@ import android.util.Xml;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
-import android.view.ViewGroup;
 import android.widget.Adapter;
-import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedExtentRows;
+import mobi.parchment.widget.adapterview.SharedTestViews.FakeThermalSource;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroup;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionDecoration;
@@ -40,7 +40,6 @@ import mobi.parchment.widget.adapterview.gridview.GridLayoutManager;
 import mobi.parchment.widget.adapterview.gridview.GridLayoutManagerAttributes;
 import mobi.parchment.widget.adapterview.gridview.GridView;
 import mobi.parchment.widget.adapterview.gridview.Group;
-import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Before;
@@ -83,7 +82,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         // 1. ListView vertical center-snap fling.
         final ProbeListView list =
                 ProbeListView.create(mActivity, true, true, false, SnapPosition.center);
-        list.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
+        list.setAdapter(new FixedExtentRows(30, VIEWPORT, CELL_SIZE));
         mount(list, VIEWPORT, VIEWPORT);
 
         final RecordingScrollListener listListener = new RecordingScrollListener();
@@ -105,7 +104,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         // 2. GridView vertical center-snap fling (2 columns).
         mRoot.removeAllViews();
         final ProbeGridView grid = ProbeGridView.create(mActivity, 2, true, SnapPosition.center);
-        grid.setAdapter(new FixedRows(40, VIEWPORT / 2, CELL_SIZE));
+        grid.setAdapter(new FixedExtentRows(40, VIEWPORT / 2, CELL_SIZE));
         mount(grid, VIEWPORT, VIEWPORT);
 
         final RecordingScrollListener gridListener = new RecordingScrollListener();
@@ -131,7 +130,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         // Standalone baseline fling distance (free-scrolling list so exact fling throw is visible).
         final ProbeListView baseline =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        baseline.setAdapter(new FixedRows(100, VIEWPORT, CELL_SIZE));
+        baseline.setAdapter(new FixedExtentRows(100, VIEWPORT, CELL_SIZE));
         mount(baseline, VIEWPORT, VIEWPORT);
         final RecordingScrollListener baselineListener = new RecordingScrollListener();
         baseline.setOnScrollListener(baselineListener);
@@ -144,7 +143,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         mRoot.removeAllViews();
         final ProbeListView chained =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        chained.setAdapter(new FixedRows(100, VIEWPORT, CELL_SIZE));
+        chained.setAdapter(new FixedExtentRows(100, VIEWPORT, CELL_SIZE));
         mount(chained, VIEWPORT, VIEWPORT);
         triggerFling(chained.mGestureListener, 0f, -1500f);
         advance120HzFrames(chained, 6);
@@ -159,7 +158,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         mRoot.removeAllViews();
         final ProbeListView reversed =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        reversed.setAdapter(new FixedRows(100, VIEWPORT, CELL_SIZE));
+        reversed.setAdapter(new FixedExtentRows(100, VIEWPORT, CELL_SIZE));
         mount(reversed, VIEWPORT, VIEWPORT);
         reversed.scrollToPosition(50);
         layoutExact(reversed, VIEWPORT, VIEWPORT);
@@ -176,7 +175,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         mRoot.removeAllViews();
         final ProbeListView timedOut =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        timedOut.setAdapter(new FixedRows(100, VIEWPORT, CELL_SIZE));
+        timedOut.setAdapter(new FixedExtentRows(100, VIEWPORT, CELL_SIZE));
         mount(timedOut, VIEWPORT, VIEWPORT);
         triggerFling(timedOut.mGestureListener, 0f, -1500f);
         advance120HzFrames(timedOut, 6);
@@ -201,7 +200,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         mRoot.removeAllViews();
         final ProbeListView opposedDrag =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        opposedDrag.setAdapter(new FixedRows(100, VIEWPORT, CELL_SIZE));
+        opposedDrag.setAdapter(new FixedExtentRows(100, VIEWPORT, CELL_SIZE));
         mount(opposedDrag, VIEWPORT, VIEWPORT);
         opposedDrag.scrollToPosition(30);
         layoutExact(opposedDrag, VIEWPORT, VIEWPORT);
@@ -229,7 +228,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         mRoot.removeAllViews();
         final ProbeListView capped =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        capped.setAdapter(new FixedRows(500, VIEWPORT, CELL_SIZE));
+        capped.setAdapter(new FixedExtentRows(500, VIEWPORT, CELL_SIZE));
         mount(capped, VIEWPORT, VIEWPORT);
         triggerFling(capped.mGestureListener, 0f, -maxVelocity);
         advance120HzFrames(capped, 2);
@@ -241,7 +240,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         mRoot.removeAllViews();
         final ProbeListView pager =
                 ProbeListView.create(mActivity, false, true, true, SnapPosition.start);
-        pager.setAdapter(new FixedRows(20, VIEWPORT, VIEWPORT));
+        pager.setAdapter(new FixedExtentRows(20, VIEWPORT, VIEWPORT));
         mount(pager, VIEWPORT, VIEWPORT);
         triggerFling(pager.mGestureListener, -2000f, 0f);
         advance120HzFrames(pager, 4);
@@ -255,7 +254,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         // 1. ListView vertical sub-pixel canvas translation and zero child View translation.
         final ProbeListView list =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        list.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
+        list.setAdapter(new FixedExtentRows(30, VIEWPORT, CELL_SIZE));
         mount(list, VIEWPORT, VIEWPORT);
 
         // Slow fling produces many frames with fractional residuals and 0-int-px sub-pixel steps.
@@ -305,8 +304,8 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         mRoot.removeAllViews();
         final ProbeGridPatternView pattern = ProbeGridPatternView.createVertical(mActivity);
         final SectionAdapter sections = new SectionAdapter(4, false);
-        final FixedRows section0 = new FixedRows(16, VIEWPORT / 2, 80);
-        final FixedRows section1 = new FixedRows(16, VIEWPORT / 2, 80);
+        final FixedExtentRows section0 = new FixedExtentRows(16, VIEWPORT / 2, 80);
+        final FixedExtentRows section1 = new FixedExtentRows(16, VIEWPORT / 2, 80);
         sections.insertSection(0, section0);
         sections.insertSection(1, section1);
         pattern.setAdapter(sections);
@@ -367,11 +366,11 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
 
         // 3:4 exact ratio: foreground 400 px cells, background 300 px cells.
-        background.setAdapter(new FixedRows(20, VIEWPORT, 300));
-        foreground.setAdapter(new FixedRows(20, VIEWPORT, 400));
+        background.setAdapter(new FixedExtentRows(20, VIEWPORT, 300));
+        foreground.setAdapter(new FixedExtentRows(20, VIEWPORT, 400));
 
         final RecordingArrTarget bgArr = new RecordingArrTarget();
-        final FakeThermalSource thermalSource = new FakeThermalSource();
+        final FakeThermalSource thermalSource = new FakeThermalSource(0.25f);
         final ThermalGovernor governor = new ThermalGovernor(thermalSource);
         host(foreground).mFramePipeline.mTelemetry.installThermalGovernorForTest(governor);
         host(background)
@@ -456,10 +455,10 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
     public void arrAndThermalGovernor_upfrontVotesSustainedDragIdleCollapseAndThreeTierPrefetch() {
         final ProbeListView list =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        list.setAdapter(new FixedRows(200, VIEWPORT, CELL_SIZE));
+        list.setAdapter(new FixedExtentRows(200, VIEWPORT, CELL_SIZE));
 
         final RecordingArrTarget arr = new RecordingArrTarget();
-        final FakeThermalSource thermal = new FakeThermalSource();
+        final FakeThermalSource thermal = new FakeThermalSource(0.25f);
         final ThermalGovernor governor = new ThermalGovernor(thermal);
         host(list)
                 .mFramePipeline
@@ -596,7 +595,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
     public void deferredLayoutVsyncTimestamp_isPreservedAndNeverRewindsScroll() {
         final ProbeListView list =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        list.setAdapter(new FixedRows(40, VIEWPORT, CELL_SIZE));
+        list.setAdapter(new FixedExtentRows(40, VIEWPORT, CELL_SIZE));
         mount(list, VIEWPORT, VIEWPORT);
 
         final RecordingScrollListener listener = new RecordingScrollListener();
@@ -635,7 +634,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
     public void circularListWithEffectiveOnScreenSnap_followsNaturalSpline() {
         final ProbeListView circular =
                 ProbeListView.createCircular(mActivity, true, true, SnapPosition.center);
-        circular.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
+        circular.setAdapter(new FixedExtentRows(30, VIEWPORT, CELL_SIZE));
         mount(circular, VIEWPORT, VIEWPORT);
 
         assertThat(circular.sceneLayout().mSnap.hasReadingLineFlingSnap()).isFalse();
@@ -656,7 +655,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
     public void detachedRequestAnimationFrame_defersUntilAttachAndCancelsOnDetach() {
         final ProbeListView detached =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        detached.setAdapter(new FixedRows(20, VIEWPORT, CELL_SIZE));
+        detached.setAdapter(new FixedExtentRows(20, VIEWPORT, CELL_SIZE));
 
         assertThat(detached.isAttachedToWindow()).isFalse();
         detached.requestAnimationFrame();
@@ -683,8 +682,8 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
         final ProbeListView foreground =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        background.setAdapter(new FixedRows(12, VIEWPORT, 150));
-        foreground.setAdapter(new FixedRows(12, VIEWPORT, 200));
+        background.setAdapter(new FixedExtentRows(12, VIEWPORT, 150));
+        foreground.setAdapter(new FixedExtentRows(12, VIEWPORT, 200));
 
         final RecordingArrTarget bgArr = new RecordingArrTarget();
         host(background)
@@ -777,8 +776,8 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         final ProbeListView foreground =
                 ProbeListView.createCircular(mActivity, true, false, SnapPosition.onScreen);
         // 4 scenes of 300 px each -> 1200 px full background cycle.
-        background.setAdapter(new FixedRows(4, VIEWPORT, 300));
-        foreground.setAdapter(new FixedRows(4, VIEWPORT, 300));
+        background.setAdapter(new FixedExtentRows(4, VIEWPORT, 300));
+        foreground.setAdapter(new FixedExtentRows(4, VIEWPORT, 300));
 
         final RecordingArrTarget bgArr = new RecordingArrTarget();
         host(background)
@@ -819,7 +818,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
     public void arrVotes_zeroDistanceSeekNoLeak_touchDownAndDirectOnTouchEventAndConfigChange() {
         final ProbeListView list =
                 ProbeListView.create(mActivity, true, true, false, SnapPosition.start);
-        list.setAdapter(new FixedRows(40, VIEWPORT, CELL_SIZE));
+        list.setAdapter(new FixedExtentRows(40, VIEWPORT, CELL_SIZE));
 
         final RecordingArrTarget arr = new RecordingArrTarget();
         host(list)
@@ -845,7 +844,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         mRoot.removeAllViews();
         final ProbeListView freeList =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        freeList.setAdapter(new FixedRows(40, VIEWPORT, CELL_SIZE));
+        freeList.setAdapter(new FixedExtentRows(40, VIEWPORT, CELL_SIZE));
         final RecordingArrTarget freeArr = new RecordingArrTarget();
         host(freeList)
                 .mFramePipeline
@@ -926,8 +925,8 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         // Padded viewport height is 300 - 20 - 20 = 260 px, matching cell 0 exactly.
         background.setPadding(0, 20, 0, 20);
         background.setClipToPadding(true);
-        background.setAdapter(new FixedRows(10, VIEWPORT, 260));
-        foreground.setAdapter(new FixedRows(10, VIEWPORT, 300));
+        background.setAdapter(new FixedExtentRows(10, VIEWPORT, 260));
+        foreground.setAdapter(new FixedExtentRows(10, VIEWPORT, 300));
         stage.addView(background);
         stage.addView(foreground);
         mount(stage, VIEWPORT, VIEWPORT);
@@ -958,8 +957,8 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
             sectionDecorations_locksOverlayToSubpixelAndTracksStationaryVsPushedStickyHeading() {
         final ProbeGridPatternView pattern = ProbeGridPatternView.createVertical(mActivity);
         final SectionAdapter sections = new SectionAdapter(4, false);
-        sections.insertSection(0, new FixedRows(6, VIEWPORT / 2, 80));
-        sections.insertSection(1, new FixedRows(16, VIEWPORT / 2, 80));
+        sections.insertSection(0, new FixedExtentRows(6, VIEWPORT / 2, 80));
+        sections.insertSection(1, new FixedExtentRows(16, VIEWPORT / 2, 80));
         pattern.setAdapter(sections);
 
         final List<Float> bgTranslateY = new ArrayList<>();
@@ -1027,7 +1026,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
     @Test
     public void maskedCarouselView_optsOutOfSubpixelCanvasTranslation() {
         final MaskedCarouselView<Adapter> carousel = new MaskedCarouselView<>(mActivity);
-        carousel.setAdapter(new FixedRows(20, 180, VIEWPORT));
+        carousel.setAdapter(new FixedExtentRows(20, 180, VIEWPORT));
         mount(carousel, VIEWPORT, VIEWPORT);
 
         assertThat(carousel.sceneLayout().supportsSubpixelCanvasTranslation()).isFalse();
@@ -1048,7 +1047,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         // 1. 100% nested parent preScroll consumption -> 0f subpixel and 0f ARR velocity.
         final ProbeListView nested =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        nested.setAdapter(new FixedRows(40, VIEWPORT, CELL_SIZE));
+        nested.setAdapter(new FixedExtentRows(40, VIEWPORT, CELL_SIZE));
         final RecordingArrTarget arr = new RecordingArrTarget();
         host(nested)
                 .mFramePipeline
@@ -1091,7 +1090,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         mRoot.removeAllViews();
         final ProbeListView clamped =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        clamped.setAdapter(new FixedRows(5, VIEWPORT, CELL_SIZE));
+        clamped.setAdapter(new FixedExtentRows(5, VIEWPORT, CELL_SIZE));
         clamped.setNestedScrollingEnabled(true);
         clamped.setNestedFlingConnection(
                 new NestedFlingConnection() {
@@ -1130,7 +1129,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         final ProbeListView list = ProbeListView.createWithDivider(mActivity, divider, 4, 10);
         list.setPadding(12, 24, 12, 24);
         list.setClipToPadding(true);
-        list.setAdapter(new FixedRows(10, VIEWPORT - 24, CELL_SIZE));
+        list.setAdapter(new FixedExtentRows(10, VIEWPORT - 24, CELL_SIZE));
         mount(list, VIEWPORT, VIEWPORT);
 
         // Scroll -115 px so the gap between cell 0 ([-91, 9]) and cell 1 ([19, 119]) places its
@@ -1160,7 +1159,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
     public void programmaticJumpArrVote_ignoresHiddenViewsAndClearsOnVisibilityLoss() {
         final ProbeListView list =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
-        list.setAdapter(new FixedRows(40, VIEWPORT, CELL_SIZE));
+        list.setAdapter(new FixedExtentRows(40, VIEWPORT, CELL_SIZE));
         final RecordingArrTarget arr = new RecordingArrTarget();
         host(list)
                 .mFramePipeline
@@ -1423,73 +1422,6 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         @Override
         public void onDisplayChanged() {
             mDisplayChangedCount++;
-        }
-    }
-
-    private static final class FakeThermalSource implements ThermalGovernor.ThermalSignalSource {
-        private float mHeadroom = 0.25f;
-        private int mStatus = ThermalGovernor.STATUS_NONE;
-
-        @Override
-        public float getThermalHeadroom(final int forecastSeconds) {
-            return mHeadroom;
-        }
-
-        @Override
-        public int getCurrentThermalStatus() {
-            return mStatus;
-        }
-
-        @Override
-        public Map<Integer, Float> getThermalHeadroomThresholds() {
-            return null;
-        }
-    }
-
-    private static final class FixedRows extends BaseAdapter implements FixedItemExtentProvider {
-        private final int mCount;
-        private final int mWidth;
-        private final int mHeight;
-
-        private FixedRows(final int count, final int width, final int height) {
-            mCount = count;
-            mWidth = width;
-            mHeight = height;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public boolean hasStableIds() {
-            return true;
-        }
-
-        @Override
-        public int getFixedItemExtent(final ViewGroup parent, final boolean isVertical) {
-            return isVertical ? mHeight : mWidth;
-        }
-
-        @Override
-        public View getView(final int position, final View convert, final ViewGroup parent) {
-            if (convert != null) {
-                return convert;
-            }
-            final View row = new View(parent.getContext());
-            row.setLayoutParams(new ViewGroup.LayoutParams(mWidth, mHeight));
-            return row;
         }
     }
 

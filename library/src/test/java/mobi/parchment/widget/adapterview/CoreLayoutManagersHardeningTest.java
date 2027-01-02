@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Executor;
 import mobi.parchment.engine.SpatialIndexEngine;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroup;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
@@ -60,7 +61,7 @@ public final class CoreLayoutManagersHardeningTest {
     @Test
     public void maskedCarousel_scrollBarsReportFiniteMetricsInLtrRtlAndEmptyStates() {
         // 1. Empty / unmeasured carousel returns 0f (never NaN).
-        final MaskedCarouselView<FixedCardsAdapter> empty = new MaskedCarouselView<>(mActivity);
+        final MaskedCarouselView<FixedRows> empty = new MaskedCarouselView<>(mActivity);
         final MaskedCarouselLayout emptyLayout = (MaskedCarouselLayout) empty.sceneLayout();
         assertThat(emptyLayout.getScrollBarRange()).isZero();
         assertThat(emptyLayout.getScrollBarOffset()).isZero();
@@ -69,7 +70,7 @@ public final class CoreLayoutManagersHardeningTest {
         assertThat(empty.computeHorizontalScrollOffset()).isZero();
         assertThat(empty.computeHorizontalScrollExtent()).isZero();
 
-        empty.setAdapter(new FixedCardsAdapter(10, 200, CAROUSEL_HEIGHT));
+        empty.setAdapter(new FixedRows(10, 200, CAROUSEL_HEIGHT));
         mRoot.addView(empty, new FrameLayout.LayoutParams(0, CAROUSEL_HEIGHT));
         layoutView(empty, 0, CAROUSEL_HEIGHT);
         assertThat(emptyLayout.getScrollBarRange()).isZero();
@@ -78,7 +79,7 @@ public final class CoreLayoutManagersHardeningTest {
         mRoot.removeAllViews();
 
         // 2. Non-empty LTR carousel reports exact range, extent, and offset across scroll.
-        final MaskedCarouselView<FixedCardsAdapter> ltr =
+        final MaskedCarouselView<FixedRows> ltr =
                 mountCarousel(View.LAYOUT_DIRECTION_LTR, 10, 10, 20);
         final MaskedCarouselLayout ltrLayout = (MaskedCarouselLayout) ltr.sceneLayout();
         final int paddedWidth = CAROUSEL_WIDTH - 30;
@@ -105,7 +106,7 @@ public final class CoreLayoutManagersHardeningTest {
         mRoot.removeAllViews();
 
         // 3. Non-empty RTL carousel mirrors scrollbar offset from maxScroll down to 0.
-        final MaskedCarouselView<FixedCardsAdapter> rtl =
+        final MaskedCarouselView<FixedRows> rtl =
                 mountCarousel(View.LAYOUT_DIRECTION_RTL, 10, 10, 20);
         final MaskedCarouselLayout rtlLayout = (MaskedCarouselLayout) rtl.sceneLayout();
         assertThat(rtl.getLayoutDirection()).isEqualTo(View.LAYOUT_DIRECTION_RTL);
@@ -123,7 +124,7 @@ public final class CoreLayoutManagersHardeningTest {
         // 4. Single card (maxScroll == 0) reports range == extent and offset == 0 in LTR & RTL.
         for (final int direction :
                 new int[] {View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL}) {
-            final MaskedCarouselView<FixedCardsAdapter> single = mountCarousel(direction, 1, 0, 0);
+            final MaskedCarouselView<FixedRows> single = mountCarousel(direction, 1, 0, 0);
             final MaskedCarouselLayout singleLayout = (MaskedCarouselLayout) single.sceneLayout();
             assertThat(singleLayout.getScrollBarRange()).isEqualTo((float) CAROUSEL_WIDTH);
             assertThat(singleLayout.getScrollBarExtent()).isEqualTo((float) CAROUSEL_WIDTH);
@@ -134,7 +135,7 @@ public final class CoreLayoutManagersHardeningTest {
 
     @Test
     public void maskedCarousel_resolvePixelRangeMapsViewportRelativeIntervalsDirectly() {
-        final MaskedCarouselView<FixedCardsAdapter> carousel =
+        final MaskedCarouselView<FixedRows> carousel =
                 mountCarousel(View.LAYOUT_DIRECTION_LTR, 12, 0, 0);
         final MaskedCarouselLayout layout = (MaskedCarouselLayout) carousel.sceneLayout();
         final int step = layout.estimateAverageItemExtent();
@@ -194,7 +195,7 @@ public final class CoreLayoutManagersHardeningTest {
         final MagneticSnapPolicy policy = new MagneticSnapPolicy(40, 1500f);
 
         // 1. LTR policy evaluation.
-        final MaskedCarouselView<FixedCardsAdapter> ltr =
+        final MaskedCarouselView<FixedRows> ltr =
                 mountCarousel(View.LAYOUT_DIRECTION_LTR, 10, 0, 0);
         final MaskedCarouselLayout ltrLayout = (MaskedCarouselLayout) ltr.sceneLayout();
         final int step = ltrLayout.estimateAverageItemExtent();
@@ -229,7 +230,7 @@ public final class CoreLayoutManagersHardeningTest {
 
         // 2. RTL policy evaluation (positive physical displacement & velocity advance logical
         // scroll).
-        final MaskedCarouselView<FixedCardsAdapter> rtl =
+        final MaskedCarouselView<FixedRows> rtl =
                 mountCarousel(View.LAYOUT_DIRECTION_RTL, 10, 0, 0);
         final LayoutManagerBridge rtlBridge = new LayoutManagerBridge(rtl.sceneLayout());
         rtl.setMagneticSnapPolicy(policy);
@@ -512,7 +513,7 @@ public final class CoreLayoutManagersHardeningTest {
                         isLeft,
                         isRight);
         final GridLayoutManager grid = new GridLayoutManager(host, null, manager, attrs);
-        manager.setAdapter(new FixedCardsAdapter(2, 80, 80));
+        manager.setAdapter(new FixedRows(2, 80, 80));
         final int spec = View.MeasureSpec.makeMeasureSpec(GRID_SIZE, View.MeasureSpec.EXACTLY);
         host.measure(spec, spec);
         host.layout(0, 0, GRID_SIZE, GRID_SIZE);
@@ -620,12 +621,12 @@ public final class CoreLayoutManagersHardeningTest {
         assertThat(emptyGroup.getRight()).isEqualTo(17);
     }
 
-    private MaskedCarouselView<FixedCardsAdapter> mountCarousel(
+    private MaskedCarouselView<FixedRows> mountCarousel(
             final int layoutDirection, final int count, final int padLeft, final int padRight) {
-        final MaskedCarouselView<FixedCardsAdapter> carousel = new MaskedCarouselView<>(mActivity);
+        final MaskedCarouselView<FixedRows> carousel = new MaskedCarouselView<>(mActivity);
         carousel.setLayoutDirection(layoutDirection);
         carousel.setPadding(padLeft, 0, padRight, 0);
-        carousel.setAdapter(new FixedCardsAdapter(count, 200, CAROUSEL_HEIGHT));
+        carousel.setAdapter(new FixedRows(count, 200, CAROUSEL_HEIGHT));
         mRoot.addView(carousel, new FrameLayout.LayoutParams(CAROUSEL_WIDTH, CAROUSEL_HEIGHT));
         layoutView(carousel, CAROUSEL_WIDTH, CAROUSEL_HEIGHT);
         return carousel;
@@ -839,40 +840,6 @@ public final class CoreLayoutManagersHardeningTest {
                 return convertView;
             }
             return new LifecycleCard(parent.getContext());
-        }
-    }
-
-    private static final class FixedCardsAdapter extends BaseAdapter {
-        private final int mCount;
-        private final int mWidth;
-        private final int mHeight;
-
-        private FixedCardsAdapter(final int count, final int width, final int height) {
-            mCount = count;
-            mWidth = width;
-            mHeight = height;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final View view = convertView != null ? convertView : new View(parent.getContext());
-            view.setLayoutParams(new ViewGroup.LayoutParams(mWidth, mHeight));
-            return view;
         }
     }
 

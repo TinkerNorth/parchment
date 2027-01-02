@@ -5,7 +5,6 @@ package mobi.parchment.compose
 
 import android.content.Context
 import android.content.res.Configuration
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.TypedValue
@@ -65,6 +64,7 @@ import kotlinx.coroutines.withTimeout
 import mobi.parchment.compose.lazy.LazyParchmentList
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.rememberParchmentSnapFlingBehavior
+import mobi.parchment.testing.rules.AnimatorScaleRule
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.CardTransformPresets
 import mobi.parchment.widget.adapterview.ItemAspectRatios
@@ -496,16 +496,13 @@ class A5AutomatedInputMatrixTest {
         val originalScale = Settings.Global.getString(resolver, Settings.Global.ANIMATOR_DURATION_SCALE) ?: "1"
         val originalNumeric = originalScale.toFloatOrNull() ?: 1f
         try {
-            setAnimatorScale("1")
-            ComposeAccessibilitySyncRule.awaitAnimatorDurationScale(resolver, 1f, WAIT_TIMEOUT_MS)
+            AnimatorScaleRule.setAndAwaitScale(1f, WAIT_TIMEOUT_MS)
             verifyCoverFlowTiltActive(shelfView)
 
-            setAnimatorScale("0")
-            ComposeAccessibilitySyncRule.awaitAnimatorDurationScale(resolver, 0f, WAIT_TIMEOUT_MS)
+            AnimatorScaleRule.setAndAwaitScale(0f, WAIT_TIMEOUT_MS)
             verifyReducedMotionIdentityAndSmoothScroll(shelfView)
         } finally {
-            setAnimatorScale(originalScale)
-            ComposeAccessibilitySyncRule.awaitAnimatorDurationScale(resolver, originalNumeric, WAIT_TIMEOUT_MS)
+            AnimatorScaleRule.setAndAwaitScale(originalNumeric, WAIT_TIMEOUT_MS)
         }
     }
 
@@ -972,17 +969,6 @@ private fun dispatchCenteredScroll(
         target.dispatchGenericMotionEvent(event)
     } finally {
         event.recycle()
-    }
-}
-
-private fun setAnimatorScale(value: String) {
-    val descriptor =
-        InstrumentationRegistry
-            .getInstrumentation()
-            .uiAutomation
-            .executeShellCommand("settings put global animator_duration_scale $value")
-    ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { stream ->
-        assertNotNull(stream.readBytes())
     }
 }
 

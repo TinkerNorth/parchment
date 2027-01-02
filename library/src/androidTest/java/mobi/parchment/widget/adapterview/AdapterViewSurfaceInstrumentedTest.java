@@ -31,6 +31,7 @@ import mobi.parchment.harness.LaidOutChildren;
 import mobi.parchment.harness.ParchmentViewHarness;
 import mobi.parchment.harness.VisibleSurface;
 import mobi.parchment.test.R;
+import mobi.parchment.testing.rules.AnimatorScaleRule;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridview.GridView;

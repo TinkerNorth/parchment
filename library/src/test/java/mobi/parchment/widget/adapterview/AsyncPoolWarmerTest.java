@@ -30,6 +30,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -125,8 +126,8 @@ public final class AsyncPoolWarmerTest {
         assertThat(adapter.mFactoryCreates.get()).isEqualTo(createsBeforeWarm + 3);
 
         // Non-TypedViewFactory adapter throws IllegalStateException.
-        final ListView<PlainAdapter> plainList = new ListView<>(activity);
-        plainList.setAdapter(new PlainAdapter());
+        final ListView<FixedRows> plainList = new ListView<>(activity);
+        plainList.setAdapter(FixedRows.unmeasured(5));
         try (final AsyncPoolWarmer warmer = new AsyncPoolWarmer(activity, executor)) {
             assertThatIllegalStateException().isThrownBy(() -> warmer.warm(plainList, 0, 2));
         }
@@ -718,28 +719,6 @@ public final class AsyncPoolWarmerTest {
             return convertView != null
                     ? convertView
                     : createView(parent.getContext(), parent, getItemViewType(position));
-        }
-    }
-
-    private static final class PlainAdapter extends BaseAdapter {
-        @Override
-        public int getCount() {
-            return 5;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            return convertView != null ? convertView : new View(parent.getContext());
         }
     }
 }

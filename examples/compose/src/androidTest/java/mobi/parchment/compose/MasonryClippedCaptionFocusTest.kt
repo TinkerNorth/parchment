@@ -19,6 +19,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import mobi.parchment.testing.rules.AccessibilitySyncRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -40,7 +41,7 @@ import kotlin.math.roundToInt
 @RunWith(AndroidJUnit4::class)
 class MasonryClippedCaptionFocusTest {
     @get:Rule(order = 0)
-    val accessibilitySync = ComposeAccessibilitySyncRule(enableTouchExploration = true)
+    val accessibilitySync = AccessibilitySyncRule(true)
 
     @get:Rule(order = 1)
     val activity = ActivityScenarioRule(ShelfConsumerActivity::class.java)
@@ -324,7 +325,7 @@ class MasonryClippedCaptionFocusTest {
     }
 
     private fun UiAutomation.collectAllRefreshed(): List<AccessibilityNodeInfo>? {
-        val root = ComposeAccessibilitySyncRule.freshRoot(this) ?: return null
+        val root = AccessibilitySyncRule.freshRoot(this) ?: return null
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         return if (root.collectTree(nodes)) nodes else null
     }

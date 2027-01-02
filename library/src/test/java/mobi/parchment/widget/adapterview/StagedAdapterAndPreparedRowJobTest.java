@@ -29,6 +29,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -175,7 +176,7 @@ public final class StagedAdapterAndPreparedRowJobTest {
 
         // Cold legacy adapter also succeeds on frame 1 with 4 ms gap, but rejects tiny 500 ns gap.
         final ClockRecycler legacyRecycler = new ClockRecycler();
-        final LegacyRows legacy = new LegacyRows(10);
+        final FixedRows legacy = new FixedRows(10, 120, 48);
         legacyRecycler.setAdapter(legacy);
         legacyRecycler.setItemPrefetchEnabled(true);
         legacyRecycler.mNow = 1_000_000L;
@@ -184,7 +185,7 @@ public final class StagedAdapterAndPreparedRowJobTest {
                         legacyRecycler.prefetchStep(
                                 mParent, 0, SPEC_W, SPEC_H, legacyRecycler.mNow + 500L, false))
                 .isFalse();
-        assertThat(legacy.mBinds).isZero();
+        assertThat(legacy.bindCount()).isZero();
         assertThat(
                         legacyRecycler.prefetchStep(
                                 mParent,
@@ -194,7 +195,7 @@ public final class StagedAdapterAndPreparedRowJobTest {
                                 legacyRecycler.mNow + 4_000_000L,
                                 false))
                 .isTrue();
-        assertThat(legacy.mBinds).isEqualTo(1);
+        assertThat(legacy.bindCount()).isEqualTo(1);
 
         // Stage observations are recorded during initial screen render while mPrefetchCount == 0.
         final ClockRecycler preRender = new ClockRecycler();
@@ -1074,7 +1075,7 @@ public final class StagedAdapterAndPreparedRowJobTest {
 
         // 7. SectionAdapter with a plain non-ItemContentAdapter child does not charge S0 cost.
         final SectionAdapter plainSections = new SectionAdapter(1, false);
-        plainSections.insertSection(0, new LegacyRows(10));
+        plainSections.insertSection(0, new FixedRows(10, 120, 48));
         recycler.setAdapter(plainSections);
         assertThat(recycler.estimateRemainingPrepNanos(0))
                 .isEqualTo(recycler.estimateUiPrepNanos(0));
@@ -1244,38 +1245,6 @@ public final class StagedAdapterAndPreparedRowJobTest {
                             ? convertView
                             : createView(parent.getContext(), parent, getItemViewType(position));
             bindView(position, view, parent);
-            return view;
-        }
-    }
-
-    private static final class LegacyRows extends BaseAdapter {
-        private final int mCount;
-        private int mBinds;
-
-        LegacyRows(final int count) {
-            mCount = count;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            mBinds++;
-            final View view = convertView != null ? convertView : new View(parent.getContext());
-            view.setLayoutParams(new ViewGroup.LayoutParams(120, 48));
             return view;
         }
     }

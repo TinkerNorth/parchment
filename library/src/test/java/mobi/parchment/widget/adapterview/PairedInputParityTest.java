@@ -11,10 +11,9 @@ import android.os.Looper;
 import android.os.Parcelable;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.SnapSettleTest.SettleListView;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Before;
@@ -32,7 +31,7 @@ public final class PairedInputParityTest {
     private final Activity mActivity = Robolectric.buildActivity(Activity.class).setup().get();
     private final ConsumeParent mParent = new ConsumeParent(mActivity);
     private final ParallaxView mStage = new ParallaxView(mActivity);
-    private final ListView<Rows> mBack = new ListView<>(mActivity);
+    private final ListView<FixedRows> mBack = new ListView<>(mActivity);
     private SettleListView mFront;
 
     @Before
@@ -43,8 +42,8 @@ public final class PairedInputParityTest {
         mFront = pager();
         mStage.addView(mBack);
         mStage.addView(mFront);
-        mFront.setAdapter(new Rows(FOREGROUND_EXTENT, 0));
-        mBack.setAdapter(new Rows(BACKGROUND_EXTENT, 0));
+        mFront.setAdapter(FixedRows.stable(30, 100, FOREGROUND_EXTENT).withFirstId(0));
+        mBack.setAdapter(FixedRows.stable(30, 100, BACKGROUND_EXTENT).withFirstId(0));
         layout(mParent);
     }
 
@@ -52,7 +51,7 @@ public final class PairedInputParityTest {
     public void pagerFlingReachesTheSameForegroundSnapAndItsPairedArrival() {
         final SettleListView standalone = pager();
         mParent.addView(standalone, SIZE, SIZE);
-        standalone.setAdapter(new Rows(FOREGROUND_EXTENT, 0));
+        standalone.setAdapter(FixedRows.stable(30, 100, FOREGROUND_EXTENT).withFirstId(0));
         layout(mParent);
         fling(mFront);
         fling(standalone);
@@ -105,7 +104,7 @@ public final class PairedInputParityTest {
         restored.onRestoreInstanceState(state);
         layout(mParent);
         assertThat(mBack.getChildCount()).isZero();
-        mFront.setAdapter(new Rows(FOREGROUND_EXTENT, -1));
+        mFront.setAdapter(FixedRows.stable(30, 100, FOREGROUND_EXTENT).withFirstId(-1));
         layout(mParent);
         assertThat(mFront.getSelectedItemId()).isEqualTo(12L);
         assertThat(mFront.getLayoutManager().getViewForPosition(13).getTop()).isZero();
@@ -164,43 +163,6 @@ public final class PairedInputParityTest {
                 final View target, final int dx, final int dy, final int[] consumed) {
             consumed[1] = dy;
             mConsumed += dy;
-        }
-    }
-
-    private static final class Rows extends BaseAdapter {
-        private final int mExtent;
-        private final long mFirstId;
-
-        Rows(final int extent, final long firstId) {
-            mExtent = extent;
-            mFirstId = firstId;
-        }
-
-        @Override
-        public int getCount() {
-            return 30;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return getItemId(position);
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return mFirstId + position;
-        }
-
-        @Override
-        public boolean hasStableIds() {
-            return true;
-        }
-
-        @Override
-        public View getView(final int position, final View convert, final ViewGroup parent) {
-            final View row = convert == null ? new View(parent.getContext()) : convert;
-            row.setLayoutParams(new ViewGroup.LayoutParams(100, mExtent));
-            return row;
         }
     }
 }

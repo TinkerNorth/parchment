@@ -31,6 +31,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import mobi.parchment.R;
+import mobi.parchment.widget.adapterview.ParchmentViewTestFixtures.FakeClock;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.After;
 import org.junit.Before;
@@ -315,7 +316,7 @@ public final class CarouselHardeningRegressionTest {
     public void autoPlayUnregistersA11yAndReducedMotionObserversOnWindowDetachAndReattaches() {
         final MutableCards adapter = new MutableCards(4);
         final MaskedCarouselView<MutableCards> carousel = mountCarousel(adapter, 300, 100, 0);
-        final FakeClock clock = new FakeClock(1_000L);
+        final FakeClock clock = FakeClock.fromMillis(1_000L);
         final CarouselAutoPlayController controller = new CarouselAutoPlayController(clock);
         controller.attach(carousel);
 
@@ -349,7 +350,7 @@ public final class CarouselHardeningRegressionTest {
         layoutExactly(multi, 400, 100);
         assertEquals(3, multi.getAutoPlayStopCount());
 
-        final FakeClock clock = new FakeClock(1_000L);
+        final FakeClock clock = FakeClock.fromMillis(1_000L);
         final CarouselAutoPlayController controller = new CarouselAutoPlayController(clock);
         controller.setIntervalMillis(2_000L);
         controller.attach(multi);
@@ -424,7 +425,7 @@ public final class CarouselHardeningRegressionTest {
     public void autoPlayReducedMotionObserverTouchHoldAttachResumeDelayRescheduleAndHiddenClamp() {
         final MutableCards adapter = new MutableCards(4);
         final MaskedCarouselView<MutableCards> carousel = mountCarousel(adapter, 300, 100, 0);
-        final FakeClock clock = new FakeClock(10_000L);
+        final FakeClock clock = FakeClock.fromMillis(10_000L);
         final CarouselAutoPlayController controller = new CarouselAutoPlayController(clock);
         controller.setIntervalMillis(4_000L);
         controller.setResumeDelayMillis(5_000L);
@@ -453,12 +454,12 @@ public final class CarouselHardeningRegressionTest {
         controller.onHostScrollStateChanged(carousel, ScrollState.dragging);
         assertFalse(controller.isRunning());
         controller.onHostScrollStateChanged(carousel, ScrollState.idle);
-        clock.advanceBy(500L);
+        clock.advanceMillis(500L);
         assertFalse(controller.isRunning());
 
         controller.setResumeDelayMillis(1_000L);
         assertFalse(controller.isRunning());
-        clock.advanceBy(500L);
+        clock.advanceMillis(500L);
         controller.onScheduledRun();
         assertTrue(controller.isRunning());
 
@@ -466,7 +467,7 @@ public final class CarouselHardeningRegressionTest {
         controller.setResumeDelayMillis(5_000L);
         controller.onHostScrollStateChanged(carousel, ScrollState.dragging);
         controller.onHostScrollStateChanged(carousel, ScrollState.idle);
-        clock.advanceBy(200L);
+        clock.advanceMillis(200L);
         controller.setResumeDelayMillis(100L);
         assertTrue(controller.isRunning());
 
@@ -481,7 +482,7 @@ public final class CarouselHardeningRegressionTest {
         // leaves the window out of touch mode, so GONE -> VISIBLE auto-focuses the sole carousel.
         controller.setPauseOnFocus(false);
         carousel.setVisibility(View.GONE);
-        clock.advanceBy(10_000L);
+        clock.advanceMillis(10_000L);
         controller.onScheduledRun();
         assertFalse(controller.isRunning());
         assertEquals(0, controller.getCurrentPosition());
@@ -793,7 +794,7 @@ public final class CarouselHardeningRegressionTest {
         carousel.setPreset(MaskedCarouselView.Preset.FULL_SCREEN);
         carousel.setAdapter(new MutableCards(3));
         mRoot.addView(carousel, new FrameLayout.LayoutParams(300, 100));
-        final FakeClock clock = new FakeClock(1_000L);
+        final FakeClock clock = FakeClock.fromMillis(1_000L);
         final ProgressLog progress = new ProgressLog();
         try (CarouselAutoPlayController controller = new CarouselAutoPlayController(clock)) {
             controller.setPauseOnFocus(false);
@@ -822,7 +823,7 @@ public final class CarouselHardeningRegressionTest {
                 mountCarousel(new MutableCards(3), 300, 100, 0);
         carousel.setPreset(MaskedCarouselView.Preset.FULL_SCREEN);
         layoutExactly(carousel, 300, 100);
-        final FakeClock clock = new FakeClock(1_000L);
+        final FakeClock clock = FakeClock.fromMillis(1_000L);
         final ProgressLog progress = new ProgressLog();
         final boolean paused = ShadowChoreographer.isPaused();
         try (CarouselAutoPlayController controller = new CarouselAutoPlayController(clock)) {
@@ -836,11 +837,11 @@ public final class CarouselHardeningRegressionTest {
             dispatchDragEvent(carousel, down, 20, MotionEvent.ACTION_MOVE, 200f);
             assertEquals(ScrollState.dragging, carousel.currentScrollState());
             assertFalse(carousel.smoothScrollToPosition(1, null));
-            clock.advanceBy(2_000L);
+            clock.advanceMillis(2_000L);
             assertEquals(0.5f, controller.getProgress(), 0f);
             assertFalse(controller.advanceNow());
             assertEquals(0.5f, controller.getProgress(), 0f);
-            clock.advanceBy(2_000L);
+            clock.advanceMillis(2_000L);
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(40));
             assertTrue(progress.mPositions.isEmpty());
             assertEquals(0, controller.getCurrentPosition());
@@ -865,14 +866,14 @@ public final class CarouselHardeningRegressionTest {
         carousel.setPreset(MaskedCarouselView.Preset.FULL_SCREEN);
         carousel.scrollToPosition(2);
         layoutExactly(carousel, 300, 100);
-        final FakeClock clock = new FakeClock(1_000L);
+        final FakeClock clock = FakeClock.fromMillis(1_000L);
         try (CarouselAutoPlayController controller = new CarouselAutoPlayController(clock)) {
             controller.setLoopMode(CarouselAutoPlayController.LoopMode.STOP);
             controller.setPauseOnFocus(false);
             controller.attach(carousel);
             assertEquals(2, controller.getCurrentPosition());
             assertTrue(controller.isRunning());
-            clock.advanceBy(controller.getIntervalMillis());
+            clock.advanceMillis(controller.getIntervalMillis());
             controller.onScheduledRun();
             layoutExactly(carousel, 300, 100);
             assertFalse(controller.isRunning());
@@ -1012,7 +1013,7 @@ public final class CarouselHardeningRegressionTest {
             final int height,
             final FakeClock clock,
             final long deltaMs) {
-        clock.advanceBy(deltaMs);
+        clock.advanceMillis(deltaMs);
         controller.onScheduledRun();
         driveToRest(carousel, width, height);
     }
@@ -1060,23 +1061,6 @@ public final class CarouselHardeningRegressionTest {
                 (AccessibilityManager) mActivity.getSystemService(Context.ACCESSIBILITY_SERVICE);
         if (manager != null) {
             shadowOf(manager).setTouchExplorationEnabled(enabled);
-        }
-    }
-
-    private static final class FakeClock implements CarouselAutoPlayController.Clock {
-        private long mNowMs;
-
-        private FakeClock(final long initialMs) {
-            mNowMs = initialMs;
-        }
-
-        void advanceBy(final long deltaMs) {
-            mNowMs += deltaMs;
-        }
-
-        @Override
-        public long uptimeMillis() {
-            return mNowMs;
         }
     }
 

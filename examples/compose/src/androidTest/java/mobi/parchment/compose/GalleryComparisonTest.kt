@@ -35,6 +35,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import mobi.parchment.compose.test.R
+import mobi.parchment.testing.rules.AccessibilitySyncRule
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.ParallaxView
@@ -53,7 +54,7 @@ import kotlin.math.roundToInt
 @RunWith(AndroidJUnit4::class)
 class GalleryComparisonTest {
     @get:Rule(order = 0)
-    val accessibilitySync = ComposeAccessibilitySyncRule()
+    val accessibilitySync = AccessibilitySyncRule()
 
     @get:Rule(order = 1)
     val activity = ActivityScenarioRule(GalleryActivity::class.java)
@@ -359,7 +360,7 @@ class GalleryComparisonTest {
         val other = screen.getString(R.string.gallery_card, hidden)
         val service = InstrumentationRegistry.getInstrumentation().uiAutomation
         return await("Expected an Android scroll action for $caption") {
-            val root = ComposeAccessibilitySyncRule.freshRoot(service) ?: return@await null
+            val root = AccessibilitySyncRule.freshRoot(service) ?: return@await null
             if (root.findPrint(other) != null) return@await null
             val label = root.findPrint(caption)
             generateSequence(label) { it.parent }.firstOrNull {

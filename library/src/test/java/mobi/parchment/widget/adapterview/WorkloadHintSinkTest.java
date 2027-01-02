@@ -13,16 +13,14 @@ import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.Adapter;
-import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedExtentRows;
+import mobi.parchment.widget.adapterview.SharedTestViews.FakeThermalSource;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Before;
@@ -281,7 +279,7 @@ public final class WorkloadHintSinkTest {
         final ProbeListView horizontal =
                 mountList(
                         ProbeListView.create(mActivity, false, false, false, SnapPosition.onScreen),
-                        new FixedRows(80, CELL_SIZE, VIEWPORT));
+                        new FixedExtentRows(80, CELL_SIZE, VIEWPORT));
         final RecordingSink horizontalSink = new RecordingSink();
         horizontal.setWorkloadHintSink(horizontalSink);
 
@@ -298,7 +296,7 @@ public final class WorkloadHintSinkTest {
         final ProbeListView reversed =
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
         reversed.setReverseLayout(true);
-        mountList(reversed, new FixedRows(80, VIEWPORT, CELL_SIZE));
+        mountList(reversed, new FixedExtentRows(80, VIEWPORT, CELL_SIZE));
         final RecordingSink reversedSink = new RecordingSink();
         reversed.setWorkloadHintSink(reversedSink);
 
@@ -324,7 +322,7 @@ public final class WorkloadHintSinkTest {
         final ProbeListView snapping =
                 mountList(
                         ProbeListView.create(mActivity, true, true, false, SnapPosition.center),
-                        new FixedRows(30, VIEWPORT, CELL_SIZE));
+                        new FixedExtentRows(30, VIEWPORT, CELL_SIZE));
         final RecordingSink snapSink = new RecordingSink();
         snapping.setWorkloadHintSink(snapSink);
 
@@ -353,7 +351,7 @@ public final class WorkloadHintSinkTest {
         final ProbeListView pager =
                 mountList(
                         ProbeListView.create(mActivity, false, true, true, SnapPosition.start),
-                        new FixedRows(20, VIEWPORT, VIEWPORT));
+                        new FixedExtentRows(20, VIEWPORT, VIEWPORT));
         final RecordingSink pagerSink = new RecordingSink();
         pager.setWorkloadHintSink(pagerSink);
 
@@ -456,7 +454,7 @@ public final class WorkloadHintSinkTest {
         final ProbeListView snapping =
                 mountList(
                         ProbeListView.create(mActivity, true, true, false, SnapPosition.start),
-                        new FixedRows(60, VIEWPORT, CELL_SIZE));
+                        new FixedExtentRows(60, VIEWPORT, CELL_SIZE));
         final RecordingSink snapSink = new RecordingSink();
         snapping.setWorkloadHintSink(snapSink);
 
@@ -547,16 +545,16 @@ public final class WorkloadHintSinkTest {
         list.setEnabled(true);
 
         // Empty adapter (getCount() == 0)
-        list.setAdapter(new FixedRows(0, VIEWPORT, CELL_SIZE));
+        list.setAdapter(new FixedExtentRows(0, VIEWPORT, CELL_SIZE));
         layoutExact(list, VIEWPORT, VIEWPORT);
         dispatchDownUp(list, 150f, 150f);
         list.scrollToPosition(0);
         assertThat(sink.mEvents).isEmpty();
-        list.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
+        list.setAdapter(new FixedExtentRows(30, VIEWPORT, CELL_SIZE));
         layoutExact(list, VIEWPORT, VIEWPORT);
 
         // ThermalGovernor SEVERE suppresses; MODERATE and NOMINAL allow.
-        final MutableThermalSource thermal = new MutableThermalSource();
+        final FakeThermalSource thermal = new FakeThermalSource();
         host(list)
                 .mFramePipeline
                 .mTelemetry
@@ -682,10 +680,10 @@ public final class WorkloadHintSinkTest {
     private ProbeListView createMountedList(final int count) {
         return mountList(
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen),
-                new FixedRows(count, VIEWPORT, CELL_SIZE));
+                new FixedExtentRows(count, VIEWPORT, CELL_SIZE));
     }
 
-    private ProbeListView mountList(final ProbeListView list, final FixedRows adapter) {
+    private ProbeListView mountList(final ProbeListView list, final FixedExtentRows adapter) {
         list.setAdapter(adapter);
         mRoot.removeAllViews();
         mRoot.addView(list, new FrameLayout.LayoutParams(VIEWPORT, VIEWPORT));
@@ -802,72 +800,6 @@ public final class WorkloadHintSinkTest {
         public void notifyWorkloadIncrease(
                 final boolean cpu, final boolean gpu, @NonNull final Reason reason) {
             mEvents.add(new HintEvent(cpu, gpu, reason));
-        }
-    }
-
-    private static final class MutableThermalSource implements ThermalGovernor.ThermalSignalSource {
-        int mStatus = ThermalGovernor.STATUS_NONE;
-
-        @Override
-        public float getThermalHeadroom(final int forecastSeconds) {
-            return Float.NaN;
-        }
-
-        @Override
-        public int getCurrentThermalStatus() {
-            return mStatus;
-        }
-
-        @Override
-        public Map<Integer, Float> getThermalHeadroomThresholds() {
-            return null;
-        }
-    }
-
-    private static final class FixedRows extends BaseAdapter implements FixedItemExtentProvider {
-        private final int mCount;
-        private final int mWidth;
-        private final int mHeight;
-
-        FixedRows(final int count, final int width, final int height) {
-            mCount = count;
-            mWidth = width;
-            mHeight = height;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public boolean hasStableIds() {
-            return true;
-        }
-
-        @Override
-        public int getFixedItemExtent(final ViewGroup parent, final boolean isVertical) {
-            return isVertical ? mHeight : mWidth;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            if (convertView != null) {
-                return convertView;
-            }
-            final View row = new View(parent.getContext());
-            row.setLayoutParams(new ViewGroup.LayoutParams(mWidth, mHeight));
-            return row;
         }
     }
 

@@ -27,6 +27,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.ParchmentViewTestFixtures.FakeClock;
 import mobi.parchment.widget.adapterview.SectionAdapter.CollapseMode;
 import mobi.parchment.widget.adapterview.SectionScrubber.Section;
 import mobi.parchment.widget.adapterview.gridview.GridView;
@@ -299,7 +300,7 @@ public final class HapticsLassoAccordionChromeFoldableTest {
 
     @Test
     public void hapticDetentControllerEnforcesVelocityCooldownCategoriesAndApiTiers() {
-        final FakeClock clock = new FakeClock(1000L);
+        final FakeClock clock = FakeClock.fromMillis(1000L);
         final RecordingView host = new RecordingView(mActivity);
 
         final HapticDetentConfig config =
@@ -320,9 +321,9 @@ public final class HapticsLassoAccordionChromeFoldableTest {
         assertThat(host.mConstants).containsExactly(HapticFeedbackConstants.SEGMENT_TICK);
 
         // Cooldown blocks trigger at +29ms, allows at +30ms.
-        clock.mNowMs = 1029L;
+        clock.setMillis(1029L);
         assertThat(controller.trigger(host, HapticDetentType.SCRUB_TICK, 500f)).isFalse();
-        clock.mNowMs = 1030L;
+        clock.setMillis(1030L);
         assertThat(controller.trigger(host, HapticDetentType.SCRUB_TICK, 500f)).isTrue();
         assertThat(host.mConstants)
                 .containsExactly(
@@ -1209,19 +1210,6 @@ public final class HapticsLassoAccordionChromeFoldableTest {
         gestures.cancel();
         assertThat(seededOffset).isGreaterThanOrEqualTo(startOffset);
         return (int) (endOffset - seededOffset);
-    }
-
-    private static final class FakeClock implements HapticDetentController.Clock {
-        long mNowMs;
-
-        FakeClock(final long initialMs) {
-            mNowMs = initialMs;
-        }
-
-        @Override
-        public long nowMs() {
-            return mNowMs;
-        }
     }
 
     private static final class RecordingView extends View {

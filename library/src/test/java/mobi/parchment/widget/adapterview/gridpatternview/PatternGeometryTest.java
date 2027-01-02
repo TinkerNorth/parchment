@@ -10,10 +10,7 @@ import java.util.BitSet;
 import java.util.List;
 import java.util.Random;
 import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.robolectric.RobolectricTestRunner;
 
-@RunWith(RobolectricTestRunner.class)
 public final class PatternGeometryTest {
 
     @Test

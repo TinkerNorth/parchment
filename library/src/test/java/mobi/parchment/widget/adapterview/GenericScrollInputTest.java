@@ -13,10 +13,9 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
-import android.view.ViewGroup;
-import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -34,7 +33,7 @@ public final class GenericScrollInputTest {
 
     @Test
     public void verticalWheelAndHorizontalWheelMoveByTheirPlatformFactors() {
-        final ListView<Rows> vertical = list(true);
+        final ListView<FixedRows> vertical = list(true);
         final ViewConfiguration config = ViewConfiguration.get(mActivity);
         final int verticalFactor = (int) config.getScaledVerticalScrollFactor();
         assertThat(verticalFactor).isPositive();
@@ -47,7 +46,7 @@ public final class GenericScrollInputTest {
         assertThat(offset(vertical, true)).isEqualTo(first);
         assertThat(send(vertical, InputDevice.SOURCE_MOUSE, MotionEvent.AXIS_VSCROLL, 1f, 1, 0))
                 .isFalse();
-        final ListView<Rows> horizontal = list(false);
+        final ListView<FixedRows> horizontal = list(false);
         final int left = offset(horizontal, false);
         assertThat(send(horizontal, InputDevice.SOURCE_MOUSE, MotionEvent.AXIS_HSCROLL, 1f, 1, 0))
                 .isTrue();
@@ -57,7 +56,7 @@ public final class GenericScrollInputTest {
 
     @Test
     public void horizontalShelfLeavesVerticalWheelForItsParentAndHonorsShiftAndRotaryInput() {
-        final ListView<Rows> horizontal = list(false);
+        final ListView<FixedRows> horizontal = list(false);
         final int start = offset(horizontal, false);
         final int factor = (int) ViewConfiguration.get(mActivity).getScaledHorizontalScrollFactor();
         assertThat(send(horizontal, InputDevice.SOURCE_MOUSE, MotionEvent.AXIS_VSCROLL, -1f, 1, 0))
@@ -83,7 +82,7 @@ public final class GenericScrollInputTest {
                                 0))
                 .isTrue();
         assertThat(offset(horizontal, false) - start).isEqualTo(2 * factor);
-        final ListView<Rows> vertical = list(true);
+        final ListView<FixedRows> vertical = list(true);
         final int top = offset(vertical, true);
         assertThat(
                         send(
@@ -100,7 +99,7 @@ public final class GenericScrollInputTest {
 
     @Test
     public void fractionalTrackpadDeltasAccumulateOnlyWithinTheSameDeviceAndBinding() {
-        final ListView<Rows> list = list(true);
+        final ListView<FixedRows> list = list(true);
         final float fraction =
                 -0.4f / ViewConfiguration.get(mActivity).getScaledVerticalScrollFactor();
         final int initial = offset(list, true);
@@ -129,7 +128,7 @@ public final class GenericScrollInputTest {
             send(list, InputDevice.SOURCE_TOUCHPAD, MotionEvent.AXIS_VSCROLL, fraction, 2, 0);
         assertThat(offset(list, true) - initial).isOne();
         send(list, InputDevice.SOURCE_TOUCHPAD, MotionEvent.AXIS_VSCROLL, fraction, 2, 0);
-        list.setAdapter(new Rows());
+        list.setAdapter(new FixedRows(200, ROW, ROW));
         layout(list);
         final int replaced = offset(list, true);
         send(list, InputDevice.SOURCE_TOUCHPAD, MotionEvent.AXIS_VSCROLL, fraction, 2, 0);
@@ -139,7 +138,7 @@ public final class GenericScrollInputTest {
     @Test
     @Config(sdk = 24)
     public void olderDevicesReadTheScrollDistanceFromTheCurrentTheme() {
-        final ListView<Rows> list = list(true);
+        final ListView<FixedRows> list = list(true);
         final TypedValue size = new TypedValue();
         assertThat(
                         mActivity
@@ -156,7 +155,7 @@ public final class GenericScrollInputTest {
 
     @Test
     public void disabledHostsAndUnrelatedAxesLeaveTheWindowInPlace() {
-        final ListView<Rows> list = list(true);
+        final ListView<FixedRows> list = list(true);
         final int start = offset(list, true);
         assertThat(send(list, InputDevice.SOURCE_JOYSTICK, MotionEvent.AXIS_SCROLL, -1f, 1, 0))
                 .isFalse();
@@ -168,15 +167,15 @@ public final class GenericScrollInputTest {
         assertThat(offset(list, true)).isEqualTo(start);
     }
 
-    private ListView<Rows> list(final boolean vertical) {
+    private ListView<FixedRows> list(final boolean vertical) {
         final FrameLayout content = new FrameLayout(mActivity);
         mActivity.setContentView(content);
         final int resource =
                 vertical ? R.layout.surface_vertical_list_view : R.layout.surface_list_view;
         final int id = vertical ? R.id.surface_vertical_list_view : R.id.surface_list_view;
-        final ListView<Rows> list =
+        final ListView<FixedRows> list =
                 mActivity.getLayoutInflater().inflate(resource, content, false).findViewById(id);
-        list.setAdapter(new Rows());
+        list.setAdapter(new FixedRows(200, ROW, ROW));
         content.addView(list, WINDOW, WINDOW);
         layout(list);
         return list;
@@ -228,30 +227,6 @@ public final class GenericScrollInputTest {
             return view.dispatchGenericMotionEvent(event);
         } finally {
             event.recycle();
-        }
-    }
-
-    private static final class Rows extends BaseAdapter {
-        @Override
-        public int getCount() {
-            return 200;
-        }
-
-        @Override
-        public Integer getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View reusable, final ViewGroup parent) {
-            final View row = reusable == null ? new View(parent.getContext()) : reusable;
-            row.setLayoutParams(new ViewGroup.LayoutParams(ROW, ROW));
-            return row;
         }
     }
 }
