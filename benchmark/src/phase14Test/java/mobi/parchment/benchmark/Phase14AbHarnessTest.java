@@ -399,8 +399,8 @@ public final class Phase14AbHarnessTest {
                     (Phase14AbBridge.Session) controller.get().session();
             final ViewGroup content = controller.get().findViewById(android.R.id.content);
             final ViewGroup root = (ViewGroup) content.getChildAt(0);
-            final Phase14GraphicsScenarios.ControllableListView list =
-                    (Phase14GraphicsScenarios.ControllableListView) root.getChildAt(0);
+            final Phase14ControllableListView list =
+                    (Phase14ControllableListView) root.getChildAt(0);
             try {
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
                 session.rethrowIfFailed();

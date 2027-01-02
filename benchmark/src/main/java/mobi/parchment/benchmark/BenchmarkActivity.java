@@ -29,23 +29,13 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 public final class BenchmarkActivity extends Activity implements Choreographer.FrameCallback {
-    private static final String TAG = "ParchmentBench";
+    static final String TAG = "ParchmentBench";
     private static final int WARM_FRAMES = 24;
     private static final int MOVE_FRAMES = 48;
     private static final int SETTLE_LIMIT = 180;
-    private static final int MAX_SUITE_FRAMES = 4096;
     private static final long REPORT_DELAY_MS = 160L;
-    private final FrameSamples mFrames = new FrameSamples();
-    private SuiteSession mSuiteSession;
-    private ReleaseSuiteConfig mSuiteConfig;
-    private SuiteCounters mSuiteCounters;
-    private FrameLayout mSuiteContainer;
-    private BenchmarkTelemetry.StepTimer mSuiteStepTimer;
-    private String mSuiteEnvironment;
-    private Long mSuiteAllocatedBefore;
-    private long mSuiteMeasureStartNs;
-    private int mSuiteFrameCount;
-    private boolean mSuiteMeasuringStarted;
+    final FrameSamples mFrames = new FrameSamples();
+    private BenchmarkSuiteMode mSuiteMode;
     private Surface mSurface;
     private Surface mBackground;
     private String mPairedArm;
@@ -66,10 +56,10 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
     private int mPrefetchCount;
     private String mCase;
     private String mEngine;
-    private String mTrialId;
+    String mTrialId;
     private int mStep;
-    private long mStart;
-    private long mEnd;
+    long mStart;
+    long mEnd;
     private int mInitial;
     private int mPrevious;
     private int mTravel;
@@ -91,12 +81,13 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         try {
             mTrialId = TrialLog.requireTrialId(getIntent().getStringExtra("token"));
             if (getIntent().getBooleanExtra("suite_mode", false)) {
-                startSuiteMode();
+                mSuiteMode = BenchmarkSuiteMode.start(this, getIntent(), mFrames);
+                Choreographer.getInstance().postFrameCallback(this);
             } else {
                 startScrollMode();
             }
         } catch (final RuntimeException failure) {
-            mSuiteSession = null;
+            mSuiteMode = null;
             TrialLog.failed(mTrialId, TrialLog.Stage.SETUP);
             finish();
         }
@@ -209,8 +200,18 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
 
     @Override
     public void doFrame(final long frameTime) {
-        if (mSuiteSession != null) {
-            doSuiteFrame(frameTime);
+        if (mSuiteMode != null) {
+            try {
+                if (mSuiteMode.doFrame(frameTime, this)) {
+                    next();
+                } else {
+                    mSuiteMode = null;
+                }
+            } catch (final RuntimeException failure) {
+                mSuiteMode = null;
+                TrialLog.failed(mTrialId, TrialLog.Stage.FRAME);
+                finish();
+            }
             return;
         }
         try {
@@ -510,131 +511,7 @@ public final class BenchmarkActivity extends Activity implements Choreographer.F
         return super.dispatchTouchEvent(event);
     }
 
-    private void startSuiteMode() {
-        final String engineId = getIntent().getStringExtra("engine");
-        final String workloadId = getIntent().getStringExtra("workload");
-        final String profileId = getIntent().getStringExtra("content_profile");
-        final String directionId = getIntent().getStringExtra("layout_direction");
-        final float fontScale =
-                getIntent().getFloatExtra("font_scale", ReleaseSuiteConfig.DEFAULT_FONT_SCALE);
-        final String runKindId = getIntent().getStringExtra("run_kind");
-        final int iteration = getIntent().getIntExtra("iteration", 0);
-        final int orderIndex = getIntent().getIntExtra("order_index", 0);
-        final int cacheSize =
-                getIntent().getIntExtra("cache_size", ReleaseSuiteConfig.DEFAULT_CACHE_SIZE);
-        final int prefetchCount =
-                getIntent()
-                        .getIntExtra("prefetch_count", ReleaseSuiteConfig.DEFAULT_PREFETCH_COUNT);
-        final String motionMode = getIntent().getStringExtra("motion_mode");
-        final ReleaseSuiteConfig.Builder builder =
-                ReleaseSuiteConfig.builder(
-                                ReleaseSuiteConfig.Workload.fromId(workloadId),
-                                ReleaseSuiteConfig.Engine.fromId(engineId))
-                        .contentProfile(ReleaseSuiteConfig.ContentProfile.fromId(profileId))
-                        .direction(ReleaseSuiteConfig.Direction.fromId(directionId))
-                        .fontScale(fontScale)
-                        .runKind(ReleaseSuiteConfig.RunKind.fromId(runKindId))
-                        .iteration(iteration)
-                        .orderIndex(orderIndex)
-                        .cacheSize(cacheSize)
-                        .prefetchCount(prefetchCount);
-        if (getIntent().hasExtra("motion_mode")) {
-            if (!"ci-deterministic".equals(motionMode)
-                    && !"real-motion".equals(motionMode)
-                    && !"host-jvm-deterministic".equals(motionMode)) {
-                throw new IllegalArgumentException("Unknown motion mode");
-            }
-            builder.motionMode(motionMode);
-        }
-        mSuiteConfig = builder.build();
-        mSuiteContainer = new FrameLayout(this);
-        mSuiteCounters = new SuiteCounters();
-        mSuiteStepTimer = new BenchmarkTelemetry.StepTimer();
-        mSuiteEnvironment = BenchmarkTelemetry.detectEnvironment();
-        final Context themedContext =
-                SuiteFixtures.configuredContext(
-                        this, mSuiteConfig.mDirection, mSuiteConfig.mFontScale);
-        setContentView(mSuiteContainer);
-        mSuiteSession =
-                ReleaseSuiteRunner.createSession(
-                        themedContext, mSuiteContainer, mSuiteConfig, mSuiteCounters);
-        mSuiteSession.prepare();
-        mFrames.attach(getWindow());
-        Choreographer.getInstance().postFrameCallback(this);
-    }
-
-    private void doSuiteFrame(final long frameTime) {
-        try {
-            if (mSuiteFrameCount >= MAX_SUITE_FRAMES) {
-                throw new IllegalStateException(
-                        "Suite session exceeded frame limit: " + mSuiteConfig.mWorkload.id());
-            }
-            final boolean wasMeasuring = mSuiteMeasuringStarted;
-            final Long preStepAllocated =
-                    wasMeasuring
-                            ? null
-                            : BenchmarkTelemetry.currentAllocatedBytes(mSuiteEnvironment);
-            final long stepStartNs = System.nanoTime();
-            final boolean more = mSuiteSession.step();
-            final long stepEndNs = System.nanoTime();
-            final boolean nowMeasuring = mSuiteSession.isMeasuring();
-            if (!wasMeasuring && nowMeasuring) {
-                mSuiteMeasuringStarted = true;
-                mStart = frameTime;
-                mSuiteAllocatedBefore = preStepAllocated;
-                mSuiteMeasureStartNs = stepStartNs;
-            }
-            if (nowMeasuring) {
-                mSuiteStepTimer.record(stepEndNs - stepStartNs);
-            }
-            mSuiteFrameCount++;
-            if (more) {
-                next();
-                return;
-            }
-            mEnd = frameTime;
-            final Long allocatedAfter = BenchmarkTelemetry.currentAllocatedBytes(mSuiteEnvironment);
-            final double elapsedMs =
-                    mSuiteMeasureStartNs > 0L
-                            ? BenchmarkTelemetry.nanosToMs(stepEndNs - mSuiteMeasureStartNs)
-                            : 0.0;
-            final SuiteFixtures.WorkloadOutcome outcome = mSuiteSession.finish();
-            mSuiteSession = null;
-            afterFrameReports(() -> reportSuiteMode(outcome, allocatedAfter, elapsedMs));
-        } catch (final RuntimeException failure) {
-            mSuiteSession = null;
-            TrialLog.failed(mTrialId, TrialLog.Stage.FRAME);
-            finish();
-        }
-    }
-
-    private void reportSuiteMode(
-            final SuiteFixtures.WorkloadOutcome outcome,
-            final Long allocatedAfter,
-            final double elapsedMs) {
-        try {
-            final Long allocatedDelta =
-                    BenchmarkTelemetry.allocatedBytesDelta(mSuiteAllocatedBefore, allocatedAfter);
-            final BenchmarkRecord record =
-                    ReleaseSuiteRunner.buildRecord(
-                            this,
-                            mSuiteContainer,
-                            mSuiteConfig,
-                            mSuiteCounters,
-                            outcome,
-                            mSuiteStepTimer,
-                            elapsedMs,
-                            allocatedDelta,
-                            mFrames,
-                            mStart,
-                            mEnd);
-            Log.i(TAG, "SUITE_RESULT " + mTrialId + " " + record.toJson());
-        } catch (final JSONException | RuntimeException failure) {
-            TrialLog.failed(mTrialId, TrialLog.Stage.REPORT);
-        }
-    }
-
-    private void afterFrameReports(final Runnable publish) {
+    void afterFrameReports(final Runnable publish) {
         mFrames.drainAfter(
                 REPORT_DELAY_MS,
                 success -> {

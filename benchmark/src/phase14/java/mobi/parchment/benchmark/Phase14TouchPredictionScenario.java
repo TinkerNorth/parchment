@@ -5,23 +5,13 @@ package mobi.parchment.benchmark;
 
 import android.app.UiAutomation;
 import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Insets;
-import android.graphics.Paint;
-import android.graphics.Rect;
-import android.graphics.RectF;
 import android.os.Build;
 import android.os.SystemClock;
 import android.util.AttributeSet;
-import android.view.InputDevice;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
-import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
-import android.view.WindowInsets;
-import android.view.WindowMetrics;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import java.util.Arrays;
@@ -63,9 +53,7 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
     private int mWarmupFrames;
     private boolean mPositioned;
     private boolean mReadySignaled;
-    private int mGestureX;
-    private int mGestureStartY;
-    private int mGestureEndY;
+    private Phase14InstrumentationInput.VerticalTouchTrack mTrack;
     private double mMeasuredVelocityPxPerSec;
 
     private volatile int mPhase = PHASE_IDLE;
@@ -96,7 +84,7 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
                         Math.round(
                                 CARD_HEIGHT_DP
                                         * activity.getResources().getDisplayMetrics().density));
-        mListView.setAdapter(new TouchCardAdapter(ITEM_COUNT, cardHeightPx));
+        mListView.setAdapter(Phase14TouchCardView.createAdapter(ITEM_COUNT, cardHeightPx));
         root.addView(
                 mListView,
                 new FrameLayout.LayoutParams(
@@ -144,7 +132,9 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
             }
             mWarmupFrames++;
             if (mWarmupFrames >= WARMUP_SETTLE_FRAMES) {
-                computeGestureTrack(session.activity());
+                mTrack =
+                        Phase14InstrumentationInput.computeVerticalTouchTrack(
+                                session.activity(), mListView, "touch-prediction");
                 mReadySignaled = true;
                 session.markInputReady();
             }
@@ -154,28 +144,6 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
         if (phase == PHASE_HOLD_ASSERT || phase == PHASE_POST_UP) {
             sampleHoldResidual();
         }
-    }
-
-    private void computeGestureTrack(final Phase14AbActivity activity) {
-        final int[] origin = new int[2];
-        mListView.getLocationOnScreen(origin);
-        final WindowMetrics metrics = activity.getWindowManager().getCurrentWindowMetrics();
-        final Rect bounds = metrics.getBounds();
-        final Insets gestures =
-                metrics.getWindowInsets().getInsets(WindowInsets.Type.systemGestures());
-        final int safeLeft = Math.max(origin[0], bounds.left + gestures.left);
-        final int safeRight =
-                Math.min(origin[0] + mListView.getWidth(), bounds.right - gestures.right);
-        final int safeTop = Math.max(origin[1], bounds.top + gestures.top) + 48;
-        final int safeBottom =
-                Math.min(origin[1] + mListView.getHeight(), bounds.bottom - gestures.bottom) - 48;
-        if (safeRight <= safeLeft || safeBottom - safeTop < 320) {
-            throw new IllegalStateException(
-                    "Insufficient gesture-safe vertical viewport for touch-prediction");
-        }
-        mGestureX = (safeLeft + safeRight) / 2;
-        mGestureStartY = safeBottom;
-        mGestureEndY = safeTop;
     }
 
     void sampleHoldResidual() {
@@ -215,7 +183,7 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
             throw new IllegalStateException("Timed out arming touch-prediction measurement");
         }
 
-        final float safeSpan = (float) (scenario.mGestureStartY - scenario.mGestureEndY);
+        final float safeSpan = (float) (scenario.mTrack.mStartY - scenario.mTrack.mEndY);
         final double nominalRampPx =
                 TARGET_VELOCITY_PX_PER_SEC * (STEP_INTERVAL_MS / 1000.0) * (RAMP_STEPS + 1) / 2.0;
         final double nominalSteadyPx =
@@ -227,9 +195,10 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
 
         final long downTime = SystemClock.uptimeMillis();
         long lastEventTime = downTime;
-        final float x = scenario.mGestureX;
-        double y = scenario.mGestureStartY;
-        injectTouch(automation, downTime, downTime, MotionEvent.ACTION_DOWN, x, (float) y);
+        final float x = scenario.mTrack.mX;
+        double y = scenario.mTrack.mStartY;
+        Phase14InstrumentationInput.injectTouch(
+                automation, downTime, downTime, MotionEvent.ACTION_DOWN, x, (float) y);
 
         final int totalMoveSteps = RAMP_STEPS + STEADY_STEPS;
         long steadyStartMs = 0L;
@@ -248,8 +217,8 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
                             ? steadyVelPxPerSec * ((double) (i + 1) / (double) RAMP_STEPS)
                             : steadyVelPxPerSec;
             y -= stepVel * dtSec;
-            if (y < scenario.mGestureEndY) {
-                y = scenario.mGestureEndY;
+            if (y < scenario.mTrack.mEndY) {
+                y = scenario.mTrack.mEndY;
             }
             if (i == RAMP_STEPS + STEADY_SETTLE_SKIP_STEPS) {
                 scenario.mPhase = PHASE_STEADY_DRAG;
@@ -257,7 +226,8 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
                 steadyStartY = y;
             }
             lastEventTime = SystemClock.uptimeMillis();
-            injectTouch(automation, downTime, lastEventTime, MotionEvent.ACTION_MOVE, x, (float) y);
+            Phase14InstrumentationInput.injectTouch(
+                    automation, downTime, lastEventTime, MotionEvent.ACTION_MOVE, x, (float) y);
         }
         final long steadyEndMs = SystemClock.uptimeMillis();
         final double steadyDurationSec = Math.max(0.001, (steadyEndMs - steadyStartMs) / 1000.0);
@@ -278,13 +248,14 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
                 scenario.mPhase = PHASE_HOLD_ASSERT;
             }
             lastEventTime = SystemClock.uptimeMillis();
-            injectTouch(automation, downTime, lastEventTime, MotionEvent.ACTION_MOVE, x, (float) y);
+            Phase14InstrumentationInput.injectTouch(
+                    automation, downTime, lastEventTime, MotionEvent.ACTION_MOVE, x, (float) y);
         }
 
         while (SystemClock.uptimeMillis() <= lastEventTime) {
             SystemClock.sleep(1L);
         }
-        injectTouch(
+        Phase14InstrumentationInput.injectTouch(
                 automation,
                 downTime,
                 SystemClock.uptimeMillis(),
@@ -377,25 +348,6 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
                 target.put("scrollDistancePx", scrollDistancePx);
             }
         };
-    }
-
-    static void injectTouch(
-            final UiAutomation automation,
-            final long downTimeMs,
-            final long eventTimeMs,
-            final int action,
-            final float x,
-            final float y) {
-        final MotionEvent event = MotionEvent.obtain(downTimeMs, eventTimeMs, action, x, y, 0);
-        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-        try {
-            if (!automation.injectInputEvent(event, false)) {
-                throw new IllegalStateException(
-                        "UiAutomation rejected touch event action=" + action);
-            }
-        } finally {
-            event.recycle();
-        }
     }
 
     private static long eventTimeNanos(final MotionEvent event) {
@@ -533,111 +485,6 @@ final class Phase14TouchPredictionScenario implements Phase14AbBridge.Scenario {
             final double[] sorted = Arrays.copyOf(mVisualLeadPx, mLeadCount);
             Arrays.sort(sorted);
             return Phase14FrameCollector.percentileDouble(sorted, mLeadCount, 0.95);
-        }
-    }
-
-    private static final class TouchCardAdapter extends BaseAdapter {
-        private final int mCount;
-        private final int mCardHeightPx;
-
-        TouchCardAdapter(final int count, final int cardHeightPx) {
-            mCount = count;
-            mCardHeightPx = cardHeightPx;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final TouchCardView card =
-                    convertView instanceof TouchCardView
-                            ? (TouchCardView) convertView
-                            : new TouchCardView(parent.getContext());
-            card.setLayoutParams(
-                    new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, mCardHeightPx));
-            card.bind(position);
-            return card;
-        }
-    }
-
-    public static final class TouchCardView extends View {
-        private static final int[] PALETTE = {
-            0xFF234E70, 0xFF2E6F5E, 0xFF7B3E4A, 0xFF4A4E69, 0xFF8C5A32, 0xFF355C7D
-        };
-
-        private final Paint mCardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint mAccentPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint mLinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint mTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF mRect = new RectF();
-        private final RectF mBarRect = new RectF();
-        private int mPosition;
-        private String mTitle = "";
-
-        public TouchCardView(final Context context) {
-            super(context);
-            init(context);
-        }
-
-        public TouchCardView(final Context context, final AttributeSet attrs) {
-            super(context, attrs);
-            init(context);
-        }
-
-        public TouchCardView(final Context context, final AttributeSet attrs, final int defStyle) {
-            super(context, attrs, defStyle);
-            init(context);
-        }
-
-        private void init(final Context context) {
-            final float density = context.getResources().getDisplayMetrics().density;
-            mCardPaint.setColor(0xFFF6F2EA);
-            mLinePaint.setColor(0xFFD6CCB8);
-            mLinePaint.setStrokeWidth(Math.max(1f, density));
-            mTextPaint.setColor(Color.WHITE);
-            mTextPaint.setTextSize(15f * density);
-        }
-
-        void bind(final int position) {
-            mPosition = position;
-            mAccentPaint.setColor(PALETTE[position % PALETTE.length]);
-            mTitle = "Entry #" + position;
-            invalidate();
-        }
-
-        @Override
-        protected void onDraw(final Canvas canvas) {
-            final int w = getWidth();
-            final int h = getHeight();
-            if (w <= 0 || h <= 0) {
-                return;
-            }
-            final float pad = 16f;
-            mRect.set(pad, 8f, w - pad, h - 8f);
-            canvas.drawRoundRect(mRect, 18f, 18f, mCardPaint);
-            mBarRect.set(pad + 18f, 24f, w - pad - 18f, h * 0.56f);
-            canvas.drawRoundRect(mBarRect, 12f, 12f, mAccentPaint);
-            canvas.drawText(mTitle, pad + 36f, h * 0.42f, mTextPaint);
-            final float fillRatio = 0.25f + ((mPosition * 17) % 65) / 100f;
-            canvas.drawLine(
-                    pad + 18f,
-                    h * 0.78f,
-                    pad + 18f + (w - 2f * pad - 36f) * fillRatio,
-                    h * 0.78f,
-                    mLinePaint);
         }
     }
 }

@@ -13,8 +13,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import java.util.IdentityHashMap;
-import mobi.parchment.benchmark.Phase14GraphicsScenarios.BenchmarkCarouselView;
-import mobi.parchment.benchmark.Phase14GraphicsScenarios.ControllableListView;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.BenchmarkInspection;
 import mobi.parchment.widget.adapterview.CardTransformPresets;
@@ -34,7 +32,7 @@ final class ViewsFlingWorkload extends ViewsWorkload {
     private final boolean mTv;
     private final boolean mShader;
     private AbstractAdapterView<?, ?> mHost;
-    private BenchmarkCarouselView mCarousel;
+    private Phase14CarouselView mCarousel;
     private ChildTouchGestureListener mController;
     private int mDragFrames;
     private int mStep;
@@ -54,7 +52,7 @@ final class ViewsFlingWorkload extends ViewsWorkload {
     void install(final FrameLayout root) {
         final int height = dp(root, 320);
         if (mCover) {
-            final ControllableListView list = ViewsCards.horizontal(root);
+            final Phase14ControllableListView list = ViewsCards.horizontal(root);
             list.setAdapter(new ViewsCards(120, dp(root, 240), height, dp(root, 16), false));
             list.setItemMotionPolicy(CardTransformPresets.coverFlow3D());
             mController = list.mController;

@@ -245,7 +245,7 @@ final class Phase14AbBridge {
             if (SCENARIO_TOUCH_PREDICTION.equals(spec.mScenario)) {
                 Phase14TouchPredictionScenario.driveInstrumentation(automation, activity, session);
             } else if (SCENARIO_ADPF_WORKLOAD_HINTS.equals(spec.mScenario)) {
-                Phase14ParallaxAndAdpfScenarios.driveAdpfInstrumentation(
+                Phase14AdpfWorkloadHintsScenario.driveInstrumentation(
                         instrumentation, automation, activity, session);
             }
             if (!session.awaitDone(35, TimeUnit.SECONDS)) {
@@ -266,15 +266,15 @@ final class Phase14AbBridge {
             case SCENARIO_TOUCH_PREDICTION:
                 return new Phase14TouchPredictionScenario(spec.mTreatment);
             case SCENARIO_AGSL_CAROUSEL_MASK:
-                return Phase14GraphicsScenarios.createAgslCarouselMask(spec.mTreatment);
+                return new Phase14AgslCarouselMaskScenario(spec.mTreatment);
             case SCENARIO_DOWNSAMPLED_BLUR:
-                return Phase14GraphicsScenarios.createDownsampledBlur(spec.mTreatment);
+                return new Phase14DownsampledBlurScenario(spec.mTreatment);
             case SCENARIO_FLING_LAYER_CACHE:
-                return Phase14GraphicsScenarios.createFlingLayerCache(spec.mTreatment);
+                return new Phase14FlingLayerCacheScenario(spec.mTreatment);
             case SCENARIO_HWC_PARALLAX_PLANE:
-                return Phase14ParallaxAndAdpfScenarios.createHwcParallaxPlane(spec.mTreatment);
+                return new Phase14HwcParallaxPlaneScenario(spec.mTreatment);
             case SCENARIO_ADPF_WORKLOAD_HINTS:
-                return Phase14ParallaxAndAdpfScenarios.createAdpfWorkloadHints(spec.mTreatment);
+                return new Phase14AdpfWorkloadHintsScenario(spec.mTreatment);
             case SCENARIO_COMPILED_LAYOUT_FACTORY:
                 return new Phase14CompiledLayoutScenario(spec.mTreatment);
             default:

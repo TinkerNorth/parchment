@@ -29,7 +29,7 @@ final class Phase14CompiledLayoutScenario implements Phase14AbBridge.Scenario {
     private final boolean mTreatment;
     private final Phase14AbBridge.ScrollDistanceTracker mScrollTracker =
             new Phase14AbBridge.ScrollDistanceTracker();
-    private Phase14GraphicsScenarios.ControllableListView mListView;
+    private Phase14ControllableListView mListView;
     private ColdScrollStagedAdapter mAdapter;
 
     private boolean mBulkCompleted;
@@ -53,7 +53,7 @@ final class Phase14CompiledLayoutScenario implements Phase14AbBridge.Scenario {
             final FrameLayout root) {
         final LayoutInflater inflater = LayoutInflater.from(activity);
         mListView =
-                (Phase14GraphicsScenarios.ControllableListView)
+                (Phase14ControllableListView)
                         inflater.inflate(R.layout.phase14_vertical_list, root, false);
         mListView.setItemViewCacheSize(0);
         mListView.setItemPrefetchEnabled(false);

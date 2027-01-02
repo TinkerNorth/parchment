@@ -9,8 +9,6 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
-import mobi.parchment.benchmark.Phase14GraphicsScenarios.BenchmarkCarouselView;
-import mobi.parchment.benchmark.Phase14GraphicsScenarios.ControllableListView;
 import mobi.parchment.widget.adapterview.IncrementalAdapter;
 import mobi.parchment.widget.adapterview.ItemAspectRatios;
 import mobi.parchment.widget.adapterview.MaskedCarouselView;
@@ -39,16 +37,16 @@ final class ViewsCards extends IncrementalAdapter implements ItemAspectRatios {
         mFocusable = focusable;
     }
 
-    static ControllableListView horizontal(final ViewGroup parent) {
-        return (ControllableListView)
+    static Phase14ControllableListView horizontal(final ViewGroup parent) {
+        return (Phase14ControllableListView)
                 LayoutInflater.from(parent.getContext())
                         .inflate(R.layout.bench32_horizontal, parent, false);
     }
 
-    static BenchmarkCarouselView carousel(
+    static Phase14CarouselView carousel(
             final ViewGroup parent, final boolean tv, final boolean shader) {
-        final BenchmarkCarouselView view =
-                (BenchmarkCarouselView)
+        final Phase14CarouselView view =
+                (Phase14CarouselView)
                         LayoutInflater.from(parent.getContext())
                                 .inflate(R.layout.phase14_carousel, parent, false);
         view.setPreset(MaskedCarouselView.Preset.CENTERED_HERO);
