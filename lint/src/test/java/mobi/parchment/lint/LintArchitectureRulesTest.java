@@ -35,6 +35,7 @@ import org.junit.Test;
  */
 public final class LintArchitectureRulesTest {
 
+    private static final int MAX_PRODUCTION_FILE_LINES = 750;
     private static final Pattern IDENTIFIER_PATTERN = Pattern.compile("\\b[A-Z][A-Za-z0-9_]*\\b");
     private static final Pattern HARDCODED_PARCHMENT_FQCN =
             Pattern.compile("\"mobi\\.parchment\\.[a-z][\\w.]*\"");
@@ -241,7 +242,19 @@ public final class LintArchitectureRulesTest {
                         + graph.get("UastComposeAndSymbolSupport"),
                 allowedForComposeSupport.containsAll(graph.get("UastComposeAndSymbolSupport")));
 
-        for (final String analyzer : Arrays.asList("SinkOriginResolver", "SinkLifecycleAnalyzer")) {
+        assertTrue(
+                "SinkAnalysisState may depend only on SinkOriginResolver, got: "
+                        + graph.get("SinkAnalysisState"),
+                Collections.singleton("SinkOriginResolver")
+                        .containsAll(graph.get("SinkAnalysisState")));
+
+        for (final String analyzer :
+                Arrays.asList(
+                        "SinkOriginResolver",
+                        "SinkAnalysisState",
+                        "SinkExpressionSupport",
+                        "SinkLifecycleVisitor",
+                        "SinkLifecycleAnalyzer")) {
             for (final String dep : graph.get(analyzer)) {
                 assertFalse(
                         analyzer + " must not depend on detector or registry: " + dep,
@@ -279,6 +292,38 @@ public final class LintArchitectureRulesTest {
         }
         assertTrue(
                 "Hardcoded mobi.parchment.* FQCN literals outside ParchmentSymbolCatalog: "
+                        + violations,
+                violations.isEmpty());
+    }
+
+    @Test
+    public void lintMainSourceFilesStayWithinProductionFileLineCeiling() throws IOException {
+        final Path dir = resolveLintMainJava();
+        final List<String> violations = new ArrayList<String>();
+        Files.walk(dir)
+                .filter(Files::isRegularFile)
+                .filter(p -> p.getFileName().toString().endsWith(".java"))
+                .sorted()
+                .forEach(p -> {
+                    try {
+                        final int lines = Files.readAllLines(p, StandardCharsets.UTF_8).size();
+                        if (lines > MAX_PRODUCTION_FILE_LINES) {
+                            violations.add(
+                                    p.getFileName()
+                                            + " ("
+                                            + lines
+                                            + " > "
+                                            + MAX_PRODUCTION_FILE_LINES
+                                            + " LOC)");
+                        }
+                    } catch (final IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                });
+        assertTrue(
+                "Production lint source file(s) exceed "
+                        + MAX_PRODUCTION_FILE_LINES
+                        + " LOC ceiling: "
                         + violations,
                 violations.isEmpty());
     }
