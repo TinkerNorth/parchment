@@ -16,11 +16,24 @@ from android_reports import (
 )
 
 
+CORE_PROJECTS = ("library", "recyclerview", "adpf", "sample", "benchmark", "layout-compiler", "lint")
+COMPOSE_PROJECTS = (
+    "compose",
+    "coroutines",
+    "compose-native",
+    "checks/paging",
+    "checks/mosaic-trial",
+    "examples/compose",
+    "examples/compose/showcase",
+    "examples/compose/benchmark-compose",
+)
 PROJECTS = ("compose", "coroutines", "compose-native", "checks/paging", "checks/mosaic-trial")
 HOST_PROJECTS = (
     "library", "recyclerview", "adpf", "sample", "benchmark", "layout-compiler", "lint",
     "examples/compose", "examples/compose/showcase", "examples/compose/benchmark-compose",
 )
+ALLOCATION_LAW_PROJECTS = frozenset({"library", "compose-native"})
+ALLOCATION_LAW_TASK = "testDebugAllocationLaws"
 JAVA_LEVELS = {"N": 24, "N_MR1": 25, "S": 31, "VANILLA_ICE_CREAM": 35, "BAKLAVA": 36}
 
 
@@ -128,16 +141,34 @@ def suite_options(directory):
     }
 
 
-def verify_project(project, *, task="testDebugUnitTest", **options):
+def verify_project(project, *, task="testDebugUnitTest", extra_tasks=(), **options):
     active = jvm_cases(project, **options)
-    reports = project / "build/test-results" / task
-    expected = {reports / f"TEST-{key.split('#', 1)[0]}.xml" for key in active}
-    actual = set(reports.rglob("*.xml"))
-    if actual != expected:
-        raise ValueError(f"JVM report mismatch in {project}: {sorted(str(p) for p in actual ^ expected)}")
-
+    expected_names = {f"TEST-{key.split('#', 1)[0]}.xml" for key in active}
+    tasks = (task, *extra_tasks)
+    seen_names = set()
     seen = set()
-    for path in sorted(expected):
+    report_paths = []
+    for task_name in tasks:
+        reports = project / "build/test-results" / task_name
+        actual = set(reports.rglob("*.xml")) if reports.is_dir() else set()
+        if not actual:
+            raise ValueError(f"Missing JVM test reports in {reports}")
+        for path in sorted(actual):
+            if path.parent != reports:
+                raise ValueError(f"Unexpected nested JVM report in {project}: {path}")
+            if path.name in seen_names:
+                raise ValueError(
+                    f"Duplicate JVM test suite {path.name} across tasks {tasks} in {project}"
+                )
+            seen_names.add(path.name)
+            report_paths.append(path)
+
+    if seen_names != expected_names:
+        raise ValueError(
+            f"JVM report mismatch in {project}: {sorted(seen_names ^ expected_names)}"
+        )
+
+    for path in sorted(report_paths):
         suites = read_report(path)
         if len(suites) != 1 or path.name != f"TEST-{suites[0].get('name')}.xml":
             raise ValueError(f"Wrong JVM test suite in {path}")
@@ -156,17 +187,37 @@ def verify_project(project, *, task="testDebugUnitTest", **options):
     return len(seen)
 
 
+def selected_projects(*, host=False, core=False, compose=False):
+    if core and compose:
+        return CORE_PROJECTS + COMPOSE_PROJECTS
+    if core:
+        return CORE_PROJECTS
+    if compose:
+        return COMPOSE_PROJECTS
+    return PROJECTS + (HOST_PROJECTS if host else ())
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", action="store_true", help="Include the root build, Showcase and Compose benchmark")
+    parser.add_argument("--core", action="store_true", help="Verify only root Gradle host projects")
+    parser.add_argument("--compose", action="store_true", help="Verify only standalone Compose host projects")
+    parser.add_argument(
+        "--coverage",
+        action="store_true",
+        help="Verify disjoint union of testDebugUnitTest and testDebugAllocationLaws for coverage runs",
+    )
     args = parser.parse_args()
-    for directory in PROJECTS + (HOST_PROJECTS if args.host else ()):
+    for directory in selected_projects(host=args.host, core=args.core, compose=args.compose):
+        extra = (ALLOCATION_LAW_TASK,) if args.coverage and directory in ALLOCATION_LAW_PROJECTS else ()
         try:
             count = verify_project(
                 Path(directory),
                 task="test" if directory in ("lint", "layout-compiler") else "testDebugUnitTest",
+                extra_tasks=extra,
                 **suite_options(directory),
             )
         except (OSError, ValueError, ET.ParseError) as error:
             sys.exit(f"JVM report check failed: {error}")
-        print(f"Verified {count} JVM tests in {directory}")
+        suffix = f" (+ {ALLOCATION_LAW_TASK})" if extra else ""
+        print(f"Verified {count} JVM tests in {directory}{suffix}")

@@ -1,6 +1,8 @@
 import java.util.Properties
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
 import org.gradle.api.tasks.bundling.Jar
+import org.gradle.testing.jacoco.plugins.JacocoPluginExtension
+import org.gradle.testing.jacoco.tasks.JacocoReport
 
 plugins {
     `java-library`
@@ -40,7 +42,7 @@ tasks.withType<JavaCompile>().configureEach {
     options.release.set(libs.versions.java.get().toInt())
     if (coverageEnabled) {
         // Preserve SourceFile and LineNumberTable when measuring JaCoCo line coverage while
-        // still omitting LocalVariableTable.
+        // still omitting LocalVariableTable so shipped parchment-lint.jar stays lean.
         options.isDebug = true
         options.debugOptions.debugLevel = "lines,source"
     } else {
@@ -99,4 +101,19 @@ tasks.withType<Test>().configureEach {
     })
         .withPropertyName("detectorSourceContracts")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+if (coverageEnabled) {
+    apply(plugin = "jacoco")
+    extensions.configure<JacocoPluginExtension> {
+        toolVersion = libs.versions.jacoco.get()
+    }
+    tasks.named<JacocoReport>("jacocoTestReport") {
+        dependsOn(tasks.named("test"))
+        reports {
+            xml.required.set(true)
+            xml.outputLocation.set(layout.buildDirectory.file("reports/jacoco/test/report.xml"))
+            html.required.set(true)
+        }
+    }
 }

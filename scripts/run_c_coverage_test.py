@@ -42,6 +42,26 @@ class RunCCoverageUnitTest(unittest.TestCase):
         self.assertEqual(metrics["regions"], {"covered": 215, "total": 220, "percent": 97.73})
         self.assertEqual(metrics["functions"], {"covered": 10, "total": 10, "percent": 100.0})
 
+    def test_extract_llvm_cov_line_coverage_parses_segments_and_branches(self) -> None:
+        file_entry = {
+            "segments": [
+                [10, 1, 5, True, True, False],
+                [10, 12, 2, True, False, False],
+                [11, 1, 0, True, True, False],
+                [12, 1, 9, False, False, False],
+                [13, 1, 9, True, True, True],
+            ],
+            "branches": [
+                [10, 4, 10, 12, 3, 2, 0, 0, 4],
+                [11, 4, 11, 12, 0, 1, 0, 0, 4],
+            ],
+        }
+        line_cov = run_c_coverage.extract_llvm_cov_line_coverage(file_entry)
+        self.assertEqual(line_cov["10"], {"hits": 5, "branches_covered": 2, "branches_total": 2})
+        self.assertEqual(line_cov["11"], {"hits": 0, "branches_covered": 1, "branches_total": 2})
+        self.assertNotIn("12", line_cov)
+        self.assertNotIn("13", line_cov)
+
     def test_parse_llvm_cov_summary_rejects_missing_target(self) -> None:
         payload = {"data": [{"files": [{"filename": "/other.c", "summary": {}}]}]}
         with self.assertRaisesRegex(ValueError, "parchment_adpf.c"):

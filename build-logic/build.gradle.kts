@@ -121,5 +121,9 @@ gradlePlugin {
             id = "parchment.maven-publish"
             implementationClass = "mobi.parchment.buildlogic.ParchmentMavenPublishPlugin"
         }
+        register("coverage") {
+            id = "parchment.coverage"
+            implementationClass = "mobi.parchment.buildlogic.ParchmentCoveragePlugin"
+        }
     }
 }

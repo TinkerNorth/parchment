@@ -200,6 +200,16 @@ def check_scope(event, classification, scope, run_android, run_emulators):
         raise ValueError(f"Only pull requests qualify for the {scope} exception")
 
 
+def check_host_results(event, classification, scope, run_android, run_emulators, results):
+    check_scope(event, classification, scope, run_android, run_emulators)
+    android_build = scope != "docs-only"
+    for job in ("HOST_CORE", "HOST_COMPOSE", "COVERAGE_GATE"):
+        expected = "success" if android_build else "skipped"
+        result = results.get(job)
+        if result != expected:
+            raise ValueError(f"Expected {job}={expected} for {event} scope={scope}, got {result}")
+
+
 def check_build_results(event, classification, scope, run_android, run_emulators, results):
     check_scope(event, classification, scope, run_android, run_emulators)
     android_build = scope != "docs-only"
@@ -260,6 +270,15 @@ def main(argv=None):
             os.getenv("RUN_EMULATORS"),
         )
         check_root_markdown_hygiene(Path.cwd())
+    elif args == ["check-host"]:
+        check_host_results(
+            event,
+            os.environ["CLASSIFICATION"],
+            os.environ["SCOPE"],
+            os.environ["RUN_ANDROID"],
+            os.environ["RUN_EMULATORS"],
+            os.environ,
+        )
     elif args == ["check-results"]:
         check_build_results(
             event,
@@ -284,7 +303,7 @@ def main(argv=None):
             if len(set(ids)) != SHARD_COUNT or not all(re.fullmatch(r"[1-9][0-9]*", value) for value in ids):
                 raise ValueError(f"Expected {SHARD_COUNT} distinct shard artifact IDs")
     else:
-        sys.exit("Usage: ci_scope.py classify|check-build|check-results|check-instrumented")
+        sys.exit("Usage: ci_scope.py classify|check-build|check-host|check-results|check-instrumented")
 
 
 if __name__ == "__main__":

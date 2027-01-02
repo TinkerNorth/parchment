@@ -4,7 +4,9 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import android.database.DataSetObserver;
 import android.view.View;
@@ -12,6 +14,7 @@ import android.view.ViewGroup;
 import android.widget.Adapter;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
@@ -53,6 +56,7 @@ public final class HotPathAllocationLawsTest {
 
     @BeforeClass
     public static void setUpThreadAllocationTracking() throws Throwable {
+        assertNoJacocoInstrumentation(ExtentSumEngine.class);
         // Resolve com.sun.management.ThreadMXBean via MethodHandle so unit-test javac compiles
         // cleanly against android.jar while invoking getCurrentThreadAllocatedBytes() with 0 B
         // runtime overhead on the host JVM.
@@ -95,6 +99,25 @@ public final class HotPathAllocationLawsTest {
             }
         }
         sReadCostBytes = minReadCost;
+    }
+
+    static void assertNoJacocoInstrumentation(final Class<?> probeTarget) {
+        for (final Field field : probeTarget.getDeclaredFields()) {
+            assertFalse(
+                    probeTarget.getName()
+                            + " carries $jacocoData; allocation laws must run via"
+                            + " testDebugAllocationLaws without JaCoCo instrumentation",
+                    "$jacocoData".equals(field.getName()));
+        }
+        try {
+            Class.forName("org.jacoco.agent.rt.RT");
+            fail(
+                    "JaCoCo runtime agent (org.jacoco.agent.rt.RT) is active; allocation laws"
+                            + " must run via testDebugAllocationLaws without JaCoCo"
+                            + " instrumentation");
+        } catch (final ClassNotFoundException expected) {
+            // Expected: JVM is uninstrumented.
+        }
     }
 
     private static long currentThreadAllocatedBytes() {

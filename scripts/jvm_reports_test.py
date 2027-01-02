@@ -5,7 +5,13 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
-from jvm_reports import verify_project
+from jvm_reports import (
+    ALLOCATION_LAW_TASK,
+    COMPOSE_PROJECTS,
+    CORE_PROJECTS,
+    selected_projects,
+    verify_project,
+)
 
 
 BODY = "@Test fun first() {}\n    @Test fun second() {}"
@@ -337,3 +343,41 @@ class JvmReportsTest(unittest.TestCase):
         extra.write_text("package demo;\npublic class Extra { @Ignore @Test public void devicePlan() {} }")
         with self.assertRaisesRegex(ValueError, "Ignored"):
             verify_project(self.project, phase14=True)
+
+    def report_in(self, task_name, *methods, name="NameTest"):
+        target = self.project / "build/test-results" / task_name
+        target.mkdir(parents=True, exist_ok=True)
+        path = target / f"TEST-demo.{name}.xml"
+        suite = ET.Element("testsuite", name=f"demo.{name}", tests=str(len(methods)), skipped="0", errors="0", failures="0")
+        ET.SubElement(suite, "properties")
+        for method in methods:
+            ET.SubElement(suite, "testcase", name=method, classname=f"demo.{name}", time="0.001")
+        ET.ElementTree(suite).write(path, encoding="utf-8", xml_declaration=True)
+        return path
+
+    def test_disjoint_union_with_allocation_laws_requires_exact_partition(self):
+        self.source("UnitTest", "@Test fun one() {}\n    @Test fun two() {}")
+        self.source("AllocTest", "@Test fun zeroAlloc() {}\n    @Test fun canary() {}")
+        self.report_in("testDebugUnitTest", "one", "two", name="UnitTest")
+        # Missing allocation laws task reports fails.
+        with self.assertRaisesRegex(ValueError, "Missing JVM test reports"):
+            verify_project(self.project, extra_tasks=(ALLOCATION_LAW_TASK,))
+        # Valid disjoint partition passes.
+        alloc_report = self.report_in(ALLOCATION_LAW_TASK, "zeroAlloc", "canary", name="AllocTest")
+        self.assertEqual(4, verify_project(self.project, extra_tasks=(ALLOCATION_LAW_TASK,)))
+        # Duplicating a class in both tasks fails closed.
+        dup = self.report_in("testDebugUnitTest", "zeroAlloc", "canary", name="AllocTest")
+        with self.assertRaisesRegex(ValueError, "Duplicate JVM test suite"):
+            verify_project(self.project, extra_tasks=(ALLOCATION_LAW_TASK,))
+        dup.unlink()
+        # Removing a case from the isolated suite fails closed.
+        alloc_report.unlink()
+        self.report_in(ALLOCATION_LAW_TASK, "zeroAlloc", name="AllocTest")
+        with self.assertRaisesRegex(ValueError, "mismatch"):
+            verify_project(self.project, extra_tasks=(ALLOCATION_LAW_TASK,))
+
+    def test_selected_projects_partitions_core_and_compose_cleanly(self):
+        self.assertEqual(CORE_PROJECTS, selected_projects(core=True))
+        self.assertEqual(COMPOSE_PROJECTS, selected_projects(compose=True))
+        self.assertEqual(set(CORE_PROJECTS) | set(COMPOSE_PROJECTS), set(selected_projects(host=True)))
+        self.assertEqual(set(), set(CORE_PROJECTS) & set(COMPOSE_PROJECTS))

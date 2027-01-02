@@ -6,6 +6,8 @@ import org.gradle.api.tasks.bundling.AbstractArchiveTask
 import org.gradle.api.tasks.bundling.Jar
 import org.gradle.api.tasks.javadoc.Javadoc
 import org.gradle.external.javadoc.StandardJavadocDocletOptions
+import org.gradle.testing.jacoco.plugins.JacocoPluginExtension
+import org.gradle.testing.jacoco.tasks.JacocoReport
 
 plugins {
     `java-gradle-plugin`
@@ -65,6 +67,21 @@ tasks.named<Test>("test") {
     inputs.file(layout.projectDirectory.file("README.md"))
         .withPropertyName("compilerGuide")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+if (providers.gradleProperty("parchmentCoverage").orNull == "true") {
+    apply(plugin = "jacoco")
+    extensions.configure<JacocoPluginExtension> {
+        toolVersion = libs.versions.jacoco.get()
+    }
+    tasks.named<JacocoReport>("jacocoTestReport") {
+        dependsOn(tasks.named("test"))
+        reports {
+            xml.required.set(true)
+            xml.outputLocation.set(layout.buildDirectory.file("reports/jacoco/test/report.xml"))
+            html.required.set(true)
+        }
+    }
 }
 
 tasks.named<Javadoc>("javadoc") {

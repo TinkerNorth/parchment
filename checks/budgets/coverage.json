@@ -1,0 +1,719 @@
+{
+  "schema_version": 1,
+  "max_slack_pp": 2.0,
+  "diff_gate": {
+    "min_line": 90.0,
+    "min_branch": 85.0,
+    "min_executable_lines": 5,
+    "min_branches": 2
+  },
+  "class_floor": {
+    "min_line": 70.0,
+    "min_branch": 60.0,
+    "exceptions": {
+      "library": {
+        "mobi.parchment.widget.adapterview.AdapterViewGestureDetector": {
+          "line": 51.2,
+          "branch": 89.2
+        },
+        "mobi.parchment.widget.adapterview.Api34HardwareParallaxBackend": {
+          "line": 3.8,
+          "branch": 2.3
+        },
+        "mobi.parchment.widget.adapterview.DefaultParentBoundCacheHook": {
+          "line": 65.8
+        },
+        "mobi.parchment.widget.adapterview.ItemUpdateObserver": {
+          "line": 32.5
+        },
+        "mobi.parchment.widget.adapterview.MediaForecastBridge": {
+          "line": 0.0
+        },
+        "mobi.parchment.widget.adapterview.OnItemGestureListener": {
+          "line": 32.5
+        },
+        "mobi.parchment.widget.adapterview.ParallaxView": {
+          "line": 65.8
+        },
+        "mobi.parchment.widget.adapterview.SpatialMotionPolicy": {
+          "line": 27.7
+        },
+        "mobi.parchment.widget.adapterview.divideraxis.BreadthDividerAxis": {
+          "line": 54.7
+        },
+        "mobi.parchment.widget.adapterview.divideraxis.SizeDividerAxis": {
+          "line": 54.7
+        },
+        "mobi.parchment.widget.adapterview.gridpatternview.SectionDecoration": {
+          "line": 0.0
+        },
+        "mobi.parchment.widget.adapterview.gridview.Gravity": {
+          "line": 0.0
+        }
+      },
+      "adpf": {
+        "mobi.parchment.adpf.AdpfNativeBridge": {
+          "line": 63.7,
+          "branch": 61.7
+        }
+      },
+      "sample": {
+        "mobi.parchment.EditorialIssueActivity": {
+          "line": 99.2,
+          "branch": 57.5
+        },
+        "mobi.parchment.FieldNoteActivity": {
+          "line": 88.0,
+          "branch": 49.2
+        },
+        "mobi.parchment.data.ArtworkSource": {
+          "line": 49.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.data.AtlasPair": {
+          "line": 86.7,
+          "branch": 49.2
+        },
+        "mobi.parchment.data.SampleBundleCodecs": {
+          "line": 92.9,
+          "branch": 49.2
+        }
+      },
+      "parchment-compose": {
+        "mobi.parchment.compose.ParallaxStageObserver": {
+          "line": 99.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.ParchmentJustifiedGridController": {
+          "line": 99.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.ParchmentMasonryGridController": {
+          "line": 99.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.ParchmentPatternGridKt": {
+          "line": 99.2,
+          "branch": 55.4
+        },
+        "mobi.parchment.compose.internal.ParchmentPreviewKt": {
+          "line": 99.2,
+          "branch": 49.2
+        }
+      },
+      "parchment-compose-native": {
+        "mobi.parchment.compose.lazy.BackReturnElement": {
+          "line": 62.3,
+          "branch": 65.8
+        },
+        "mobi.parchment.compose.lazy.LazyParchmentMasonryGridKt": {
+          "line": 98.2,
+          "branch": 54.0
+        },
+        "mobi.parchment.compose.lazy.LazyParchmentPatternKt": {
+          "line": 96.9,
+          "branch": 57.5
+        },
+        "mobi.parchment.compose.lazy.MaskClipFadeElement": {
+          "line": 78.1,
+          "branch": 55.4
+        },
+        "mobi.parchment.compose.lazy.MaskClipFadeNode": {
+          "line": 91.5,
+          "branch": 32.5
+        },
+        "mobi.parchment.compose.lazy.ParchmentBackReturnStateKt": {
+          "line": 0.0
+        },
+        "mobi.parchment.compose.lazy.ParchmentCardSwipeDirections": {
+          "line": 79.2,
+          "branch": 42.9
+        },
+        "mobi.parchment.compose.lazy.ParchmentCarouselItemScope": {
+          "line": 59.2
+        },
+        "mobi.parchment.compose.lazy.ParchmentDragPayload": {
+          "line": 61.7,
+          "branch": 59.2
+        },
+        "mobi.parchment.compose.lazy.ParchmentDragRangeSelectElement": {
+          "line": 59.2,
+          "branch": 65.8
+        },
+        "mobi.parchment.compose.lazy.ParchmentDragTransferKt": {
+          "line": 64.0,
+          "branch": 59.7
+        },
+        "mobi.parchment.compose.lazy.ParchmentHapticDetentsElement": {
+          "line": 56.3,
+          "branch": 86.7
+        },
+        "mobi.parchment.compose.lazy.ParchmentHapticDetentsKt": {
+          "line": 63.2,
+          "branch": 53.9
+        },
+        "mobi.parchment.compose.lazy.ParchmentHingeBoundsKt": {
+          "line": 99.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.lazy.ParchmentItemGestureCallbacks": {
+          "line": 99.2,
+          "branch": 55.4
+        },
+        "mobi.parchment.compose.lazy.ParchmentListScope": {
+          "line": 51.8
+        },
+        "mobi.parchment.compose.lazy.ParchmentParallaxLayerKt": {
+          "line": 99.2,
+          "branch": 41.7
+        },
+        "mobi.parchment.compose.lazy.ParchmentParallaxStageKt": {
+          "line": 99.2,
+          "branch": 44.4
+        },
+        "mobi.parchment.compose.lazy.ParchmentPatternScope": {
+          "line": 56.3
+        },
+        "mobi.parchment.compose.lazy.ParchmentPatternScopeKt": {
+          "line": 33.4,
+          "branch": 89.2
+        },
+        "mobi.parchment.compose.lazy.ParchmentPrefetchConfig": {
+          "line": 78.1,
+          "branch": 56.3
+        },
+        "mobi.parchment.compose.lazy.ParchmentPrependEvent": {
+          "line": 69.2,
+          "branch": 54.7
+        },
+        "mobi.parchment.compose.lazy.ParchmentSceneSpec": {
+          "line": 90.8,
+          "branch": 57.5
+        },
+        "mobi.parchment.compose.lazy.ParchmentSection": {
+          "line": 70.6,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.lazy.ParchmentSectionDecoration": {
+          "line": 67.9,
+          "branch": 30.4
+        },
+        "mobi.parchment.compose.lazy.ParchmentSelectionStateKt": {
+          "line": 99.2,
+          "branch": 40.8
+        },
+        "mobi.parchment.compose.lazy.ParchmentSlotDecorationKt": {
+          "line": 74.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.lazy.ParchmentTapToFocusElement": {
+          "line": 65.8,
+          "branch": 55.4
+        },
+        "mobi.parchment.compose.lazy.ParchmentWorkingRange": {
+          "line": 58.0,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.lazy.PlaybackFocusTargetElement": {
+          "line": 62.3,
+          "branch": 79.2
+        },
+        "mobi.parchment.compose.lazy.SlotDecorationElement": {
+          "line": 51.3,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.lazy.StickyHeaderState": {
+          "line": 95.3,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.lazy.WorkloadHintsElement": {
+          "line": 65.8,
+          "branch": 99.2
+        },
+        "mobi.parchment.compose.lazy.internal.core.CriticalSpringDriver": {
+          "line": 90.1,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.lazy.internal.core.DwellScheduler": {
+          "line": 63.2,
+          "branch": 61.7
+        },
+        "mobi.parchment.compose.lazy.internal.core.ParchmentA11y": {
+          "line": 82.5,
+          "branch": 57.5
+        },
+        "mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver": {
+          "line": 49.2
+        },
+        "mobi.parchment.compose.lazy.internal.focus.ParchmentBeyondBoundsElement": {
+          "line": 62.8,
+          "branch": 69.2
+        },
+        "mobi.parchment.compose.lazy.internal.interactions.DragHostOriginNode": {
+          "line": 99.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.lazy.internal.interactions.ParchmentDropTargetNode": {
+          "line": 99.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.lazy.internal.layout.CarouselFocalSnapFlingBehavior": {
+          "line": 99.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.lazy.internal.layout.PagerMeasureFrame": {
+          "line": 74.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.lazy.internal.layout.SnapFlingConfig": {
+          "line": 99.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawElement": {
+          "line": 64.4,
+          "branch": 70.6
+        },
+        "mobi.parchment.compose.lazy.internal.motion.CardTransformElement": {
+          "line": 67.6,
+          "branch": 74.2
+        },
+        "mobi.parchment.compose.lazy.internal.motion.ParallaxSceneEntry": {
+          "line": 99.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.compose.lazy.internal.motion.ParallaxStageHostKt": {
+          "line": 89.9,
+          "branch": 44.4
+        }
+      },
+      "showcase": {
+        "mobi.parchment.showcase.ShowcaseActivity": {
+          "line": 67.0,
+          "branch": 52.3
+        },
+        "mobi.parchment.showcase.ShowcaseContent": {
+          "line": 99.2,
+          "branch": 54.7
+        },
+        "mobi.parchment.showcase.ShowcasePreviewsKt": {
+          "line": 0.0
+        },
+        "mobi.parchment.showcase.data.CoastalArtworkCacheKt": {
+          "line": 99.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.showcase.ui.kit.CoastalArtworkCanvasKt": {
+          "line": 68.6,
+          "branch": 72.7
+        },
+        "mobi.parchment.showcase.ui.kit.CoastalFocusChromeKt": {
+          "line": 33.9,
+          "branch": 99.2
+        },
+        "mobi.parchment.showcase.ui.kit.CoastalFocusIndicationNode": {
+          "line": 73.4,
+          "branch": 53.3
+        },
+        "mobi.parchment.showcase.ui.kit.MediaScrollEffectKt": {
+          "line": 90.1,
+          "branch": 36.7
+        },
+        "mobi.parchment.showcase.ui.kit.ShowcaseAudioPort": {
+          "line": 49.2
+        },
+        "mobi.parchment.showcase.ui.kit.SilentAudio": {
+          "line": 24.2
+        },
+        "mobi.parchment.showcase.ui.stages.home.CoastalHomeTvLayoutKt": {
+          "line": 99.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.showcase.ui.stages.photos.PhotoCardFocus": {
+          "line": 99.2,
+          "branch": 56.8
+        },
+        "mobi.parchment.showcase.ui.stages.photos.PhotoDetailBackInterceptor": {
+          "line": 32.5,
+          "branch": 0.0
+        },
+        "mobi.parchment.showcase.ui.stages.publication.PublicationArticleParts": {
+          "line": 93.2,
+          "branch": 58.2
+        },
+        "mobi.parchment.showcase.ui.stages.publication.PublicationIssueChromeKt": {
+          "line": 97.7,
+          "branch": 57.5
+        },
+        "mobi.parchment.showcase.ui.stages.publication.PublicationRenderersKt": {
+          "line": 94.6,
+          "branch": 46.7
+        },
+        "mobi.parchment.showcase.ui.stages.publication.PublicationScrollHolders": {
+          "line": 79.2,
+          "branch": 56.3
+        },
+        "mobi.parchment.showcase.ui.stages.social.SocialDiscoveryChromeKt": {
+          "line": 56.9,
+          "branch": 56.0
+        },
+        "mobi.parchment.showcase.ui.stages.social.SocialDiscoveryScreenKt": {
+          "line": 77.3,
+          "branch": 50.5
+        },
+        "mobi.parchment.showcase.ui.stages.spatial.FixedSpatialExtentProvider": {
+          "line": 79.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.showcase.ui.stages.spatial.SpatialGalleryUiState": {
+          "line": 89.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.showcase.ui.stages.studio.StudioFoundationParts": {
+          "line": 99.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.showcase.ui.stages.studio.StudioNativeGridParts": {
+          "line": 82.2,
+          "branch": 42.9
+        },
+        "mobi.parchment.showcase.ui.stages.travel.TravelStoryScreenKt": {
+          "line": 85.0,
+          "branch": 49.2
+        },
+        "mobi.parchment.showcase.ui.viewhost.CoastalPlateCard": {
+          "line": 0.0
+        },
+        "mobi.parchment.showcase.ui.viewhost.CoastalPlateCardKt": {
+          "line": 32.5
+        },
+        "mobi.parchment.showcase.ui.viewhost.CoastalPlateImage": {
+          "line": 49.2
+        },
+        "mobi.parchment.showcase.ui.viewhost.PhotoViewCarouselHostKt": {
+          "line": 87.6,
+          "branch": 51.7
+        },
+        "mobi.parchment.showcase.ui.viewhost.SpatialCardViewAdapter": {
+          "line": 69.5,
+          "branch": 49.2
+        },
+        "mobi.parchment.showcase.ui.viewhost.ThumbnailRow": {
+          "line": 99.2,
+          "branch": 49.2
+        },
+        "mobi.parchment.showcase.ui.viewhost.TravelViewAdaptersKt": {
+          "line": 99.2,
+          "branch": 32.5
+        }
+      }
+    }
+  },
+  "modules": {
+    "library": {
+      "format": "jacoco",
+      "report": "library/build/reports/coverage/test/debug/report.xml",
+      "source_roots": [
+        "library/src/main/java"
+      ],
+      "required_in_scopes": [
+        "android-ci",
+        "all"
+      ],
+      "floors": {
+        "line": 94.3,
+        "branch": 82.6,
+        "instruction": 94.4,
+        "method": 95.5,
+        "complexity": 76.1,
+        "class": 96.8
+      }
+    },
+    "recyclerview": {
+      "format": "jacoco",
+      "report": "recyclerview/build/reports/coverage/test/debug/report.xml",
+      "source_roots": [
+        "recyclerview/src/main/java"
+      ],
+      "required_in_scopes": [
+        "android-ci",
+        "all"
+      ],
+      "floors": {
+        "line": 98.2,
+        "branch": 91.3,
+        "instruction": 98.1,
+        "method": 98.8,
+        "complexity": 88.7,
+        "class": 99.2
+      }
+    },
+    "adpf": {
+      "format": "jacoco",
+      "report": "adpf/build/reports/coverage/test/debug/report.xml",
+      "source_roots": [
+        "adpf/src/main/java"
+      ],
+      "required_in_scopes": [
+        "android-ci",
+        "all"
+      ],
+      "floors": {
+        "line": 88.5,
+        "branch": 92.3,
+        "instruction": 91.9,
+        "method": 99.2,
+        "complexity": 91.2,
+        "class": 99.2
+      }
+    },
+    "sample": {
+      "format": "jacoco",
+      "report": "sample/build/reports/coverage/test/debug/report.xml",
+      "source_roots": [
+        "sample/src/main/java"
+      ],
+      "required_in_scopes": [
+        "android-ci",
+        "all"
+      ],
+      "floors": {
+        "line": 96.9,
+        "branch": 88.0,
+        "instruction": 97.2,
+        "method": 97.1,
+        "complexity": 86.7,
+        "class": 99.2
+      }
+    },
+    "layout-compiler": {
+      "format": "jacoco",
+      "report": "layout-compiler/build/reports/jacoco/test/report.xml",
+      "source_roots": [
+        "layout-compiler/src/main/java"
+      ],
+      "required_in_scopes": [
+        "android-ci",
+        "all"
+      ],
+      "floors": {
+        "line": 98.4,
+        "branch": 96.3,
+        "instruction": 98.5,
+        "method": 97.7,
+        "complexity": 94.5,
+        "class": 99.2
+      }
+    },
+    "lint": {
+      "format": "jacoco",
+      "report": "lint/build/reports/jacoco/test/report.xml",
+      "source_roots": [
+        "lint/src/main/java"
+      ],
+      "required_in_scopes": [
+        "android-ci",
+        "all"
+      ],
+      "floors": {
+        "line": 93.5,
+        "branch": 81.3,
+        "instruction": 94.2,
+        "method": 97.0,
+        "complexity": 72.3,
+        "class": 99.2
+      }
+    },
+    "parchment-compose": {
+      "format": "jacoco",
+      "report": "compose/build/reports/coverage/test/debug/report.xml",
+      "source_roots": [
+        "compose/src/main/java"
+      ],
+      "required_in_scopes": [
+        "android-ci",
+        "all"
+      ],
+      "floors": {
+        "line": 98.7,
+        "branch": 82.2,
+        "instruction": 96.1,
+        "method": 97.5,
+        "complexity": 84.0,
+        "class": 99.2
+      }
+    },
+    "parchment-compose-native": {
+      "format": "jacoco",
+      "report": "compose-native/build/reports/coverage/test/debug/report.xml",
+      "source_roots": [
+        "compose-native/src/main/java"
+      ],
+      "required_in_scopes": [
+        "android-ci",
+        "all"
+      ],
+      "floors": {
+        "line": 95.2,
+        "branch": 81.8,
+        "instruction": 92.5,
+        "method": 92.6,
+        "complexity": 74.9,
+        "class": 95.8
+      }
+    },
+    "parchment-coroutines": {
+      "format": "jacoco",
+      "report": "coroutines/build/reports/coverage/test/debug/report.xml",
+      "source_roots": [
+        "coroutines/src/main/java"
+      ],
+      "required_in_scopes": [
+        "android-ci",
+        "all"
+      ],
+      "floors": {
+        "line": 96.8,
+        "branch": 79.2,
+        "instruction": 96.1,
+        "method": 98.0,
+        "complexity": 86.5,
+        "class": 99.2
+      }
+    },
+    "showcase": {
+      "format": "jacoco",
+      "report": "examples/compose/showcase/build/reports/coverage/test/debug/report.xml",
+      "source_roots": [
+        "examples/compose/showcase/src/main/java"
+      ],
+      "required_in_scopes": [
+        "android-ci",
+        "all"
+      ],
+      "floors": {
+        "line": 93.8,
+        "branch": 76.9,
+        "instruction": 93.1,
+        "method": 90.8,
+        "complexity": 77.6,
+        "class": 96.1
+      }
+    },
+    "native-c": {
+      "format": "llvm-cov-json",
+      "report": "build/reports/coverage/c-coverage.json",
+      "source_roots": [
+        "."
+      ],
+      "required_in_scopes": [
+        "android-ci",
+        "all"
+      ],
+      "floors": {
+        "line": 99.2,
+        "branch": 99.2,
+        "region": 99.2,
+        "function": 100.0
+      }
+    },
+    "python": {
+      "format": "python-json",
+      "report": "build/reports/coverage/python-coverage.json",
+      "source_roots": [
+        "."
+      ],
+      "required_in_scopes": [
+        "android-ci",
+        "all"
+      ],
+      "floors": {
+        "line": 92.8,
+        "branch": 89.9
+      }
+    },
+    "website-js": {
+      "format": "lcov",
+      "report": "website/coverage/lcov.info",
+      "source_roots": [
+        "website"
+      ],
+      "required_in_scopes": [
+        "website",
+        "all"
+      ],
+      "floors": {
+        "line": 98.2,
+        "branch": 93.6,
+        "function": 98.8
+      }
+    }
+  },
+  "packages": {
+    "mobi.parchment.engine": {
+      "module": "library",
+      "floors": {
+        "line": 97.7,
+        "branch": 93.3,
+        "instruction": 97.8,
+        "method": 97.4,
+        "complexity": 90.6,
+        "class": 99.2
+      }
+    },
+    "mobi.parchment.compose.lazy.internal.core": {
+      "module": "parchment-compose-native",
+      "floors": {
+        "line": 96.3,
+        "branch": 86.1,
+        "instruction": 94.2,
+        "method": 94.4,
+        "complexity": 79.8,
+        "class": 99.2
+      }
+    },
+    "mobi.parchment.adpf": {
+      "module": "adpf",
+      "floors": {
+        "line": 88.5,
+        "branch": 92.3,
+        "instruction": 91.9,
+        "method": 99.2,
+        "complexity": 91.2,
+        "class": 99.2
+      }
+    },
+    "mobi.parchment.coroutines": {
+      "module": "parchment-coroutines",
+      "floors": {
+        "line": 96.8,
+        "branch": 79.2,
+        "instruction": 96.1,
+        "method": 98.0,
+        "complexity": 86.5,
+        "class": 99.2
+      }
+    },
+    "mobi.parchment.layoutcompiler": {
+      "module": "layout-compiler",
+      "floors": {
+        "line": 98.4,
+        "branch": 96.3,
+        "instruction": 98.5,
+        "method": 97.7,
+        "complexity": 94.5,
+        "class": 99.2
+      }
+    },
+    "mobi.parchment.lint": {
+      "module": "lint",
+      "floors": {
+        "line": 93.5,
+        "branch": 81.3,
+        "instruction": 94.2,
+        "method": 97.0,
+        "complexity": 72.3,
+        "class": 99.2
+      }
+    }
+  }
+}

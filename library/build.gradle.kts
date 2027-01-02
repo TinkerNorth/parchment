@@ -3,6 +3,16 @@ plugins {
     id("parchment.maven-publish")
 }
 
+parchmentCoverage {
+    allocationLawClasses.set(
+        listOf(
+            "mobi.parchment.widget.adapterview.HotPathAllocationLawsTest",
+            "mobi.parchment.engine.EngineSpiAllocationAndContractTest",
+            "mobi.parchment.widget.adapterview.AdapterSwapReentryTest",
+        ),
+    )
+}
+
 android {
     sourceSets.getByName("androidTest").java.srcDir(project(":recyclerview").file("src/pagingFixture/java"))
     sourceSets.getByName("androidTest").java.srcDir("src/androidRulesFixture/java")

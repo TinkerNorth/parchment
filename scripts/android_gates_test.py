@@ -80,8 +80,8 @@ class AndroidGatesTest(unittest.TestCase):
             )
             (scripts / "jvm_reports.py").write_text(
                 "import sys\n"
-                "assert sys.flags.dont_write_bytecode and sys.argv[1:] == ['--host']\n"
-                "with open('python_calls', 'a') as log: print('jvm_reports', file=log)\n"
+                "assert sys.flags.dont_write_bytecode\n"
+                "with open('python_calls', 'a') as log: print('jvm_reports ' + ' '.join(sys.argv[1:]), file=log)\n"
                 f"sys.exit({jvm_status})\n",
                 encoding="utf-8",
             )
@@ -202,59 +202,96 @@ class AndroidGatesTest(unittest.TestCase):
         )
         self.assertEqual(0, status)
         self.assertEqual(["30", "30"], delays)
-        self.assertEqual(7, len(calls))
+        self.assertEqual(9, len(calls))
         self.assertEqual(
-            ["--console=plain", "--no-configuration-cache", "resolveRuntimeDependencies"],
+            [
+                "--console=plain", "--no-configuration-cache", "-PparchmentCoverage=true",
+                "resolveRuntimeDependencies",
+            ],
             calls[0],
         )
         self.assertEqual(calls[0], calls[1])
         self.assertNotIn("--refresh-dependencies", calls[1])
-        self.assertIn(":library:releaseJavadocJar", calls[2])
-        self.assertIn(":recyclerview:releaseJavadocJar", calls[2])
-        self.assertIn(":sample:lintRelease", calls[2])
-        self.assertIn(":sample:assembleRelease", calls[2])
-        self.assertIn(":adpf:lintDebug", calls[2])
-        self.assertIn(":adpf:testDebugUnitTest", calls[2])
-        self.assertIn(":adpf:assembleRelease", calls[2])
-        self.assertIn(":adpf:releaseJavadocJar", calls[2])
-        self.assertIn(":benchmark:lintRelease", calls[2])
-        self.assertIn(":benchmark:testDebugUnitTest", calls[2])
-        self.assertIn(":benchmark:assembleRelease", calls[2])
-        self.assertIn("spotlessCheck", calls[2])
+        # Core coverage + unit test pass (with -PparchmentCoverage=true)
+        self.assertIn("-PparchmentCoverage=true", calls[2])
         self.assertIn(":layout-compiler:check", calls[2])
+        self.assertIn(":layout-compiler:jacocoTestReport", calls[2])
         self.assertIn(":lint:check", calls[2])
-        self.assertIn(":layout-compiler:jar", calls[2])
-        self.assertIn(":layout-compiler:sourcesJar", calls[2])
-        self.assertIn(":layout-compiler:javadocJar", calls[2])
+        self.assertIn(":lint:jacocoTestReport", calls[2])
+        self.assertIn(":library:test", calls[2])
+        self.assertIn(":library:testDebugAllocationLaws", calls[2])
+        self.assertIn(":library:createDebugUnitTestCoverageReport", calls[2])
+        self.assertIn(":recyclerview:createDebugUnitTestCoverageReport", calls[2])
+        self.assertIn(":adpf:testDebugUnitTest", calls[2])
+        self.assertIn(":adpf:createDebugUnitTestCoverageReport", calls[2])
+        self.assertIn(":sample:createDebugUnitTestCoverageReport", calls[2])
+        self.assertIn(":benchmark:testDebugUnitTest", calls[2])
+        self.assertNotIn(":library:assembleRelease", calls[2])
         self.assertEqual(calls[2], calls[3])
         self.assertNotIn("--refresh-dependencies", calls[3])
+        # Core release packaging pass (strictly WITHOUT -PparchmentCoverage=true!)
+        self.assertNotIn("-PparchmentCoverage=true", calls[4])
+        self.assertIn("spotlessCheck", calls[4])
+        self.assertIn(":lint:jar", calls[4])
+        self.assertIn(":library:assembleRelease", calls[4])
+        self.assertIn(":library:releaseJavadocJar", calls[4])
+        self.assertIn(":recyclerview:releaseJavadocJar", calls[4])
+        self.assertIn(":sample:lintRelease", calls[4])
+        self.assertIn(":sample:assembleRelease", calls[4])
+        self.assertIn(":adpf:lintDebug", calls[4])
+        self.assertIn(":adpf:assembleRelease", calls[4])
+        self.assertIn(":adpf:releaseJavadocJar", calls[4])
+        self.assertIn(":benchmark:lintRelease", calls[4])
+        self.assertIn(":benchmark:assembleRelease", calls[4])
+        self.assertIn(":layout-compiler:jar", calls[4])
+        self.assertIn(":layout-compiler:sourcesJar", calls[4])
+        self.assertIn(":layout-compiler:javadocJar", calls[4])
+        # Compose ktlint + detekt
         self.assertEqual(
             [
                 "--console=plain", "--warning-mode=fail", "--no-configuration-cache",
                 "-p", "examples/compose", "-PcheckConsumerFixtures=true", "-PcheckPaging=true",
                 "-PcheckMosaicTrial=true", "-PenableComposeBenchmark=true", "help", "ktlintCheck", "detekt",
             ],
-            calls[4],
+            calls[5],
         )
+        # Compose unit test + allocation laws + coverage pass (with -PparchmentCoverage=true)
         self.assertEqual(
             [
-                "--console=plain", "-p", "examples/compose", "-PcheckPaging=true", "-PcheckMosaicTrial=true",
-                "-PenableComposeBenchmark=true", "checkMosaicInputs", "lintDebug",
-                "compileDebugAndroidTestKotlin", ":testDebugUnitTest", "--rerun",
+                "--console=plain", "-p", "examples/compose", "-PparchmentCoverage=true",
+                "-PcheckPaging=true", "-PcheckMosaicTrial=true", "-PenableComposeBenchmark=true",
+                "checkMosaicInputs", ":mosaic-trial:checkMosaicTrialInputs",
+                ":parchment-compose:checkComposeInputs",
+                ":testDebugUnitTest", "--rerun",
                 ":parchment-compose:testDebugUnitTest", "--rerun",
-                ":parchment-compose:assembleRelease",
+                ":parchment-compose:createDebugUnitTestCoverageReport",
                 ":parchment-compose-native:testDebugUnitTest", "--rerun",
-                ":parchment-compose-native:allocBenchmark",
+                ":parchment-compose-native:testDebugAllocationLaws", "--rerun",
+                ":parchment-compose-native:createDebugUnitTestCoverageReport",
                 ":benchmark-compose:testDebugUnitTest", "--rerun",
-                ":benchmark-compose:lintRelease", ":benchmark-compose:assembleRelease",
-                ":parchment-coroutines:testDebugUnitTest", "--rerun", ":parchment-coroutines:assembleRelease",
-                ":paging-check:testDebugUnitTest", "--rerun", ":mosaic-trial:checkMosaicTrialInputs",
-                ":mosaic-trial:testDebugUnitTest", "--rerun", ":mosaic-trial:lintRelease", ":mosaic-trial:assembleRelease",
-                ":parchment-compose:checkComposeInputs", ":showcase:testDebugUnitTest", "--rerun",
-                ":showcase:lintDebug", ":showcase:lintRelease",
-                ":showcase:assembleDebug",
+                ":parchment-coroutines:testDebugUnitTest", "--rerun",
+                ":parchment-coroutines:createDebugUnitTestCoverageReport",
+                ":paging-check:testDebugUnitTest", "--rerun",
+                ":mosaic-trial:testDebugUnitTest", "--rerun",
+                ":showcase:testDebugUnitTest", "--rerun",
+                ":showcase:createDebugUnitTestCoverageReport",
             ],
-            calls[5],
+            calls[6],
+        )
+        # Compose release packaging + allocBenchmark pass (strictly WITHOUT -PparchmentCoverage=true!)
+        self.assertEqual(
+            [
+                "--console=plain", "-p", "examples/compose",
+                "-PcheckPaging=true", "-PcheckMosaicTrial=true", "-PenableComposeBenchmark=true",
+                "lintDebug", "compileDebugAndroidTestKotlin",
+                ":parchment-compose:assembleRelease",
+                ":parchment-compose-native:allocBenchmark",
+                ":benchmark-compose:lintRelease", ":benchmark-compose:assembleRelease",
+                ":parchment-coroutines:assembleRelease",
+                ":mosaic-trial:lintRelease", ":mosaic-trial:assembleRelease",
+                ":showcase:lintDebug", ":showcase:lintRelease", ":showcase:assembleDebug",
+            ],
+            calls[7],
         )
         self.assertEqual(
             [
@@ -263,7 +300,7 @@ class AndroidGatesTest(unittest.TestCase):
                 ":parchment-compose-native:compileReleaseKotlin", "--rerun", ":parchment-compose-native:assembleRelease",
                 ":showcase:compileReleaseKotlin", "--rerun", ":showcase:assembleRelease",
             ],
-            calls[6],
+            calls[8],
         )
         self.assertEqual(
             [
@@ -273,33 +310,54 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_third_party",
                 "benchmark_scripts_tests",
                 "allocation_tests",
-                "jvm_reports",
-                "test_apk_checker",
-                "check_apk checks/mosaic-trial/build/outputs/apk/release/mosaic-trial-release.apk",
-                "check_showcase_apk examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk",
-                "check_showcase_apk --release examples/compose/showcase/build/outputs/apk/release/showcase-release-unsigned.apk",
+                "jvm_reports --core --coverage",
                 "check_16kb_alignment --require-native adpf/build/outputs/aar/adpf-release.aar",
-                "check_16kb_alignment sample/build/outputs/apk/release/sample-release-unsigned.apk examples/compose/showcase/build/outputs/apk/release/showcase-release-unsigned.apk",
+                "check_16kb_alignment sample/build/outputs/apk/release/sample-release-unsigned.apk",
                 "check_maven_archives --built library",
                 "check_maven_archives --built recyclerview",
                 "check_maven_archives --built adpf",
                 "check_maven_archives --built layout-compiler",
-                "compose_visibility",
                 "check_public_abi --check --compat --repo . --abi-dir checks/abi/3.1.0",
                 "check_aar_extras --aar library/build/outputs/aar/library-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar recyclerview/build/outputs/aar/recyclerview-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar adpf/build/outputs/aar/adpf-release.aar --require-lint",
+                "check_footprint_budgets --check --module library --module recyclerview --module adpf --module layout-compiler --module lint",
+                "jvm_reports --compose --coverage",
+                "test_apk_checker",
+                "check_apk checks/mosaic-trial/build/outputs/apk/release/mosaic-trial-release.apk",
+                "check_showcase_apk examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk",
+                "check_showcase_apk --release examples/compose/showcase/build/outputs/apk/release/showcase-release-unsigned.apk",
+                "check_16kb_alignment examples/compose/showcase/build/outputs/apk/release/showcase-release-unsigned.apk",
+                "compose_visibility",
                 "check_aar_extras --aar compose/build/outputs/aar/parchment-compose-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar compose-native/build/outputs/aar/parchment-compose-native-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar coroutines/build/outputs/aar/parchment-coroutines-release.aar --require-profile --require-lint",
                 "check_compose_metrics compose-native/build/compose-metrics --archive compose-native/build/outputs/aar/parchment-compose-native-release.aar --allowlist checks/compose-metrics/allowlist.txt --require-complete",
                 "check_compose_metrics examples/compose/showcase/build/compose-metrics --include-non-public",
-                "check_footprint_budgets --check",
+                "check_footprint_budgets --check --module compose --module compose-native --module coroutines",
                 "verify_compose_native_consumer",
                 "verify_compose_consumer",
             ],
             python_calls,
         )
+
+    def test_parallel_host_core_and_host_compose_subcommands_run_independently(self):
+        status_core, calls_core, py_core, _ = self.run_gate("host-core")
+        self.assertEqual(0, status_core)
+        self.assertEqual(3, len(calls_core))
+        self.assertIn("-PparchmentCoverage=true", calls_core[1])
+        self.assertNotIn("-PparchmentCoverage=true", calls_core[2])
+        self.assertIn("jvm_reports --core --coverage", py_core)
+        self.assertNotIn("jvm_reports --compose --coverage", py_core)
+
+        status_compose, calls_compose, py_compose, _ = self.run_gate("host-compose")
+        self.assertEqual(0, status_compose)
+        self.assertEqual(4, len(calls_compose))
+        self.assertIn("-PparchmentCoverage=true", calls_compose[1])
+        self.assertNotIn("-PparchmentCoverage=true", calls_compose[2])
+        self.assertNotIn("-PparchmentCoverage=true", calls_compose[3])
+        self.assertIn("jvm_reports --compose --coverage", py_compose)
+        self.assertNotIn("jvm_reports --core --coverage", py_compose)
 
     def test_consumers_gate_runs_bom_adpf_compiler_and_r8_verifiers(self):
         status, calls, python_calls, delays = self.run_gate("consumers")
@@ -315,10 +373,10 @@ class AndroidGatesTest(unittest.TestCase):
             python_calls,
         )
 
-    def test_jvm_report_failure_stops_after_compose_tests_before_apk_or_archive_checks(self):
+    def test_jvm_report_failure_stops_after_core_tests_before_archive_or_compose_checks(self):
         status, calls, python_calls, delays = self.run_gate("build", jvm_status=27)
         self.assertEqual(27, status)
-        self.assertIn(":mosaic-trial:testDebugUnitTest", calls[-1])
+        self.assertIn(":library:testDebugAllocationLaws", calls[-1])
         self.assertEqual(
             [
                 "check_version_consistency",
@@ -327,7 +385,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_third_party",
                 "benchmark_scripts_tests",
                 "allocation_tests",
-                "jvm_reports",
+                "jvm_reports --core --coverage",
             ],
             python_calls,
         )
@@ -336,17 +394,11 @@ class AndroidGatesTest(unittest.TestCase):
     def test_trial_failures_stop_before_the_archive_and_reader_checks(self):
         for failure, expected in (("tests", 1), ("apk", 23)):
             with self.subTest(failure=failure):
-                status, calls, python_calls, delays = self.run_gate("build", trial_failure=failure)
+                status, calls, python_calls, delays = self.run_gate("host-compose", trial_failure=failure)
                 self.assertEqual(expected, status)
                 self.assertIn(":mosaic-trial:assembleRelease", calls[-1])
                 expected_calls = [
-                    "check_version_consistency",
-                    "check_kotlin_kdoc --strict --require-tags",
-                    "check_compatibility_matrix",
-                    "check_third_party",
-                    "benchmark_scripts_tests",
-                    "allocation_tests",
-                    "jvm_reports",
+                    "jvm_reports --compose --coverage",
                     "test_apk_checker",
                 ]
                 if failure == "apk":
@@ -357,7 +409,7 @@ class AndroidGatesTest(unittest.TestCase):
                 self.assertEqual([], delays)
 
     def test_showcase_apk_failure_stops_before_archive_and_reader_checks(self):
-        status, calls, python_calls, delays = self.run_gate("build", showcase_failure="apk")
+        status, calls, python_calls, delays = self.run_gate("host-compose", showcase_failure="apk")
         self.assertEqual(24, status)
         self.assertIn(":showcase:assembleDebug", calls[-1])
         self.assertEqual(
@@ -367,25 +419,16 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertEqual([], delays)
 
     def test_compose_verification_failure_stops_the_host_build(self):
-        for index, task in ((2, "detekt"), (3, "lintDebug"), (3, ":parchment-compose:checkComposeInputs")):
+        for index, task in ((0, "detekt"), (1, ":parchment-compose:checkComposeInputs"), (2, "lintDebug")):
             with self.subTest(task=task):
                 status, calls, python_calls, delays = self.run_gate(
-                    "build",
+                    "host-compose",
                     outcomes=[(0, "ok")] * index + [(1, f"Execution failed for task '{task}'")],
                 )
                 self.assertEqual(1, status)
                 self.assertIn(task, calls[-1])
-                self.assertEqual(
-                    [
-                        "check_version_consistency",
-                        "check_kotlin_kdoc --strict --require-tags",
-                        "check_compatibility_matrix",
-                        "check_third_party",
-                        "benchmark_scripts_tests",
-                        "allocation_tests",
-                    ],
-                    python_calls,
-                )
+                expected_py = ["jvm_reports --compose --coverage"] if index == 2 else []
+                self.assertEqual(expected_py, python_calls)
                 self.assertEqual([], delays)
 
     def test_local_and_release_gates_still_run_all_complete_suites_with_retry(self):

@@ -60,7 +60,11 @@ class RunPythonCoverageUnitTest(unittest.TestCase):
                         "num_branches": 40,
                         "covered_branches": 30,
                         "percent_covered": 82.14,
-                    }
+                    },
+                    "executed_lines": [1, 2],
+                    "missing_lines": [3],
+                    "executed_branches": [[2, 3]],
+                    "missing_branches": [[2, 4]],
                 },
                 "scripts/alpha_test.py": {
                     "summary": {
@@ -89,6 +93,8 @@ class RunPythonCoverageUnitTest(unittest.TestCase):
         )
         self.assertEqual(report["file_count"], 2)
         self.assertNotIn("scripts/alpha_test.py", report["files"])
+        self.assertEqual(report["files"]["scripts/alpha.py"]["executed_lines"], [1, 2])
+        self.assertEqual(report["files"]["scripts/alpha.py"]["missing_branches"], [[2, 4]])
         self.assertEqual(report["totals"]["lines"], {"covered": 160, "total": 200, "percent": 80.0})
         self.assertEqual(report["totals"]["branches"], {"covered": 70, "total": 100, "percent": 70.0})
         self.assertTrue(report["passed"])
