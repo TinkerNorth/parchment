@@ -24,62 +24,6 @@ public final class ExtentSumEngine {
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     public interface StepSource extends ExtentRunTree.StepReader {}
 
-    /** Immutable summary snapshot of an {@link ExtentSumEngine} instance. */
-    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    public static final class RunSnapshot {
-        private final int mRowCount;
-        private final int mRunCount;
-        private final long mTotalExtent;
-        private final long mEstimatedBytes;
-
-        RunSnapshot(
-                final int rowCount,
-                final int runCount,
-                final long totalExtent,
-                final long estimatedBytes) {
-            mRowCount = rowCount;
-            mRunCount = runCount;
-            mTotalExtent = totalExtent;
-            mEstimatedBytes = estimatedBytes;
-        }
-
-        /**
-         * Returns the total number of indexed rows.
-         *
-         * @return nonnegative row count
-         */
-        public int rowCount() {
-            return mRowCount;
-        }
-
-        /**
-         * Returns the number of compressed runs currently stored in the tree.
-         *
-         * @return nonnegative run count
-         */
-        public int runCount() {
-            return mRunCount;
-        }
-
-        /**
-         * Returns the sum of all row steps in pixels.
-         *
-         * @return cumulative extent in pixels
-         */
-        public long totalExtent() {
-            return mTotalExtent;
-        }
-
-        /**
-         * Returns an estimate of the heap bytes retained by tree nodes.
-         *
-         * @return estimated retained heap bytes
-         */
-        public long estimatedBytes() {
-            return mEstimatedBytes;
-        }
-    }
-
     /**
      * Pure-JVM sparse residual-delta B+ SumTree storing only non-zero per-position adjustments over
      * an external exact-prefix extent source.
@@ -226,17 +170,6 @@ public final class ExtentSumEngine {
      */
     public long estimatedBytes() {
         return mTree.estimatedBytes();
-    }
-
-    /**
-     * Captures an immutable summary snapshot of the current tree metrics.
-     *
-     * @return immutable {@link RunSnapshot}
-     */
-    @NonNull
-    public RunSnapshot snapshot() {
-        return new RunSnapshot(
-                mTree.rowCount(), mTree.runCount(), mTree.totalExtent(), mTree.estimatedBytes());
     }
 
     /** Clears all indexed runs and resets the engine to empty. */

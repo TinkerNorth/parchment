@@ -150,7 +150,7 @@ final class ParallaxContracts {
     }
 
     /** Package-private mutable configuration base extended by the public parallax config holder. */
-    static class ConfigData {
+    abstract static class ConfigData {
         int mPresentation = PRESENTATION_STRIP;
         int mAlignment = ALIGNMENT_SNAP;
         int mEdges = EDGES_CONTENT;
@@ -165,13 +165,11 @@ final class ParallaxContracts {
         @Nullable Object mSceneMapToken;
 
         @Nullable
-        int[] resolveSceneMapping(
-                final PlaneSpec foreground,
-                final PlaneSpec background,
-                final long foregroundGeneration,
-                final long backgroundGeneration) {
-            return null;
-        }
+        abstract int[] resolveSceneMapping(
+                PlaneSpec foreground,
+                PlaneSpec background,
+                long foregroundGeneration,
+                long backgroundGeneration);
     }
 
     /** Reusable strip-bound output state owned by the resolver kernel with zero allocation. */
