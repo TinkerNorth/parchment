@@ -54,6 +54,10 @@ internal class DeckGestureRuntime(
 ) {
     @JvmField val focus = DeckFocusCoordinator()
 
+    @JvmField val springX = ScrollPhysicsEngine()
+
+    @JvmField val springY = ScrollPhysicsEngine()
+
     fun handleKeyEvent(
         event: KeyEvent,
         state: ParchmentCardDeckState,
@@ -110,12 +114,6 @@ internal class DeckGestureRuntime(
 
     // A quadratic fit can report reverse velocity as a one-way swipe slows down.
     // Check recent movement on each axis so a real reversal still counts.
-    private fun releaseVelocity(
-        speed: Float,
-        delta: Float,
-        allowed: Boolean,
-    ): Float = if (allowed && speed.isFinite() && speed * delta > 0f) speed else 0f
-
     fun release(
         slot: DeckCardSlotInfo,
         state: ParchmentCardDeckState,
@@ -124,8 +122,10 @@ internal class DeckGestureRuntime(
         motion: Offset,
     ) {
         val velocity = tracker.calculateVelocity()
-        val vx = releaseVelocity(velocity.x, motion.x, allowedDirections.horizontal)
-        val vy = releaseVelocity(velocity.y, motion.y, allowedDirections.vertical)
+        val vx =
+            if (allowedDirections.horizontal && velocity.x.isFinite() && velocity.x * motion.x > 0f) velocity.x else 0f
+        val vy =
+            if (allowedDirections.vertical && velocity.y.isFinite() && velocity.y * motion.y > 0f) velocity.y else 0f
         val sample = DeckReleaseSample(state.dragOffsetX, state.dragOffsetY, vx, vy, bounds.widthPx, bounds.heightPx)
         settle(slot, state, resolveDeckCommitDirection(sample, threshold, allowedDirections), vx, vy)
     }
@@ -158,8 +158,8 @@ internal class DeckGestureRuntime(
             }
         val job =
             coroutineScope.launch {
-                val x = ScrollPhysicsEngine()
-                val y = ScrollPhysicsEngine()
+                val x = springX
+                val y = springY
                 var first = true
                 do {
                     val frame = withFrameNanos { it }
@@ -183,7 +183,7 @@ internal class DeckGestureRuntime(
         if (job.isActive) state.settleJob = job
     }
 
-    private fun startSpring(
+    internal fun startSpring(
         physics: ScrollPhysicsEngine,
         start: Float,
         target: Float,
@@ -194,7 +194,7 @@ internal class DeckGestureRuntime(
         physics.startCriticalSpring(start.toDouble(), target.toDouble(), velocity.toDouble(), omega, lead)
     }
 
-    private fun finish(
+    internal fun finish(
         slot: DeckCardSlotInfo,
         state: ParchmentCardDeckState,
         direction: ParchmentCardSwipeDirection?,
