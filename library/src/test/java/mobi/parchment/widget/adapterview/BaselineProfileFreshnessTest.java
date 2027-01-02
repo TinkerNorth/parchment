@@ -38,6 +38,40 @@ import org.junit.Test;
 public final class BaselineProfileFreshnessTest {
 
     private static final String LIBRARY_PROFILE = "library/src/main/baseline-prof.txt";
+    private static final int MAX_WILDCARD_CLASS_MEMBERS = 30;
+    private static final int MAX_LIBRARY_MATCHED_METHODS = 1_000;
+
+    private static final Set<String> FORBIDDEN_COLD_CONTROLLER_CLASSES =
+            Collections.unmodifiableSet(
+                    new HashSet<String>(
+                            Arrays.asList(
+                                    "mobi/parchment/widget/adapterview/ActivePlaybackFocusController",
+                                    "mobi/parchment/widget/adapterview/ActivePlaybackFocusController$Watch",
+                                    "mobi/parchment/widget/adapterview/Api34HardwareParallaxBackend",
+                                    "mobi/parchment/widget/adapterview/BlurEffects",
+                                    "mobi/parchment/widget/adapterview/CardDeckTouchController",
+                                    "mobi/parchment/widget/adapterview/CarouselAutoPlayController",
+                                    "mobi/parchment/widget/adapterview/CollapsingChromeTracker",
+                                    "mobi/parchment/widget/adapterview/CollectionScrollCapture",
+                                    "mobi/parchment/widget/adapterview/DragRangeSelectController",
+                                    "mobi/parchment/widget/adapterview/GridPinchZoomController",
+                                    "mobi/parchment/widget/adapterview/HardwareParallaxPlane",
+                                    "mobi/parchment/widget/adapterview/backdrop/DepthBackdropRenderer",
+                                    "mobi/parchment/widget/foldable/FoldHingeBounds",
+                                    "mobi/parchment/widget/haptics/HapticDetentController")));
+
+    private static final Set<String> REQUIRED_EXTRACTED_HOT_DELEGATES =
+            Collections.unmodifiableSet(
+                    new HashSet<String>(
+                            Arrays.asList(
+                                    "mobi/parchment/widget/adapterview/CollectionFramePipeline",
+                                    "mobi/parchment/widget/adapterview/CollectionMotionAndDrawHost",
+                                    "mobi/parchment/widget/adapterview/CollectionTouchCoordinator",
+                                    "mobi/parchment/widget/adapterview/CollectionViewportTelemetry",
+                                    "mobi/parchment/widget/adapterview/WindowLayoutDriver",
+                                    "mobi/parchment/widget/adapterview/WindowCellFiller",
+                                    "mobi/parchment/widget/adapterview/ThermalGovernor$ThermalSignalHub",
+                                    "mobi/parchment/widget/adapterview/FrameRateController$DisplayCapabilityCache")));
 
     private static final List<String> ALL_PROFILES =
             Collections.unmodifiableList(
@@ -137,6 +171,98 @@ public final class BaselineProfileFreshnessTest {
         assertTrue(
                 "Expected concrete hot-path method rules in library baseline-prof.txt",
                 concreteMethodCount >= 10);
+    }
+
+    @Test
+    public void libraryBaselineProfileExcludesTestHooksColdControllersAndHostWildcards()
+            throws Exception {
+        final File repoRoot = resolveRepoRoot();
+        final File profile = new File(repoRoot, LIBRARY_PROFILE);
+        assertTrue("Expected library baseline-prof.txt at " + profile, profile.isFile());
+
+        final ClassLoader loader = AbstractAdapterView.class.getClassLoader();
+        assertNotNull(loader);
+
+        final List<String> lines = Files.readAllLines(profile.toPath(), StandardCharsets.UTF_8);
+        final Set<String> matchedMethods = new HashSet<String>();
+        final List<String> matchedTestHooks = new ArrayList<String>();
+        final List<String> coldControllers = new ArrayList<String>();
+        final List<String> oversizedWildcards = new ArrayList<String>();
+        final Set<String> coveredMethodClasses = new HashSet<String>();
+
+        for (int index = 0; index < lines.size(); index++) {
+            final String line = lines.get(index).trim();
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            final String classDescriptor = extractAndValidateClassDescriptor(line);
+            final String internalName = classDescriptor.substring(1, classDescriptor.length() - 1);
+            if (FORBIDDEN_COLD_CONTROLLER_CLASSES.contains(internalName)) {
+                coldControllers.add(line);
+            }
+
+            final int arrowIndex = line.indexOf("->");
+            if (arrowIndex < 0) {
+                continue;
+            }
+
+            final Class<?> loaded = Class.forName(internalName.replace('/', '.'), false, loader);
+            final String memberSpec = line.substring(arrowIndex + 2);
+            final int declaredMemberCount =
+                    loaded.getDeclaredConstructors().length + loaded.getDeclaredMethods().length;
+            if (memberSpec.contains("*") && declaredMemberCount > MAX_WILDCARD_CLASS_MEMBERS) {
+                oversizedWildcards.add(line + " (" + declaredMemberCount + " declared members)");
+            }
+
+            final List<String> expanded = collectMatchingDeclaredMembers(loaded, memberSpec);
+            assertFalse(
+                    "Method rule in library baseline-prof.txt matched zero compiled members: "
+                            + line,
+                    expanded.isEmpty());
+            coveredMethodClasses.add(internalName);
+            for (int matchIndex = 0; matchIndex < expanded.size(); matchIndex++) {
+                final String member = expanded.get(matchIndex);
+                matchedMethods.add(internalName + "->" + member);
+                final int paren = member.indexOf('(');
+                final String methodName = paren >= 0 ? member.substring(0, paren) : member;
+                if (isTestOnlyMethodName(methodName)) {
+                    matchedTestHooks.add(internalName + "->" + member + " (from " + line + ")");
+                }
+            }
+        }
+
+        assertTrue(
+                "library baseline-prof.txt must match 0 *ForTest/*ForTesting methods, found:\n"
+                        + String.join("\n", matchedTestHooks),
+                matchedTestHooks.isEmpty());
+        assertTrue(
+                "library baseline-prof.txt must exclude cold/optional controllers, found:\n"
+                        + String.join("\n", coldControllers),
+                coldControllers.isEmpty());
+        assertTrue(
+                "library baseline-prof.txt must not use wildcard method rules on classes with > "
+                        + MAX_WILDCARD_CLASS_MEMBERS
+                        + " members:\n"
+                        + String.join("\n", oversizedWildcards),
+                oversizedWildcards.isEmpty());
+
+        final List<String> missingDelegates = new ArrayList<String>();
+        for (final String delegate : REQUIRED_EXTRACTED_HOT_DELEGATES) {
+            if (!coveredMethodClasses.contains(delegate)) {
+                missingDelegates.add(delegate);
+            }
+        }
+        assertTrue(
+                "library baseline-prof.txt is missing extracted hot delegates:\n"
+                        + String.join("\n", missingDelegates),
+                missingDelegates.isEmpty());
+        assertTrue(
+                "library baseline-prof.txt expanded to "
+                        + matchedMethods.size()
+                        + " methods (max "
+                        + MAX_LIBRARY_MATCHED_METHODS
+                        + ")",
+                matchedMethods.size() <= MAX_LIBRARY_MATCHED_METHODS);
     }
 
     @Test
@@ -401,6 +527,80 @@ public final class BaselineProfileFreshnessTest {
             cursor = cursor.getSuperclass();
         }
         return false;
+    }
+
+    private static boolean isTestOnlyMethodName(final String methodName) {
+        return methodName.contains("ForTest");
+    }
+
+    private static List<String> collectMatchingDeclaredMembers(
+            final Class<?> target, final String memberSpec) {
+        final int openParen = memberSpec.indexOf('(');
+        final int closeParen = memberSpec.lastIndexOf(')');
+        final String namePattern = memberSpec.substring(0, openParen);
+        final String paramsPattern = memberSpec.substring(openParen + 1, closeParen);
+        final String returnPattern = memberSpec.substring(closeParen + 1);
+        final Pattern nameRegex = wildcardToRegex(namePattern);
+        final Pattern descriptorRegex =
+                Pattern.compile(
+                        "^\\("
+                                + hrfDescriptorSegmentToRegex(paramsPattern)
+                                + "\\)"
+                                + hrfDescriptorSegmentToRegex(returnPattern)
+                                + "$");
+
+        final List<String> matched = new ArrayList<String>();
+        final Constructor<?>[] constructors = target.getDeclaredConstructors();
+        for (int index = 0; index < constructors.length; index++) {
+            final String descriptor =
+                    jvmMethodDescriptor(constructors[index].getParameterTypes(), Void.TYPE);
+            if (nameRegex.matcher("<init>").matches()
+                    && descriptorRegex.matcher(descriptor).matches()) {
+                matched.add("<init>" + descriptor);
+            }
+        }
+        final Method[] methods = target.getDeclaredMethods();
+        for (int index = 0; index < methods.length; index++) {
+            final Method method = methods[index];
+            final String descriptor =
+                    jvmMethodDescriptor(method.getParameterTypes(), method.getReturnType());
+            if (nameRegex.matcher(method.getName()).matches()
+                    && descriptorRegex.matcher(descriptor).matches()) {
+                matched.add(method.getName() + descriptor);
+            }
+        }
+        return matched;
+    }
+
+    private static Pattern wildcardToRegex(final String pattern) {
+        final StringBuilder sb = new StringBuilder("^");
+        for (int index = 0; index < pattern.length(); index++) {
+            if (pattern.startsWith("**", index)) {
+                sb.append(".*");
+                index++;
+            } else if (pattern.charAt(index) == '*') {
+                sb.append(".*");
+            } else {
+                sb.append(Pattern.quote(String.valueOf(pattern.charAt(index))));
+            }
+        }
+        sb.append('$');
+        return Pattern.compile(sb.toString());
+    }
+
+    private static String hrfDescriptorSegmentToRegex(final String segment) {
+        final StringBuilder sb = new StringBuilder();
+        for (int index = 0; index < segment.length(); index++) {
+            if (segment.startsWith("**", index)) {
+                sb.append(".*");
+                index++;
+            } else if (segment.charAt(index) == '*') {
+                sb.append("(?:\\[*[ZBCSIJFDV]|\\[*L[^;]+;)");
+            } else {
+                sb.append(Pattern.quote(String.valueOf(segment.charAt(index))));
+            }
+        }
+        return sb.toString();
     }
 
     private static String jvmMethodDescriptor(
