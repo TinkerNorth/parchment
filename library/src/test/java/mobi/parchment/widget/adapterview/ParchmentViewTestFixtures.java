@@ -109,9 +109,7 @@ public final class ParchmentViewTestFixtures {
 
     /** Deterministic monotonic clock eliminating {@link System#nanoTime()} jitter. */
     public static final class FakeClock
-            implements ScrollAnimator.FrameClock,
-                    CarouselAutoPlayController.Clock,
-                    HapticDetentController.Clock {
+            implements ScrollAnimator.FrameClock, CarouselAutoPlayController.Clock {
         private long mNowNanos;
 
         public FakeClock(final long initialNanos) {
@@ -129,11 +127,6 @@ public final class ParchmentViewTestFixtures {
 
         @Override
         public long uptimeMillis() {
-            return mNowNanos / 1_000_000L;
-        }
-
-        @Override
-        public long nowMs() {
             return mNowNanos / 1_000_000L;
         }
 

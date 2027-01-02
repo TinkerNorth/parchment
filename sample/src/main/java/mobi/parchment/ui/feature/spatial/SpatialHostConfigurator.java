@@ -14,9 +14,9 @@ import mobi.parchment.domain.spatial.SpatialCardSizing;
 import mobi.parchment.domain.spatial.SpatialMode;
 import mobi.parchment.sample.R;
 import mobi.parchment.ui.widget.SpatialHostViews;
-import mobi.parchment.widget.adapterview.HapticDetentConfig;
 import mobi.parchment.widget.adapterview.MagneticSnapPolicy;
 import mobi.parchment.widget.adapterview.SnapAlignment;
+import mobi.parchment.widget.haptics.HapticDetentConfig;
 
 final class SpatialHostConfigurator {
     private static final int ITEM_VIEW_CACHE_SIZE = 4;

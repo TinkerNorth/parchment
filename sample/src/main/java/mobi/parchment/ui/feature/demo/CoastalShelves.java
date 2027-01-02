@@ -18,13 +18,13 @@ import mobi.parchment.sample.R;
 import mobi.parchment.ui.widget.CoastAdapter;
 import mobi.parchment.ui.widget.TvFocusHelper;
 import mobi.parchment.widget.adapterview.AsyncPoolWarmer;
-import mobi.parchment.widget.adapterview.HapticDetentConfig;
 import mobi.parchment.widget.adapterview.MagneticSnapPolicy;
 import mobi.parchment.widget.adapterview.SharedRowPool;
 import mobi.parchment.widget.adapterview.SharedRowPoolProvider;
 import mobi.parchment.widget.adapterview.ShelfStateStore;
 import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.listview.ListView;
+import mobi.parchment.widget.haptics.HapticDetentConfig;
 
 public final class CoastalShelves extends BaseAdapter {
     private static final SnapAlignment FOCUS_LINE = new SnapAlignment(.5, .5);

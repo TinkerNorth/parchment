@@ -23,6 +23,8 @@ import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup;
 import mobi.parchment.widget.adapterview.gridview.GridView;
+import mobi.parchment.widget.foldable.FoldHingeBounds;
+import mobi.parchment.widget.foldable.HingeSpanPolicy;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;

@@ -41,9 +41,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.testing.rules.AnimatorScaleRule;
+import mobi.parchment.widget.adapterview.backdrop.DepthBackdropLayer;
+import mobi.parchment.widget.adapterview.backdrop.DepthBackdropRenderer;
 import mobi.parchment.widget.adapterview.gridview.GridView;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
+import mobi.parchment.widget.foldable.FoldHingeBounds;
+import mobi.parchment.widget.haptics.HapticDetentConfig;
+import mobi.parchment.widget.haptics.HapticDetentController;
+import mobi.parchment.widget.haptics.HapticDetentTestSupport;
+import mobi.parchment.widget.haptics.HapticDetentType;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.RuleChain;
@@ -582,7 +589,7 @@ public final class ViewStage08To10MotionInstrumentedTest {
                                     .setMaxVelocityPxPerSec(2_000f)
                                     .build();
                     final HapticDetentController controller =
-                            new HapticDetentController(config, () -> fakeNow[0]);
+                            HapticDetentTestSupport.createWithClock(config, () -> fakeNow[0]);
 
                     // Low-velocity snap tick triggers.
                     assertTrue(controller.trigger(host, HapticDetentType.SNAP_TICK, 500f));
@@ -604,7 +611,7 @@ public final class ViewStage08To10MotionInstrumentedTest {
 
                     // Disabled config never fires.
                     final HapticDetentController disabled =
-                            new HapticDetentController(
+                            HapticDetentTestSupport.createWithClock(
                                     HapticDetentConfig.disabled(), () -> fakeNow[0] + 500L);
                     assertFalse(disabled.trigger(host, HapticDetentType.CONFIRM, 0f));
                     assertEquals(2, host.mHapticCount);

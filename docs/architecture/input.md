@@ -75,7 +75,7 @@ Replacing data or stopping the scroll clears stale work. Paired planes and neste
 parents need committed positions. Nonlinear carousel masks, active overscroll
 effects and severe thermal load suppress the visual offset. See [`TouchPredictionTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/TouchPredictionTest.java).
 
-[`HapticDetentController`](../../library/src/main/java/mobi/parchment/widget/adapterview/HapticDetentController.java) maps semantic events to the available platform feedback.
+[`HapticDetentController`](../../library/src/main/java/mobi/parchment/widget/haptics/HapticDetentController.java) maps semantic events to the available platform feedback.
 The default cooldown is 28 ms across event types. Snap and scrub ticks also use
 a default velocity ceiling of 4,500 px/s.
 

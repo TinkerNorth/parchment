@@ -32,6 +32,8 @@ import java.util.Map;
 import java.util.Set;
 import mobi.parchment.widget.adapterview.SharedTestAdapters.NeutralBoxAdapter;
 import mobi.parchment.widget.adapterview.SharedTestViews.VerticalListView;
+import mobi.parchment.widget.adapterview.backdrop.DepthBackdropLayer;
+import mobi.parchment.widget.adapterview.backdrop.DepthBackdropRenderer;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.After;
 import org.junit.Before;

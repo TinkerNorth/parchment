@@ -11,8 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import mobi.parchment.widget.adapterview.AbstractAdapterView
-import mobi.parchment.widget.adapterview.FoldHingeBounds
-import mobi.parchment.widget.adapterview.HapticDetentConfig
 import mobi.parchment.widget.adapterview.ItemMotionPolicy
 import mobi.parchment.widget.adapterview.OnActivePlaybackItemListener
 import mobi.parchment.widget.adapterview.PlaybackEligibilityPredicate
@@ -23,6 +21,8 @@ import mobi.parchment.widget.adapterview.ScrollState
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.ViewportState
+import mobi.parchment.widget.foldable.FoldHingeBounds
+import mobi.parchment.widget.haptics.HapticDetentConfig
 
 /**
  * Hoistable single-owner controller for an attached Parchment Compose host.

@@ -34,6 +34,8 @@ import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Objects;
 import mobi.parchment.R;
+import mobi.parchment.widget.foldable.FoldHingeBounds;
+import mobi.parchment.widget.haptics.HapticDetentConfig;
 
 /**
  * Base native scrolling collection view supporting recycling, snapping, paging, circular layouts,

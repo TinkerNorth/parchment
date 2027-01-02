@@ -16,6 +16,8 @@ import android.widget.ListAdapter;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import mobi.parchment.R;
+import mobi.parchment.widget.haptics.HapticDetentController;
+import mobi.parchment.widget.haptics.HapticDetentType;
 
 final class ItemGestures extends CollectionHostExtension implements EdgeAutoScroller.Host {
     private static final int STATE_IDLE = 0;

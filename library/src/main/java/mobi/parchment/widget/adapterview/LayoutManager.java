@@ -16,6 +16,7 @@ import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import mobi.parchment.widget.foldable.FoldHingeBounds;
 
 /**
  * Abstract cell-based layout engine powering native Parchment collection views.

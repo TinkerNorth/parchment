@@ -102,8 +102,8 @@ HSPLmobi/parchment/widget/adapterview/CardDeckTouchController;->applyDragVisuals
 HSPLmobi/parchment/widget/adapterview/CardDeckTouchController;->**(**)**
 Lmobi/parchment/widget/adapterview/ImageCropParallax;
 HSPLmobi/parchment/widget/adapterview/ImageCropParallax;->**(**)**
-Lmobi/parchment/widget/adapterview/DepthBackdropRenderer;
-HSPLmobi/parchment/widget/adapterview/DepthBackdropRenderer;->**(**)**
+Lmobi/parchment/widget/adapterview/backdrop/DepthBackdropRenderer;
+HSPLmobi/parchment/widget/adapterview/backdrop/DepthBackdropRenderer;->**(**)**
 Lmobi/parchment/widget/adapterview/MagneticSnapPolicy;
 HSPLmobi/parchment/widget/adapterview/MagneticSnapPolicy;->**(**)**
 Lmobi/parchment/widget/adapterview/BlurEffects;
@@ -130,10 +130,10 @@ HSPLmobi/parchment/widget/adapterview/ActivePlaybackFocusController;->onScrolled
 HSPLmobi/parchment/widget/adapterview/ActivePlaybackFocusController;->**(**)**
 Lmobi/parchment/widget/adapterview/ActivePlaybackFocusController$Watch;
 HSPLmobi/parchment/widget/adapterview/ActivePlaybackFocusController$Watch;->**(**)**
-Lmobi/parchment/widget/adapterview/HapticDetentController;
-HSPLmobi/parchment/widget/adapterview/HapticDetentController;->trigger(Landroid/view/View;Lmobi/parchment/widget/adapterview/HapticDetentType;)Z
-HSPLmobi/parchment/widget/adapterview/HapticDetentController;->trigger(Landroid/view/View;Lmobi/parchment/widget/adapterview/HapticDetentType;F)Z
-HSPLmobi/parchment/widget/adapterview/HapticDetentController;->**(**)**
+Lmobi/parchment/widget/haptics/HapticDetentController;
+HSPLmobi/parchment/widget/haptics/HapticDetentController;->trigger(Landroid/view/View;Lmobi/parchment/widget/haptics/HapticDetentType;)Z
+HSPLmobi/parchment/widget/haptics/HapticDetentController;->trigger(Landroid/view/View;Lmobi/parchment/widget/haptics/HapticDetentType;F)Z
+HSPLmobi/parchment/widget/haptics/HapticDetentController;->**(**)**
 Lmobi/parchment/widget/adapterview/DragRangeSelectController;
 HSPLmobi/parchment/widget/adapterview/DragRangeSelectController;->onHostTouchEvent(Landroid/view/MotionEvent;)Z
 HSPLmobi/parchment/widget/adapterview/DragRangeSelectController;->updateHitSelection(FF)V
@@ -143,9 +143,9 @@ Lmobi/parchment/widget/adapterview/CollapsingChromeTracker;
 HSPLmobi/parchment/widget/adapterview/CollapsingChromeTracker;->handleScrolled(Lmobi/parchment/widget/adapterview/AbstractAdapterView;I)V
 HSPLmobi/parchment/widget/adapterview/CollapsingChromeTracker;->computeProgress(F)F
 HSPLmobi/parchment/widget/adapterview/CollapsingChromeTracker;->**(**)**
-Lmobi/parchment/widget/adapterview/FoldHingeBounds;
-HSPLmobi/parchment/widget/adapterview/FoldHingeBounds;->computeLeftLaneCount(II)I
-HSPLmobi/parchment/widget/adapterview/FoldHingeBounds;->**(**)**
+Lmobi/parchment/widget/foldable/FoldHingeBounds;
+HSPLmobi/parchment/widget/foldable/FoldHingeBounds;->computeLeftLaneCount(II)I
+HSPLmobi/parchment/widget/foldable/FoldHingeBounds;->**(**)**
 Lmobi/parchment/widget/adapterview/PrependAnchorPolicy;
 
 # Linear, grid, and pattern collections

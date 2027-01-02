@@ -10,6 +10,9 @@ import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.AdapterView;
 import androidx.annotation.Nullable;
+import mobi.parchment.widget.haptics.HapticDetentConfig;
+import mobi.parchment.widget.haptics.HapticDetentController;
+import mobi.parchment.widget.haptics.HapticDetentType;
 
 /**
  * Owns frame-rate voting, thermal tier polling, workload-hint throttling, fling layer caching,

@@ -8,7 +8,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.Random;
 import mobi.parchment.engine.GridSpanEngine;
-import mobi.parchment.widget.adapterview.HingeSpanPolicy;
+import mobi.parchment.widget.foldable.HingeSpanPolicy;
 import org.junit.Test;
 
 public final class GridSpanLookupAdapterTest {

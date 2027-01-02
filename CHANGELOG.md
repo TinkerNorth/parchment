@@ -36,6 +36,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Changed
 
+- Organized unreleased 3.2.0 core `:library` public types out of `mobi.parchment.widget.adapterview` into focused packages: `HapticDetentConfig`, `HapticDetentType`, and `HapticDetentController` moved to `mobi.parchment.widget.haptics`; `FoldHingeBounds` and `HingeSpanPolicy` moved to `mobi.parchment.widget.foldable` (with hinge snap-alignment calculation consolidated on `SnapAlignment.forHinge(FoldHingeBounds, int, int)`); and `DepthBackdropLayer` and `DepthBackdropRenderer` moved to `mobi.parchment.widget.adapterview.backdrop`.
 - The Compose Native release AAR compresses small class files together. This reduces the download size and increases the size of the intermediate JAR extracted during builds. The publication check compares each file with the Android plugin output before staging consumers.
 
 - Native Compose now generates the Android resource class in `mobi.parchment.compose.lazy.library`. Earlier preview clients that imported `mobi.parchment.compose.lazy.R` directly need to [update that import](compose-native/README.md#architecture-and-runtime-boundary).

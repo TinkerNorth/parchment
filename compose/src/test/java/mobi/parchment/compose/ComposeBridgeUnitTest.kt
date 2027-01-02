@@ -17,8 +17,6 @@ import androidx.core.util.size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.widget.adapterview.AbstractAdapterView
-import mobi.parchment.widget.adapterview.FoldHingeBounds
-import mobi.parchment.widget.adapterview.HapticDetentConfig
 import mobi.parchment.widget.adapterview.IncrementalAdapter
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.OnActivePlaybackItemListener
@@ -32,6 +30,8 @@ import mobi.parchment.widget.adapterview.ViewportState
 import mobi.parchment.widget.adapterview.WorkingRangeSpec
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
 import mobi.parchment.widget.adapterview.listview.ListView
+import mobi.parchment.widget.foldable.FoldHingeBounds
+import mobi.parchment.widget.haptics.HapticDetentConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

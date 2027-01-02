@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.widget.adapterview;
+package mobi.parchment.widget.foldable;
 
 import android.graphics.Rect;
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
 import java.util.Objects;
 
 /**
  * Immutable foldable hinge geometry expressed in host-view local pixel coordinates.
  *
- * <p>Provides zero-dependency pane sizing, proportional lane splitting across vertical hinges, and
- * hinge-aware {@link SnapAlignment} calculation for tabletop and book postures.
+ * <p>Provides zero-dependency pane sizing and proportional lane splitting across vertical hinges,
+ * and pairs with {@code SnapAlignment.forHinge(FoldHingeBounds, int, int)} for tabletop and book
+ * postures.
  */
 public final class FoldHingeBounds {
 
@@ -238,59 +238,6 @@ public final class FoldHingeBounds {
         final int proportional =
                 (int) Math.round((double) totalLanes * (double) leftWidth / (double) combinedWidth);
         return Math.max(1, Math.min(totalLanes - 1, proportional));
-    }
-
-    /**
-     * Computes a hinge-aware reading-line {@link SnapAlignment} that avoids centering items on a
-     * fold hinge.
-     *
-     * <p>For a horizontal tabletop hinge, aligns cells to the center of the upper pane. For a
-     * vertical book hinge, aligns cells to the center of the larger pane (preferring the left pane
-     * on equal splits). Returns {@link SnapAlignment#CENTER} when {@code hinge} is {@code null} or
-     * empty.
-     *
-     * @param hinge foldable hinge descriptor, or {@code null}
-     * @param hostWidthPx host viewport width in pixels
-     * @param hostHeightPx host viewport height in pixels
-     * @return hinge-aware {@link SnapAlignment}
-     */
-    @NonNull
-    public static SnapAlignment snapAlignmentForHinge(
-            @Nullable final FoldHingeBounds hinge, final int hostWidthPx, final int hostHeightPx) {
-        if (hinge == null || hinge.isEmpty()) {
-            return SnapAlignment.CENTER;
-        }
-        if (!hinge.mIsVerticalHinge) {
-            if (hostHeightPx <= 0) {
-                return SnapAlignment.CENTER;
-            }
-            final int topHeight = hinge.topPaneHeight(hostHeightPx);
-            if (topHeight <= 0) {
-                return SnapAlignment.CENTER;
-            }
-            final double fraction = clampFraction(((double) topHeight * 0.5) / hostHeightPx);
-            return new SnapAlignment(fraction, 0.5);
-        }
-        if (hostWidthPx <= 0) {
-            return SnapAlignment.CENTER;
-        }
-        final int leftWidth = hinge.leftPaneWidth(hostWidthPx);
-        final int rightStart = hinge.rightPaneStart(hostWidthPx);
-        final int rightWidth = hinge.rightPaneWidth(hostWidthPx);
-        if (leftWidth <= 0 && rightWidth <= 0) {
-            return SnapAlignment.CENTER;
-        }
-        final double centerPx =
-                rightWidth > leftWidth ? rightStart + (rightWidth * 0.5) : (leftWidth * 0.5);
-        final double fraction = clampFraction(centerPx / hostWidthPx);
-        return new SnapAlignment(fraction, 0.5);
-    }
-
-    private static double clampFraction(final double value) {
-        if (!Double.isFinite(value)) {
-            return 0.5;
-        }
-        return Math.max(0.0, Math.min(1.0, value));
     }
 
     @Override

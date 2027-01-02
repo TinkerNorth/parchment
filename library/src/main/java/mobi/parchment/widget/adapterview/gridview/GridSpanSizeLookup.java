@@ -4,7 +4,7 @@
 package mobi.parchment.widget.adapterview.gridview;
 
 import androidx.annotation.NonNull;
-import mobi.parchment.widget.adapterview.HingeSpanPolicy;
+import mobi.parchment.widget.foldable.HingeSpanPolicy;
 
 /**
  * Supplies the number of columns (vertical scroll) or rows (horizontal scroll) an item occupies.

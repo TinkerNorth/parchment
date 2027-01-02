@@ -39,8 +39,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mobi.parchment.widget.adapterview.AbstractAdapterView
-import mobi.parchment.widget.adapterview.FoldHingeBounds
-import mobi.parchment.widget.adapterview.HapticDetentConfig
 import mobi.parchment.widget.adapterview.IncrementalAdapter
 import mobi.parchment.widget.adapterview.ItemMotionPolicy
 import mobi.parchment.widget.adapterview.ItemMotionPose
@@ -54,6 +52,8 @@ import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.WorkingRangeSpec
 import mobi.parchment.widget.adapterview.gridview.GridView
 import mobi.parchment.widget.adapterview.listview.ListView
+import mobi.parchment.widget.foldable.FoldHingeBounds
+import mobi.parchment.widget.haptics.HapticDetentConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

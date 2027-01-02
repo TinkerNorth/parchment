@@ -15,8 +15,8 @@ import androidx.annotation.Nullable;
 import java.util.Arrays;
 import mobi.parchment.host.SampleColors;
 import mobi.parchment.sample.R;
-import mobi.parchment.widget.adapterview.DepthBackdropLayer;
-import mobi.parchment.widget.adapterview.DepthBackdropRenderer;
+import mobi.parchment.widget.adapterview.backdrop.DepthBackdropLayer;
+import mobi.parchment.widget.adapterview.backdrop.DepthBackdropRenderer;
 
 public final class DepthBackdropDrawable extends Drawable {
     private static final float FAR_SPEED = 0.15f;

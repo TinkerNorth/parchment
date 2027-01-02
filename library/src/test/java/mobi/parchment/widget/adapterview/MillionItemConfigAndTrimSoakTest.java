@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ListView;
+import mobi.parchment.widget.foldable.FoldHingeBounds;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;

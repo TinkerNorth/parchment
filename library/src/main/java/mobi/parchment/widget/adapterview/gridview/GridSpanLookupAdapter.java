@@ -4,7 +4,7 @@
 package mobi.parchment.widget.adapterview.gridview;
 
 import mobi.parchment.engine.GridSpanEngine;
-import mobi.parchment.widget.adapterview.HingeSpanPolicy;
+import mobi.parchment.widget.foldable.HingeSpanPolicy;
 
 final class GridSpanLookupAdapter implements GridSpanEngine.SpanLookup {
     final GridSpanSizeLookup mLookup;

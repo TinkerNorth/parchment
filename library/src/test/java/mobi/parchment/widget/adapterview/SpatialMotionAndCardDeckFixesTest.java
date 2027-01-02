@@ -47,6 +47,8 @@ import mobi.parchment.R;
 import mobi.parchment.widget.adapterview.SharedTestViews.HorizontalListView;
 import mobi.parchment.widget.adapterview.SharedTestViews.NoOpLayoutManagerBridge;
 import mobi.parchment.widget.adapterview.SharedTestViews.VerticalListView;
+import mobi.parchment.widget.adapterview.backdrop.DepthBackdropLayer;
+import mobi.parchment.widget.adapterview.backdrop.DepthBackdropRenderer;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.After;
 import org.junit.Before;

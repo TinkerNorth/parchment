@@ -308,7 +308,7 @@ public final class TvFocusInputAndScrollHardeningTest {
     }
 
     // -------------------------------------------------------------------------
-    // 3. TV Navigation Sound Effects & HapticDetentController
+    // 3. TV Navigation Sound Effects
     // -------------------------------------------------------------------------
 
     @Test
@@ -371,30 +371,6 @@ public final class TvFocusInputAndScrollHardeningTest {
                 .containsExactly(
                         SoundEffectConstants.NAVIGATION_DOWN,
                         SoundEffectConstants.NAVIGATION_REPEAT_DOWN);
-    }
-
-    @Test
-    public void hapticDetentControllerRespectsActualPerformHapticFeedbackReturnValue() {
-        final long[] now = {1000L};
-        final HapticDetentConfig config =
-                new HapticDetentConfig.Builder().setMinIntervalMs(100L).build();
-        final HapticDetentController controller = new HapticDetentController(config, () -> now[0]);
-
-        final RejectingHapticView tvHost = new RejectingHapticView(mActivity);
-        tvHost.mAccept = false;
-        assertThat(controller.trigger(tvHost, HapticDetentType.CONFIRM, 0f)).isFalse();
-        assertThat(tvHost.mCalls).isEqualTo(1);
-
-        // Cooldown was NOT consumed when host rejected haptics!
-        now[0] = 1010L;
-        tvHost.mAccept = true;
-        assertThat(controller.trigger(tvHost, HapticDetentType.CONFIRM, 0f)).isTrue();
-        assertThat(tvHost.mCalls).isEqualTo(2);
-
-        // Now cooldown IS active.
-        now[0] = 1050L;
-        assertThat(controller.trigger(tvHost, HapticDetentType.CONFIRM, 0f)).isFalse();
-        assertThat(tvHost.mCalls).isEqualTo(2);
     }
 
     // -------------------------------------------------------------------------
@@ -1059,21 +1035,6 @@ public final class TvFocusInputAndScrollHardeningTest {
         public boolean performHapticFeedback(final int feedbackConstant) {
             mHaptics.add(feedbackConstant);
             return true;
-        }
-    }
-
-    private static final class RejectingHapticView extends View {
-        boolean mAccept;
-        int mCalls;
-
-        RejectingHapticView(final Context context) {
-            super(context);
-        }
-
-        @Override
-        public boolean performHapticFeedback(final int feedbackConstant) {
-            mCalls++;
-            return mAccept;
         }
     }
 

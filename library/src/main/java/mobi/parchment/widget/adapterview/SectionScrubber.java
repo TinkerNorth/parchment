@@ -16,6 +16,9 @@ import android.widget.SeekBar;
 import androidx.annotation.Nullable;
 import java.util.Collections;
 import java.util.List;
+import mobi.parchment.widget.haptics.HapticDetentConfig;
+import mobi.parchment.widget.haptics.HapticDetentController;
+import mobi.parchment.widget.haptics.HapticDetentType;
 
 /** A labelled, discrete seek bar that navigates by stable chapter key. */
 public final class SectionScrubber extends SeekBar {

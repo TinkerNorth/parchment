@@ -8,7 +8,6 @@ import mobi.parchment.generated.CinemaClipRowFactory;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.ActivePlaybackFocusController;
 import mobi.parchment.widget.adapterview.AsyncPoolWarmer;
-import mobi.parchment.widget.adapterview.HapticDetentConfig;
 import mobi.parchment.widget.adapterview.MediaForecastSubscription;
 import mobi.parchment.widget.adapterview.OnActivePlaybackItemListener;
 import mobi.parchment.widget.adapterview.OnScrollListener;
@@ -19,6 +18,7 @@ import mobi.parchment.widget.adapterview.ScrollState;
 import mobi.parchment.widget.adapterview.TileExposure;
 import mobi.parchment.widget.adapterview.TileExposureSubscription;
 import mobi.parchment.widget.adapterview.listview.ListView;
+import mobi.parchment.widget.haptics.HapticDetentConfig;
 
 final class CinemaPlaybackSession implements AutoCloseable {
     interface Listener {

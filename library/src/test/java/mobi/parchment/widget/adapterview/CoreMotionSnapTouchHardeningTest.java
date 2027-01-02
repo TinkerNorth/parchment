@@ -34,6 +34,8 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
+import mobi.parchment.widget.adapterview.backdrop.DepthBackdropLayer;
+import mobi.parchment.widget.adapterview.backdrop.DepthBackdropRenderer;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import mobi.parchment.widget.adapterview.snapposition.CenterSnapPosition;
