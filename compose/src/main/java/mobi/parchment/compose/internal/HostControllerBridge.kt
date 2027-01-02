@@ -32,6 +32,8 @@ import mobi.parchment.widget.adapterview.ScrollState
 import mobi.parchment.widget.adapterview.ViewportState
 import mobi.parchment.widget.adapterview.WorkingRangeSpec
 
+private val mainHandler: Handler = Handler(Looper.getMainLooper())
+
 internal interface HostLifecycleCallbacks {
     fun applySettings(view: AbstractAdapterView<*, *>)
 
@@ -48,9 +50,6 @@ internal class HostControllerBridge(
     val focus: HostFocusCoordinator = HostFocusCoordinator()
 
     var attachedView: AbstractAdapterView<*, *>? = null
-        private set
-
-    var attachmentGeneration: Long = 0L
         private set
 
     var isAttached: Boolean by mutableStateOf(false)
@@ -76,6 +75,7 @@ internal class HostControllerBridge(
         private set
 
     internal var callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None
+        private set
     internal var pendingPreDrawSync: OneShotPreDrawListener? = null
     private var appliedCallbackMultiSelect: Boolean = false
     private var activeScrollReceipt: ControllerScrollReceipt? = null
@@ -94,7 +94,6 @@ internal class HostControllerBridge(
         var completed = false
         try {
             attachedView = view
-            attachmentGeneration++
             appliedCallbackMultiSelect = view.isMultiSelectEnabled
             isAttached = true
             syncViewport(view.viewportState)
@@ -144,10 +143,9 @@ internal class HostControllerBridge(
         val pendingReceipt = activeScrollReceipt
         activeScrollReceipt = null
         if (pendingReceipt != null) {
-            MAIN_HANDLER.post(pendingReceipt)
+            mainHandler.post(pendingReceipt)
         }
         attachedView = null
-        attachmentGeneration++
         appliedCallbackMultiSelect = false
         isAttached = false
         syncViewport(ViewportState.EMPTY)
@@ -261,10 +259,6 @@ internal class HostControllerBridge(
                     lifecycle.syncState(current)
                 }
             }
-    }
-
-    private companion object {
-        val MAIN_HANDLER: Handler = Handler(Looper.getMainLooper())
     }
 }
 

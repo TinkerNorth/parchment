@@ -32,6 +32,7 @@ import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
 import mobi.parchment.widget.adapterview.listview.ListView
 import mobi.parchment.widget.foldable.FoldHingeBounds
 import mobi.parchment.widget.haptics.HapticDetentConfig
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -50,6 +51,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35, 36])
 internal class ComposeBridgeUnitTest {
+    @After
+    fun drainMainLooper() {
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     @Test
     fun carouselStyleCoversAllFivePresetsValidationFlagsAndNonDataValueSemantics() {
         val presets = MaskedCarouselView.Preset.entries
