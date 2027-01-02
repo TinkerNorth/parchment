@@ -146,8 +146,6 @@ public class ParchmentHapticDetentController(
     private var lastTriggerMs: Long = 0L
     private var cachedVibratorContext: Context? = null
     private var cachedHasVibrator: Boolean = false
-    internal var emittedCount: Int = 0
-        private set
 
     /**
      * Attempts to emit a haptic detent of [type] on [view] at instantaneous [velocityPxPerSec],
@@ -183,7 +181,6 @@ public class ParchmentHapticDetentController(
         if (fired) {
             hasTriggered = true
             lastTriggerMs = nowMs
-            emittedCount++
         }
         return fired
     }
@@ -204,8 +201,8 @@ public class ParchmentHapticDetentController(
         type: ParchmentHapticDetentType,
         velocityPxPerSec: Float = 0f,
     ) {
-        if (view != null && trigger(view, type, velocityPxPerSec)) {
-            check(emittedCount > 0)
+        if (view != null) {
+            trigger(view, type, velocityPxPerSec)
         }
     }
 

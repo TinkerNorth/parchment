@@ -122,8 +122,6 @@ internal class MutableSpatialPose {
     @JvmField var isRtl: Boolean = false
 
     @JvmField var reverseLayout: Boolean = false
-
-    @JvmField var density: Float = 1f
 }
 
 internal interface DirectSpatialMotionPolicy :

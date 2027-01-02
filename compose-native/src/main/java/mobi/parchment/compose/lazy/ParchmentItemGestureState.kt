@@ -147,9 +147,9 @@ public class ParchmentItemGestureState(
     public var swipeOffsetPx: Float by mutableFloatStateOf(0f)
         private set
 
-    internal var activeAutoScrollZonePx: Float = 0f
+    private var activeAutoScrollZonePx: Float = 0f
     internal var activeMaxAutoScrollSpeedPxPerSec: Float = DEFAULT_MAX_AUTO_SCROLL_SPEED_PX
-    internal var activeDragMainCenterPx: Float = Float.NaN
+    private var activeDragMainCenterPx: Float = Float.NaN
     internal var activeDragLayoutDirection: LayoutDirection = LayoutDirection.Ltr
     internal var activeSwipeThresholdPx: Float = 0f
     internal var hapticHostView: View? = null

@@ -16,7 +16,6 @@ import mobi.parchment.compose.lazy.ParchmentSpatialMotionPolicy
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.ParchmentTransformResult
 import mobi.parchment.compose.lazy.internal.core.StateFrameCache
-import kotlin.math.abs
 
 private const val HALF_CARD_EXTENT = 0.5f
 private const val MIN_LAYER_CAMERA_DISTANCE = 1f
@@ -106,7 +105,6 @@ internal class SpatialMotionFrameCache : StateFrameCache {
         }
         val slot = ensureSlot()
         val scope = scopes[slot] ?: ParchmentMotionTransformScope().also { scopes[slot] = it }
-        reusablePose.density = abs(signedDensity)
         populateSpatialPose(info, item, velocity, reusablePose, isRtl = signedDensity < 0f)
         evaluatePolicyIntoScope(policy, reusablePose, scope)
         indices[slot] = item.index

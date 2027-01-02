@@ -63,7 +63,7 @@ internal class SnapDeltaOptions(
     fun bracketsProjection(outside: Boolean): Boolean = !outside && !isCircular && targetResolver is IndexedExtentSource
 }
 
-internal val DEFAULT_SNAP_DELTA_OPTIONS: SnapDeltaOptions = SnapDeltaOptions()
+private val DEFAULT_SNAP_DELTA_OPTIONS: SnapDeltaOptions = SnapDeltaOptions()
 
 private val ParchmentState.itemSpacingPx: Int
     get() = (targetResolver as? IndexedExtentSource)?.itemSpacingPx ?: 0
