@@ -50,6 +50,7 @@ require both test methods to be active in their respective suites.
 | Controller focus and activation | [TvFocusInputAndScrollHardeningTest](../../library/src/test/java/mobi/parchment/widget/adapterview/TvFocusInputAndScrollHardeningTest.java) and [NativeTvFocusHardeningTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/NativeTvFocusHardeningTest.kt) isolate key handling and navigation. | [NativeTvFocusAndNavigationTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeTvFocusAndNavigationTest.kt) and [ShowcaseTvNavigationTest](../../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseTvNavigationTest.kt) check focus on an attached screen. |
 | Gamepad input | [GamepadBoundaryTest](../../library/src/test/java/mobi/parchment/widget/adapterview/GamepadBoundaryTest.java) checks unhandled directions at shelf edges. [GamepadRepeatTest](../../library/src/test/java/mobi/parchment/widget/adapterview/GamepadRepeatTest.java) checks when a held stick stops moving focus. | [CollectionInteractionInstrumentedTest](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/CollectionInteractionInstrumentedTest.java) dispatches key events with distinct controller IDs and checks which card receives a click. |
 | Motion, drag targets and decks | [CardDeckAndGesturesFuzzTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/CardDeckAndGesturesFuzzTest.kt) and [NativeSpatialMotion3DAndCardDeckTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/NativeSpatialMotion3DAndCardDeckTest.kt) check the geometry behind each action. | [NativeTvCarouselDeckAnd3DTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeTvCarouselDeckAnd3DTest.kt) and [SampleFlagshipInstrumentedTest](../../sample/src/androidTest/java/mobi/parchment/sample/SampleFlagshipInstrumentedTest.java) exercise controls and visible results. |
+| Returning to Showcase Home | [HomeRestorationTest](../../examples/compose/showcase/src/test/java/mobi/parchment/showcase/ui/stages/home/HomeRestorationTest.kt) checks the Studio card at several viewport sizes. | [ShowcaseHomeFrameTest](../../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseHomeFrameTest.kt) compares card bounds on the first Home draw and at idle, including right-to-left layout and double text size. |
 | Playback and app lifecycle | [DwellSchedulerTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/DwellSchedulerTest.kt), [PlaybackFocusFlowTest](../../coroutines/src/test/java/mobi/parchment/coroutines/PlaybackFocusFlowTest.kt) and [CinemaPlaybackSnapshotTest](../../sample/src/test/java/mobi/parchment/domain/cinema/CinemaPlaybackSnapshotTest.java) check time, emissions and displayed state. | [LifecycleCollectionOwnerTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/LifecycleCollectionOwnerTest.kt) and [ShowcaseProcessDeathAndConfigSoakTest](../../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseProcessDeathAndConfigSoakTest.kt) exercise owner changes and restoration. |
 | Compose prefetch | [PrefetchResizeTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/PrefetchResizeTest.kt) checks working ranges, direction and reuse of pending requests. | [NativeObserverJourneyTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeObserverJourneyTest.kt) checks which rows become visible and which artwork the observer prepares. |
 | Paging and cancellation | [ScrollAwaitTest](../../coroutines/src/test/java/test/parchment/coroutines/ScrollAwaitTest.kt) checks how waits finish. [BoundedPagingLifecycleTest](../../checks/paging/src/test/java/test/parchment/paging/BoundedPagingLifecycleTest.kt) checks collection lifetime. | [PagingAnchorAndPlaybackIntegrationTest](../../checks/paging/src/test/java/test/parchment/paging/PagingAnchorAndPlaybackIntegrationTest.kt) runs the consumer and its adapter together on the JVM. |
@@ -57,13 +58,26 @@ require both test methods to be active in their respective suites.
 
 ## Check a one-frame jump
 
-First separate scrolling from the resize that follows it.
+For jumps near the end of a list or grid, start with
+[NativeTailGeometryTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeTailGeometryTest.kt).
+It uses a 1,080 × 2,400 px viewport, 294 px rows and 21 px gaps. Compare
+the first measured window with the placed tiles after the next Compose
+frame and a repeated request. The three-column jump to tile 9,950 should
+measure exactly 24 tiles. The list jump to 9,982 should measure eight rows.
+Use a separate presentation trace to check which frames reached the screen.
+
+For the gallery, separate scrolling from the resize that follows it.
 [GridScrollEndTest](../../benchmark/src/phase14Test/java/mobi/parchment/benchmark/GridScrollEndTest.java)
 captures the last wide frame on Views.
 [BenchmarkSceneTest](../../examples/compose/benchmark-compose/src/test/java/mobi/parchment/benchmark/compose/BenchmarkSceneTest.kt)
 also checks the painted edge columns during the centered Compose resize.
 [NativeGalleryReflowTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeGalleryReflowTest.kt)
 compares individual tile bounds on Android before and after the append.
+[NativeGalleryDrawTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeGalleryDrawTest.kt)
+also checks the outer two pixel columns on each side of the gallery and
+the full margins during the centered resize. Each step advances the Compose
+test clock. It checks recorded content draws and forces a software replay,
+so these runs measure correctness only.
 
 When a returning tile reports its item index as its row, check
 [SpatialPinnedCellTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/SpatialPinnedCellTest.kt)
@@ -76,6 +90,23 @@ For a jump requested while resolving a photo’s aspect ratio, follow
 and [SpatialNavigationTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/SpatialNavigationTest.kt).
 For a page key received while a child has no measured width, start with
 [NativeNavigationRestoreTest](../../examples/compose/src/androidTest/java/mobi/parchment/compose/lazy/NativeNavigationRestoreTest.kt).
+
+## Check the first placement after a resize
+
+Open Custom Studio, recreate the activity and return to Home.
+[ShowcaseHomeFrameTest#recreatingHomeRestoresStudioBeforeTheFirstDraw](../../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseHomeFrameTest.kt)
+compares the card's bounds on the first draw and at idle. A parent can
+measure the list twice before placing it, once before the system bars
+take up space and again with the final insets.
+[UnplacedRestoreTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/UnplacedRestoreTest.kt)
+keeps the original key and offset through those early measurements. After
+placement, the clamped edge becomes the starting point for a later resize.
+
+For an already visible list, use
+[LookaheadEditTest](../../compose-native/src/test/java/mobi/parchment/compose/lazy/LookaheadEditTest.kt).
+Check prepends, tail following and deferred input when the predicted
+viewport differs from the placed one. A prepend that is undone before
+placement should leave both the reading position and the event count unchanged.
 
 ## Extend the map
 
@@ -115,6 +146,17 @@ on a disposable emulator. It checks a cold start, switches from Native to
 View Host and verifies that View Host remains selected after the
 [process ID changes](../../scripts/verify_process_death.py). This separate
 check has no JUnit result.
+
+For a list that cannot measure when input arrives, use the
+[deferred jump restart check](../../scripts/check_deferred_jump.py) with a
+fresh installation of the Compose Android test APK on an unlocked emulator.
+Run `python3 scripts/check_deferred_jump.py --serial emulator-5554` with the
+actual emulator serial. The `DeferredJumpActivity` fixture
+starts on key 102, defers measurement, jumps seven pixels into the next
+row and consumes five more. The check waits for a cached process, ends it
+with `am kill`, and reopens the saved task. It requires a new process ID
+and key 103 at −12 px. It leaves the test APK installed. Physical devices
+require an explicit `--allow-physical` and a dedicated test package.
 
 The Consumer rows cover the isolated JVM sources for [upgrades](../../checks/upgrade)
 and [website examples](../../website/tests/consumer). Follow

@@ -55,6 +55,44 @@ class NativeEstimateSwitchTest {
     @Test
     fun shelfKeepsTheReadingRowWhenEstimatesShrink() = checkSwitch(horizontal = true, prefix = 115, fallback = 30)
 
+    @Test
+    fun reversingTheFirstDragAfterLargePrefixEstimatesShrinkRestoresTheList() {
+        checkLongReversal(horizontal = false, prefix = 96, fallback = 32)
+    }
+
+    @Test
+    fun reversingTheFirstDragAfterLargePrefixEstimatesGrowRestoresTheList() {
+        checkLongReversal(horizontal = false, prefix = 32, fallback = 96)
+    }
+
+    @Test
+    fun reversingTheFirstDragAfterLargePrefixEstimatesShrinkRestoresTheShelf() {
+        checkLongReversal(horizontal = true, prefix = 96, fallback = 32)
+    }
+
+    @Test
+    fun reversingTheFirstDragAfterLargePrefixEstimatesGrowRestoresTheShelf() {
+        checkLongReversal(horizontal = true, prefix = 32, fallback = 96)
+    }
+
+    private fun checkLongReversal(
+        horizontal: Boolean,
+        prefix: Int,
+        fallback: Int,
+    ) {
+        showRows(20_000, 8_000, prefix, fallback, horizontal)
+        dragAndCheck(1.25f, 8_000, offset = 1, horizontal = horizontal)
+        compose.runOnIdle {
+            assertEquals(-1.25f, state.dispatchRawDelta(-1.25f), 0f)
+            assertWindow(8_000, 0, horizontal)
+            // A lost quarter pixel leaves a negative remainder and moves the leading edge here.
+            assertEquals(-0.375f, state.dispatchRawDelta(-0.375f), 0f)
+            assertWindow(8_000, 0, horizontal)
+        }
+        assertTile(8_000, 0, horizontal)
+        assertTile(8_004, 96, horizontal)
+    }
+
     // Only three rows remain beyond the viewport. This drag prepares the tail before placement.
     @Test
     fun listConsumesTheDragNearTheEndWhenEstimatesShrink() {

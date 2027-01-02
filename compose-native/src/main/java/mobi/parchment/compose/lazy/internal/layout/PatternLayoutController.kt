@@ -305,22 +305,18 @@ internal class PatternLayoutController(
                 built
             }
         val period = circularPeriod
-        if (period > 0L) {
-            state.scrollEngine.updateBounds(CircularVirtualSpace.circularVirtualMaxScroll(period))
-        } else {
-            val span = window.totalLength() + padding.beforePx + padding.afterPx
-            state.scrollEngine.updateBounds((span - viewportMain).coerceAtLeast(0L))
-        }
+        state.scrollEngine.updateBounds(window.maximumScroll(period, viewportMain, padding))
         // Bounds can clamp the old offset before anchor restoration records its own correction.
-        val boundsShift = if (circularInitialized || !resolveResult.isReusable) scrollOffset - previousOffset else 0L
+        val restored = resolveResult.forRestore(state)
+        val boundsShift = if (circularInitialized || !restored.isReusable) scrollOffset - previousOffset else 0L
         pendingSilentShift =
             if (period > 0L) {
-                val preserveOffset = circularInitialized && resolveResult.mode == ExtentReuseMode.UNCHANGED
+                val preserveOffset = circularInitialized && restored.mode == ExtentReuseMode.UNCHANGED
                 restoreCircularPatternOffset(window, period, provider, preserveOffset)
             } else {
                 val restoreContext =
                     PatternOffsetRestoreContext(
-                        resolveResult = resolveResult.forFiniteLayout(circularInitialized),
+                        resolveResult = restored.forFiniteLayout(circularInitialized),
                         previousOffset = previousOffset,
                         previousAnchor = previousAnchor,
                         prependOptions = currentConfig.prependOptions,
@@ -402,7 +398,7 @@ internal class PatternLayoutController(
         pendingSilentShift = 0L
         lastScrollOffset = currentOffset
 
-        animator.frame.prepare(animator, placement.scrollShift(scrollDelta))
+        prepareItemAnimation(state, animator, placement.scrollShift(scrollDelta))
 
         recordLayoutState(state, provider, tiles, infos, placement)
         if (prefetchEnabled && tiles.isNotEmpty()) {
@@ -423,8 +419,19 @@ internal class PatternLayoutController(
             prefetcher.cancelAll()
         }
 
-        return layout(placement.viewportSize.width, placement.viewportSize.height) {
+        return layoutItems(state, placement.viewportSize, infos) {
             LayoutPlacementCore.placeAnimatedItems(this, placed, animator)
         }
     }
 }
+
+private fun PatternViewportEngine.maximumScroll(
+    period: Long,
+    viewportMain: Int,
+    padding: ResolvedContentPadding,
+): Long =
+    if (period > 0L) {
+        CircularVirtualSpace.circularVirtualMaxScroll(period)
+    } else {
+        totalLength() + padding.beforePx + padding.afterPx - viewportMain
+    }

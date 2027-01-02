@@ -58,6 +58,15 @@ class NativeDeferredEdgeTest {
     fun gridDragsBackFromTheMeasuredEnd() = checkJump(Surface.GRID, tail, restore = false)
 
     @Test
+    fun listDragsForwardFromTheMeasuredStart() = checkJump(Surface.LIST, start, restore = false)
+
+    @Test
+    fun shelfDragsForwardFromTheMeasuredStart() = checkJump(Surface.SHELF, start, restore = false)
+
+    @Test
+    fun gridDragsForwardFromTheMeasuredStart() = checkJump(Surface.GRID, start, restore = false)
+
+    @Test
     fun listRestoresTheDragFromTheMeasuredEnd() = checkJump(Surface.LIST, tail, restore = true)
 
     @Test

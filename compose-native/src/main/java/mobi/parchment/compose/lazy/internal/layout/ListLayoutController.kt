@@ -261,10 +261,12 @@ internal class ListLayoutController(
     ): ListExtentSurface {
         val previousOffset = state.scrollEngine.offset
         val previousAnchor = state.anchor
-        val resolved = extentCache.resolve(currentConfig, provider, breadth, previousAnchor)
+        val resolved = extentCache.resolve(currentConfig, provider, breadth, previousAnchor).forRestore(state)
         val surface = checkNotNull(extentCache.current)
         val contentViewport = viewportMain - padding.beforePx - padding.afterPx
-        val wasNearTail = tail.shouldFollow(state, currentConfig, provider.itemCount, resolved.mode, contentViewport)
+        val wasNearTail =
+            (!state.restoringPosition || state.predictingPosition) &&
+                tail.shouldFollow(state, currentConfig, provider.itemCount, resolved.mode, contentViewport)
         pinToTailOnHeal = wasNearTail
         val effectiveCircular = currentConfig.circular && provider.itemCount > 1
         val maxScroll =
@@ -299,7 +301,6 @@ internal class ListLayoutController(
             pendingSilentShift = restoreContext.silentShift
             pendingAnchorPos = restoreContext.anchorPosition
         }
-        tail.record(provider.itemCount, contentViewport, state.scrollEngine.maximum)
         pendingSilentShift += boundsShift
         return surface
     }
@@ -338,9 +339,11 @@ internal class ListLayoutController(
         val finalOffset = state.scrollEngine.offset
         val isInitialBind = lastMeasuredOffset == null || programmaticJump
         val scrollDelta = (lastMeasuredOffset?.let { finalOffset - it } ?: 0L) - pass.silentOffsetShift
-        lastMeasuredOffset = finalOffset
+        lastScrollOffset = finalOffset
+        // An append or resize must compare the actual viewports, even after multiple provisional passes.
+        if (!state.restoringPosition) tail.record(pass, state)
         val shift = pass.scrollShift(layoutDirection, scrollDelta)
-        animator.frame.prepare(animator, shift)
+        prepareItemAnimation(state, animator, shift)
         recordListState(state, pass)
         val remaining = pass.surface.itemCount - 1 - pass.lastMeasured
         state.recordScrollWindow(viewportExtent, pass.padding, remaining, effectiveCircular)
@@ -357,7 +360,7 @@ internal class ListLayoutController(
         } else {
             prefetcher.cancelAll()
         }
-        return layout(pass.viewportSize.width, pass.viewportSize.height) {
+        return layoutItems(state, pass.viewportSize, pass.infos, onCommit = { tail.record(pass, state) }) {
             placeListRows(pass.rows, animator)
         }
     }
@@ -438,6 +441,14 @@ private class ListTailHistory {
     }
 
     fun record(
+        pass: ListMeasurePass,
+        state: ParchmentState,
+    ) {
+        val viewport = pass.viewportMain - pass.padding.beforePx - pass.padding.afterPx
+        record(pass.provider.itemCount, viewport, state.scrollEngine.maximum)
+    }
+
+    private fun record(
         count: Int,
         viewport: Int,
         maxScroll: Long,

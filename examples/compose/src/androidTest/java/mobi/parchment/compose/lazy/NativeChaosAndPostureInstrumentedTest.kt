@@ -218,6 +218,42 @@ class NativeChaosAndPostureInstrumentedTest {
     }
 
     @Test
+    fun brakingOneWaySwipeCommitsOnlyOnePixelPastTheThreshold() {
+        val state = ParchmentCardDeckState()
+        val right = ParchmentCardSwipeDirection.RIGHT
+        val dismissed = mutableListOf<Triple<Int, Long, ParchmentCardSwipeDirection>>()
+        withChaosRecomposer(CHAOS_W, 440, content = {
+            LazyParchmentCardDeck(
+                modifier = Modifier.fillMaxSize(),
+                state = state,
+                allowedDirections = ParchmentCardSwipeDirections(right),
+                dismissThresholdFraction = 0.35f,
+                onCardDismissed = { index, key, direction -> dismissed.add(Triple(index, key, direction)) },
+            ) {
+                items(3, key = { it + 10L }) { Box(Modifier.fillMaxSize()) }
+            }
+        }) { host ->
+            awaitFrames(3)
+            // At 360 px wide the threshold is 126 px. Slowing down without reversing
+            // must neither propel the short swipe nor pull back the longer one.
+            dispatchDeckPeel(host, state, brakingPeel(20, 125f / CHAOS_W))
+            assertEquals(0, state.topIndex)
+            assertFalse(state.canUndo)
+            assertTrue(dismissed.isEmpty())
+
+            dispatchDeckPeel(host, state, brakingPeel(20, 127f / CHAOS_W))
+            assertEquals(listOf(Triple(0, 10L, right)), dismissed)
+            assertEquals(1, state.topIndex)
+            assertEquals(1, state.dismissedCount)
+            runOnMain {
+                assertTrue(state.undo())
+                assertEquals(0, state.topIndex)
+                assertFalse(state.canUndo)
+            }
+        }
+    }
+
+    @Test
     fun fontScaleChangeAtFixedDensityCancelsHeldDeckSwipe() {
         verifyDeckPointerReset(changeFontScale = true)
     }
@@ -721,8 +757,28 @@ private class HeldCardSwipe(
         runOnMain { assertSwipeCancelled() }
 
         // Reverse direction so a stale right dismissal cannot pass as the new swipe.
-        dispatchSwipe(host, end, start, steps = 8, stepMs = 16L)
+        val next = SystemClock.uptimeMillis()
+        runOnMain {
+            sendSingleTouch(host, next, next, MotionEvent.ACTION_DOWN, end)
+            assertSwipeCancelled()
+        }
+        awaitFrames(1)
+        runOnMain {
+            val first = end - Offset(36f, 0f)
+            sendSingleTouch(host, next, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, first)
+            assertTrue(state.isDragging)
+            assertEquals(-0.1f, state.swipeProgressX, 0.001f)
+            assertEquals(0f, state.swipeProgressY, 0f)
+        }
+        awaitFrames(1)
+        runOnMain {
+            sendSingleTouch(host, next, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, start)
+            sendSingleTouch(host, next, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, start)
+            Snapshot.sendApplyNotifications()
+        }
         awaitCondition("Fresh swipe settles") { !state.isDragging }
+        assertEquals(0f, state.swipeProgressX, 0f)
+        assertEquals(0f, state.swipeProgressY, 0f)
         assertEquals(listOf(Triple(0, 1L, ParchmentCardSwipeDirection.LEFT)), dismissed)
         assertEquals(1, state.topIndex)
         assertEquals(1, state.dismissedCount)

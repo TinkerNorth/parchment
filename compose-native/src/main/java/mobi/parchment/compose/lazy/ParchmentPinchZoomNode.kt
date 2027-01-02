@@ -99,6 +99,7 @@ internal fun lockFocalAnchor(
             ?.indexForKey(focal.key)
             ?.takeIf { it >= 0 }
             ?: focal.index
+    state.discardRestore()
     state.anchor = ParchmentAnchor(focal.key, resolvedIndex, focal.edgeFromPadding)
     state.pendingTarget = PendingScrollTarget(resolvedIndex, -focal.edgeFromPadding)
 }

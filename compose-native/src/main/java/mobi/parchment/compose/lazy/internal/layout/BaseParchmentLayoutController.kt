@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayout
 import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasurePolicy
+import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
@@ -19,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
@@ -78,6 +78,7 @@ internal abstract class BaseParchmentLayoutController(
     private var measuredVersion = 0
     private var measuredProvider: ParchmentSnapshot? = null
     private var measuredSize = IntSize.Zero
+    private var measuredPadding: ResolvedContentPadding? = null
     private var providerChanged = false
 
     override val needsRemeasure: Boolean
@@ -174,7 +175,7 @@ internal abstract class BaseParchmentLayoutController(
         return saved.position >= provider.itemCount || provider.idAt(saved.position) != saved.itemId
     }
 
-    protected fun prepareMeasure(
+    protected fun LazyLayoutMeasureScope.prepareMeasure(
         provider: ParchmentSnapshot,
         viewport: IntSize,
         padding: ResolvedContentPadding,
@@ -184,11 +185,15 @@ internal abstract class BaseParchmentLayoutController(
         val vertical = orientation == Orientation.Vertical
         val main = if (vertical) viewport.height else viewport.width
         val cross = if (vertical) viewport.width else viewport.height
-        val hasMain = main > padding.beforePx.toLong() + padding.afterPx
-        val hasCross = cross > padding.crossStartPx.toLong() + padding.crossEndPx
         val count = provider.itemCount
-        measuredViewportExtent = if (hasMain && hasCross && count > 0) main else 0
-        val disabled = animationsDisabled || (count > 0 && measuredViewportExtent == 0)
+        val resized = measuredSize != viewport
+        val changed = padding.geometryChanged(measuredPadding, resized, measuredVersion != layoutConfigVersion)
+        val lookahead = predictsPosition(boundedChildMain, changed, state)
+        val newData = measuredProvider !== provider
+        lastScrollOffset = state.prepareRestore(lastScrollOffset, lookahead && changed, animator, newData)
+        measuredViewportExtent = if (padding.hasContent(main, cross, count)) main else 0
+        val prediction = lookahead && state.restoringPosition
+        val disabled = animationsDisabled || prediction || (count > 0 && measuredViewportExtent == 0)
         animator.frame.reset(provider, disabled, animator.hasActiveAnimations)
         if (measuredViewportExtent > 0) {
             prefetcher.onMeasure(
@@ -197,19 +202,14 @@ internal abstract class BaseParchmentLayoutController(
                 boundedChildMain,
                 measuredVersion != layoutConfigVersion,
             )
-            val reapplyJump = state.pendingJumpIndex >= 0 && (measuredSize != viewport || needsRemeasure)
             state.retainResizeInput(measuredSize, cross, vertical, lastScrollOffset)
-            state.prepareForMeasure(reapplyJump)
+            state.prepareInput(this@BaseParchmentLayoutController, resized, provider)
             prefetcher.motion.prepare(state, lastScrollOffset)
-            if (state.pendingTarget != null) {
-                Snapshot.withoutReadObservation {
-                    animator.frame.prepareJump(state.layoutInfo.visibleItemsInfo, provider)
-                }
-            }
-            providerChanged = measuredProvider !== provider
+            providerChanged = newData
             measuredProvider = provider
             measuredVersion = layoutConfigVersion
             measuredSize = viewport
+            measuredPadding = padding
             return true
         }
 
@@ -218,7 +218,7 @@ internal abstract class BaseParchmentLayoutController(
         prefetcher.cancelAll()
         if (count == 0) wrapTracker.clear()
         val offset = if (count == 0) 0L else state.scrollOffsetPixels
-        animator.frame.prepare(animator, IntOffset.Zero)
+        if (!prediction) animator.frame.prepare(animator, IntOffset.Zero)
         val axis = ParchmentAxisConfig(orientation, reverseLayout, padding.beforePx, padding.afterPx)
         state.applyEmptyMeasure(ParchmentLayoutInfo(emptyList(), offset, offset, count, viewport, axis))
         return false

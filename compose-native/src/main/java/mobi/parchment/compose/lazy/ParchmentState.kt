@@ -31,13 +31,6 @@ import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
 import mobi.parchment.compose.lazy.internal.core.animateToTarget
 import mobi.parchment.compose.lazy.internal.focus.ParchmentFocusMemory
 
-private class PendingRestoreState(
-    @JvmField val firstIndex: Int,
-    @JvmField val firstOffset: Int,
-    @JvmField val pixels: Long,
-    @JvmField val anchor: ParchmentAnchor?,
-)
-
 /**
  * Hoistable, saveable scroll state for native Parchment lazy layouts.
  *
@@ -104,9 +97,10 @@ public class ParchmentState(
             null
         }
 
-    private var pendingRestore: PendingRestoreState? =
-        pendingTarget?.let { PendingRestoreState(it.index, it.scrollOffset, 0L, null) }
+    internal var pendingRestore: PendingRestoreState? =
+        pendingTarget?.let { PendingRestoreState(it.index, it.scrollOffset, 0L, null, it) }
 
+    internal var prediction: PendingRestoreState? = null
     private var attachedOwner: Any? = null
     internal val scrollMutations = ScrollMutations(scrollEngine)
 
@@ -194,7 +188,7 @@ public class ParchmentState(
     ) {
         scrollEngine.postJumpPixels = 0L
         scrollEngine.postJumpFraction = 0.0
-        pendingRestore = null
+        discardRestore()
         pendingJumpIndex = -1
         pendingTarget = null
         if (target == null) {
@@ -228,6 +222,9 @@ public class ParchmentState(
         if (attachedOwner === owner) {
             attachedOwner = null
             targetResolver = null
+            pendingRestore?.measuredItems = null
+            pendingRestore?.onPlacement = null
+            pendingRestore?.prepend = null
             detachedLayout.value = true
             hasFocusedDescendant = false
             focusMemory.pendingHeader = null
@@ -238,6 +235,7 @@ public class ParchmentState(
 
     internal fun applyEmptyMeasure(info: ParchmentLayoutInfo) {
         scrollEngine.viewportAvailable = false
+        pendingRestore?.measuredItems = null
         layoutInfo = info
         detachedLayout.value = false
         totalItemsCount = info.totalItemsCount
@@ -257,17 +255,31 @@ public class ParchmentState(
             anchor = null
         }
         val restore = pendingRestore ?: return
+        restore.onPlacement = null
         scrollEngine.restoreSavedOffset(restore.pixels)
+        scrollEngine.postJumpPixels = restore.afterJump
+        scrollEngine.postJumpFraction = restore.fraction
+        pendingTarget = restore.target
         anchor = restore.anchor
     }
+
+    internal val restoringPosition: Boolean
+        get() = pendingRestore != null
+
+    internal val predictingPosition: Boolean
+        get() = pendingRestore != null && pendingRestore === prediction
+
+    internal val predictionOrigin: Long?
+        get() = if (predictingPosition) prediction?.motionOrigin else null
 
     internal fun applyMeasureResult(
         info: ParchmentLayoutInfo,
         firstIndex: Int,
         firstOffset: Int,
         nextAnchor: ParchmentAnchor?,
+        awaitPlacement: Boolean = false,
     ) {
-        pendingRestore = null
+        if (awaitPlacement) pendingRestore?.measuredItems = info.visibleItemsInfo else discardRestore()
         pendingTarget = null
         pendingJumpIndex = -1
         scrollEngine.postJumpPixels = 0L
@@ -301,16 +313,28 @@ public class ParchmentState(
                     val restore = value.pendingRestore
                     val jump = value.pendingJumpIndex
                     val target =
-                        if (jump >= 0) PendingScrollTarget(jump, value.pendingJumpScrollOffset) else value.pendingTarget
-                    val savedAnchor = if (jump >= 0) null else restore?.anchor ?: value.anchor
+                        if (jump >= 0) {
+                            PendingScrollTarget(jump, value.pendingJumpScrollOffset)
+                        } else {
+                            restore?.target ?: value.pendingTarget
+                        }
+                    val savedAnchor =
+                        if (restore != null) {
+                            restore.anchor
+                        } else if (jump >= 0) {
+                            null
+                        } else {
+                            value.anchor
+                        }
                     val pixels = if (target != null && savedAnchor == null) 0L else value.scrollOffsetPixels
                     val index = restore?.firstIndex ?: target?.index ?: value.firstVisibleItemIndex
                     val offset = restore?.firstOffset ?: target?.scrollOffset ?: value.firstVisibleItemScrollOffset
                     bundle.putInt(KEY_INDEX, index)
                     bundle.putInt(KEY_OFFSET, offset)
                     // Keep the drag separate so it starts at the measured end if the jump clamps.
-                    if (target != null && value.scrollEngine.postJumpPixels != 0L) {
-                        bundle.putLong(KEY_AFTER_JUMP, value.scrollEngine.postJumpPixels)
+                    val afterJump = restore?.afterJump ?: value.scrollEngine.postJumpPixels
+                    if (target != null && afterJump != 0L) {
+                        bundle.putLong(KEY_AFTER_JUMP, afterJump)
                     }
                     bundle.putLong(KEY_SCROLL_PIXELS, restore?.pixels ?: pixels)
                     bundle.putBoolean(KEY_HAS_ANCHOR, savedAnchor != null)
@@ -345,13 +369,16 @@ public class ParchmentState(
                         state.carouselAnchorStep = value.getInt(KEY_CAROUSEL_STEP)
                         state.pendingTarget = null
                     }
-                    if (state.anchor != null || state.scrollOffsetPixels > 0L) {
+                    val hasPosition = state.anchor != null || state.scrollOffsetPixels > 0L
+                    if (hasPosition || state.scrollEngine.postJumpPixels != 0L) {
                         state.pendingRestore =
                             PendingRestoreState(
                                 state.firstVisibleItemIndex,
                                 state.firstVisibleItemScrollOffset,
                                 state.scrollOffsetPixels,
                                 state.anchor,
+                                state.pendingTarget,
+                                state.scrollEngine.postJumpPixels,
                             )
                     }
                     return state
