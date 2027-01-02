@@ -412,9 +412,11 @@ public final class ScrollPhysicsMagneticAndFocalSnapTest {
             list.mGestureListener.accumulateDrag(0f, offsetPx);
             final AbstractAdapterView<?, ?> host = list;
             final long now =
-                    Math.max(host.currentFrameTimeNanos(), ScrollAnimator.defaultNowNanos())
+                    Math.max(
+                                    host.mFramePipeline.currentFrameTimeNanos(),
+                                    ScrollAnimator.defaultNowNanos())
                             + NANOS_120_HZ;
-            host.vsyncSchedulerForTest().dispatchFrameForTest(now, now, now + 4_000_000L);
+            host.mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
             list.mGestureListener.onUp();
         } finally {
             down.recycle();
@@ -455,13 +457,16 @@ public final class ScrollPhysicsMagneticAndFocalSnapTest {
     }
 
     private static void driveToRest(final AbstractAdapterView<?, ?> view) {
-        long now = Math.max(view.currentFrameTimeNanos(), ScrollAnimator.defaultNowNanos());
+        long now =
+                Math.max(
+                        view.mFramePipeline.currentFrameTimeNanos(),
+                        ScrollAnimator.defaultNowNanos());
         for (int frame = 0; frame < 300; frame++) {
             if (view.currentScrollState() == ScrollState.idle) {
                 break;
             }
             now += NANOS_120_HZ;
-            view.vsyncSchedulerForTest().dispatchFrameForTest(now, now, now + 4_000_000L);
+            view.mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
         }
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         layoutView(view, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);

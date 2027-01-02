@@ -557,7 +557,10 @@ public final class WorkloadHintSinkTest {
 
         // ThermalGovernor SEVERE suppresses; MODERATE and NOMINAL allow.
         final MutableThermalSource thermal = new MutableThermalSource();
-        host(list).installThermalGovernorForTest(new ThermalGovernor(thermal));
+        host(list)
+                .mFramePipeline
+                .mTelemetry
+                .installThermalGovernorForTest(new ThermalGovernor(thermal));
         thermal.mStatus = ThermalGovernor.STATUS_SEVERE;
         dispatchDownUp(list, 150f, 150f);
         list.scrollToPosition(10);
@@ -593,7 +596,7 @@ public final class WorkloadHintSinkTest {
         triggerFling(list.mGestureListener, 0f, -200f);
         final long futureMotionEndNanos = list.mGestureListener.nowNanos() + 2_000_000_000L;
         host(list)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(
                         futureMotionEndNanos,
                         futureMotionEndNanos,
@@ -634,7 +637,7 @@ public final class WorkloadHintSinkTest {
         triggerFling(list.mGestureListener, 0f, -200f);
         final long futureHintNanos = list.mGestureListener.nowNanos() + 2_000_000_000L;
         host(list)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(
                         futureHintNanos, futureHintNanos, futureHintNanos + 4_000_000L);
         assertThat(triggered[0]).isTrue();
@@ -762,7 +765,7 @@ public final class WorkloadHintSinkTest {
                 return;
             }
             now += FRAME_120HZ_NANOS;
-            host(list).vsyncSchedulerForTest().dispatchFrameForTest(now, now, now + 4_000_000L);
+            host(list).mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
         }
     }
 

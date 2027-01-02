@@ -75,7 +75,7 @@ public final class ShelfLayoutManagerTest {
         moveToSecondPage();
         assertThat(card(5).findViewById(BUTTON).requestFocus()).isTrue();
         assertThat(mOther.requestFocus()).isTrue();
-        final StableLayoutManagerState state = host().captureShelfState();
+        final StableLayoutManagerState state = host().sceneLayout().mState.captureShelfState();
         assertThat(state.focus()).isNotNull();
         assertThat(state.focus().getId()).isEqualTo(5L);
         assertThat(state.descendantId()).isEqualTo(BUTTON);
@@ -153,7 +153,7 @@ public final class ShelfLayoutManagerTest {
         empty.mSize = 0;
         mStore.bind(7, mShelf, empty);
         layout();
-        final StableLayoutManagerState pending = host().captureShelfState();
+        final StableLayoutManagerState pending = host().sceneLayout().mState.captureShelfState();
         assertThat(pending).as("snapshot while the shelf is empty").isNotNull();
         assertThat(pending.anchor()).as("pending leading card").isNotNull();
         assertThat(pending.anchor().getId()).isEqualTo(4L);
@@ -180,7 +180,7 @@ public final class ShelfLayoutManagerTest {
         mCards.mSize = 0;
         mCards.notifyDataSetChanged();
         layout();
-        final StableLayoutManagerState pending = host().captureShelfState();
+        final StableLayoutManagerState pending = host().sceneLayout().mState.captureShelfState();
         assertThat(pending.anchor()).as("leading card after empty refresh").isNotNull();
         assertThat(pending.focus()).as("remembered card after empty refresh").isNotNull();
         mCards.mSize = 30;
@@ -202,7 +202,7 @@ public final class ShelfLayoutManagerTest {
         mShelf.setAdapter(new Cards(true));
         layout();
         host().scrollForInput(-300);
-        assertThat(host().shelfBinding()).isNull();
+        assertThat(host().mShelfBinding).isNull();
         mStore.bind(7, mShelf, mCards);
         layout();
         assertThat(card(4).getLeft()).isEqualTo(-17);
@@ -216,7 +216,7 @@ public final class ShelfLayoutManagerTest {
         moveToSecondPage();
         mShelf.setAdapter(null);
         layout();
-        assertThat(host().shelfBinding()).isNull();
+        assertThat(host().mShelfBinding).isNull();
         mStore.bind(7, mShelf, mCards);
         layout();
         assertThat(card(4).getLeft()).isEqualTo(-17);
@@ -236,7 +236,7 @@ public final class ShelfLayoutManagerTest {
         assertThat(shelf.mInstalls).isEqualTo(3);
         assertThat(shelf.getAdapter()).isSameAs(ordinary);
         final AbstractAdapterView<?, ?> host = shelf;
-        assertThat(host.shelfBinding()).isNull();
+        assertThat(host.mShelfBinding).isNull();
     }
 
     @Test
@@ -273,7 +273,7 @@ public final class ShelfLayoutManagerTest {
     public void aPendingFocusRequestCannotStealFocusAfterAnotherViewIsFocused() {
         moveToSecondPage();
         card(5).findViewById(BUTTON).requestFocus();
-        final StableLayoutManagerState state = host().captureShelfState();
+        final StableLayoutManagerState state = host().sceneLayout().mState.captureShelfState();
         final Cards loading = new Cards(true);
         loading.mSize = 0;
         mStore.bind(7, mShelf, loading);
@@ -291,7 +291,7 @@ public final class ShelfLayoutManagerTest {
     private void moveToSecondPage() {
         host().scrollForInput(-417);
         assertThat(card(4).getLeft()).isEqualTo(-17);
-        host().sceneLayout().selectPosition(5);
+        host().sceneLayout().mRequests.selectPosition(5);
     }
 
     private AbstractAdapterView<BaseAdapter, View> host() {

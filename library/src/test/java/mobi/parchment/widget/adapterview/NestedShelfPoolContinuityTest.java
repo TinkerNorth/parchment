@@ -232,7 +232,7 @@ public final class NestedShelfPoolContinuityTest {
 
         // Scroll shelf A, select position 6, and focus its secondary button.
         host(shelf).scrollForInput(-300);
-        shelf.sceneLayout().selectPosition(6);
+        shelf.sceneLayout().mRequests.selectPosition(6);
         final View focusedButton =
                 shelf.sceneLayout().getViewForPosition(6).findViewById(BUTTON_ID);
         assertThat(focusedButton.requestFocus()).isTrue();
@@ -345,7 +345,7 @@ public final class NestedShelfPoolContinuityTest {
 
         assertThat(shelf.mInstalls).isEqualTo(2);
         assertThat(shelf.getAdapter()).isSameAs(redirected);
-        assertThat(host(shelf).shelfBinding()).isNull();
+        assertThat(host(shelf).mShelfBinding).isNull();
         assertThat(shelf.mRequestLayoutCount).isEqualTo(1);
 
         layoutShelf(shelf);
@@ -431,7 +431,7 @@ public final class NestedShelfPoolContinuityTest {
         layoutOuter(outer);
         final HorizontalShelf shelfZero = (HorizontalShelf) outer.getChildAt(0);
         host(shelfZero).scrollForInput(-200);
-        shelfZero.sceneLayout().selectPosition(4);
+        shelfZero.sceneLayout().mRequests.selectPosition(4);
         final View button = shelfZero.sceneLayout().getViewForPosition(4).findViewById(BUTTON_ID);
         assertThat(button.requestFocus()).isTrue();
         assertThat(mOutsideFocus.requestFocus()).isTrue();
@@ -608,7 +608,7 @@ public final class NestedShelfPoolContinuityTest {
         final LinearLayout wrapperZero = (LinearLayout) outer.getChildAt(0);
         final HorizontalShelf shelfZero = (HorizontalShelf) wrapperZero.getChildAt(0);
         host(shelfZero).scrollForInput(-200);
-        shelfZero.sceneLayout().selectPosition(4);
+        shelfZero.sceneLayout().mRequests.selectPosition(4);
         final long anchorId = (Long) shelfZero.getChildAt(0).getTag();
         final int anchorLeft = shelfZero.getChildAt(0).getLeft();
 
@@ -1480,9 +1480,9 @@ public final class NestedShelfPoolContinuityTest {
         final ObserverTrackingCardAdapter adapterZero = adapters.get(0);
         final ObserverTrackingCardAdapter adapterOne = adapters.get(1);
         assertThat(adapterZero.mActiveObservers)
-                .containsExactly(host(shelfZero).sceneLayout().sharedObserver());
+                .containsExactly(host(shelfZero).sceneLayout().mObserver);
         assertThat(adapterOne.mActiveObservers)
-                .containsExactly(host(shelfOne).sceneLayout().sharedObserver());
+                .containsExactly(host(shelfOne).sceneLayout().mObserver);
 
         // Scroll both shelfZero and shelfOne offscreen into outer mBound.
         host(outer).scrollForInput(-(CARD_HEIGHT * 2 + 16));
@@ -1494,10 +1494,10 @@ public final class NestedShelfPoolContinuityTest {
         // CachedBoundDataSetObserver remains until invalidation.
         assertThat(adapterZero.mActiveObservers)
                 .hasSize(1)
-                .doesNotContain(host(shelfZero).sceneLayout().sharedObserver());
+                .doesNotContain(host(shelfZero).sceneLayout().mObserver);
         assertThat(adapterOne.mActiveObservers)
                 .hasSize(1)
-                .doesNotContain(host(shelfOne).sceneLayout().sharedObserver());
+                .doesNotContain(host(shelfOne).sceneLayout().mObserver);
 
         // 1) notifyDataSetChanged while preserved must not trigger layout requests while detached,
         // must unregister the cached observer, and must rebuild cleanly with fresh data on
@@ -1520,7 +1520,7 @@ public final class NestedShelfPoolContinuityTest {
         assertThat(shelfZero.getChildCount()).isGreaterThan(0);
         assertThat(shelfZero.getChildAt(0).getTag()).isEqualTo(90_000L);
         assertThat(adapterZero.mActiveObservers)
-                .containsExactly(host(shelfZero).sceneLayout().sharedObserver());
+                .containsExactly(host(shelfZero).sceneLayout().mObserver);
     }
 
     @Test
@@ -1647,7 +1647,7 @@ public final class NestedShelfPoolContinuityTest {
         assertThat(lifecycleRecycler.getView(mRoot, 0, 0, 0)).isSameAs(container);
         lifecycleRecycler.discard(container);
         // Simulate a nested shelf marked retained before the container detaches.
-        AbstractAdapterView.enterParentBoundCache(container);
+        ParentBoundCachePreserver.enterParentBoundCache(container);
         mRoot.removeView(container);
         assertThat(innerShelf.getChildCount()).isZero();
         assertThat(container.mEvents).containsExactly("unbind", "release");

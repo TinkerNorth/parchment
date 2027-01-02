@@ -2001,7 +2001,10 @@ public final class IndexedListLayoutManagerTest {
         list.setSelection(900_000);
         layout(list, 192);
         assertThat(rows.mReads).isZero();
-        assertThat(list.mLayoutManager.canIndexPixelMovement()).isTrue();
+        assertThat(
+                        list.mLayoutManager.usesSpatialPlacement()
+                                || list.mLayoutManager.preparePixelIndex())
+                .isTrue();
         assertThat(rows.mReads).isLessThanOrEqualTo(list.getChildCount() + 2);
 
         // 5b: setStackFromEnd(true) on 1,000,003-row scalar list does 0 reads.

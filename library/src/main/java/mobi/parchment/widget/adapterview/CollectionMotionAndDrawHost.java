@@ -67,7 +67,7 @@ final class CollectionMotionAndDrawHost {
     }
 
     void dispatchDraw(final Canvas canvas) {
-        final CollectionFramePipeline pipeline = mHost.framePipeline();
+        final CollectionFramePipeline pipeline = mHost.mFramePipeline;
         final FlingLayerCache flingCache = pipeline.mTelemetry.flingLayerCache();
         if (flingCache != null) {
             flingCache.beginDispatchDraw();
@@ -87,7 +87,7 @@ final class CollectionMotionAndDrawHost {
             final int save = passive ? canvas.save() : 0;
             try {
                 if (passive) {
-                    layoutManager.clipPassiveScene(canvas);
+                    layoutManager.mPassive.clipPassiveScene(canvas);
                 }
                 layoutManager.drawSectionDecorations(canvas, false, dx, dy, pinnedDelta);
                 mHost.superDispatchDraw(canvas);
@@ -143,7 +143,7 @@ final class CollectionMotionAndDrawHost {
                 return false;
             }
         }
-        final CollectionFramePipeline pipeline = mHost.framePipeline();
+        final CollectionFramePipeline pipeline = mHost.mFramePipeline;
         final float renderOffset = pipeline.totalRenderOffset();
         final FlingLayerCache flingCache = pipeline.mTelemetry.flingLayerCache();
         if (motionChildIndex < 0 && renderOffset == 0f && flingCache == null) {
@@ -217,7 +217,7 @@ final class CollectionMotionAndDrawHost {
         final int save = canvas.save();
         try {
             canvas.translate(offsetX, offsetY);
-            if (layoutManager.resolvePassiveSceneClip(mPassiveSceneClipScratch)) {
+            if (layoutManager.mPassive.resolvePassiveSceneClip(mPassiveSceneClipScratch)) {
                 canvas.clipRect(mPassiveSceneClipScratch);
             }
             layoutManager.drawSectionDecorations(canvas, false, 0f, 0f, 0f);

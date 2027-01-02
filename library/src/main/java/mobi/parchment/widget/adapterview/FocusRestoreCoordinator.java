@@ -83,7 +83,7 @@ final class FocusRestoreCoordinator<Cell> {
     }
 
     boolean hasRememberedShelfFocus() {
-        return mShelfFocus != null || mLayout.stateRestorer().hasPendingRestore();
+        return mShelfFocus != null || mLayout.mState.hasPendingRestore();
     }
 
     void restoreShelfFocus() {
@@ -92,20 +92,18 @@ final class FocusRestoreCoordinator<Cell> {
     }
 
     void commitShelfFocus() {
-        if (!mRestoreShelfFocus
-                || mLayout.stateRestorer().hasPendingRestore()
-                || mLayout.mCells.isEmpty()) {
+        if (!mRestoreShelfFocus || mLayout.mState.hasPendingRestore() || mLayout.mCells.isEmpty()) {
             return;
         }
         mRestoreShelfFocus = false;
-        final LayoutHostPort host = mLayout.hostPort();
+        final LayoutHostPort host = mLayout.mHostPort;
         if (host != null && host.canRestoreShelfFocus()) {
             requestShelfFocus(View.FOCUS_FORWARD, null, null);
         }
     }
 
     boolean isBoundShelf() {
-        final LayoutHostPort host = mLayout.hostPort();
+        final LayoutHostPort host = mLayout.mHostPort;
         return host != null && host.isBoundShelf();
     }
 
@@ -169,7 +167,7 @@ final class FocusRestoreCoordinator<Cell> {
         mFocusFallbackPosition = LayoutManager.INVALID_POSITION;
         mFocusedInsideNestedShelf = false;
         if (focusTarget == null && fallbackPos == LayoutManager.INVALID_POSITION) return;
-        final LayoutHostPort host = mLayout.hostPort();
+        final LayoutHostPort host = mLayout.mHostPort;
         if (isBoundShelf() && (host == null || !host.canRestoreShelfFocus())) return;
         final int position =
                 focusTarget != null ? focusTarget.getPosition() : LayoutManager.INVALID_POSITION;
@@ -205,8 +203,8 @@ final class FocusRestoreCoordinator<Cell> {
     }
 
     boolean requestShelfFocus(final int direction, final Rect previous, final ListTabFocus tabs) {
-        final LayoutHostPort host = mLayout.hostPort();
-        if (mLayout.stateRestorer().hasPendingRestore()) {
+        final LayoutHostPort host = mLayout.mHostPort;
+        if (mLayout.mState.hasPendingRestore()) {
             mRestoreShelfFocus = true;
             if (host != null) host.notifyShelfFocused();
             return false;
@@ -247,10 +245,10 @@ final class FocusRestoreCoordinator<Cell> {
     }
 
     void remapShelfFocus(final AdapterUpdate update) {
-        if (mLayout.stateRestorer().hasPendingRestore()) return;
+        if (mLayout.mState.hasPendingRestore()) return;
         if (isBoundShelf() && !mLayout.mCells.isEmpty() && mLayout.mAdapterViewManager.isEmpty()) {
-            mLayout.stateRestorer().setPendingRestore(mLayout.captureShelfState());
-            final LayoutHostPort host = mLayout.hostPort();
+            mLayout.mState.setPendingRestore(mLayout.mState.captureShelfState());
+            final LayoutHostPort host = mLayout.mHostPort;
             mRestoreShelfFocus = host != null && host.canRestoreShelfFocus();
             return;
         }
@@ -267,18 +265,18 @@ final class FocusRestoreCoordinator<Cell> {
     }
 
     private LayoutHostPort findBoundNestedShelf(final View row, final View descendant) {
-        final LayoutHostPort host = mLayout.hostPort();
+        final LayoutHostPort host = mLayout.mHostPort;
         return host == null ? null : host.findBoundNestedShelf(row, descendant);
     }
 
     private LayoutHostPort findFirstBoundNestedShelf(final View view) {
-        final LayoutHostPort host = mLayout.hostPort();
+        final LayoutHostPort host = mLayout.mHostPort;
         return host == null ? null : host.findFirstBoundNestedShelf(view);
     }
 
     private View findNearestDrawnEnabledRow(final int preferredPosition) {
         if (mLayout.mCells.isEmpty()) return null;
-        final LayoutHostPort host = mLayout.hostPort();
+        final LayoutHostPort host = mLayout.mHostPort;
         final int start = mLayout.getStartSizePadding();
         final int end = start + mLayout.getSizeInsidePadding(mViewGroup);
         final ScrollDirectionManager direction = mLayout.getScrollDirectionManager();

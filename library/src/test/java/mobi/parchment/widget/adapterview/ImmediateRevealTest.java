@@ -91,7 +91,7 @@ public final class ImmediateRevealTest {
         final ListView<BaseAdapter> list = interruptedLookup(19, 39);
         mRows.mCount = 0;
         mRows.notifyDataSetChanged();
-        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isFalse();
         mRows.mCount = 53;
         mRows.notifyDataSetChanged();
         layout(list);
@@ -103,7 +103,7 @@ public final class ImmediateRevealTest {
         final ListView<BaseAdapter> list = interruptedLookup(49, 140);
         mRows.mCount--;
         mRows.notifyItemRangeRemoved(52, 1);
-        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isFalse();
         mRows.mCount++;
         mRows.notifyItemRangeInserted(52, 1);
         layout(list);
@@ -123,7 +123,7 @@ public final class ImmediateRevealTest {
         mRows.notifyDataSetChanged();
         mRows.mOnId = new Prepend(mRows, 2);
         layout(list);
-        assertThat(list.sceneLayout().hasPendingReveal()).isTrue();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isTrue();
         assertThat(list.sceneLayout().getFrameDisplacement()).isZero();
         assertSettled(list, 24, 19, 69);
     }
@@ -153,7 +153,7 @@ public final class ImmediateRevealTest {
         mRows.mCount--;
         mRows.notifyItemRangeRemoved(52, 1);
         layout(list);
-        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isFalse();
         assertThat(row(list, 51)).isNull();
     }
 
@@ -162,7 +162,7 @@ public final class ImmediateRevealTest {
         final ListView<BaseAdapter> list = interruptedLookup(19, 39);
         list.stopScroll();
         layout(list);
-        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isFalse();
         assertThat(row(list, 22)).isNull();
     }
 
@@ -171,7 +171,7 @@ public final class ImmediateRevealTest {
         final ListView<BaseAdapter> list = interruptedLookup(19, 39);
         list.setAdapter(new Rows());
         layout(list);
-        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isFalse();
         assertThat(list.getFirstVisiblePosition()).isEqualTo(3);
         assertThat(row(list, 3).getTop()).isEqualTo(30);
         assertThat(row(list, 19)).isNull();
@@ -198,9 +198,9 @@ public final class ImmediateRevealTest {
         assertThat(mRows.getCount()).isEqualTo(53);
         layout(list);
         assertThat(mRows.getCount()).isEqualTo(55);
-        assertThat(list.sceneLayout().hasPendingReveal()).isTrue();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isTrue();
         shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
-        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isFalse();
         assertThat(row(list, 24).getTop()).isEqualTo(69);
         assertSettled(list, 24, 19, 69);
     }
@@ -213,7 +213,7 @@ public final class ImmediateRevealTest {
         mRows.mCount++;
         mRows.mOnId = new Prepend(mRows, 2);
         mRows.notifyDataSetChanged();
-        assertThat(list.sceneLayout().hasPendingReveal()).isTrue();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isTrue();
         return list;
     }
 
@@ -221,7 +221,7 @@ public final class ImmediateRevealTest {
             final ListView<BaseAdapter> list, final int position, final int id, final int top) {
         for (int pass = 0; pass < 2; pass++) {
             layout(list);
-            assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+            assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isFalse();
             assertThat(mRows.getItemId(position)).isEqualTo(id);
             assertThat(row(list, position)).isNotNull();
             assertThat(row(list, position).getTop()).isEqualTo(top);
@@ -406,7 +406,7 @@ public final class ImmediateRevealTest {
         layout(list);
         shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
         layout(list);
-        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isFalse();
         assertThat(row(list, 49)).isNull();
         assertThat(list.getFirstVisiblePosition()).isZero();
     }
@@ -514,8 +514,8 @@ public final class ImmediateRevealTest {
         final Rows replacement = new Rows();
         mRows.mRefreshPosition = 21;
         final LayoutManager<?> layout = list.sceneLayout();
-        mRows.unregisterDataSetObserver(layout.sharedObserver());
-        mRows.registerDataSetObserver(layout.sharedObserver());
+        mRows.unregisterDataSetObserver(layout.mObserver);
+        mRows.registerDataSetObserver(layout.mObserver);
         mRows.mRefreshes = 1;
         mRows.mOnRefreshId = new ReplaceRows(list, replacement);
         list.scrollToPositionWithOffset(20, -20);
@@ -525,7 +525,7 @@ public final class ImmediateRevealTest {
         assertThat(list.getAdapter()).isSameAs(replacement);
         assertThat(row(list, 7).getTop()).isEqualTo(6);
         assertThat(row(list, 20)).isNull();
-        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isFalse();
     }
 
     @Test
@@ -769,7 +769,7 @@ public final class ImmediateRevealTest {
         layout(list);
         assertThat(list.getAdapter()).isNull();
         assertThat(list.getChildCount()).isZero();
-        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isFalse();
     }
 
     @Test
@@ -788,7 +788,7 @@ public final class ImmediateRevealTest {
         assertThat(list.getAdapter()).isSameAs(replacement);
         assertThat(row(list, 7).getTop()).isEqualTo(6);
         assertThat(row(list, 20)).isNull();
-        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isFalse();
     }
 
     @Test
@@ -798,8 +798,8 @@ public final class ImmediateRevealTest {
         layout(list);
         assertThat(row(list, 0).requestFocusFromTouch()).isTrue();
         final LayoutManager<?> layout = list.sceneLayout();
-        mRows.unregisterDataSetObserver(layout.sharedObserver());
-        mRows.registerDataSetObserver(layout.sharedObserver());
+        mRows.unregisterDataSetObserver(layout.mObserver);
+        mRows.registerDataSetObserver(layout.mObserver);
         final Rows replacement = new Rows();
         mRows.mRefreshes = 1;
         mRows.mOnRefreshId = new ReplaceRows(list, replacement);
@@ -808,7 +808,7 @@ public final class ImmediateRevealTest {
         assertThat(list.getAdapter()).isSameAs(replacement);
         assertThat(row(list, 0).getTop()).isEqualTo(30);
         assertThat(row(list, 20)).isNull();
-        assertThat(layout.hasPendingReveal()).isFalse();
+        assertThat(layout.mRequests.hasPendingReveal()).isFalse();
     }
 
     @Test
@@ -824,7 +824,7 @@ public final class ImmediateRevealTest {
         assertThat(list.getAdapter()).isSameAs(replacement);
         assertThat(row(list, 0).getTop()).isEqualTo(30);
         assertThat(row(list, 21)).isNull();
-        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isFalse();
     }
 
     @Test
@@ -841,7 +841,7 @@ public final class ImmediateRevealTest {
         assertThat(list.getAdapter()).isSameAs(replacement);
         assertThat(row(list, 13).getTop()).isEqualTo(45);
         assertThat(row(list, 20)).isNull();
-        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isFalse();
     }
 
     @Test
@@ -1360,7 +1360,7 @@ public final class ImmediateRevealTest {
         assertThat(list.getSelectedItemId()).isEqualTo(27L);
         assertThat(row(list, 37).getLeft()).isEqualTo(16);
         assertThat(row(list, 27)).isNull();
-        assertThat(list.sceneLayout().hasPendingJump()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingJump()).isFalse();
     }
 
     @Test
@@ -1501,7 +1501,7 @@ public final class ImmediateRevealTest {
         assertThat(list.getFirstVisiblePosition()).isEqualTo(12);
         assertThat(row(list, 13).getLeft()).isEqualTo(31);
         assertThat(row(list, 21)).isNull();
-        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingReveal()).isFalse();
     }
 
     @Test
@@ -2294,7 +2294,7 @@ public final class ImmediateRevealTest {
         list.setSelection(27);
         assertThat(list.getAdapter()).isNull();
         assertThat(list.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
-        assertThat(list.sceneLayout().hasPendingJump()).isFalse();
+        assertThat(list.sceneLayout().mRequests.hasPendingJump()).isFalse();
         layout(list);
         assertThat(list.getChildCount()).isZero();
     }
@@ -3508,7 +3508,7 @@ public final class ImmediateRevealTest {
         final LayoutManager<?> manager = list.sceneLayout();
         final int generation = manager.bindingGeneration();
         mRows.mOnCount = new Reveal(list, 14, 13);
-        assertThat(manager.requestReveal(35, 39)).isFalse();
+        assertThat(manager.mRequests.requestReveal(35, 39)).isFalse();
         assertThat(manager.bindingGeneration()).isEqualTo(generation);
         assertSettled(list, 14, 14, 43);
         assertThat(list.getSelectedItemPosition()).isEqualTo(1);

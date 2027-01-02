@@ -414,7 +414,7 @@ final class HardwareParallaxPlane
         }
 
         final LayoutManager<?> layout = background.sceneLayout();
-        final boolean isolated = layout.resolvePassiveSceneClip(mIsoClipScratch);
+        final boolean isolated = layout.mPassive.resolvePassiveSceneClip(mIsoClipScratch);
         final boolean vertical = layout.isVerticalScroll();
 
         final HardwareBufferSession.Slot<BufferSlotBackend, HardwareSceneMatcher.CapturedScene>
@@ -776,7 +776,7 @@ final class HardwareParallaxPlane
 
         @Override
         public void draw(final Canvas canvas) {
-            mBackground.drawPassivePlaneToCanvas(canvas, mOffsetX, mOffsetY);
+            mBackground.mMotionHost.drawPassivePlaneToCanvas(canvas, mOffsetX, mOffsetY);
         }
 
         @Override

@@ -70,7 +70,7 @@ final class GenericScrollInput implements Runnable {
         }
         final boolean forwardPositive = !vertical && axis != MotionEvent.AXIS_VSCROLL;
         final double signed = forwardPositive ? -units : units;
-        final boolean canScroll = mView.canScrollInDirection(signed > 0 ? -1 : 1);
+        final boolean canScroll = mView.mInputRouter.canScrollInDirection(signed > 0 ? -1 : 1);
         final float scale = canScroll ? factor(vertical) : 0f;
         final InputModalityArbiter.EffectTape tape =
                 mArbiter.onScrollAxis(
@@ -134,7 +134,7 @@ final class GenericScrollInput implements Runnable {
                     final boolean moved =
                             (source == InputModalityArbiter.SOURCE_HAT
                                             && dispatchHatToGestures(keyCode, eventTime))
-                                    || mView.navigateFromJoystick(keyCode, false);
+                                    || mView.mInputRouter.navigateFromJoystick(keyCode, false);
                     mArbiter.recordNavigationOutcome(source, keyCode, eventTime, moved);
                     if (moved) {
                         handled = true;
@@ -199,7 +199,7 @@ final class GenericScrollInput implements Runnable {
                     cancelStickRepeat();
                 } else if (op == InputModalityArbiter.OP_NAVIGATE) {
                     final int direction = tape.arg0(i);
-                    if (mView.navigateFromJoystick(direction, true)) {
+                    if (mView.mInputRouter.navigateFromJoystick(direction, true)) {
                         scheduleStickRepeat(InputModalityArbiter.STICK_REPEAT_STEADY_MS);
                     } else {
                         mArbiter.recordNavigationOutcome(

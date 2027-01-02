@@ -248,7 +248,9 @@ public final class SectionScrubber extends SeekBar {
         final HapticDetentController controller =
                 mHapticDetentController != null
                         ? mHapticDetentController
-                        : (mHapticHost != null ? mHapticHost.getHapticDetentController() : null);
+                        : (mHapticHost != null
+                                ? mHapticHost.mFramePipeline.mTelemetry.getHapticDetentController()
+                                : null);
         if (controller != null) {
             controller.trigger(this, HapticDetentType.SCRUB_TICK, mScrubVelocityPxPerSec);
         }

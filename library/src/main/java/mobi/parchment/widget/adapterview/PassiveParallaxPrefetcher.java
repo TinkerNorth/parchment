@@ -35,7 +35,7 @@ final class PassiveParallaxPrefetcher {
             final AbstractAdapterView<?, ?> background, final ThermalGovernor.Tier tier) {
         resetMotionState();
         if (background != null) {
-            background.reportPassiveVelocity(0f, tier);
+            background.mFramePipeline.mTelemetry.reportPassiveVelocity(0f, tier);
         }
     }
 
@@ -57,7 +57,8 @@ final class PassiveParallaxPrefetcher {
                         (float)
                                 ((deltaPx * NANOS_PER_SECOND)
                                         / (double) (nowNanos - mLastBackgroundTimeNanos));
-                background.reportPassiveVelocity(velocityPxPerSec, thermalTier);
+                background.mFramePipeline.mTelemetry.reportPassiveVelocity(
+                        velocityPxPerSec, thermalTier);
             }
         }
         mHasLastBackgroundPose = true;
@@ -74,22 +75,24 @@ final class PassiveParallaxPrefetcher {
             final ParallaxProjection projection,
             final boolean reducedMotion,
             final ThermalGovernor.Tier thermalTier) {
-        final boolean prefetchConfigured = background.configuredPrefetchCount() > 0;
-        final boolean hasSubscribers = background.hasWorkingRangeSubscribers();
+        final boolean prefetchConfigured =
+                background.mPrefetchCoordinator.configuredPrefetchCount() > 0;
+        final boolean hasSubscribers = background.mPrefetchCoordinator.hasSubscribers();
         if (!prefetchConfigured && !hasSubscribers) {
             return;
         }
-        final ThermalGovernor.Tier effectiveTier = background.syncPassiveThermalTier(thermalTier);
+        final ThermalGovernor.Tier effectiveTier =
+                background.mFramePipeline.mTelemetry.syncPassiveThermalTier(thermalTier);
         final boolean prefetchOptedIn =
                 prefetchConfigured
-                        && background.effectivePrefetchCount() > 0
+                        && background.mPrefetchCoordinator.effectivePrefetchCount() > 0
                         && effectiveTier != ThermalGovernor.Tier.SEVERE;
         if (nativeForeground == null
                 || reducedMotion
                 || effectiveTier == ThermalGovernor.Tier.SEVERE) {
-            background.cancelPassiveScenePrefetch();
+            background.mPrefetchCoordinator.cancelPassiveScenePrefetch();
             if (hasSubscribers) {
-                background.dispatchPassiveWorkingRange(
+                background.mPrefetchCoordinator.dispatchPassiveWorkingRange(
                         reducedMotion ? ThermalGovernor.Tier.SEVERE : effectiveTier,
                         0,
                         null,
@@ -105,17 +108,17 @@ final class PassiveParallaxPrefetcher {
         if (fgCellCount <= 0
                 || backCount <= 0
                 || !fgLayout.resolveVisibleRange(mForegroundVisibleScratch)) {
-            background.cancelPassiveScenePrefetch();
+            background.mPrefetchCoordinator.cancelPassiveScenePrefetch();
             if (hasSubscribers) {
-                background.clearPassiveWorkingRange();
+                background.mPrefetchCoordinator.clearTracker();
             }
             return;
         }
         final ScrollState fgState = nativeForeground.currentScrollState();
         if (fgState == ScrollState.idle) {
-            background.cancelPassiveScenePrefetch();
+            background.mPrefetchCoordinator.cancelPassiveScenePrefetch();
             if (hasSubscribers) {
-                background.dispatchPassiveWorkingRange(
+                background.mPrefetchCoordinator.dispatchPassiveWorkingRange(
                         effectiveTier, 0, null, 0, WorkingRangeSnapshot.EMPTY_POSITION);
             }
             return;
@@ -127,15 +130,28 @@ final class PassiveParallaxPrefetcher {
         boolean hasLanding = false;
         boolean prioritizeLanding = false;
         if (fgState == ScrollState.settling) {
-            final double remainingPhysicalPx = nativeForeground.predictRemainingTotalOffset();
-            final long nowNanos = nativeForeground.currentPhysicsTimeNanos();
-            final long remainingNanos = nativeForeground.remainingDurationNanos(nowNanos);
-            final ScrollAnimator oracle = nativeForeground.scrollAnimatorOracle();
+            final double remainingPhysicalPx =
+                    nativeForeground
+                            .mAdapterViewInitializer
+                            .getChildTouchListener()
+                            .predictRemainingTotalOffset();
+            final long nowNanos = nativeForeground.mFramePipeline.currentPhysicsTimeNanos();
+            final long remainingNanos =
+                    nativeForeground
+                            .mAdapterViewInitializer
+                            .getChildTouchListener()
+                            .remainingDurationNanos(nowNanos);
+            final ScrollAnimator oracle =
+                    nativeForeground
+                            .mAdapterViewInitializer
+                            .getChildTouchListener()
+                            .scrollAnimator();
             dir =
                     remainingPhysicalPx != 0.0
                             ? fgLayout.physicalToAdapterDirection(remainingPhysicalPx)
                             : fgLayout.physicalToAdapterDirection(
-                                    nativeForeground.lastPhysicalFrameDisplacement());
+                                    nativeForeground.mFramePipeline
+                                            .lastPhysicalFrameDisplacement());
             if (dir != 0 && remainingNanos > 0L && remainingPhysicalPx != 0.0 && oracle != null) {
                 final long tHorizon = Math.min(remainingNanos, PASSIVE_HORIZON_NANOS);
                 final double baseOffset = oracle.predictOffsetAtNanos(nowNanos);
@@ -144,7 +160,12 @@ final class PassiveParallaxPrefetcher {
                 horizonContentPx = Math.round((double) dir * Math.abs(horizonOffset - baseOffset));
                 landingContentPx = Math.round((double) dir * Math.abs(remainingPhysicalPx));
                 hasLanding = true;
-                final double speed = Math.abs(nativeForeground.predictVelocityAtNanos(nowNanos));
+                final double speed =
+                        Math.abs(
+                                nativeForeground
+                                        .mAdapterViewInitializer
+                                        .getChildTouchListener()
+                                        .predictVelocityAtNanos(nowNanos));
                 prioritizeLanding =
                         remainingNanos
                                         <= ScrollTrajectoryPredictor
@@ -156,14 +177,14 @@ final class PassiveParallaxPrefetcher {
             }
         } else {
             final double dragPredicted =
-                    nativeForeground
-                            .trajectoryPredictor()
-                            .predictDragDisplacement(PASSIVE_DRAG_HORIZON_SECONDS);
+                    nativeForeground.mTrajectoryPredictor.predictDragDisplacement(
+                            PASSIVE_DRAG_HORIZON_SECONDS);
             if (dragPredicted != 0.0) {
                 dir = fgLayout.physicalToAdapterDirection(dragPredicted);
                 horizonContentPx = Math.round((double) dir * Math.abs(dragPredicted));
             } else {
-                final int lastDisp = nativeForeground.lastPhysicalFrameDisplacement();
+                final int lastDisp =
+                        nativeForeground.mFramePipeline.lastPhysicalFrameDisplacement();
                 dir = fgLayout.physicalToAdapterDirection(lastDisp);
                 if (dir != 0) {
                     final int avgExtent = Math.max(1, fgLayout.estimateAverageItemExtent());
@@ -172,9 +193,9 @@ final class PassiveParallaxPrefetcher {
             }
         }
         if (dir == 0) {
-            background.cancelPassiveScenePrefetch();
+            background.mPrefetchCoordinator.cancelPassiveScenePrefetch();
             if (hasSubscribers) {
-                background.dispatchPassiveWorkingRange(
+                background.mPrefetchCoordinator.dispatchPassiveWorkingRange(
                         effectiveTier, 0, null, 0, WorkingRangeSnapshot.EMPTY_POSITION);
             }
             return;
@@ -199,7 +220,9 @@ final class PassiveParallaxPrefetcher {
         int upcomingCount = 0;
         int workingRangeCount = 0;
         boolean workingRangeStopped = false;
-        if (prioritizeLanding && landingScene >= 0 && bgLayout.drawnScene(landingScene) == null) {
+        if (prioritizeLanding
+                && landingScene >= 0
+                && bgLayout.mPassive.drawnScene(landingScene) == null) {
             upcomingCount = appendUpcomingScene(upcomingCount, landingScene);
         }
 
@@ -254,7 +277,7 @@ final class PassiveParallaxPrefetcher {
                 continue;
             }
             final int targetScene = projection.peekTargetScene(fgCell, backCount);
-            if (targetScene >= 0 && bgLayout.drawnScene(targetScene) == null) {
+            if (targetScene >= 0 && bgLayout.mPassive.drawnScene(targetScene) == null) {
                 if (!isBeyondSettlingLanding(
                         isSettling, targetScene, landingScene, dir, projection.mWrap)) {
                     upcomingCount = appendUpcomingScene(upcomingCount, targetScene);
@@ -308,7 +331,7 @@ final class PassiveParallaxPrefetcher {
                     }
                 }
                 final int targetScene = projection.peekTargetScene(fgCell, backCount);
-                if (targetScene >= 0 && bgLayout.drawnScene(targetScene) == null) {
+                if (targetScene >= 0 && bgLayout.mPassive.drawnScene(targetScene) == null) {
                     if (!isBeyondSettlingLanding(
                             isSettling, targetScene, landingScene, dir, projection.mWrap)) {
                         upcomingCount = appendUpcomingScene(upcomingCount, targetScene);
@@ -326,7 +349,9 @@ final class PassiveParallaxPrefetcher {
             }
         }
 
-        if (!prioritizeLanding && landingScene >= 0 && bgLayout.drawnScene(landingScene) == null) {
+        if (!prioritizeLanding
+                && landingScene >= 0
+                && bgLayout.mPassive.drawnScene(landingScene) == null) {
             upcomingCount = appendUpcomingScene(upcomingCount, landingScene);
         }
 
@@ -344,7 +369,7 @@ final class PassiveParallaxPrefetcher {
                                 upcomingCount);
 
         if (hasSubscribers) {
-            background.dispatchPassiveWorkingRange(
+            background.mPrefetchCoordinator.dispatchPassiveWorkingRange(
                     effectiveTier,
                     dir,
                     mWorkingRangeBackgroundScenes,
@@ -352,16 +377,16 @@ final class PassiveParallaxPrefetcher {
                     landingScene);
         }
         if (prefetchOptedIn && upcomingCount > 0) {
-            background.schedulePassiveScenePrefetch(
+            background.mPrefetchCoordinator.schedulePassiveScenePrefetch(
                     mUpcomingBackgroundScenes,
                     upcomingCount,
                     imminentCount,
                     dir,
-                    nativeForeground.activeVsyncFrameTimeNanos(),
-                    nativeForeground.activeVsyncDeadlineNanos(),
+                    nativeForeground.mFramePipeline.activeVsyncFrameTimeNanos(),
+                    nativeForeground.mFramePipeline.activeVsyncDeadlineNanos(),
                     effectiveTier);
         } else {
-            background.cancelPassiveScenePrefetch();
+            background.mPrefetchCoordinator.cancelPassiveScenePrefetch();
         }
     }
 
@@ -403,12 +428,14 @@ final class PassiveParallaxPrefetcher {
         final double frameSeconds = 1.0 / (double) refreshRate;
         final double predFgStep =
                 Math.abs(
-                        nativeForeground
-                                .trajectoryPredictor()
-                                .predictDragDisplacement(frameSeconds));
+                        nativeForeground.mTrajectoryPredictor.predictDragDisplacement(
+                                frameSeconds));
         final double fgStepPx =
                 Math.max(
-                        Math.abs((double) nativeForeground.lastPhysicalFrameDisplacement()),
+                        Math.abs(
+                                (double)
+                                        nativeForeground.mFramePipeline
+                                                .lastPhysicalFrameDisplacement()),
                         predFgStep);
         if (projection.mIsolated) {
             final int handoffScene = projection.handoffScene(dir);
@@ -425,7 +452,7 @@ final class PassiveParallaxPrefetcher {
             final int fgExtent = Math.max(1, fgLayout.estimateAverageItemExtent());
             bgStepPx = fgStepPx * (double) bgExtent / (double) fgExtent;
         }
-        final int remainingBgEdgePx = bgLayout.passiveEdgeDistancePx(dir);
+        final int remainingBgEdgePx = bgLayout.mPassive.passiveEdgeDistancePx(dir);
         return (double) remainingBgEdgePx <= Math.max(1.0, bgStepPx) ? 1 : 0;
     }
 

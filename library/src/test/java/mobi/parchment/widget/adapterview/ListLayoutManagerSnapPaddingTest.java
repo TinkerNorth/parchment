@@ -183,7 +183,7 @@ public class ListLayoutManagerSnapPaddingTest {
                 });
 
         assertThat(fallbackHost.mRemoved).hasSize(drawnCount);
-        assertThat(manager.hasPendingJump()).isFalse();
+        assertThat(manager.mRequests.hasPendingJump()).isFalse();
         assertThat(pendingJumpHost()).isNull();
 
         layout();
@@ -203,7 +203,7 @@ public class ListLayoutManagerSnapPaddingTest {
         mTestAdapter.setAdapterSize(ADAPTER_SIZE);
 
         assertThat(changedHost.mRemoved).hasSize(drawnCount);
-        assertThat(manager.hasPendingJump()).isFalse();
+        assertThat(manager.mRequests.hasPendingJump()).isFalse();
         assertThat(pendingJumpHost()).isNull();
     }
 
@@ -222,7 +222,7 @@ public class ListLayoutManagerSnapPaddingTest {
         assertThat(saved).isInstanceOf(LayoutManagerState.class);
         assertThat(((LayoutManagerState<?>) saved).getStartCellPosition()).isEqualTo(6);
         assertThat(saveHost.mRemoved).hasSize(savedDrawnCount);
-        assertThat(manager.hasPendingJump()).isFalse();
+        assertThat(manager.mRequests.hasPendingJump()).isFalse();
         assertThat(pendingJumpHost()).isNull();
     }
 
@@ -235,7 +235,7 @@ public class ListLayoutManagerSnapPaddingTest {
         mListLayoutManager.setSelected(5, clearedHost);
         assertThat(pendingJumpHost()).isSameAs(clearedHost);
 
-        manager.clearPendingJump();
+        manager.mRequests.clearPendingJump();
         assertThat(pendingJumpHost()).isNull();
         assertThat(clearedHost.mRemoved).isEmpty();
 
@@ -247,7 +247,7 @@ public class ListLayoutManagerSnapPaddingTest {
         mListLayoutManager.destroy();
 
         assertThat(destroyHost.mRemoved).hasSize(drawnCount);
-        assertThat(manager.hasPendingJump()).isFalse();
+        assertThat(manager.mRequests.hasPendingJump()).isFalse();
         assertThat(pendingJumpHost()).isNull();
     }
 
@@ -266,7 +266,7 @@ public class ListLayoutManagerSnapPaddingTest {
 
         assertThat(fallbackHost.mRemoved).isEmpty();
         assertThat(mViewGroup.mViews).isEmpty();
-        assertThat(manager.hasPendingJump()).isFalse();
+        assertThat(manager.mRequests.hasPendingJump()).isFalse();
         assertThat(pendingJumpHost()).isNull();
     }
 
@@ -277,7 +277,7 @@ public class ListLayoutManagerSnapPaddingTest {
     }
 
     private AdapterViewHandler pendingJumpHost() {
-        return ((LayoutManager<?>) mListLayoutManager).pendingJumpHostForTest();
+        return ((LayoutManager<?>) mListLayoutManager).mRequests.pendingJumpHostForTest();
     }
 
     private static final class RecordingHost extends LinearLayout implements AdapterViewHandler {

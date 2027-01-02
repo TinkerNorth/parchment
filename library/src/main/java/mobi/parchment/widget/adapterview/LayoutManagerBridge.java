@@ -33,10 +33,10 @@ public class LayoutManagerBridge {
         final boolean requestLayout = mLayoutManager.setSelected(view);
         if (requestLayout) viewGroup.requestLayout();
 
-        if (!mLayoutManager.shouldSnapOnTap()) return 0;
+        if (!mLayoutManager.mSnap.shouldSnapOnTap()) return 0;
 
         final int size = mLayoutManager.getSizeInsidePadding(viewGroup);
-        final int distance = mLayoutManager.getTapSnapDistanceForView(size, view);
+        final int distance = mLayoutManager.mSnap.getTapSnapDistanceForView(size, view);
         return mLayoutManager.axisDelta(distance);
     }
 
@@ -57,31 +57,33 @@ public class LayoutManagerBridge {
     int projectedScrollItem(final ViewGroup viewGroup, final int displacement) {
         return mLayoutManager == null
                 ? LayoutManager.INVALID_POSITION
-                : mLayoutManager.projectedScrollItem(
+                : mLayoutManager.mSnap.projectedScrollItem(
                         viewGroup, mLayoutManager.axisDelta(displacement));
     }
 
     boolean snapsToItem() {
-        return mLayoutManager != null && mLayoutManager.hasFlingSnapPosition();
+        return mLayoutManager != null && mLayoutManager.mSnap.hasFlingSnapPosition();
     }
 
     boolean settlesFlingWithSpring() {
-        return mLayoutManager != null && mLayoutManager.hasReadingLineFlingSnap();
+        return mLayoutManager != null && mLayoutManager.mSnap.hasReadingLineFlingSnap();
     }
 
     boolean hasPatternFlingTarget() {
         return mLayoutManager != null
                 && mLayoutManager.usesDecelerateFlingSettle()
                 && mLayoutManager.usesViewportTiles()
-                && mLayoutManager.hasFlingSnapPosition();
+                && mLayoutManager.mSnap.hasFlingSnapPosition();
     }
 
     void onFlingStarted(final float launchVelocityPxPerSec) {
-        if (mLayoutManager != null) mLayoutManager.notifyHostFlingStarted(launchVelocityPxPerSec);
+        if (mLayoutManager != null && mLayoutManager.mHostPort != null) {
+            mLayoutManager.mHostPort.onFlingStarted(launchVelocityPxPerSec);
+        }
     }
 
     Object adapterToken() {
-        return mLayoutManager == null ? null : mLayoutManager.hostAdapter();
+        return mLayoutManager == null ? null : mLayoutManager.resolveHostAdapter();
     }
 
     int adapterCount() {
@@ -99,19 +101,19 @@ public class LayoutManagerBridge {
 
     void beginStableSeek(final SnapAlignment alignment) {
         if (mLayoutManager == null) return;
-        mLayoutManager.cancelReveal();
-        mLayoutManager.clearPendingJump();
-        mLayoutManager.setSeekLine(alignment);
+        mLayoutManager.mRequests.cancelReveal();
+        mLayoutManager.mRequests.clearPendingJump();
+        mLayoutManager.mSnap.setSeekLine(alignment);
     }
 
     void clearStableSeekLine() {
-        if (mLayoutManager != null) mLayoutManager.setSeekLine(null);
+        if (mLayoutManager != null) mLayoutManager.mSnap.setSeekLine(null);
     }
 
     void finishStableSeek(final int position) {
         if (mLayoutManager == null) return;
-        mLayoutManager.setSeekLine(null);
-        mLayoutManager.selectStableSeekTarget(position);
+        mLayoutManager.mSnap.setSeekLine(null);
+        mLayoutManager.mRequests.selectStableSeekTarget(position);
     }
 
     /**

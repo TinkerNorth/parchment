@@ -69,19 +69,18 @@ final class LayoutViewportMetrics<Cell> {
     }
 
     private int getContentBreadth(final ViewGroup viewGroup) {
-        if (mLayout.pendingJumpReplacesCells()) {
+        if (mLayout.mRequests.pendingJumpReplacesCells()) {
             final int adapterCount = mLayout.getAdapterCount();
             if (adapterCount == 0) return NO_BREADTH;
             final int targetPosition =
-                    mLayout.requestCoordinator()
-                            .getSelectionPosition(
-                                    mLayout.requestCoordinator().pendingJumpPosition(),
-                                    adapterCount);
+                    mLayout.mRequests.getSelectionPosition(
+                            mLayout.mRequests.pendingJumpPosition(), adapterCount);
             return getLargestViewportCellBreadth(
                     viewGroup, mLayout.getCellPosition(targetPosition));
         }
         if (!mLayout.mCells.isEmpty()) return getLargestDrawnCellBreadth();
-        return getLargestViewportCellBreadth(viewGroup, mLayout.getStartCellPositionToDraw());
+        return getLargestViewportCellBreadth(
+                viewGroup, mLayout.mWindow.getStartCellPositionToDraw());
     }
 
     private int getLargestDrawnCellBreadth() {
@@ -124,7 +123,7 @@ final class LayoutViewportMetrics<Cell> {
             if (generation != views.bindingGeneration()) break;
             largestBreadth = Math.max(largestBreadth, cellBreadth);
             nextCellStart += cellSize + cellSpacing;
-            cellPosition = mLayout.windowDriver().incrementCellPosition(cellPosition);
+            cellPosition = mLayout.mWindow.incrementCellPosition(cellPosition);
         }
         return largestBreadth;
     }
@@ -133,7 +132,7 @@ final class LayoutViewportMetrics<Cell> {
         if (mLayout.isCircular() || mLayout.mCells.isEmpty()) {
             return LayoutHostPort.UNKNOWN_SCROLL_OFFSET;
         }
-        final int cell = mLayout.getStartCellPosition();
+        final int cell = mLayout.mWindow.startCellPosition();
         final int edge = mLayout.getCellStart(mLayout.mCells.get(0));
         final int generation = mLayout.bindingGeneration();
         final boolean reversedBefore = mLayout.getScrollDirectionManager().reversed();
@@ -155,15 +154,14 @@ final class LayoutViewportMetrics<Cell> {
 
     int currentScrollItem() {
         if (mLayout.mCells.isEmpty()) return LayoutManager.INVALID_POSITION;
-        if (mLayout.hasFlingSnapPosition()) {
+        if (mLayout.mSnap.hasFlingSnapPosition()) {
             final Cell nearest =
-                    mLayout.snapEngine()
-                            .getNearestCellToSnapPosition(mLayout.getSizeInsidePadding(mViewGroup));
+                    mLayout.mSnap.getNearestCellToSnapPosition(
+                            mLayout.getSizeInsidePadding(mViewGroup));
             return mLayout.getRepresentativePosition(nearest);
         }
         for (int index = 0; index < mLayout.mCells.size(); index++) {
-            final View visible =
-                    mLayout.updateCoordinator().firstVisibleGridMember(mLayout.mCells.get(index));
+            final View visible = mLayout.mUpdates.firstVisibleGridMember(mLayout.mCells.get(index));
             if (visible != null) return mLayout.getPosition(visible);
         }
         return LayoutManager.INVALID_POSITION;
@@ -176,23 +174,23 @@ final class LayoutViewportMetrics<Cell> {
         if (mLayout.isCircular()) {
             return mLayout.getCellCount() > 1 || mLayout.getCellSizeTotal() > size;
         }
-        if (mLayout.windowDriver().shortContentAtEnd(size)) return false;
+        if (mLayout.mWindow.shortContentAtEnd(size)) return false;
         if (direction > 0) {
             final Cell last = mLayout.mCells.get(mLayout.mCells.size() - 1);
             if (mLayout.getLastPositionInDrawnCell(last) < mLayout.getAdapterCount() - 1) {
                 return true;
             }
-            final int limit = mLayout.snapEngine().drawLimitMoveBackward(size, last);
+            final int limit = mLayout.mSnap.drawLimitMoveBackward(size, last);
             return mLayout.getCellStart(last) > limit;
         }
         final Cell first = mLayout.mCells.get(0);
         if (mLayout.getFirstPositionInDrawnCell(first) > 0) return true;
-        final int limit = mLayout.snapEngine().drawLimitMoveForward(size, first);
+        final int limit = mLayout.mSnap.drawLimitMoveForward(size, first);
         return mLayout.getCellEnd(first) < limit;
     }
 
     int getRemainingDragHeadroomPxForStaging(final int physicalDirection, final int animationId) {
-        if (mAttributes.isViewPager() && animationId != mLayout.windowDriver().animationId()) {
+        if (mAttributes.isViewPager() && animationId != mLayout.mWindow.animationId()) {
             return getRemainingDragHeadroomPxInternal(physicalDirection, false);
         }
         return getRemainingDragHeadroomPxInternal(physicalDirection, true);
@@ -217,13 +215,13 @@ final class LayoutViewportMetrics<Cell> {
                     ? Integer.MAX_VALUE
                     : 0;
         }
-        if (mLayout.windowDriver().shortContentAtEnd(size)) return 0;
+        if (mLayout.mWindow.shortContentAtEnd(size)) return 0;
         final int logicalDirection = mLayout.axisDelta(Integer.signum(physicalDirection));
         int headroom = Integer.MAX_VALUE;
         if (applyCurrentPageLimit
                 && mAttributes.isViewPager()
-                && mLayout.windowDriver().isAnimationGesture()) {
-            final int animDisp = mLayout.windowDriver().animationDisplacement();
+                && mLayout.mWindow.isAnimationGesture()) {
+            final int animDisp = mLayout.mWindow.animationDisplacement();
             final long remainingPage =
                     logicalDirection < 0
                             ? (long) mLayout.mViewPageDistanceForward + (long) animDisp
@@ -234,7 +232,7 @@ final class LayoutViewportMetrics<Cell> {
         if (logicalDirection < 0) {
             final Cell last = mLayout.mCells.get(mLayout.mCells.size() - 1);
             if (mLayout.getLastPositionInDrawnCell(last) >= mLayout.getAdapterCount() - 1) {
-                final int limit = mLayout.snapEngine().drawLimitMoveBackward(size, last);
+                final int limit = mLayout.mSnap.drawLimitMoveBackward(size, last);
                 final int slack = mLayout.getCellStart(last) - limit;
                 return slack <= 0 ? 0 : Math.min(headroom, slack);
             }
@@ -242,7 +240,7 @@ final class LayoutViewportMetrics<Cell> {
         }
         final Cell first = mLayout.mCells.get(0);
         if (mLayout.getFirstPositionInDrawnCell(first) <= 0) {
-            final int limit = mLayout.snapEngine().drawLimitMoveForward(size, first);
+            final int limit = mLayout.mSnap.drawLimitMoveForward(size, first);
             final int slack = limit - mLayout.getCellEnd(first);
             return slack <= 0 ? 0 : Math.min(headroom, slack);
         }
@@ -252,7 +250,7 @@ final class LayoutViewportMetrics<Cell> {
     int adjacentFocusScrollDelta(final ViewGroup host, final int target) {
         if (mLayout.mCells.isEmpty() || mLayout.isPositionDrawn(target)) return 0;
         final int cellPosition = mLayout.getCellPosition(target);
-        final long cellIndex = mLayout.snapEngine().getCellIndexOf(cellPosition);
+        final long cellIndex = mLayout.mSnap.getCellIndexOf(cellPosition);
         final int drawnCount = mLayout.mCells.size();
         final long deltaCells;
         if (cellIndex >= drawnCount) {
@@ -366,8 +364,8 @@ final class LayoutViewportMetrics<Cell> {
         final float totalCellCount = mLayout.getCellCount();
         final float averageVisibleCellSize = mLayout.mLayoutSize / mLayout.mLayoutCellCount;
         final float maxAverageCellSize = MAX / totalCellCount;
-        final float startPosition = mLayout.getStartCellPosition();
-        final float offset = mLayout.getOffset() - mLayout.getStartSizePadding();
+        final float startPosition = mLayout.mWindow.startCellPosition();
+        final float offset = mLayout.mWindow.offset() - mLayout.getStartSizePadding();
         final float rawLogical;
         if (averageVisibleCellSize < maxAverageCellSize) {
             rawLogical = averageVisibleCellSize * startPosition - offset;

@@ -62,7 +62,7 @@ final class CollectionDetachedChildHost {
         mHost.detachViewFromParentInternal(view);
         mDetachedViews.add(view);
         mHost.mMotionHost.onChildRemoved(view);
-        mHost.markChildrenChanged();
+        mHost.mChildrenChanged = true;
         mHost.extensions().dispatchChildRemoved(view);
         if (mHost.mAdapterViewInitializer != null
                 && !mHost.mAdapterViewInitializer.getAdapterViewManager().isInLayoutPass()
@@ -147,7 +147,7 @@ final class CollectionDetachedChildHost {
         final int childCount = mHost.getChildCount();
         final int drawPosition = Math.min(index, childCount);
         mHost.extensions().dispatchChildAttached(child);
-        mHost.markChildrenChanged();
+        mHost.mChildrenChanged = true;
         final boolean added;
         if (takeDetachedView(child)) {
             mHost.attachViewToParentInternal(child, drawPosition, layoutParams);
@@ -184,7 +184,7 @@ final class CollectionDetachedChildHost {
         if ((inOverlay || view.getAnimation() != null) && mHost.mAdapterViewInitializer != null) {
             mHost.mAdapterViewInitializer.getAdapterViewManager().discard(view);
         }
-        mHost.markChildrenChanged();
+        mHost.mChildrenChanged = true;
     }
 
     private void prepareForChildRemoval(final View view, final int removalReason) {
@@ -193,11 +193,11 @@ final class CollectionDetachedChildHost {
         }
         mHost.mFramePipeline.mTelemetry.removeChildFromFlingCache(view);
         if (removalReason != RemovalReason.UPDATE_REBUILD) {
-            mHost.notifyItemGesturesRemoved(view);
+            if (mHost.mItemGestures != null) mHost.mItemGestures.removed(view);
         }
         mHost.mMotionHost.mSpatialHost.clearSkippedPinnedHeadingIfMatches(view);
         mHost.mInputRouter.clearConfirmTargetIfMatches(view);
-        if (mHost.checkedItems() != null) {
+        if (mHost.mCheckedItems != null) {
             view.setActivated(false);
         }
         if (mHost.mPassive && view.getAnimation() != null) {
@@ -206,7 +206,7 @@ final class CollectionDetachedChildHost {
     }
 
     private void removeTemporarilyDetachedView(final View view) {
-        mHost.notifyItemGesturesRemoved(view);
+        if (mHost.mItemGestures != null) mHost.mItemGestures.removed(view);
         final boolean hadFocus = view == mHost.getFocusedChild() || view.hasFocus();
         if (view == mHost.getFocusedChild()) {
             mHost.clearChildFocus(view);
@@ -229,7 +229,7 @@ final class CollectionDetachedChildHost {
             if (mFinishingDetachedViews > 0) {
                 mDeferredFocusDetachCandidate = view;
             } else {
-                mHost.focusCoordinator().anchorFocusAfterChildDetach(view);
+                mHost.mFocusCoordinator.anchorFocusAfterChildDetach(view);
             }
         }
     }
@@ -238,7 +238,7 @@ final class CollectionDetachedChildHost {
         final View candidate = mDeferredFocusDetachCandidate;
         mDeferredFocusDetachCandidate = null;
         if (candidate != null) {
-            mHost.focusCoordinator().anchorFocusAfterChildDetach(candidate);
+            mHost.mFocusCoordinator.anchorFocusAfterChildDetach(candidate);
         }
     }
 

@@ -95,7 +95,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         final double listDurationMs = (listFrames * (double) FRAME_120HZ_NANOS) / 1_000_000.0;
 
         assertThat(list.mGestureListener.getState()).isEqualTo(AdapterAnimator.State.notMoving);
-        assertThat(host(list).subpixelOffset()).isZero();
+        assertThat(host(list).mFramePipeline.subpixelOffset()).isZero();
         assertThat(list.sceneLayout().snapTo(list)).isZero();
         assertThat(listDurationMs).isLessThanOrEqualTo(420.0).isLessThan(555.0);
         assertThat(listPeakSpeed[0]).isLessThanOrEqualTo(1000.0f + 1e-2f);
@@ -117,7 +117,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         final double gridDurationMs = (gridFrames * (double) FRAME_120HZ_NANOS) / 1_000_000.0;
 
         assertThat(grid.mGestureListener.getState()).isEqualTo(AdapterAnimator.State.notMoving);
-        assertThat(host(grid).subpixelOffset()).isZero();
+        assertThat(host(grid).mFramePipeline.subpixelOffset()).isZero();
         assertThat(grid.sceneLayout().snapTo(grid)).isZero();
         assertThat(gridDurationMs).isLessThanOrEqualTo(420.0).isLessThan(555.0);
         assertThat(gridPeakSpeed[0]).isLessThanOrEqualTo(1000.0f + 1e-2f);
@@ -266,12 +266,12 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         long now = list.mGestureListener.nowNanos();
         while (list.mGestureListener.getState() != AdapterAnimator.State.notMoving) {
             final int topBefore = list.getChildAt(0).getTop();
-            final float subpixelBefore = host(list).subpixelOffset();
+            final float subpixelBefore = host(list).mFramePipeline.subpixelOffset();
             list.mInvalidates = 0;
             now += FRAME_120HZ_NANOS;
-            host(list).vsyncSchedulerForTest().dispatchFrameForTest(now, now, now + 4_000_000L);
+            host(list).mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
 
-            final float subpixel = host(list).subpixelOffset();
+            final float subpixel = host(list).mFramePipeline.subpixelOffset();
             assertThat(subpixel).isBetween(-0.5f, 0.5f);
             if (list.mGestureListener.getState() != AdapterAnimator.State.notMoving) {
                 if (Math.abs(subpixel) > 0.02f) {
@@ -293,7 +293,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         }
         assertThat(fractionalFrames).isGreaterThan(5);
         assertThat(zeroIntStepSubpixelInvalidates).isPositive();
-        assertThat(host(list).subpixelOffset()).isZero();
+        assertThat(host(list).mFramePipeline.subpixelOffset()).isZero();
 
         final RecordingCanvas idleCanvas = new RecordingCanvas();
         list.draw(idleCanvas);
@@ -325,8 +325,8 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
                         && pattern.mGestureListener.getState() != AdapterAnimator.State.notMoving;
                 frame++) {
             now += FRAME_120HZ_NANOS;
-            host(pattern).vsyncSchedulerForTest().dispatchFrameForTest(now, now, now + 4_000_000L);
-            final float subpixel = host(pattern).subpixelOffset();
+            host(pattern).mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
+            final float subpixel = host(pattern).mFramePipeline.subpixelOffset();
             final View activePinned = pattern.sceneLayout().getPinnedHeading();
             if (activePinned != null && Math.abs(subpixel) > 0.05f) {
                 pattern.mChildCanvasDy.clear();
@@ -373,8 +373,11 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         final RecordingArrTarget bgArr = new RecordingArrTarget();
         final FakeThermalSource thermalSource = new FakeThermalSource();
         final ThermalGovernor governor = new ThermalGovernor(thermalSource);
-        host(foreground).installThermalGovernorForTest(governor);
-        host(background).installFrameRateControllerForTest(new FrameRateController(bgArr));
+        host(foreground).mFramePipeline.mTelemetry.installThermalGovernorForTest(governor);
+        host(background)
+                .mFramePipeline
+                .mTelemetry
+                .installFrameRateControllerForTest(new FrameRateController(bgArr));
 
         stage.addView(background);
         stage.addView(foreground);
@@ -387,10 +390,8 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         boolean verifiedBgCanvasTranslate = false;
         while (foreground.mGestureListener.getState() != AdapterAnimator.State.notMoving) {
             now += FRAME_120HZ_NANOS;
-            host(foreground)
-                    .vsyncSchedulerForTest()
-                    .dispatchFrameForTest(now, now, now + 4_000_000L);
-            final float bgSubpixel = host(background).subpixelOffset();
+            host(foreground).mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
+            final float bgSubpixel = host(background).mFramePipeline.subpixelOffset();
             assertThat(bgSubpixel).isBetween(-0.5f, 0.5f);
             if (Math.abs(bgSubpixel) > 0.02f) {
                 nonZeroBgSubpixelFrames++;
@@ -408,7 +409,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         assertThat(nonZeroBgSubpixelFrames).isGreaterThan(10);
         assertThat(verifiedBgCanvasTranslate).isTrue();
         assertThat(bgArr.mPeakVelocity).isPositive();
-        assertThat(host(background).subpixelOffset()).isZero();
+        assertThat(host(background).mFramePipeline.subpixelOffset()).isZero();
         assertThat(bgArr.mLastVelocity).isZero();
         assertThat(Float.isNaN(bgArr.mLastFrameRate)).isTrue();
 
@@ -422,12 +423,11 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         triggerFling(foreground.mGestureListener, 0f, -1200f);
         while (foreground.mGestureListener.getState() != AdapterAnimator.State.notMoving) {
             now += FRAME_120HZ_NANOS;
-            host(foreground)
-                    .vsyncSchedulerForTest()
-                    .dispatchFrameForTest(now, now, now + 4_000_000L);
-            assertThat(host(background).subpixelOffset()).isZero();
+            host(foreground).mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
+            assertThat(host(background).mFramePipeline.subpixelOffset()).isZero();
         }
-        assertThat(host(foreground).currentThermalTier()).isEqualTo(ThermalGovernor.Tier.SEVERE);
+        assertThat(host(foreground).mFramePipeline.mTelemetry.currentThermalTier())
+                .isEqualTo(ThermalGovernor.Tier.SEVERE);
         assertThat(bgArr.mPeakVelocity).isZero();
 
         // Cool back to NOMINAL -> continuous sub-pixel parallax & background ARR resume.
@@ -441,14 +441,13 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         int resumedBgSubpixelFrames = 0;
         while (foreground.mGestureListener.getState() != AdapterAnimator.State.notMoving) {
             now += FRAME_120HZ_NANOS;
-            host(foreground)
-                    .vsyncSchedulerForTest()
-                    .dispatchFrameForTest(now, now, now + 4_000_000L);
-            if (Math.abs(host(background).subpixelOffset()) > 0.02f) {
+            host(foreground).mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
+            if (Math.abs(host(background).mFramePipeline.subpixelOffset()) > 0.02f) {
                 resumedBgSubpixelFrames++;
             }
         }
-        assertThat(host(foreground).currentThermalTier()).isEqualTo(ThermalGovernor.Tier.NOMINAL);
+        assertThat(host(foreground).mFramePipeline.mTelemetry.currentThermalTier())
+                .isEqualTo(ThermalGovernor.Tier.NOMINAL);
         assertThat(resumedBgSubpixelFrames).isGreaterThan(5);
         assertThat(bgArr.mPeakVelocity).isPositive();
     }
@@ -462,8 +461,11 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         final RecordingArrTarget arr = new RecordingArrTarget();
         final FakeThermalSource thermal = new FakeThermalSource();
         final ThermalGovernor governor = new ThermalGovernor(thermal);
-        host(list).installFrameRateControllerForTest(new FrameRateController(arr));
-        host(list).installThermalGovernorForTest(governor);
+        host(list)
+                .mFramePipeline
+                .mTelemetry
+                .installFrameRateControllerForTest(new FrameRateController(arr));
+        host(list).mFramePipeline.mTelemetry.installThermalGovernorForTest(governor);
         list.setItemPrefetchCount(2);
         mount(list, VIEWPORT, VIEWPORT);
 
@@ -540,8 +542,8 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         assertThat(Float.isNaN(arr.mLastFrameRate)).isTrue();
 
         // 4. Three-tier thermal prefetch clamping and restoration.
-        assertThat(host(list).configuredPrefetchCount()).isEqualTo(2);
-        assertThat(host(list).effectivePrefetchCount()).isEqualTo(2);
+        assertThat(host(list).mPrefetchCoordinator.configuredPrefetchCount()).isEqualTo(2);
+        assertThat(host(list).mPrefetchCoordinator.effectivePrefetchCount()).isEqualTo(2);
         assertThat(list.mRecycler.getPrefetchCount()).isEqualTo(2);
 
         // Escalate to MODERATE -> prefetch clamped to 1, ARR capped at 90 Hz.
@@ -551,9 +553,10 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         arr.reset();
         triggerFling(list.mGestureListener, 0f, -1500f);
         advance120HzFrames(list, 3);
-        assertThat(host(list).currentThermalTier()).isEqualTo(ThermalGovernor.Tier.MODERATE);
-        assertThat(host(list).configuredPrefetchCount()).isEqualTo(2);
-        assertThat(host(list).effectivePrefetchCount()).isEqualTo(1);
+        assertThat(host(list).mFramePipeline.mTelemetry.currentThermalTier())
+                .isEqualTo(ThermalGovernor.Tier.MODERATE);
+        assertThat(host(list).mPrefetchCoordinator.configuredPrefetchCount()).isEqualTo(2);
+        assertThat(host(list).mPrefetchCoordinator.effectivePrefetchCount()).isEqualTo(1);
         assertThat(list.mRecycler.getPrefetchCount()).isEqualTo(1);
         assertThat(arr.mLastFrameRate).isEqualTo(ThermalGovernor.MODERATE_MAX_FRAME_RATE_HZ);
 
@@ -564,9 +567,10 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         arr.reset();
         triggerFling(list.mGestureListener, 0f, -1500f);
         advance120HzFrames(list, 3);
-        assertThat(host(list).currentThermalTier()).isEqualTo(ThermalGovernor.Tier.SEVERE);
-        assertThat(host(list).configuredPrefetchCount()).isEqualTo(2);
-        assertThat(host(list).effectivePrefetchCount()).isZero();
+        assertThat(host(list).mFramePipeline.mTelemetry.currentThermalTier())
+                .isEqualTo(ThermalGovernor.Tier.SEVERE);
+        assertThat(host(list).mPrefetchCoordinator.configuredPrefetchCount()).isEqualTo(2);
+        assertThat(host(list).mPrefetchCoordinator.effectivePrefetchCount()).isZero();
         assertThat(list.mRecycler.getPrefetchCount()).isZero();
         assertThat(arr.mLastFrameRate).isEqualTo(ThermalGovernor.SEVERE_MAX_FRAME_RATE_HZ);
 
@@ -576,9 +580,10 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(11));
         triggerFling(list.mGestureListener, 0f, -1500f);
         advance120HzFrames(list, 2);
-        assertThat(host(list).currentThermalTier()).isEqualTo(ThermalGovernor.Tier.NOMINAL);
-        assertThat(host(list).configuredPrefetchCount()).isEqualTo(2);
-        assertThat(host(list).effectivePrefetchCount()).isEqualTo(2);
+        assertThat(host(list).mFramePipeline.mTelemetry.currentThermalTier())
+                .isEqualTo(ThermalGovernor.Tier.NOMINAL);
+        assertThat(host(list).mPrefetchCoordinator.configuredPrefetchCount()).isEqualTo(2);
+        assertThat(host(list).mPrefetchCoordinator.effectivePrefetchCount()).isEqualTo(2);
         assertThat(list.mRecycler.getPrefetchCount()).isEqualTo(2);
 
         // 5. Detach while flinging collapses ARR immediately.
@@ -606,21 +611,21 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         // Request layout before VSYNC arrives so onAnimationFrame defers to layoutFrame.
         list.requestLayout();
         host(list)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(pendingPresentation, pendingFrameTime, pendingDeadline);
         assertThat(listener.mDisplacements).isEmpty();
 
         // Subsequent layout consumes the exact deferred VSYNC timestamps.
         layoutExact(list, VIEWPORT, VIEWPORT);
-        assertThat(host(list).currentFrameTimeNanos()).isEqualTo(pendingFrameTime);
-        assertThat(host(list).currentDeadlineNanos()).isEqualTo(pendingDeadline);
+        assertThat(host(list).mFramePipeline.currentFrameTimeNanos()).isEqualTo(pendingFrameTime);
+        assertThat(host(list).mFramePipeline.currentDeadlineNanos()).isEqualTo(pendingDeadline);
         final int advancedAfterLayout = sum(listener.mDisplacements);
         assertThat(advancedAfterLayout).isNegative();
 
         // A retrograde timestamp on the following frame never rewinds scroll offset.
         final long retrogradePresentation = startNanos + 10_000_000L;
         host(list)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(
                         retrogradePresentation, retrogradePresentation, retrogradePresentation);
         assertThat(sum(listener.mDisplacements)).isEqualTo(advancedAfterLayout);
@@ -633,7 +638,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         circular.setAdapter(new FixedRows(30, VIEWPORT, CELL_SIZE));
         mount(circular, VIEWPORT, VIEWPORT);
 
-        assertThat(circular.sceneLayout().hasReadingLineFlingSnap()).isFalse();
+        assertThat(circular.sceneLayout().mSnap.hasReadingLineFlingSnap()).isFalse();
 
         final RecordingScrollListener listener = new RecordingScrollListener();
         circular.setOnScrollListener(listener);
@@ -655,14 +660,14 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
 
         assertThat(detached.isAttachedToWindow()).isFalse();
         detached.requestAnimationFrame();
-        assertThat(host(detached).vsyncSchedulerForTest().isScheduled()).isFalse();
+        assertThat(host(detached).mVsyncScheduler.isScheduled()).isFalse();
 
         mRoot.addView(detached, new FrameLayout.LayoutParams(VIEWPORT, VIEWPORT));
         assertThat(detached.isAttachedToWindow()).isTrue();
-        assertThat(host(detached).vsyncSchedulerForTest().isScheduled()).isTrue();
+        assertThat(host(detached).mVsyncScheduler.isScheduled()).isTrue();
 
         mRoot.removeView(detached);
-        assertThat(host(detached).vsyncSchedulerForTest().isScheduled()).isFalse();
+        assertThat(host(detached).mVsyncScheduler.isScheduled()).isFalse();
     }
 
     @Test
@@ -682,7 +687,10 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         foreground.setAdapter(new FixedRows(12, VIEWPORT, 200));
 
         final RecordingArrTarget bgArr = new RecordingArrTarget();
-        host(background).installFrameRateControllerForTest(new FrameRateController(bgArr));
+        host(background)
+                .mFramePipeline
+                .mTelemetry
+                .installFrameRateControllerForTest(new FrameRateController(bgArr));
         stage.addView(background);
         stage.addView(foreground);
         mount(stage, VIEWPORT, VIEWPORT);
@@ -727,7 +735,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         assertThat(host(foreground).currentScrollState()).isEqualTo(ScrollState.idle);
         assertThat(bgArr.mLastVelocity).isZero();
         assertThat(Float.isNaN(bgArr.mLastFrameRate)).isTrue();
-        assertThat(host(background).subpixelOffset()).isZero();
+        assertThat(host(background).mFramePipeline.subpixelOffset()).isZero();
 
         // 2. stopScroll() mid-fling immediately zeroes passive background sub-pixel and ARR.
         bgArr.reset();
@@ -739,7 +747,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         foreground.stopScroll();
         assertThat(bgArr.mLastVelocity).isZero();
         assertThat(Float.isNaN(bgArr.mLastFrameRate)).isTrue();
-        assertThat(host(background).subpixelOffset()).isZero();
+        assertThat(host(background).mFramePipeline.subpixelOffset()).isZero();
 
         // 3. Fling into end boundary stop clears passive background sub-pixel and ARR.
         foreground.scrollToPosition(11);
@@ -751,7 +759,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         assertThat(host(foreground).currentScrollState()).isEqualTo(ScrollState.idle);
         assertThat(bgArr.mLastVelocity).isZero();
         assertThat(Float.isNaN(bgArr.mLastFrameRate)).isTrue();
-        assertThat(host(background).subpixelOffset()).isZero();
+        assertThat(host(background).mFramePipeline.subpixelOffset()).isZero();
     }
 
     @Test
@@ -773,7 +781,10 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         foreground.setAdapter(new FixedRows(4, VIEWPORT, 300));
 
         final RecordingArrTarget bgArr = new RecordingArrTarget();
-        host(background).installFrameRateControllerForTest(new FrameRateController(bgArr));
+        host(background)
+                .mFramePipeline
+                .mTelemetry
+                .installFrameRateControllerForTest(new FrameRateController(bgArr));
         stage.addView(background);
         stage.addView(foreground);
         mount(stage, VIEWPORT, VIEWPORT);
@@ -793,9 +804,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
                                 != AdapterAnimator.State.notMoving;
                 frame++) {
             now += FRAME_120HZ_NANOS;
-            host(foreground)
-                    .vsyncSchedulerForTest()
-                    .dispatchFrameForTest(now, now, now + 4_000_000L);
+            host(foreground).mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
             final int first = foreground.getFirstVisiblePosition();
             if (first == 3) sawScene3 = true;
             else if (sawScene3 && first == 0) crossedToScene0 = true;
@@ -813,7 +822,10 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         list.setAdapter(new FixedRows(40, VIEWPORT, CELL_SIZE));
 
         final RecordingArrTarget arr = new RecordingArrTarget();
-        host(list).installFrameRateControllerForTest(new FrameRateController(arr));
+        host(list)
+                .mFramePipeline
+                .mTelemetry
+                .installFrameRateControllerForTest(new FrameRateController(arr));
         mount(list, VIEWPORT, VIEWPORT);
 
         // 1. Zero-distance smoothScrollToPosition(0) and seekStableItem(0) never leak HIGH.
@@ -835,7 +847,10 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
         freeList.setAdapter(new FixedRows(40, VIEWPORT, CELL_SIZE));
         final RecordingArrTarget freeArr = new RecordingArrTarget();
-        host(freeList).installFrameRateControllerForTest(new FrameRateController(freeArr));
+        host(freeList)
+                .mFramePipeline
+                .mTelemetry
+                .installFrameRateControllerForTest(new FrameRateController(freeArr));
         mount(freeList, VIEWPORT, VIEWPORT);
 
         triggerFling(freeList.mGestureListener, 0f, -1500f);
@@ -895,8 +910,9 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
 
         for (final float bad :
                 new float[] {Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NaN, -0.0f}) {
-            host(list).applySubpixelOffsetForTest(bad);
-            assertThat(Float.floatToRawIntBits(host(list).subpixelOffset())).isZero();
+            host(list).mFramePipeline.setSubpixelOffset(bad);
+            assertThat(Float.floatToRawIntBits(host(list).mFramePipeline.subpixelOffset()))
+                    .isZero();
         }
     }
 
@@ -976,7 +992,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         assertThat(stationaryPinned).isNotNull();
         assertThat(pattern.sceneLayout().isPinnedHeadingStationary()).isTrue();
 
-        host(pattern).applySubpixelOffsetForTest(-0.3f);
+        host(pattern).mFramePipeline.setSubpixelOffset(-0.3f);
         bgTranslateY.clear();
         overlayTranslateY.clear();
         pattern.mChildCanvasDy.clear();
@@ -986,14 +1002,14 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         assertThat(overlayTranslateY).isNotEmpty().allMatch(dy -> Math.abs(dy + 0.3f) < 1e-4f);
 
         // 2. Pushed-offscreen sticky heading: header 0 pushed above padding edge -> translates 1:1.
-        host(pattern).applySubpixelOffsetForTest(0f);
+        host(pattern).mFramePipeline.setSubpixelOffset(0f);
         // Scroll until section 1's header pushes section 0's pinned heading upward.
         boolean foundPushed = false;
         for (int step = 0; step < 80; step++) {
             host(pattern).scrollForInput(-10);
             final View heading = pattern.sceneLayout().getPinnedHeading();
             if (heading != null && !pattern.sceneLayout().isPinnedHeadingStationary()) {
-                host(pattern).applySubpixelOffsetForTest(-0.25f);
+                host(pattern).mFramePipeline.setSubpixelOffset(-0.25f);
                 pattern.mChildCanvasDy.clear();
                 overlayTranslateY.clear();
                 pattern.draw(new RecordingCanvas());
@@ -1021,10 +1037,10 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
                 frame < 40 && carousel.currentScrollState() != ScrollState.idle;
                 frame++) {
             now += FRAME_120HZ_NANOS;
-            host(carousel).vsyncSchedulerForTest().dispatchFrameForTest(now, now, now + 4_000_000L);
-            assertThat(host(carousel).subpixelOffset()).isZero();
+            host(carousel).mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
+            assertThat(host(carousel).mFramePipeline.subpixelOffset()).isZero();
         }
-        assertThat(host(carousel).subpixelOffset()).isZero();
+        assertThat(host(carousel).mFramePipeline.subpixelOffset()).isZero();
     }
 
     @Test
@@ -1034,7 +1050,10 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
         nested.setAdapter(new FixedRows(40, VIEWPORT, CELL_SIZE));
         final RecordingArrTarget arr = new RecordingArrTarget();
-        host(nested).installFrameRateControllerForTest(new FrameRateController(arr));
+        host(nested)
+                .mFramePipeline
+                .mTelemetry
+                .installFrameRateControllerForTest(new FrameRateController(arr));
         nested.setNestedScrollingEnabled(true);
         nested.setNestedFlingConnection(
                 new NestedFlingConnection() {
@@ -1063,8 +1082,8 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         long now = nested.mGestureListener.nowNanos();
         for (int i = 0; i < 5; i++) {
             now += FRAME_120HZ_NANOS;
-            host(nested).vsyncSchedulerForTest().dispatchFrameForTest(now, now, now + 4_000_000L);
-            assertThat(host(nested).subpixelOffset()).isZero();
+            host(nested).mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
+            assertThat(host(nested).mFramePipeline.subpixelOffset()).isZero();
             assertThat(arr.mLastVelocity).isZero();
         }
 
@@ -1100,8 +1119,8 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         host(clamped).scrollForInput(-195);
         triggerFling(clamped.mGestureListener, 0f, -1500f);
         now = clamped.mGestureListener.nowNanos() + FRAME_120HZ_NANOS;
-        host(clamped).vsyncSchedulerForTest().dispatchFrameForTest(now, now, now + 4_000_000L);
-        assertThat(host(clamped).subpixelOffset()).isZero();
+        host(clamped).mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
+        assertThat(host(clamped).mFramePipeline.subpixelOffset()).isZero();
     }
 
     @Test
@@ -1119,7 +1138,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         host(list).scrollForInput(-115);
 
         divider.reset();
-        host(list).applySubpixelOffsetForTest(0f);
+        host(list).mFramePipeline.setSubpixelOffset(0f);
         list.draw(new RecordingCanvas());
         final List<Rect> restBounds = new ArrayList<>(divider.mDrawnBounds);
         final List<Rect> restClips = new ArrayList<>(divider.mClipBounds);
@@ -1128,7 +1147,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         assertThat(restClips).allMatch(c -> c.top == 0 && c.bottom == VIEWPORT);
 
         divider.reset();
-        host(list).applySubpixelOffsetForTest(-0.35f);
+        host(list).mFramePipeline.setSubpixelOffset(-0.35f);
         list.draw(new RecordingCanvas());
         // Exact same divider segments (including inside padding) drawn with identical unclipped
         // padding contract, shifted purely by dy = -0.35f.
@@ -1143,7 +1162,10 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
         list.setAdapter(new FixedRows(40, VIEWPORT, CELL_SIZE));
         final RecordingArrTarget arr = new RecordingArrTarget();
-        host(list).installFrameRateControllerForTest(new FrameRateController(arr));
+        host(list)
+                .mFramePipeline
+                .mTelemetry
+                .installFrameRateControllerForTest(new FrameRateController(arr));
         mount(list, VIEWPORT, VIEWPORT);
 
         // 1. INVISIBLE view: scrollToPosition and setSelection must NOT emit HIGH.
@@ -1225,7 +1247,10 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
             final AbstractAdapterView<?, ?> view,
             final ChildTouchGestureListener gesture,
             final float[] peakSpeedOut) {
-        long now = Math.max(view.currentFrameTimeNanos(), ScrollAnimator.defaultNowNanos());
+        long now =
+                Math.max(
+                        view.mFramePipeline.currentFrameTimeNanos(),
+                        ScrollAnimator.defaultNowNanos());
         if (gesture != null && peakSpeedOut != null) {
             peakSpeedOut[0] =
                     Math.max(peakSpeedOut[0], Math.abs(gesture.currentSignedVelocityPxPerSec()));
@@ -1233,7 +1258,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         int frames = 0;
         while (view.currentScrollState() != ScrollState.idle && frames < 300) {
             now += FRAME_120HZ_NANOS;
-            view.vsyncSchedulerForTest().dispatchFrameForTest(now, now, now + 4_000_000L);
+            view.mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
             if (gesture != null && peakSpeedOut != null) {
                 peakSpeedOut[0] =
                         Math.max(
@@ -1245,10 +1270,13 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
     }
 
     private static void advance120HzFrames(final AbstractAdapterView<?, ?> view, final int count) {
-        long now = Math.max(view.currentFrameTimeNanos(), ScrollAnimator.defaultNowNanos());
+        long now =
+                Math.max(
+                        view.mFramePipeline.currentFrameTimeNanos(),
+                        ScrollAnimator.defaultNowNanos());
         for (int i = 0; i < count; i++) {
             now += FRAME_120HZ_NANOS;
-            view.vsyncSchedulerForTest().dispatchFrameForTest(now, now, now + 4_000_000L);
+            view.mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
         }
         ShadowSystemClock.advanceBy(Duration.ofNanos(count * FRAME_120HZ_NANOS));
     }

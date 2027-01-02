@@ -207,7 +207,7 @@ public final class TouchPredictionTest {
         final long frameTimeNanos = eventTime * 1_000_000L;
         final long presentationNanos = frameTimeNanos + 8_000_000L;
         host(predList)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(
                         presentationNanos, frameTimeNanos, frameTimeNanos + 6_000_000L);
 
@@ -700,7 +700,8 @@ public final class TouchPredictionTest {
         mount(nonNested, VIEWPORT, VIEWPORT);
         long t = SystemClock.uptimeMillis();
         dispatchPointer(nonNested, t, t, MotionEvent.ACTION_DOWN, 150f, 250f);
-        assertThat(host(nonNested).wasUnbufferedRequestedThisGestureForTest()).isTrue();
+        assertThat(host(nonNested).mTouchCoordinator.wasUnbufferedRequestedThisGestureForTest())
+                .isTrue();
         endDragCancel(nonNested);
 
         mRoot.removeAllViews();
@@ -710,10 +711,16 @@ public final class TouchPredictionTest {
         mount(standaloneNestedEnabled, VIEWPORT, VIEWPORT);
         t = SystemClock.uptimeMillis();
         dispatchPointer(standaloneNestedEnabled, t, t, MotionEvent.ACTION_DOWN, 150f, 250f);
-        assertThat(host(standaloneNestedEnabled).wasUnbufferedRequestedThisGestureForTest())
+        assertThat(
+                        host(standaloneNestedEnabled)
+                                .mTouchCoordinator
+                                .wasUnbufferedRequestedThisGestureForTest())
                 .isFalse();
         dispatchPointer(standaloneNestedEnabled, t, t + 4L, MotionEvent.ACTION_MOVE, 150f, 240f);
-        assertThat(host(standaloneNestedEnabled).wasUnbufferedRequestedThisGestureForTest())
+        assertThat(
+                        host(standaloneNestedEnabled)
+                                .mTouchCoordinator
+                                .wasUnbufferedRequestedThisGestureForTest())
                 .isTrue();
         endDragCancel(standaloneNestedEnabled);
 
@@ -727,7 +734,8 @@ public final class TouchPredictionTest {
         layoutExact(nestedParent, VIEWPORT, VIEWPORT);
         driveFastDragAndDispatchVsync(nestedList, true, -1, 10_000_000L);
         assertThat(nestedParent.mPreScrollCalls).isPositive();
-        assertThat(host(nestedList).wasUnbufferedRequestedThisGestureForTest()).isFalse();
+        assertThat(host(nestedList).mTouchCoordinator.wasUnbufferedRequestedThisGestureForTest())
+                .isFalse();
         assertThat(nestedList.getVisualDragPredictionOffsetPx()).isZero();
         endDragCancel(nestedList);
 
@@ -744,7 +752,8 @@ public final class TouchPredictionTest {
         // Dragging DOWN at top edge produces unconsumed remainder delivered to onNestedScroll.
         driveFastDragAndDispatchVsync(postList, true, +1, 10_000_000L);
         assertThat(postParent.mPostScrollCalls).isPositive();
-        assertThat(host(postList).wasUnbufferedRequestedThisGestureForTest()).isFalse();
+        assertThat(host(postList).mTouchCoordinator.wasUnbufferedRequestedThisGestureForTest())
+                .isFalse();
         assertThat(postList.getVisualDragPredictionOffsetPx()).isZero();
         endDragCancel(postList);
 
@@ -755,7 +764,10 @@ public final class TouchPredictionTest {
         final ProbeListView list = ProbeListView.create(mActivity, true, false);
         final IncrementalRowsAdapter adapter = new IncrementalRowsAdapter(40, VIEWPORT, CELL_SIZE);
         final FakeThermalSource thermal = new FakeThermalSource();
-        host(list).installThermalGovernorForTest(new ThermalGovernor(thermal));
+        host(list)
+                .mFramePipeline
+                .mTelemetry
+                .installThermalGovernorForTest(new ThermalGovernor(thermal));
         list.setAdapter(adapter);
         list.setTouchPredictionEnabled(true);
         mount(list, VIEWPORT, VIEWPORT);
@@ -781,7 +793,8 @@ public final class TouchPredictionTest {
         thermal.mStatus = ThermalGovernor.STATUS_SEVERE;
         ShadowSystemClock.advanceBy(Duration.ofSeconds(11));
         driveFastDragAndDispatchVsync(list, true, -1, 10_000_000L);
-        assertThat(host(list).currentThermalTier()).isEqualTo(ThermalGovernor.Tier.SEVERE);
+        assertThat(host(list).mFramePipeline.mTelemetry.currentThermalTier())
+                .isEqualTo(ThermalGovernor.Tier.SEVERE);
         assertThat(list.getVisualDragPredictionOffsetPx()).isZero();
         endDragCancel(list);
 
@@ -790,7 +803,8 @@ public final class TouchPredictionTest {
         thermal.mStatus = ThermalGovernor.STATUS_NONE;
         ShadowSystemClock.advanceBy(Duration.ofSeconds(11));
         driveFastDragAndDispatchVsync(list, true, -1, 10_000_000L);
-        assertThat(host(list).currentThermalTier()).isEqualTo(ThermalGovernor.Tier.NOMINAL);
+        assertThat(host(list).mFramePipeline.mTelemetry.currentThermalTier())
+                .isEqualTo(ThermalGovernor.Tier.NOMINAL);
         assertThat(list.getVisualDragPredictionOffsetPx()).isNegative();
 
         // setTouchPredictionEnabled(false) -> immediate 0f + invalidate.
@@ -849,9 +863,14 @@ public final class TouchPredictionTest {
         driveFastDragAndDispatchVsync(list, true, -1, 10_000_000L);
         assertThat(list.getVisualDragPredictionOffsetPx()).isNegative();
         final long holdTimeMs =
-                (host(list).touchPredictionControllerForTest().lastSampleTimeNanos() / 1_000_000L)
+                (host(list)
+                                        .mTouchCoordinator
+                                        .touchPredictionControllerForTest()
+                                        .lastSampleTimeNanos()
+                                / 1_000_000L)
                         + 25L;
-        final float holdY = host(list).touchPredictionControllerForTest().lastCoordPx();
+        final float holdY =
+                host(list).mTouchCoordinator.touchPredictionControllerForTest().lastCoordPx();
         dispatchPointer(list, holdTimeMs - 50L, holdTimeMs, MotionEvent.ACTION_MOVE, 150f, holdY);
         assertThat(list.getVisualDragPredictionOffsetPx()).isZero();
         endDragCancel(list);
@@ -892,10 +911,10 @@ public final class TouchPredictionTest {
                 fg, fgDown, fgDown + 8L, MotionEvent.ACTION_MOVE, 150f, 280f - (slopFg + 24f));
         assertThat(fg.getVisualDragPredictionOffsetPx()).isZero();
         assertThat(bg.getVisualDragPredictionOffsetPx()).isZero();
-        assertThat(host(fg).wasUnbufferedRequestedThisGestureForTest()).isFalse();
-        assertThat(host(fg).vsyncSchedulerForTest().isScheduled()).isFalse();
+        assertThat(host(fg).mTouchCoordinator.wasUnbufferedRequestedThisGestureForTest()).isFalse();
+        assertThat(host(fg).mVsyncScheduler.isScheduled()).isFalse();
         assertThat(fg.mAnimationFramesRun).isZero();
-        assertThat(host(bg).subpixelOffset()).isBetween(-0.5f, 0.5f);
+        assertThat(host(bg).mFramePipeline.subpixelOffset()).isBetween(-0.5f, 0.5f);
         endDragCancel(fg);
 
         // setSceneHost(..., true) with a non-zero sub-pixel offset zeroes it and invalidates.
@@ -903,10 +922,10 @@ public final class TouchPredictionTest {
         final ProbeListView orphan = ProbeListView.create(mActivity, true, false);
         orphan.setAdapter(new CountingRowsAdapter(10, VIEWPORT, CELL_SIZE));
         mount(orphan, VIEWPORT, VIEWPORT);
-        host(orphan).applySubpixelOffsetForTest(0.35f);
+        host(orphan).mFramePipeline.setSubpixelOffset(0.35f);
         orphan.mInvalidates = 0;
         host(orphan).setSceneHost(null, true);
-        assertThat(host(orphan).subpixelOffset()).isZero();
+        assertThat(host(orphan).mFramePipeline.subpixelOffset()).isZero();
         assertThat(orphan.mInvalidates).isPositive();
     }
 
@@ -1126,7 +1145,11 @@ public final class TouchPredictionTest {
         // frameIntervalNanos cleanly without touching API 34+ classes.
         driveFastDragAndDispatchVsync(list, true, -1, 0L);
         assertThat(list.getVisualDragPredictionOffsetPx()).isNegative();
-        assertThat(host(list).touchPredictionControllerForTest().isStylusPredictorInstantiated())
+        assertThat(
+                        host(list)
+                                .mTouchCoordinator
+                                .touchPredictionControllerForTest()
+                                .isStylusPredictorInstantiated())
                 .isFalse();
 
         // Stylus touch on API 24 safely falls back to Kalman prediction without instantiating API
@@ -1421,9 +1444,12 @@ public final class TouchPredictionTest {
 
         driveFastDragAndDispatchVsync(list, true, -1, 10_000_000L);
         assertThat(list.getVisualDragPredictionOffsetPx()).isLessThan(-5f);
-        assertThat(host(list).vsyncSchedulerForTest().isScheduled()).isTrue();
+        assertThat(host(list).mVsyncScheduler.isScheduled()).isTrue();
         final long lastSampleNanos =
-                host(list).touchPredictionControllerForTest().lastSampleTimeNanos();
+                host(list)
+                        .mTouchCoordinator
+                        .touchPredictionControllerForTest()
+                        .lastSampleTimeNanos();
         final int framesAfterDrag = list.mAnimationFramesRun;
         list.mInvalidates = 0;
 
@@ -1431,7 +1457,7 @@ public final class TouchPredictionTest {
         // zeroes prediction, invalidates once, and stops scheduling!
         final long followUpFrameNanos = lastSampleNanos + FRAME_60HZ_NANOS;
         host(list)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(
                         followUpFrameNanos + 10_000_000L,
                         followUpFrameNanos,
@@ -1439,15 +1465,21 @@ public final class TouchPredictionTest {
         assertThat(list.mAnimationFramesRun).isEqualTo(framesAfterDrag + 1);
         assertThat(list.getVisualDragPredictionOffsetPx()).isZero();
         assertThat(list.mInvalidates).isPositive();
-        assertThat(host(list).vsyncSchedulerForTest().isScheduled()).isFalse();
+        assertThat(host(list).mVsyncScheduler.isScheduled()).isFalse();
         endDragCancel(list);
 
         // 2. Continuous 240 Hz zero-delta hold stream (every 4 ms, coord unchanged): clears once
         // > 12 ms has elapsed since last non-zero movement!
         driveFastDragAndDispatchVsync(list, true, -1, 10_000_000L);
         assertThat(list.getVisualDragPredictionOffsetPx()).isLessThan(-5f);
-        long tMs = host(list).touchPredictionControllerForTest().lastSampleTimeNanos() / 1_000_000L;
-        final float holdY = host(list).touchPredictionControllerForTest().lastCoordPx();
+        long tMs =
+                host(list)
+                                .mTouchCoordinator
+                                .touchPredictionControllerForTest()
+                                .lastSampleTimeNanos()
+                        / 1_000_000L;
+        final float holdY =
+                host(list).mTouchCoordinator.touchPredictionControllerForTest().lastCoordPx();
         final long downMs = tMs - 40L;
         // 4 ms, 8 ms, 12 ms zero-delta packets are still <= 12 ms; 16 ms packet exceeds 12 ms!
         for (int i = 1; i <= 3; i++) {
@@ -1462,8 +1494,14 @@ public final class TouchPredictionTest {
         // ACTION_MOVE!
         driveFastDragAndDispatchVsync(list, true, -1, 10_000_000L);
         assertThat(list.getVisualDragPredictionOffsetPx()).isLessThan(-5f);
-        tMs = host(list).touchPredictionControllerForTest().lastSampleTimeNanos() / 1_000_000L;
-        final float curY = host(list).touchPredictionControllerForTest().lastCoordPx();
+        tMs =
+                host(list)
+                                .mTouchCoordinator
+                                .touchPredictionControllerForTest()
+                                .lastSampleTimeNanos()
+                        / 1_000_000L;
+        final float curY =
+                host(list).mTouchCoordinator.touchPredictionControllerForTest().lastCoordPx();
         list.mInvalidates = 0;
         dispatchPointer(list, tMs - 40L, tMs + 4L, MotionEvent.ACTION_MOVE, 150f, curY + 0.5f);
         assertThat(list.getVisualDragPredictionOffsetPx()).isZero();
@@ -1561,7 +1599,7 @@ public final class TouchPredictionTest {
         }
         final long vsync1 = tMs * 1_000_000L;
         host(list)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(vsync1 + 8_000_000L, vsync1, vsync1 + 50_000_000L);
         // Before idling prefetch, inject 4 intra-VSYNC 240 Hz opposite-direction moves (+10 px
         // each = +40 px total -> scroll = 1035, mOffset = -35, so mOffset + 40 = +5 > 0 approaches
@@ -1572,17 +1610,17 @@ public final class TouchPredictionTest {
             y += 10f;
             dispatchPointer(list, baseMs, tMs, MotionEvent.ACTION_MOVE, 150f, y);
         }
-        assertThat(host(list).trajectoryPredictor().confirmedDirection()).isEqualTo(+1);
-        assertThat(host(list).trajectoryPredictor().shouldCancelOnReversal()).isFalse();
+        assertThat(host(list).mTrajectoryPredictor.confirmedDirection()).isEqualTo(+1);
+        assertThat(host(list).mTrajectoryPredictor.shouldCancelOnReversal()).isFalse();
 
         adapter.mBoundPositions.clear();
         final long vsync2 = tMs * 1_000_000L;
         host(list)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(vsync2 + 8_000_000L, vsync2, vsync2 + 50_000_000L);
         // Prevent the follow-up prediction-decay VSYNC callback (frame N+1) from firing ahead of
         // frame N's post-traversal ReadyHosts prefetch task when idling Robolectric's Looper.
-        host(list).vsyncSchedulerForTest().cancel();
+        host(list).mVsyncScheduler.cancel();
         shadowOf(Looper.getMainLooper()).idle();
 
         // AdjacentPrefetch must have cancelled the stale forward direction and prefetched row 9!
@@ -1615,7 +1653,8 @@ public final class TouchPredictionTest {
         dispatchPointer(nestedList, downTime, eventTime, MotionEvent.ACTION_MOVE, 150f, y);
         assertThat(coordParent.mPreScrollCalls).isEqualTo(1);
         assertThat(nestedList.getVisualDragPredictionOffsetPx()).isZero();
-        assertThat(host(nestedList).wasUnbufferedRequestedThisGestureForTest()).isFalse();
+        assertThat(host(nestedList).mTouchCoordinator.wasUnbufferedRequestedThisGestureForTest())
+                .isFalse();
 
         eventTime += PACKET_240HZ_MS;
         y -= 16f;
@@ -1688,7 +1727,7 @@ public final class TouchPredictionTest {
         dispatchPointer(coalEdge, downTime, eventTime, MotionEvent.ACTION_MOVE, 90f, y);
         final long edgeVsync = eventTime * 1_000_000L;
         host(coalEdge)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(edgeVsync + 8_000_000L, edgeVsync, edgeVsync + 6_000_000L);
         assertThat(coalFx[0]).isNotNull();
         assertThat(syncFx[0]).isNotNull();
@@ -1710,7 +1749,7 @@ public final class TouchPredictionTest {
         assertThat(coalFx[0].mTotalDelta).isCloseTo(15f / VIEWPORT, within(1e-4f));
         // Dispatching VSYNC or ACTION_CANCEL afterwards must NOT pull a second time!
         host(coalEdge)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(
                         edgeVsync + 16_000_000L, edgeVsync + 8_000_000L, edgeVsync + 14_000_000L);
         dispatchPointer(coalEdge, downTime, eventTime + 4L, MotionEvent.ACTION_CANCEL, 90f, y);
@@ -1793,7 +1832,7 @@ public final class TouchPredictionTest {
         }
         final long frameNanos = tMs * 1_000_000L;
         host(pager)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(
                         frameNanos + 10_000_000L, frameNanos, frameNanos + 6_000_000L);
         // Forward remaining page slack = 300 - 295 = 5 px -> prediction clamps strictly to -5f!
@@ -1979,8 +2018,13 @@ public final class TouchPredictionTest {
 
         // Buffer pending coalesced drag move BEFORE calling stopScroll().
         final long listT =
-                host(list).touchPredictionControllerForTest().lastSampleTimeNanos() / 1_000_000L;
-        final float listY = host(list).touchPredictionControllerForTest().lastCoordPx();
+                host(list)
+                                .mTouchCoordinator
+                                .touchPredictionControllerForTest()
+                                .lastSampleTimeNanos()
+                        / 1_000_000L;
+        final float listY =
+                host(list).mTouchCoordinator.touchPredictionControllerForTest().lastCoordPx();
         dispatchPointer(
                 list,
                 listT - 40L,
@@ -2013,8 +2057,13 @@ public final class TouchPredictionTest {
         final long masonryOffsetBeforeStop = masonry.getScrollOffsetPixels();
 
         final long masonryT =
-                host(masonry).touchPredictionControllerForTest().lastSampleTimeNanos() / 1_000_000L;
-        final float masonryY = host(masonry).touchPredictionControllerForTest().lastCoordPx();
+                host(masonry)
+                                .mTouchCoordinator
+                                .touchPredictionControllerForTest()
+                                .lastSampleTimeNanos()
+                        / 1_000_000L;
+        final float masonryY =
+                host(masonry).mTouchCoordinator.touchPredictionControllerForTest().lastCoordPx();
         dispatchPointer(
                 masonry,
                 masonryT - 40L,
@@ -2043,7 +2092,10 @@ public final class TouchPredictionTest {
         stylusList.setTouchPredictionEnabled(true);
         mount(stylusList, VIEWPORT, VIEWPORT);
         final RecordingStylusBridge bridge = new RecordingStylusBridge();
-        host(stylusList).touchPredictionControllerForTest().setStylusPredictorForTest(bridge);
+        host(stylusList)
+                .mTouchCoordinator
+                .touchPredictionControllerForTest()
+                .setStylusPredictorForTest(bridge);
 
         final int slop = ViewConfiguration.get(mActivity).getScaledTouchSlop();
         final long downMs = SystemClock.uptimeMillis() + 50L;
@@ -2098,7 +2150,7 @@ public final class TouchPredictionTest {
         bridge.mPredictCount = 0;
         final long frameNanos = tMs * 1_000_000L;
         host(stylusList)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(
                         frameNanos + 10_000_000L, frameNanos, frameNanos + 6_000_000L);
         assertThat(bridge.mPredictCount).isEqualTo(1);
@@ -2133,7 +2185,7 @@ public final class TouchPredictionTest {
         }
         final long p1Frame = pT * 1_000_000L;
         host(pager)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(p1Frame + 10_000_000L, p1Frame, p1Frame + 6_000_000L);
         assertThat(pager.getFirstVisiblePosition()).isEqualTo(1);
         assertThat(pager.sceneLayout().getViewForPosition(1).getTop()).isZero();
@@ -2161,7 +2213,7 @@ public final class TouchPredictionTest {
         }
         final long p2Frame = pT * 1_000_000L;
         host(pager)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(p2Frame + 10_000_000L, p2Frame, p2Frame + 6_000_000L);
         assertThat(pager.sceneLayout().getViewForPosition(1).getTop()).isEqualTo(-98);
         assertThat(pager.sceneLayout().getViewForPosition(2).getBottom()).isEqualTo(300);
@@ -2270,7 +2322,7 @@ public final class TouchPredictionTest {
                         ? frameTimeNanos + presentationLeadNanos
                         : frameTimeNanos;
         host(view)
-                .vsyncSchedulerForTest()
+                .mVsyncScheduler
                 .dispatchFrameForTest(
                         presentationNanos, frameTimeNanos, frameTimeNanos + 6_000_000L);
     }
@@ -2283,8 +2335,13 @@ public final class TouchPredictionTest {
     private static void endDragWithStationaryUp(
             final AbstractAdapterView<?, ?> view, final boolean vertical) {
         final long lastMs =
-                host(view).touchPredictionControllerForTest().lastSampleTimeNanos() / 1_000_000L;
-        final float lastCoord = host(view).touchPredictionControllerForTest().lastCoordPx();
+                host(view)
+                                .mTouchCoordinator
+                                .touchPredictionControllerForTest()
+                                .lastSampleTimeNanos()
+                        / 1_000_000L;
+        final float lastCoord =
+                host(view).mTouchCoordinator.touchPredictionControllerForTest().lastCoordPx();
         final long holdMs = lastMs + 250L;
         dispatchPointer(
                 view,

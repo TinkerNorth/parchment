@@ -210,7 +210,7 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
 
     private float renderOffsetForAdmission(final int displacement, final int applied) {
         if (displacement != 0 && applied != displacement) return 0f;
-        return mHost.stagedRenderOffsetForAdmission();
+        return mHost.mFramePipeline.stagedRenderOffsetForAdmission();
     }
 
     private static long boundedScroll(

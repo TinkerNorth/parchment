@@ -310,7 +310,7 @@ final class NestedDrag {
         if (hasFlingConnection() && startFlingInternal(hasParent, x, y, axis)) return FLING_SHARED;
         final float velocity = vertical ? y : x;
         final int direction = Float.compare(velocity, 0f);
-        final boolean childCanFling = mView.canScrollInDirection(direction);
+        final boolean childCanFling = mView.mInputRouter.canScrollInDirection(direction);
         if (hasParent) {
             mView.dispatchNestedFling(x, y, childCanFling);
             if (!childCanFling) return FLING_CONSUMED_BY_PARENT;

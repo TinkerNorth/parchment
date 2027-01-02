@@ -603,7 +603,7 @@ public final class HapticsLassoAccordionChromeFoldableTest {
         });
         final DragRangeSelectController superseded = DragRangeSelectController.attach(list, null);
         assertThat(original.isActive()).isFalse();
-        assertThat(list.getDragRangeSelectController()).isSameAs(replacement[0]);
+        assertThat(list.mDragRangeSelectController).isSameAs(replacement[0]);
         superseded.startSelection(3);
         assertThat(superseded.isActive()).isFalse();
         replacement[0].close();

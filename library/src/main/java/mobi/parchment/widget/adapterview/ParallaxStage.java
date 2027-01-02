@@ -194,7 +194,8 @@ abstract class ParallaxStage extends FrameLayout {
 
     final boolean isForegroundThermallySevere() {
         return mNativeForeground != null
-                && mNativeForeground.currentThermalTier() == ThermalGovernor.Tier.SEVERE;
+                && mNativeForeground.mFramePipeline.mTelemetry.currentThermalTier()
+                        == ThermalGovernor.Tier.SEVERE;
     }
 
     private boolean isContinuousMotionEnabled() {
@@ -438,6 +439,7 @@ abstract class ParallaxStage extends FrameLayout {
     Source scenes(final View foreground) {
         return Objects.requireNonNull(AbstractAdapterView.asAdapterViewFromView(foreground))
                 .sceneLayout()
+                .mPassive
                 .sceneGeometry();
     }
 
@@ -545,10 +547,11 @@ abstract class ParallaxStage extends FrameLayout {
                     || mForeground.getVisibility() != VISIBLE
                     || mBackground.getVisibility() != VISIBLE) {
                 mProjection.clear();
-                mPrefetcher.clearBackgroundMotion(mBackground, mBackground.currentThermalTier());
-                mBackground.cancelPassiveScenePrefetch();
-                if (mBackground.hasWorkingRangeSubscribers()) {
-                    mBackground.clearPassiveWorkingRange();
+                mPrefetcher.clearBackgroundMotion(
+                        mBackground, mBackground.mFramePipeline.mTelemetry.currentThermalTier());
+                mBackground.mPrefetchCoordinator.cancelPassiveScenePrefetch();
+                if (mBackground.mPrefetchCoordinator.hasSubscribers()) {
+                    mBackground.mPrefetchCoordinator.clearTracker();
                 }
                 mBackground.clearScene();
             } else {
@@ -577,21 +580,21 @@ abstract class ParallaxStage extends FrameLayout {
         final AbstractAdapterView<?, ?> nativeForeground = mNativeForeground;
         final ThermalGovernor.Tier thermalTier =
                 nativeForeground != null
-                        ? nativeForeground.currentThermalTier()
-                        : background.updateThermalTier();
+                        ? nativeForeground.mFramePipeline.mTelemetry.currentThermalTier()
+                        : background.mFramePipeline.mTelemetry.updateThermalTierAndApplyPrefetch();
         if (front == null) {
             mProjection.clear();
             mPrefetcher.clearBackgroundMotion(background, thermalTier);
-            background.cancelPassiveScenePrefetch();
-            if (background.hasWorkingRangeSubscribers()) {
-                background.clearPassiveWorkingRange();
+            background.mPrefetchCoordinator.cancelPassiveScenePrefetch();
+            if (background.mPrefetchCoordinator.hasSubscribers()) {
+                background.mPrefetchCoordinator.clearTracker();
             }
             background.clearScene();
             return;
         }
         final int anchor = front.anchor();
         final long start = front.anchorStart();
-        final ParallaxProjection.ViewPlane back = background.sceneLayout().sceneGeometry();
+        final ParallaxProjection.ViewPlane back = background.sceneLayout().mPassive.sceneGeometry();
         final long frontGeneration = front.generation();
         final long backGeneration = back.generation();
         final boolean reducedMotion =
@@ -604,7 +607,7 @@ abstract class ParallaxStage extends FrameLayout {
                 (reducedMotion || foregroundIdle)
                         ? 0.0
                         : nativeForeground.sceneLayout().axisDelta(1)
-                                * (double) nativeForeground.subpixelOffset();
+                                * (double) nativeForeground.mFramePipeline.subpixelOffset();
         final ParallaxProjection projection = mProjection;
         try {
             final boolean resolved =
@@ -621,9 +624,9 @@ abstract class ParallaxStage extends FrameLayout {
                     configuration, front, frontGeneration, anchor, start, back, backGeneration)) {
                 if (!resolved) {
                     mPrefetcher.clearBackgroundMotion(background, thermalTier);
-                    background.cancelPassiveScenePrefetch();
-                    if (background.hasWorkingRangeSubscribers()) {
-                        background.clearPassiveWorkingRange();
+                    background.mPrefetchCoordinator.cancelPassiveScenePrefetch();
+                    if (background.mPrefetchCoordinator.hasSubscribers()) {
+                        background.mPrefetchCoordinator.clearTracker();
                     }
                     background.clearScene();
                     return;
@@ -650,7 +653,7 @@ abstract class ParallaxStage extends FrameLayout {
                             projection.mScene,
                             projection.mWrap,
                             (double) projection.mStart + projection.mSubpixel,
-                            nativeForeground.currentFrameTimeNanos(),
+                            nativeForeground.mFramePipeline.currentFrameTimeNanos(),
                             thermalTier);
                 }
                 mPrefetcher.drivePassiveBackgroundPrefetch(
@@ -728,7 +731,7 @@ abstract class ParallaxStage extends FrameLayout {
         mMotion.stop();
         mPrefetcher.clearBackgroundMotion(mBackground, ThermalGovernor.Tier.NOMINAL);
         if (mBackground != null) {
-            mBackground.cancelPassiveScenePrefetch();
+            mBackground.mPrefetchCoordinator.cancelPassiveScenePrefetch();
         }
         removeCallbacks(mEvents);
         mRetryPosted = false;

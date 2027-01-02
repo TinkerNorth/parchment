@@ -753,11 +753,11 @@ public final class JumpPhaseOperationProfileTest {
         final AbstractAdapterView<?, ?> host = carousel;
         for (int step = 0; step < WARMUP_STEPS; step++) {
             host.scrollForInput(-WARMUP_STEP_PX);
-            carousel.mLayoutManager.prefetchAdjacent(-WARMUP_STEP_PX, Long.MAX_VALUE);
+            carousel.mLayoutManager.mPrefetch.prefetchAdjacent(-WARMUP_STEP_PX, Long.MAX_VALUE);
         }
         for (int step = 0; step < WARMUP_STEPS; step++) {
             host.scrollForInput(WARMUP_STEP_PX);
-            carousel.mLayoutManager.prefetchAdjacent(WARMUP_STEP_PX, Long.MAX_VALUE);
+            carousel.mLayoutManager.mPrefetch.prefetchAdjacent(WARMUP_STEP_PX, Long.MAX_VALUE);
         }
         return carousel;
     }

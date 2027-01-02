@@ -931,7 +931,7 @@ public class FrameRateAndThermalTest {
 
     private static <Cell> PassiveWindow<Cell> createPassiveWindow(
             final LayoutManager<Cell> layout) {
-        return new PassiveWindow<>(layout, layout.sceneGeometry());
+        return new PassiveWindow<>(layout, layout.mPassive.sceneGeometry());
     }
 
     private static Map<Integer, Float> thresholdsMap(final float moderate, final float severe) {

@@ -345,7 +345,7 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
         final boolean shown = host.isShown();
         final boolean attached = host.isAttachedToWindow();
         final boolean laidOut = host.isLaidOut();
-        final boolean passive = host.isPassiveCollection();
+        final boolean passive = host.mPassive;
         final View focused = host.getFocusedChild();
         final boolean inTouchMode = host.isInTouchMode();
         if (checkOnly
@@ -440,7 +440,7 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
         if (!host.isAttachedToWindow()
                 || !host.isShown()
                 || host.getWindowVisibility() != View.VISIBLE
-                || host.isPassiveCollection()) {
+                || host.mPassive) {
             pausePlayback(true);
             return;
         }
@@ -515,7 +515,8 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
             if (position < 0) {
                 continue;
             }
-            final View content = host.adapterContent(row);
+            final View content =
+                    host.mAdapterViewInitializer.getAdapterViewManager().adapterContent(row);
             if (content == null || !mGeometry.measure(host, content)) {
                 continue;
             }

@@ -49,7 +49,7 @@ final class CollectionNavigation
         final int focusedPosition = mView.getPositionForView(focused);
         final int direction = NavigationPlanner.focusDirection(key);
         if (moveWithinItem(focusedPosition, focused, direction)) {
-            mView.playNavigationSound(direction, repeating);
+            mView.mInputRouter.playNavigationSound(direction, repeating);
             return true;
         }
         final int source =
@@ -71,11 +71,13 @@ final class CollectionNavigation
         if (target == LayoutManager.INVALID_POSITION) {
             if (along && mView.getCount() == 1) {
                 final int physicalDir = physicalForward ? 1 : -1;
-                if (mView.canScrollInDirection(physicalDir)) {
+                if (mView.mInputRouter.canScrollInDirection(physicalDir)) {
                     final int viewport = mLayout.getSizeInsidePadding(mView);
                     final int step = NavigationPlanner.singleOversizedItemStepPx(viewport);
-                    if (mView.scrollForInput(-physicalDir * step, false, repeating) != 0) {
-                        mView.playNavigationSound(direction, repeating);
+                    if (mView.mFramePipeline.mScrollDriver.scrollForInput(
+                                    -physicalDir * step, false, repeating)
+                            != 0) {
+                        mView.mInputRouter.playNavigationSound(direction, repeating);
                         return true;
                     }
                 }
@@ -83,9 +85,9 @@ final class CollectionNavigation
             return false;
         }
         final int beforeSelected = mView.getSelectedItemPosition();
-        mView.focusItem(target, direction, repeating, false);
+        mView.mFocusCoordinator.focusItem(target, direction, repeating, false);
         if (target != source || target != beforeSelected || mView.findFocus() != focused) {
-            mView.playNavigationSound(direction, repeating);
+            mView.mInputRouter.playNavigationSound(direction, repeating);
         }
         return true;
     }
@@ -110,9 +112,9 @@ final class CollectionNavigation
         }
         final int direction = NavigationPlanner.focusDirection(key);
         final View beforeFocus = mView.findFocus();
-        mView.focusItem(target, direction, false, false);
+        mView.mFocusCoordinator.focusItem(target, direction, false, false);
         if (mView.findFocus() != beforeFocus || mView.getSelectedItemPosition() == target) {
-            mView.playNavigationSound(direction, false);
+            mView.mInputRouter.playNavigationSound(direction, false);
             return true;
         }
         return false;
@@ -148,9 +150,9 @@ final class CollectionNavigation
             final int direction =
                     NavigationPlanner.axisFocusDirection(
                             toEnd, mLayout.isVerticalScroll(), mLayout.axisDelta(1));
-            mView.focusItem(target, direction, repeating, true);
+            mView.mFocusCoordinator.focusItem(target, direction, repeating, true);
             if (target != source || target != beforeSelected || mView.findFocus() != beforeFocus) {
-                mView.playNavigationSound(direction, repeating);
+                mView.mInputRouter.playNavigationSound(direction, repeating);
             }
             return true;
         }
@@ -186,9 +188,9 @@ final class CollectionNavigation
         if (target == LayoutManager.INVALID_POSITION) {
             return false;
         }
-        mView.focusItem(target, direction, repeating, true);
+        mView.mFocusCoordinator.focusItem(target, direction, repeating, true);
         if (target != source || target != beforeSelected || mView.findFocus() != beforeFocus) {
-            mView.playNavigationSound(direction, repeating);
+            mView.mInputRouter.playNavigationSound(direction, repeating);
         }
         return true;
     }

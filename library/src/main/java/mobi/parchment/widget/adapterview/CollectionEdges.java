@@ -57,8 +57,8 @@ final class CollectionEdges {
                 && mHost.getChildCount() > 0
                 && !mHost.sceneLayout().isCircular()
                 && (mode == View.OVER_SCROLL_ALWAYS
-                        || mHost.canScrollInDirection(1)
-                        || mHost.canScrollInDirection(-1));
+                        || mHost.mInputRouter.canScrollInDirection(1)
+                        || mHost.mInputRouter.canScrollInDirection(-1));
     }
 
     void pull(final int remainder, final MotionEvent touch) {

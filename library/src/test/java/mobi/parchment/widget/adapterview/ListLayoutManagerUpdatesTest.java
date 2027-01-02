@@ -318,10 +318,10 @@ public class ListLayoutManagerUpdatesTest {
         mRows.mBinds.clear();
         final AbstractAdapterView<?, ?> host = mList;
         final LayoutManager<?> layout = initializer().getLayoutManager();
-        layout.prefetchAdjacent(-8, Long.MAX_VALUE);
+        layout.mPrefetch.prefetchAdjacent(-8, Long.MAX_VALUE);
         assertThat(mRows.mBinds).isEmpty();
         host.scrollForInput(-16);
-        layout.prefetchAdjacent(-8, Long.MAX_VALUE);
+        layout.mPrefetch.prefetchAdjacent(-8, Long.MAX_VALUE);
         assertThat(mRows.mBinds).containsExactly(5);
         mRows.mBinds.clear();
         host.scrollForInput(-8);

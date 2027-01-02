@@ -456,7 +456,7 @@ public final class LibraryInteractionsAndCoreFixesTest {
                 GridPinchZoomController.attach(grid, new int[] {1, 2, 3, 4}, null);
         // Previous controller is closed by re-attach!
         assertThat(controller.zoomIn()).isFalse();
-        assertThat(gridHost.getPinchZoomController()).isSameAs(replacement);
+        assertThat(gridHost.mPinchZoomController).isSameAs(replacement);
 
         grid.setFixedLaneCount(4);
         relayout(grid, 300, 400);

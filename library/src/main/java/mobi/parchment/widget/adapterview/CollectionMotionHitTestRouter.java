@@ -527,7 +527,7 @@ final class CollectionMotionHitTestRouter {
         }
         final boolean intercepted;
         if (actionMasked == MotionEvent.ACTION_DOWN || mMotionTouchTarget != null) {
-            if (!mHost.isDisallowInterceptActive()) {
+            if (!mHost.mTouchCoordinator.isDisallowInterceptActive()) {
                 intercepted = mHost.onInterceptTouchEvent(ev);
                 ev.setAction(action);
             } else {

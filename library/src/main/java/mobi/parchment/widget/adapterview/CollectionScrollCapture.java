@@ -61,7 +61,7 @@ final class CollectionScrollCapture implements ScrollCaptureCallback {
         mSession = session;
         mAdapter = mView.getAdapter();
         mGeneration = mView.sceneLayout().bindingGeneration();
-        mOriginal = mView.sceneLayout().captureViewportState();
+        mOriginal = mView.sceneLayout().mState.captureViewportState();
         mScrollDelta = 0;
         mMoved = false;
         ready.run();
@@ -156,7 +156,7 @@ final class CollectionScrollCapture implements ScrollCaptureCallback {
                 && mAdapter == mView.getAdapter()) {
             mView.sceneLayout().onRestoreInstanceState(mOriginal);
             mView.scrollForInput(0);
-            if (mView.canRestoreShelfFocus()) mView.restoreShelfFocus();
+            if (mView.canRestoreShelfFocus()) mView.sceneLayout().mFocus.restoreShelfFocus();
         }
         mSession = null;
         mAdapter = null;

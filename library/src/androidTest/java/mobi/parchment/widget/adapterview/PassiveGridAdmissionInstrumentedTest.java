@@ -73,7 +73,7 @@ public final class PassiveGridAdmissionInstrumentedTest {
         assertEquals(SHORT, mBindings[0].mWidthAtAttach);
         assertEquals(LONG, mBindings[1].mWidthAtAttach);
         assertEquals(1, mBindings[1].mAttachedMeasures);
-        assertEquals(SHORT, mLayout.sceneGeometry().extent(0));
+        assertEquals(SHORT, mLayout.mPassive.sceneGeometry().extent(0));
         assertOrder(0, 1, 2);
         for (final Item item : mBindings) {
             assertEquals(1, item.mLayouts);
@@ -86,9 +86,9 @@ public final class PassiveGridAdmissionInstrumentedTest {
     @UiThreadTest
     public void aShrinkingColumnExposesTheNextColumnInTheSameFrame() {
         mount(Change.SHRINK, 6);
-        mLayout.sceneGeometry().observe(1, SHORT);
+        mLayout.mPassive.sceneGeometry().observe(1, SHORT);
         mPlane.placeScene(0, 0, false, false, WIDTH / 2);
-        assertEquals(SHORT, mLayout.sceneGeometry().extent(0));
+        assertEquals(SHORT, mLayout.mPassive.sceneGeometry().extent(0));
         assertEquals(6, mPlane.getChildCount());
         for (int index = 0; index < mBindings.length; index++) {
             final Item item = mBindings[index];
@@ -106,7 +106,7 @@ public final class PassiveGridAdmissionInstrumentedTest {
         place(0, 0f);
         assertEquals(SHORT, mBindings[1].mWidthAtAttach);
         assertEquals(1, mBindings[1].mAttachedMeasures);
-        assertEquals(LONG, mLayout.sceneGeometry().extent(0));
+        assertEquals(LONG, mLayout.mPassive.sceneGeometry().extent(0));
         assertOrder(0, 1, 2);
         assertEquals(LONG, mBindings[1].getWidth());
         assertEquals(0, mBindings[1].getLeft());
@@ -146,13 +146,13 @@ public final class PassiveGridAdmissionInstrumentedTest {
 
     private void assertClipped(final Item first) {
         assertOrder(1, 2);
-        assertSame(first, mLayout.drawnScene(0).getView(0));
+        assertSame(first, mLayout.mPassive.drawnScene(0).getView(0));
         assertNull(mLayout.getViewForPosition(0));
         assertNull(first.getParent());
         assertFalse(first.isAttachedToWindow());
         assertEquals(WIDTH, first.getLeft());
         assertEquals(SHORT, first.getMeasuredWidth());
-        assertEquals(LONG, mLayout.sceneGeometry().extent(0));
+        assertEquals(LONG, mLayout.mPassive.sceneGeometry().extent(0));
     }
 
     private void assertOrder(final int... positions) {
@@ -202,7 +202,7 @@ public final class PassiveGridAdmissionInstrumentedTest {
         assertTrue(mPlane.isAttachedToWindow());
         mLayout = mPlane.sceneLayout();
         // Seed the detached maximum to isolate admission of exactly one group.
-        mLayout.sceneGeometry().observe(0, change == Change.GROW ? SHORT : LONG);
+        mLayout.mPassive.sceneGeometry().observe(0, change == Change.GROW ? SHORT : LONG);
     }
 
     private void place(final int start, final float residual) {

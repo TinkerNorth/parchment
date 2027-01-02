@@ -83,7 +83,7 @@ public final class NestedCardFocusTest {
         final View action = action(0, 1);
         action.setId(View.generateViewId());
         assertThat(action.requestFocus()).isTrue();
-        assertThat(mList.sceneLayout().hasRememberedShelfFocus()).isTrue();
+        assertThat(mList.sceneLayout().mFocus.hasRememberedShelfFocus()).isTrue();
         hideCard(0);
         assertThat(mList.restoreDefaultFocus()).isTrue();
         assertThat(mList.findFocus()).isIn(action(1, 0), action(1, 1));
@@ -142,7 +142,7 @@ public final class NestedCardFocusTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50));
         assertThat(mList.getFirstVisiblePosition()).isEqualTo(first);
         assertThat(mRail.isFocused()).isFalse();
-        assertThat(mList.isMotionCulledChild(card(hidden))).isTrue();
+        assertThat(mList.mMotionHost.mHitTestRouter.isMotionCulledChild(card(hidden))).isTrue();
         assertThat(mList.findFocus()).isIn(action(expected, 0), action(expected, 1));
     }
 
@@ -150,7 +150,7 @@ public final class NestedCardFocusTest {
         final SpatialMotionPolicy policy =
                 (pose, out) -> out.setVisible(pose.getPosition() != position);
         mList.setItemMotionPolicy(policy);
-        assertThat(mList.isMotionCulledChild(card(position))).isTrue();
+        assertThat(mList.mMotionHost.mHitTestRouter.isMotionCulledChild(card(position))).isTrue();
     }
 
     private ViewGroup card(final int position) {

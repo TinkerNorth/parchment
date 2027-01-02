@@ -45,7 +45,7 @@ public final class InteractiveTransformTest {
                         new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN),
                         mHost.mNavigation));
         assertNull(mHost.mItemGestures);
-        assertTrue(mHost.transformArbiter().isPlainListBypass());
+        assertTrue(mHost.mTransformArbiter.isPlainListBypass());
         assertEquals(0f, source.getTranslationZ(), 0f);
         assertEquals(0f, target.getTranslationZ(), 0f);
     }
@@ -63,7 +63,7 @@ public final class InteractiveTransformTest {
         mGestures.cancel();
         assertEquals(0f, source.getTranslationX(), 0f);
         assertEquals(0f, source.getTranslationZ(), 0f);
-        assertTrue(mHost.transformArbiter().isPlainListBypass());
+        assertTrue(mHost.mTransformArbiter.isPlainListBypass());
     }
 
     @Test
@@ -107,7 +107,7 @@ public final class InteractiveTransformTest {
             mGestures.cancel();
             assertTrue(deck.dismiss(CardDeckTouchController.SwipeDirection.RIGHT));
             deck.cancelActiveInteraction();
-            assertTrue(mHost.transformArbiter().isPlainListBypass());
+            assertTrue(mHost.mTransformArbiter.isPlainListBypass());
         }
     }
 

@@ -153,7 +153,7 @@ public final class AdjacentPrefetchHostsTest {
         assertThat(view.isLayoutRequested()).isTrue();
         assertThat(view.getChildCount()).isZero();
 
-        assertThat(view.mLayout.shouldSchedulePrefetch(-VIEWPORT)).isFalse();
+        assertThat(view.mLayout.mPrefetch.shouldSchedulePrefetch(-VIEWPORT)).isFalse();
         view.mPrefetch.schedule(-VIEWPORT);
         assertThat(view.mPrefetch.isScheduled()).isFalse();
         assertThat(view.mRecycler.mPrefetchCalls).isZero();

@@ -17,7 +17,7 @@ final class TailFollow<Cell> {
 
     TailFollow(final LayoutManager<Cell> layout, final int threshold) {
         mLayout = layout;
-        mHost = layout.hostPort();
+        mHost = layout.mHostPort;
         mViewGroup = layout.mViewGroup;
         mThreshold = threshold;
         reset();
@@ -116,7 +116,7 @@ final class TailFollow<Cell> {
         final int generation = mLayout.bindingGeneration();
         mLayout.mAdapterViewManager.beginSceneBindings();
         try {
-            final int extent = mLayout.measureScene(position);
+            final int extent = mLayout.mPassive.measureScene(position, false);
             return generation == mLayout.bindingGeneration() ? extent : -1;
         } catch (final AdapterViewManager.StaleSceneBinding changed) {
             return -1;

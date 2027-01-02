@@ -184,7 +184,7 @@ public class GridPatternLayoutManagerTest {
 
         assertThat(rows.mAttachedAtInsert).isEqualTo(1);
         assertThat(grid.getChildCount()).isZero();
-        assertThat(grid.sceneLayout().hasPendingReveal()).isTrue();
+        assertThat(grid.sceneLayout().mRequests.hasPendingReveal()).isTrue();
         layoutGrid(grid);
         assertMovedTile(grid, 31, 20);
     }
@@ -198,7 +198,7 @@ public class GridPatternLayoutManagerTest {
 
         assertThat(rows.mAttachedAtInsert).isZero();
         assertThat(grid.getChildCount()).isZero();
-        assertThat(grid.sceneLayout().hasPendingReveal()).isTrue();
+        assertThat(grid.sceneLayout().mRequests.hasPendingReveal()).isTrue();
         layoutGrid(grid);
         assertMovedTile(grid, 32, 59);
     }
@@ -212,10 +212,10 @@ public class GridPatternLayoutManagerTest {
             layoutGrid(grid);
             assertThat(rows.mInserted).isEqualTo(inserted);
             assertThat(grid.getChildCount()).isZero();
-            assertThat(grid.sceneLayout().hasPendingReveal()).isTrue();
+            assertThat(grid.sceneLayout().mRequests.hasPendingReveal()).isTrue();
         }
         layoutGrid(grid);
-        assertThat(grid.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(grid.sceneLayout().mRequests.hasPendingReveal()).isFalse();
         final View tile = grid.sceneLayout().getViewForPosition(33);
         assertThat(tile).isNotNull();
         assertThat(tile.getTag()).isEqualTo(30);
@@ -230,7 +230,7 @@ public class GridPatternLayoutManagerTest {
 
         assertThat(grid.getAdapter()).isNull();
         assertThat(grid.getChildCount()).isZero();
-        assertThat(grid.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(grid.sceneLayout().mRequests.hasPendingReveal()).isFalse();
     }
 
     @Test
@@ -242,7 +242,7 @@ public class GridPatternLayoutManagerTest {
 
         assertThat(rows.getCount()).isZero();
         assertThat(grid.getChildCount()).isZero();
-        assertThat(grid.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(grid.sceneLayout().mRequests.hasPendingReveal()).isFalse();
     }
 
     @Test
@@ -258,12 +258,12 @@ public class GridPatternLayoutManagerTest {
     private void assertEmptyAfterBinding(final TestAdapter rows) {
         adapterViewManager.setAdapter(rows);
         final LayoutManager<?> layout = listLayoutManager;
-        layout.requestReveal(30, null);
+        layout.mRequests.requestReveal(30, null);
         doLayout();
 
         assertThat(adapterViewManager.getAdapterCount()).isZero();
         assertThat(mViewGroup.mViews).isEmpty();
-        assertThat(layout.hasPendingReveal()).isFalse();
+        assertThat(layout.mRequests.hasPendingReveal()).isFalse();
         assertThat(listLayoutManager.getDrawnCellCount()).isZero();
         doLayout();
         assertThat(mViewGroup.mViews).isEmpty();

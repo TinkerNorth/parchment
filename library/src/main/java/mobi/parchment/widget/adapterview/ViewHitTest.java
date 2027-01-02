@@ -79,11 +79,13 @@ final class ViewHitTest {
         }
         final LayoutManager<?> layout = ignorePinned ? host.sceneLayout() : null;
         final View pinned = layout != null ? layout.getPinnedHeading() : null;
-        final int[] order = host.acquireHitTestOrder(childCount);
+        final int[] order = host.mMotionHost.mHitTestRouter.acquireHitTestOrder(childCount);
         try {
             final int effectiveCount = Math.min(childCount, order.length);
             for (int i = effectiveCount - 1; i >= 0; i--) {
-                final View child = host.childAtOrderedIndex(effectiveCount, order[i]);
+                final View child =
+                        host.mMotionHost.mHitTestRouter.childAtOrderedIndex(
+                                effectiveCount, order[i]);
                 if (child == null
                         || child == exclude
                         || child == pinned
@@ -96,7 +98,7 @@ final class ViewHitTest {
                 }
             }
         } finally {
-            host.releaseHitTestOrder(order);
+            host.mMotionHost.mHitTestRouter.releaseHitTestOrder(order);
         }
         return null;
     }
@@ -112,11 +114,13 @@ final class ViewHitTest {
         if (childCount <= 0) {
             return null;
         }
-        final int[] order = host.acquireHitTestOrder(childCount);
+        final int[] order = host.mMotionHost.mHitTestRouter.acquireHitTestOrder(childCount);
         try {
             final int effectiveCount = Math.min(childCount, order.length);
             for (int i = effectiveCount - 1; i >= 0; i--) {
-                final View child = host.childAtOrderedIndex(effectiveCount, order[i]);
+                final View child =
+                        host.mMotionHost.mHitTestRouter.childAtOrderedIndex(
+                                effectiveCount, order[i]);
                 if (child == null
                         || child == exclude
                         || child.getVisibility() != View.VISIBLE
@@ -128,7 +132,7 @@ final class ViewHitTest {
                 }
             }
         } finally {
-            host.releaseHitTestOrder(order);
+            host.mMotionHost.mHitTestRouter.releaseHitTestOrder(order);
         }
         return null;
     }

@@ -93,7 +93,7 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
 
     @Override
     public void sceneDataChanged() {
-        mHost.sceneDataChanged();
+        if (mHost.mSceneHost != null) mHost.mSceneHost.onSceneDataChanged();
     }
 
     @Override
@@ -103,7 +103,7 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
 
     @Override
     public void setChildrenDrawingOrderEnabledForLayout(final boolean enabled) {
-        mHost.setChildrenDrawingOrderEnabledForLayout(enabled);
+        mHost.mMotionHost.setChildrenDrawingOrderEnabledForLayout(enabled);
     }
 
     @Override
@@ -113,7 +113,7 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
 
     @Override
     public int prepareForParentReattach() {
-        return mHost.prepareForParentReattach();
+        return mHost.mBoundCachePreserver.prepareForParentReattach();
     }
 
     @Override
@@ -128,12 +128,12 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
 
     @Override
     public boolean isBoundShelf() {
-        return mHost.shelfBinding() != null;
+        return mHost.mShelfBinding != null;
     }
 
     @Override
     public void notifyShelfFocused() {
-        final ShelfStateStore.Binding binding = mHost.shelfBinding();
+        final ShelfStateStore.Binding binding = mHost.mShelfBinding;
         if (binding != null) {
             binding.store().focused(mHost);
         }
@@ -141,7 +141,7 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
 
     @Override
     public boolean isItemEnabled(final View child) {
-        return mHost.isItemEnabled(child);
+        return mHost.mInputRouter.isItemEnabled(child);
     }
 
     @Override
@@ -151,22 +151,22 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
 
     @Override
     public void detachViewForLayout(final View child, final int removalReason) {
-        mHost.detachedHost().detachViewForLayout(child, removalReason);
+        mHost.mDetachedHost.detachViewForLayout(child, removalReason);
     }
 
     @Override
     public void anchorFocusAfterChildDetach(final View child) {
-        mHost.focusCoordinator().anchorFocusAfterChildDetach(child);
+        mHost.mFocusCoordinator.anchorFocusAfterChildDetach(child);
     }
 
     @Override
     public void finishDetachedViews() {
-        mHost.finishDetachedViews();
+        mHost.mDetachedHost.finishDetachedViews();
     }
 
     @Override
     public void finishDetachedView(final View child) {
-        mHost.finishDetachedView(child);
+        mHost.mDetachedHost.finishDetachedView(child);
     }
 
     @Override
@@ -181,12 +181,12 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
 
     @Override
     public float subpixelOffset() {
-        return mHost.subpixelOffset();
+        return mHost.mFramePipeline.subpixelOffset();
     }
 
     @Override
     public boolean hasSceneHost() {
-        return mHost.hasSceneHost();
+        return mHost.mSceneHost != null;
     }
 
     @Override
@@ -196,22 +196,22 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
 
     @Override
     public void onFlingStarted(final float launchVelocityPxPerSec) {
-        mHost.onFlingStarted(launchVelocityPxPerSec);
+        mHost.mFramePipeline.mTelemetry.onFlingStarted(launchVelocityPxPerSec);
     }
 
     @Override
     public int[] acquireHitTestOrder(final int childCount) {
-        return mHost.acquireHitTestOrder(childCount);
+        return mHost.mMotionHost.mHitTestRouter.acquireHitTestOrder(childCount);
     }
 
     @Override
     public View childAtOrderedIndex(final int effectiveCount, final int orderedIndex) {
-        return mHost.childAtOrderedIndex(effectiveCount, orderedIndex);
+        return mHost.mMotionHost.mHitTestRouter.childAtOrderedIndex(effectiveCount, orderedIndex);
     }
 
     @Override
     public void releaseHitTestOrder(final int[] order) {
-        mHost.releaseHitTestOrder(order);
+        mHost.mMotionHost.mHitTestRouter.releaseHitTestOrder(order);
     }
 
     @Override
@@ -225,7 +225,7 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
 
     @Override
     public boolean canHostScrollInDirection(final int direction) {
-        return mHost.canScrollInDirection(direction);
+        return mHost.mInputRouter.canScrollInDirection(direction);
     }
 
     @Override
@@ -264,8 +264,8 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
                 parent = parent.getParent()) {
             final AbstractAdapterView<?, ?> nested =
                     AbstractAdapterView.asAdapterViewFromParent(parent);
-            if (nested != null && nested.shelfBinding() != null) {
-                return nested.hostPort();
+            if (nested != null && nested.mShelfBinding != null) {
+                return nested.mHostPort;
             }
         }
         return null;
@@ -293,7 +293,7 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
 
     @Override
     public void onFinalizeDetached(final View view) {
-        mHost.finishDetachedView(view);
+        mHost.mDetachedHost.finishDetachedView(view);
     }
 
     @Override
@@ -317,8 +317,8 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
             final View view, final View exclude) {
         if (view == null) return null;
         final AbstractAdapterView<?, ?> nested = AbstractAdapterView.asAdapterViewFromView(view);
-        if (nested != null && nested != exclude && nested.shelfBinding() != null) {
-            return nested.hostPort();
+        if (nested != null && nested != exclude && nested.mShelfBinding != null) {
+            return nested.mHostPort;
         }
         if (view instanceof ViewGroup) {
             final ViewGroup group = (ViewGroup) view;
@@ -398,7 +398,7 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
 
         @Override
         public View content(final View child) {
-            return mHost.adapterContent(child);
+            return mHost.mAdapterViewInitializer.getAdapterViewManager().adapterContent(child);
         }
 
         @Override
@@ -437,7 +437,7 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
             return adapter != null
                     && !mHost.mPassive
                     && !mHost.isLayoutRequested()
-                    && mHost.sceneLayout().collectUpcomingMedia(direction, adapter, sink);
+                    && mHost.sceneLayout().mPrefetch.collectUpcomingMedia(direction, adapter, sink);
         }
 
         @Override

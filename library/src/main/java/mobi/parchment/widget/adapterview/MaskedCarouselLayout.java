@@ -96,7 +96,7 @@ final class MaskedCarouselLayout extends LayoutManager<View>
     boolean isHardwareShaderMaskingEnabled() {
         if (mHardwareShaderMode == AGSL_EXPLICIT_ENABLED) return true;
         if (mHardwareShaderMode == AGSL_EXPLICIT_DISABLED) return false;
-        return mHost.currentThermalTier() == ThermalGovernor.Tier.NOMINAL
+        return mHost.mFramePipeline.mTelemetry.currentThermalTier() == ThermalGovernor.Tier.NOMINAL
                 && !mHost.systemEnvironmentHub().prefersOutlineMasks();
     }
 

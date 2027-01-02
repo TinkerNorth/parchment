@@ -42,14 +42,15 @@ final class RuntimeLayoutAnchor {
         }
         if (accessibleRow == null
                 || accessibleRow == host
-                || !layout.visibleGridDescendant(accessibleRow, accessible)) accessibleRow = null;
+                || !layout.mUpdates.visibleGridDescendant(accessibleRow, accessible))
+            accessibleRow = null;
         final View selected = layout.getViewForPosition(layout.getSelectedPosition());
         final View pinned = layout.getPinnedHeading();
         final View firstRow = first == null ? null : layout.getViewForPosition(first.getPosition());
         final boolean keyboardOnHeading =
                 pinned != null
                         && host.getFocusedChild() == pinned
-                        && layout.visibleGridDescendant(pinned, pinned.findFocus());
+                        && layout.mUpdates.visibleGridDescendant(pinned, pinned.findFocus());
         final View active;
         if (keyboard != null || keyboardOnHeading) active = host.getFocusedChild();
         else if (accessibleRow != null) active = accessibleRow;
@@ -80,7 +81,7 @@ final class RuntimeLayoutAnchor {
     private static boolean visible(final LayoutManager<?> layout, final View row) {
         return row != null
                 && row.getVisibility() == View.VISIBLE
-                && layout.gridRectIntersectsViewport(
+                && layout.mUpdates.gridRectIntersectsViewport(
                         row.getLeft(), row.getTop(), row.getRight(), row.getBottom());
     }
 }

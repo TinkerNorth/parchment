@@ -220,7 +220,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         for (final ChainedRangeListener listener : chain.mListeners) {
             listener.mSubscription.close();
         }
-        assertThat(host(chain.mList).hasWorkingRangeSubscribers()).isFalse();
+        assertThat(host(chain.mList).mPrefetchCoordinator.hasSubscribers()).isFalse();
         mRoot.removeView(chain.mList);
         mRoot.suppressLayout(false);
     }
@@ -324,7 +324,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         assertThat(list.scrollByPixels(ROW_EXTENT)).isPositive();
         assertThat(existing.mExited).isNotEmpty();
         first.close();
-        assertThat(host(list).hasWorkingRangeSubscribers()).isFalse();
+        assertThat(host(list).mPrefetchCoordinator.hasSubscribers()).isFalse();
         mRoot.removeView(list);
     }
 
@@ -341,7 +341,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         final ThermalGovernor governor = new ThermalGovernor(thermalSource);
 
         final VerticalListView list = new VerticalListView(mActivity);
-        host(list).installThermalGovernorForTest(governor);
+        host(list).mFramePipeline.mTelemetry.installThermalGovernorForTest(governor);
         list.setItemPrefetchCount(2);
         list.setWorkingRangeSpec(
                 new WorkingRangeSpec.Builder()
@@ -364,14 +364,14 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         final int nominalPreloadCount = nominal.getPreloadLast() - nominal.getPreloadFirst() + 1;
         assertThat(nominalDisplayCount).isGreaterThan(2);
         assertThat(nominalPreloadCount).isGreaterThan(nominalDisplayCount);
-        assertThat(host(list).effectivePrefetchCount()).isEqualTo(2);
+        assertThat(host(list).mPrefetchCoordinator.effectivePrefetchCount()).isEqualTo(2);
 
         // Escalate to MODERATE: preload <= 1.0 screen (3 items), display <= 0.5 screen (2 items).
-        final long baseTimeNanos = host(list).currentFrameTimeNanos();
+        final long baseTimeNanos = host(list).mFramePipeline.currentFrameTimeNanos();
         thermalSource.mStatus = ThermalGovernor.STATUS_MODERATE;
         governor.update(baseTimeNanos + ThermalGovernor.STATUS_POLL_INTERVAL_NANOS + 1L);
-        host(list).updateThermalTier();
-        assertThat(host(list).effectivePrefetchCount()).isEqualTo(1);
+        host(list).mFramePipeline.mTelemetry.updateThermalTierAndApplyPrefetch();
+        assertThat(host(list).mPrefetchCoordinator.effectivePrefetchCount()).isEqualTo(1);
         final WorkingRangeSnapshot moderate = listener.mLastSnapshot;
         assertThat(moderate.getDisplayLast() - moderate.getDisplayFirst() + 1)
                 .isLessThan(nominalDisplayCount);
@@ -382,8 +382,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         listener.mExited.clear();
         thermalSource.mStatus = ThermalGovernor.STATUS_SEVERE;
         governor.update(baseTimeNanos + 2L * ThermalGovernor.STATUS_POLL_INTERVAL_NANOS + 2L);
-        host(list).updateThermalTier();
-        assertThat(host(list).effectivePrefetchCount()).isZero();
+        host(list).mFramePipeline.mTelemetry.updateThermalTierAndApplyPrefetch();
+        assertThat(host(list).mPrefetchCoordinator.effectivePrefetchCount()).isZero();
         assertThat(list.sceneLayout().getAdapterViewManager().hasPendingPreparedJob()).isFalse();
         final WorkingRangeSnapshot severe = listener.mLastSnapshot;
         assertThat(severe.getDisplayFirst()).isEqualTo(WorkingRangeSnapshot.EMPTY_POSITION);
@@ -395,8 +395,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         listener.mEntered.clear();
         thermalSource.mStatus = ThermalGovernor.STATUS_NONE;
         governor.update(baseTimeNanos + 3L * ThermalGovernor.STATUS_POLL_INTERVAL_NANOS + 3L);
-        host(list).updateThermalTier();
-        assertThat(host(list).effectivePrefetchCount()).isEqualTo(2);
+        host(list).mFramePipeline.mTelemetry.updateThermalTierAndApplyPrefetch();
+        assertThat(host(list).mPrefetchCoordinator.effectivePrefetchCount()).isEqualTo(2);
         final WorkingRangeSnapshot restored = listener.mLastSnapshot;
         assertThat(restored.getDisplayFirst()).isEqualTo(nominal.getDisplayFirst());
         assertThat(restored.getDisplayLast()).isEqualTo(nominal.getDisplayLast());
@@ -438,7 +438,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
             flingVertical(list.mInitializer, -6000f);
             list.advanceSettlingFrame(16_666_667L);
             assertThat(host(list).currentScrollState()).isEqualTo(ScrollState.settling);
-            final VsyncFrameScheduler frames = host(list).vsyncSchedulerForTest();
+            final VsyncFrameScheduler frames = host(list).mVsyncScheduler;
             final long frameTime = frames.lastFrameTimeNanos();
 
             final WorkingRangeSnapshot settlingSnapshot = listener.mLastSnapshot;
@@ -448,7 +448,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
             assertThat(settlingSnapshot.getLandingLast())
                     .isGreaterThanOrEqualTo(settlingSnapshot.getLandingFirst());
 
-            final ScrollTrajectoryPredictor predictor = host(list).trajectoryPredictor();
+            final ScrollTrajectoryPredictor predictor = host(list).mTrajectoryPredictor;
             assertThat(predictor.candidateCount()).isPositive();
             final List<Integer> landing = new ArrayList<>();
             final List<Integer> preload = new ArrayList<>();
@@ -516,7 +516,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         // Frame 1: deadline gives 3.5 ms -> fits S1 create (2.5 ms), pauses before S2 bind (2.5
         // ms).
         final long f1Deadline = clock.mNow + 3_500_000L;
-        layout.prefetchAdjacent(-ROW_EXTENT, f1Deadline);
+        layout.mPrefetch.prefetchAdjacent(-ROW_EXTENT, f1Deadline);
         assertThat(adapter.mCreateCalls).isEqualTo(1);
         assertThat(adapter.mBindCalls).isZero();
         assertThat(adapter.mMeasureCalls).isZero();
@@ -525,7 +525,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         // Frame 2: deadline gives 3.5 ms -> resumes S2 bind (2.5 ms), pauses before S3 measure (1.5
         // ms).
         final long f2Deadline = clock.mNow + 3_500_000L;
-        layout.prefetchAdjacent(-ROW_EXTENT, f2Deadline);
+        layout.mPrefetch.prefetchAdjacent(-ROW_EXTENT, f2Deadline);
         assertThat(adapter.mCreateCalls).isEqualTo(1);
         assertThat(adapter.mBindCalls).isEqualTo(1);
         assertThat(adapter.mMeasureCalls).isZero();
@@ -533,7 +533,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
         // Frame 3: deadline gives 3.5 ms -> finishes S3 measure (1.5 ms) and promotes to mBound.
         final long f3Deadline = clock.mNow + 3_500_000L;
-        layout.prefetchAdjacent(-ROW_EXTENT, f3Deadline);
+        layout.mPrefetch.prefetchAdjacent(-ROW_EXTENT, f3Deadline);
         assertThat(adapter.mCreateCalls).isEqualTo(1);
         assertThat(adapter.mBindCalls).isEqualTo(1);
         assertThat(adapter.mMeasureCalls).isEqualTo(1);
@@ -638,8 +638,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         stage.addView(background);
         stage.addView(foreground);
         mountAndLayout(stage, VIEWPORT, VIEWPORT);
-        assertThat(background.sceneLayout().drawnScene(0)).isNotNull();
-        assertThat(background.sceneLayout().drawnScene(1)).isNull();
+        assertThat(background.sceneLayout().mPassive.drawnScene(0)).isNotNull();
+        assertThat(background.sceneLayout().mPassive.drawnScene(1)).isNull();
 
         final RecordingRangeListener bgRangeListener = new RecordingRangeListener();
         final WorkingRangeSubscription bgSub = background.observeWorkingRange(bgRangeListener);
@@ -648,8 +648,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         // Drag foreground forward within scene 0 (approaching handoff to scene 1, before scene 1
         // enters the passive background).
         dragVertical(foreground, -80);
-        assertThat(background.sceneLayout().drawnScene(0)).isNotNull();
-        assertThat(background.sceneLayout().drawnScene(1)).isNull();
+        assertThat(background.sceneLayout().mPassive.drawnScene(0)).isNotNull();
+        assertThat(background.sceneLayout().mPassive.drawnScene(1)).isNull();
 
         // Run post-traversal ReadyHosts prefetch on background.
         shadowOf(Looper.getMainLooper()).idle();
@@ -660,7 +660,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         // Reset counters and cross the handoff boundary onto scene 1 -> 0 creates, 0 binds!
         bgAdapter.resetCounters();
         dragVertical(foreground, -140);
-        assertThat(background.sceneLayout().drawnScene(1)).isNotNull();
+        assertThat(background.sceneLayout().mPassive.drawnScene(1)).isNotNull();
         assertThat(bgAdapter.mCreateCalls).isZero();
         assertThat(bgAdapter.mBindCalls).isZero();
 
@@ -687,7 +687,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
         dragVertical(defaultFg, -80);
         shadowOf(Looper.getMainLooper()).idle();
-        assertThat(defaultBg.sceneLayout().drawnScene(1)).isNull();
+        assertThat(defaultBg.sceneLayout().mPassive.drawnScene(1)).isNull();
         assertThat(defaultBgAdapter.mCreateCalls).isZero();
         assertThat(defaultBgAdapter.mBindCalls).isZero();
         mRoot.removeView(defaultStage);
@@ -705,8 +705,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         severeStage.setOptions(ONE_SCENE_START);
         final VerticalListView severeBg = new VerticalListView(mActivity);
         final VerticalListView severeFg = new VerticalListView(mActivity);
-        host(severeFg).installThermalGovernorForTest(fgGovernor);
-        host(severeBg).installThermalGovernorForTest(bgGovernor);
+        host(severeFg).mFramePipeline.mTelemetry.installThermalGovernorForTest(fgGovernor);
+        host(severeBg).mFramePipeline.mTelemetry.installThermalGovernorForTest(bgGovernor);
         severeBg.setItemPrefetchEnabled(true);
         severeBg.setItemViewCacheSize(4);
 
@@ -725,7 +725,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
         dragVertical(severeFg, -80);
         shadowOf(Looper.getMainLooper()).idle();
-        assertThat(severeBg.sceneLayout().drawnScene(1)).isNull();
+        assertThat(severeBg.sceneLayout().mPassive.drawnScene(1)).isNull();
         assertThat(severeBgAdapter.mCreateCalls).isZero();
         assertThat(severeBgAdapter.mBindCalls).isZero();
         assertThat(severeRangeListener.mLastSnapshot).isNotNull();
@@ -787,7 +787,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         final WorkingRangeSnapshot fwdSettling = listener.mLastSnapshot;
         assertThat(fwdSettling.getLandingFirst()).isGreaterThanOrEqualTo(0);
         assertThat(fwdSettling.getLandingFirst()).isLessThan(17);
-        final ScrollTrajectoryPredictor predictor = host(list).trajectoryPredictor();
+        final ScrollTrajectoryPredictor predictor = host(list).mTrajectoryPredictor;
         assertThat(predictor.candidateCount()).isPositive();
         boolean sawForwardWrappedLanding = false;
         for (int i = 0; i < predictor.candidateCount(); i++) {
@@ -891,7 +891,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         flingVertical(tallPattern.mInitializer, -1800f);
         tallPattern.advanceSettlingFrame(16_666_667L);
         assertThat(host(tallPattern).currentScrollState()).isEqualTo(ScrollState.settling);
-        final ScrollTrajectoryPredictor tallPredictor = host(tallPattern).trajectoryPredictor();
+        final ScrollTrajectoryPredictor tallPredictor = host(tallPattern).mTrajectoryPredictor;
         assertThat(tallPredictor.candidateCount()).isPositive();
         shadowOf(Looper.getMainLooper()).idle();
         assertThat(tallAdapter.mBoundPositions).contains(2);
@@ -999,7 +999,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
         // Position foreground so rows [5, 6, 7] fill the 300px viewport -> START projects scene 5.
         assertThat(foreground.scrollByPixels(5 * ROW_EXTENT)).isEqualTo(5 * ROW_EXTENT);
-        assertThat(background.sceneLayout().drawnScene(5)).isNotNull();
+        assertThat(background.sceneLayout().mPassive.drawnScene(5)).isNotNull();
 
         final RecordingRangeListener bgListener = new RecordingRangeListener();
         final WorkingRangeSubscription bgSub = background.observeWorkingRange(bgListener);
@@ -1050,7 +1050,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         mountAndLayout(centerStage, VIEWPORT, VIEWPORT);
 
         assertThat(centerFg.scrollByPixels(5 * ROW_EXTENT)).isEqualTo(5 * ROW_EXTENT);
-        assertThat(centerBg.sceneLayout().drawnScene(6)).isNotNull();
+        assertThat(centerBg.sceneLayout().mPassive.drawnScene(6)).isNotNull();
 
         final RecordingRangeListener centerListener = new RecordingRangeListener();
         final WorkingRangeSubscription centerSub = centerBg.observeWorkingRange(centerListener);
@@ -1094,7 +1094,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         mountAndLayout(endStage, VIEWPORT, VIEWPORT);
 
         assertThat(endFg.scrollByPixels(5 * ROW_EXTENT)).isEqualTo(5 * ROW_EXTENT);
-        assertThat(endBg.sceneLayout().drawnScene(7)).isNotNull();
+        assertThat(endBg.sceneLayout().mPassive.drawnScene(7)).isNotNull();
 
         final RecordingRangeListener endListener = new RecordingRangeListener();
         final WorkingRangeSubscription endSub = endBg.observeWorkingRange(endListener);
@@ -1249,7 +1249,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                 new TimedStagedAdapter(
                         30, VIEWPORT, ROW_EXTENT, clock, 1_000_000L, 1_000_000L, 500_000L);
         final TimedListView list = new TimedListView(mActivity, clock);
-        host(list).installThermalGovernorForTest(governor);
+        host(list).mFramePipeline.mTelemetry.installThermalGovernorForTest(governor);
         list.setItemPrefetchEnabled(true);
         list.setItemViewCacheSize(6);
         final WorkingRangeSpec warmupSpec =
@@ -1279,7 +1279,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         // Disabling displayListWarmupEnabled must clear parked STAGE_S3_DONE jobs immediately.
         list.setWorkingRangeSpec(warmupSpec.toBuilder().displayListWarmupEnabled(false).build());
         assertThat(recycler.hasPendingPreparedJob(true)).isFalse();
-        assertThat(layout.shouldSchedulePrefetch(-1)).isFalse();
+        assertThat(layout.mPrefetch.shouldSchedulePrefetch(-1)).isFalse();
 
         // Re-enable warmup, park row 4 in STAGE_S3_DONE, then escalate thermal tier to MODERATE.
         list.setWorkingRangeSpec(warmupSpec);
@@ -1294,16 +1294,16 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                 .isTrue();
         assertThat(recycler.hasPendingPreparedJob(true)).isTrue();
 
-        final long baseTime = host(list).currentFrameTimeNanos();
+        final long baseTime = host(list).mFramePipeline.currentFrameTimeNanos();
         thermalSource.mStatus = ThermalGovernor.STATUS_MODERATE;
         governor.update(baseTime + ThermalGovernor.STATUS_POLL_INTERVAL_NANOS + 1L);
-        host(list).updateThermalTier();
+        host(list).mFramePipeline.mTelemetry.updateThermalTierAndApplyPrefetch();
         assertThat(recycler.hasPendingPreparedJob(true)).isFalse();
 
         // Under MODERATE with generous budget, prefetchPlanned must prepare BOTH candidate 5 and
         // candidate 6 in one pass (per-position hasIncompleteUiJob must not stall candidate 6).
         adapter.resetCounters();
-        final ScrollTrajectoryPredictor predictor = host(list).trajectoryPredictor();
+        final ScrollTrajectoryPredictor predictor = host(list).mTrajectoryPredictor;
         predictor.beginPlan();
         predictor.offerCandidate(
                 5,
@@ -1331,11 +1331,11 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                 false,
                 true,
                 true);
-        layout.setPlannedCandidates(predictor);
-        layout.prefetchAdjacent(-ROW_EXTENT, clock.mNow + 50_000_000L);
+        layout.mPrefetch.setPlannedCandidates(predictor);
+        layout.mPrefetch.prefetchAdjacent(-ROW_EXTENT, clock.mNow + 50_000_000L);
         assertThat(adapter.mBindCalls).isEqualTo(2);
 
-        layout.clearPlannedCandidates();
+        layout.mPrefetch.clearPlannedCandidates();
         mRoot.removeView(list);
     }
 
@@ -1351,7 +1351,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
         final LayoutManager<View> layout = list.sceneLayout();
         final AdapterViewManager recycler = layout.getAdapterViewManager();
-        layout.setSettlingLandingZone(25, 27);
+        layout.mPrefetch.setSettlingLandingZone(25, 27);
 
         // Pre-populate the single mBound slot with landing-zone position 25.
         final long farDeadline = recycler.nanoTime() + 1_000_000_000L;
@@ -1368,7 +1368,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
         // Plan a single TIER_DISPLAY candidate (pos 4) at index 0 (uiPreparedCount == 0).
         // Eviction guard must run unconditionally and protect cached landing item 25.
-        final ScrollTrajectoryPredictor predictor = host(list).trajectoryPredictor();
+        final ScrollTrajectoryPredictor predictor = host(list).mTrajectoryPredictor;
         predictor.beginPlan();
         predictor.offerCandidate(
                 4,
@@ -1386,8 +1386,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         assertThat(predictor.candidateCount()).isEqualTo(1);
         assertThat(predictor.candidateTier(0)).isEqualTo(ScrollTrajectoryPredictor.TIER_DISPLAY);
 
-        layout.setPlannedCandidates(predictor);
-        layout.prefetchAdjacent(-ROW_EXTENT, recycler.nanoTime() + 1_000_000_000L);
+        layout.mPrefetch.setPlannedCandidates(predictor);
+        layout.mPrefetch.prefetchAdjacent(-ROW_EXTENT, recycler.nanoTime() + 1_000_000_000L);
         assertThat(adapter.mBoundPositions).doesNotContain(4);
 
         // Verify position 25 is still cached in mBound (0 creates, 0 binds on retrieval).
@@ -1403,8 +1403,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         assertThat(adapter.mBindCalls).isZero();
 
         recycler.recycle(cached);
-        layout.clearPlannedCandidates();
-        layout.clearSettlingLandingZone();
+        layout.mPrefetch.clearPlannedCandidates();
+        layout.mPrefetch.clearSettlingLandingZone();
         mRoot.removeView(list);
     }
 
@@ -1428,10 +1428,10 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         final AdapterViewManager recycler = list.mRecycler;
 
         // Park a paused S1 job and install active settling landing zone + planned candidates.
-        layout.prefetchAdjacent(-ROW_EXTENT, clock.mNow + 3_500_000L);
+        layout.mPrefetch.prefetchAdjacent(-ROW_EXTENT, clock.mNow + 3_500_000L);
         assertThat(recycler.hasPendingPreparedJob(false)).isTrue();
 
-        final ScrollTrajectoryPredictor predictor = host(list).trajectoryPredictor();
+        final ScrollTrajectoryPredictor predictor = host(list).mTrajectoryPredictor;
         predictor.beginPlan();
         predictor.offerCandidate(
                 10,
@@ -1446,9 +1446,9 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                 true,
                 false,
                 false);
-        layout.setSettlingLandingZone(25, 27);
-        layout.setPlannedCandidates(predictor);
-        assertThat(layout.shouldSchedulePrefetch(-1)).isTrue();
+        layout.mPrefetch.setSettlingLandingZone(25, 27);
+        layout.mPrefetch.setPlannedCandidates(predictor);
+        assertThat(layout.mPrefetch.shouldSchedulePrefetch(-1)).isTrue();
 
         // Dispatch a granular structural removal of offscreen item 30 so visible window [0..3]
         // stays at interior offset (-20px, mNextCellOffset = 380 > 300).
@@ -1460,7 +1460,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         // does not schedule from stale planned candidates or paused jobs.
         ProfileViews.layoutExact(list, VIEWPORT, VIEWPORT);
         shadowOf(Looper.getMainLooper()).idle();
-        assertThat(layout.shouldSchedulePrefetch(-1)).isFalse();
+        assertThat(layout.mPrefetch.shouldSchedulePrefetch(-1)).isFalse();
 
         // Verify settling landing zone [25..27] was also cleared from BoundViewCache: with
         // capacity 2, caching farther pos 25 and closer pos 10 must evict farther pos 25 (not
@@ -1653,16 +1653,17 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         stage.addView(background);
         stage.addView(foreground);
         mountAndLayout(stage, VIEWPORT, VIEWPORT);
-        assertThat(foreground.sceneLayout().sceneGeometry().extent(1)).isEqualTo(2 * VIEWPORT);
+        assertThat(foreground.sceneLayout().mPassive.sceneGeometry().extent(1))
+                .isEqualTo(2 * VIEWPORT);
         rows.resetCounters();
         dragVerticalDirected(foreground, -260);
         assertThat(foreground.getChildAt(0).getTop()).isBetween(-299, -225);
-        assertThat(background.sceneLayout().drawnScene(0)).isNotNull();
+        assertThat(background.sceneLayout().mPassive.drawnScene(0)).isNotNull();
         shadowOf(Looper.getMainLooper()).idle();
         assertThat(rows.mBoundPositions).containsExactly(1);
         rows.resetCounters();
         assertThat(foreground.scrollByPixels(220)).isEqualTo(220);
-        assertThat(background.sceneLayout().drawnScene(1)).isNotNull();
+        assertThat(background.sceneLayout().mPassive.drawnScene(1)).isNotNull();
         assertThat(rows.mBindCalls).isZero();
         mRoot.removeView(stage);
     }
@@ -1764,8 +1765,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
         // Settling passive prefetch announces [2, 3, 4] as imminent; considering scene 4 must NOT
         // evict already-cached earlier upcoming scene 2 or 3.
-        bgLayout.setPassivePrefetchScenes(new int[] {2, 3, 4}, 3, 3);
-        bgLayout.prefetchAdjacent(0, Long.MAX_VALUE);
+        bgLayout.mPrefetch.setPassivePrefetchScenes(new int[] {2, 3, 4}, 3, 3);
+        bgLayout.mPrefetch.prefetchAdjacent(0, Long.MAX_VALUE);
 
         assertThat(bgRecycler.hasBoundCached(2)).isTrue();
         assertThat(bgRecycler.hasBoundCached(3)).isTrue();
@@ -1799,20 +1800,20 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
         // Start a staged PreparedRowJob for imminent scene 1 with a tight deadline so it pauses
         // mid-preparation (after create/bind, before measure completes).
-        bgLayout.setPassivePrefetchScenes(new int[] {1}, 1, 1);
-        bgLayout.prefetchAdjacent(0, clock.mNow + 1_500_000L);
+        bgLayout.mPrefetch.setPassivePrefetchScenes(new int[] {1}, 1, 1);
+        bgLayout.mPrefetch.prefetchAdjacent(0, clock.mNow + 1_500_000L);
         assertThat(bgRecycler.hasPendingPreparedJob(false)).isTrue();
         assertThat(bgRecycler.hasBoundCached(1)).isFalse();
 
         // Drag slows so scene 1 is no longer imminent (imminentCount = 0) with boundCapacity == 2:
         // shouldSchedulePrefetch() must stay true to drain the pending job, prefetchAdjacent() must
         // finish draining it into mBound, and subsequent shouldSchedulePrefetch() must be false.
-        bgLayout.setPassivePrefetchScenes(new int[] {1}, 1, 0);
-        assertThat(bgLayout.shouldSchedulePrefetch(0)).isTrue();
-        bgLayout.prefetchAdjacent(0, clock.mNow + 10_000_000L);
+        bgLayout.mPrefetch.setPassivePrefetchScenes(new int[] {1}, 1, 0);
+        assertThat(bgLayout.mPrefetch.shouldSchedulePrefetch(0)).isTrue();
+        bgLayout.mPrefetch.prefetchAdjacent(0, clock.mNow + 10_000_000L);
         assertThat(bgRecycler.hasPendingPreparedJob(false)).isFalse();
         assertThat(bgRecycler.hasBoundCached(1)).isTrue();
-        assertThat(bgLayout.shouldSchedulePrefetch(0)).isFalse();
+        assertThat(bgLayout.mPrefetch.shouldSchedulePrefetch(0)).isFalse();
         mRoot.removeView(stage);
     }
 
@@ -1844,14 +1845,14 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         // earlier already-cached upcoming scenes [2, 3] when scenes = [2, 3, 4].
         assertThat(bgRecycler.prefetch(bg, 2, 0, 0, Long.MAX_VALUE)).isTrue();
         assertThat(bgRecycler.prefetch(bg, 3, 0, 0, Long.MAX_VALUE)).isTrue();
-        bgLayout.setPassivePrefetchScenes(new int[] {4}, 1, 1);
-        bgLayout.prefetchAdjacent(0, clock.mNow + 2_500_000L);
+        bgLayout.mPrefetch.setPassivePrefetchScenes(new int[] {4}, 1, 1);
+        bgLayout.mPrefetch.prefetchAdjacent(0, clock.mNow + 2_500_000L);
         bg.setItemViewCacheSize(2);
         assertThat(bgRecycler.hasBoundCached(2)).isTrue();
         assertThat(bgRecycler.hasBoundCached(3)).isTrue();
         assertThat(bgRecycler.nextPendingMeasurePosition()).isEqualTo(4);
-        bgLayout.setPassivePrefetchScenes(new int[] {2, 3, 4}, 3, 3);
-        bgLayout.prefetchAdjacent(0, clock.mNow + 10_000_000L);
+        bgLayout.mPrefetch.setPassivePrefetchScenes(new int[] {2, 3, 4}, 3, 3);
+        bgLayout.mPrefetch.prefetchAdjacent(0, clock.mNow + 10_000_000L);
         assertThat(bgRecycler.hasBoundCached(2)).isTrue();
         assertThat(bgRecycler.hasBoundCached(3)).isTrue();
         assertThat(bgRecycler.hasBoundCached(4)).isFalse();
@@ -1867,20 +1868,20 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         assertThat(fg.scrollByPixels(VIEWPORT)).isPositive();
         shadowOf(Looper.getMainLooper()).idle();
         bg.setItemPrefetchEnabled(true);
-        bgLayout.setPassivePrefetchScenes(new int[] {5}, 1, 1);
-        bgLayout.prefetchAdjacent(0, clock.mNow + 2_500_000L);
+        bgLayout.mPrefetch.setPassivePrefetchScenes(new int[] {5}, 1, 1);
+        bgLayout.mPrefetch.prefetchAdjacent(0, clock.mNow + 2_500_000L);
         bg.setItemViewCacheSize(2);
         assertThat(bgRecycler.hasBoundCached(0)).isTrue();
         assertThat(bgRecycler.hasBoundCached(1)).isTrue();
         assertThat(bgRecycler.wouldEvictNonPrefetchedOnPrefetch()).isTrue();
         assertThat(bgRecycler.nextPendingMeasurePosition()).isEqualTo(5);
-        bgLayout.setPassivePrefetchScenes(new int[] {5}, 1, 0);
-        bgLayout.prefetchAdjacent(0, clock.mNow + 10_000_000L);
+        bgLayout.mPrefetch.setPassivePrefetchScenes(new int[] {5}, 1, 0);
+        bgLayout.mPrefetch.prefetchAdjacent(0, clock.mNow + 10_000_000L);
         assertThat(bgRecycler.hasBoundCached(0)).isTrue();
         assertThat(bgRecycler.hasBoundCached(1)).isTrue();
         assertThat(bgRecycler.hasBoundCached(5)).isFalse();
         assertThat(bgRecycler.hasPendingPreparedJob(false)).isFalse();
-        assertThat(bgLayout.shouldSchedulePrefetch(0)).isFalse();
+        assertThat(bgLayout.mPrefetch.shouldSchedulePrefetch(0)).isFalse();
 
         // Case 3: Stale non-S3 job on a currently drawn position that then recycles into mBound
         // must be cancelled cleanly without looping shouldSchedulePrefetch or evicting it.
@@ -1894,12 +1895,12 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         assertThat(bgRecycler.hasBoundCached(2)).isTrue();
         assertThat(bgRecycler.nextPendingPreparedPosition(false)).isEqualTo(2);
         bg.setItemViewCacheSize(2);
-        bgLayout.setPassivePrefetchScenes(new int[] {2}, 1, 0);
-        assertThat(bgLayout.shouldSchedulePrefetch(0)).isTrue();
-        bgLayout.prefetchAdjacent(0, clock.mNow + 10_000_000L);
+        bgLayout.mPrefetch.setPassivePrefetchScenes(new int[] {2}, 1, 0);
+        assertThat(bgLayout.mPrefetch.shouldSchedulePrefetch(0)).isTrue();
+        bgLayout.mPrefetch.prefetchAdjacent(0, clock.mNow + 10_000_000L);
         assertThat(bgRecycler.hasBoundCached(2)).isTrue();
         assertThat(bgRecycler.hasPendingPreparedJob(false)).isFalse();
-        assertThat(bgLayout.shouldSchedulePrefetch(0)).isFalse();
+        assertThat(bgLayout.mPrefetch.shouldSchedulePrefetch(0)).isFalse();
         mRoot.removeView(stage);
     }
 
@@ -2143,7 +2144,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
             final long base = mInitializer.getChildTouchListener().nowNanos();
             final long frameTime = base + deltaNanos;
             final long deadline = frameTime + 16_666_667L;
-            host(this).vsyncSchedulerForTest().dispatchFrameForTest(frameTime, frameTime, deadline);
+            host(this).mVsyncScheduler.dispatchFrameForTest(frameTime, frameTime, deadline);
         }
     }
 
@@ -2189,7 +2190,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
             final long base = mInitializer.getChildTouchListener().nowNanos();
             final long frameTime = base + deltaNanos;
             final long deadline = frameTime + 16_666_667L;
-            host(this).vsyncSchedulerForTest().dispatchFrameForTest(frameTime, frameTime, deadline);
+            host(this).mVsyncScheduler.dispatchFrameForTest(frameTime, frameTime, deadline);
         }
     }
 
@@ -2227,7 +2228,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
             final long base = mInitializer.getChildTouchListener().nowNanos();
             final long frameTime = base + deltaNanos;
             final long deadline = frameTime + 16_666_667L;
-            host(this).vsyncSchedulerForTest().dispatchFrameForTest(frameTime, frameTime, deadline);
+            host(this).mVsyncScheduler.dispatchFrameForTest(frameTime, frameTime, deadline);
         }
     }
 

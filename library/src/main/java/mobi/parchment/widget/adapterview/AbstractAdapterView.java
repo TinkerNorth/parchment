@@ -73,36 +73,36 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     boolean mPassive;
 
     private final HostCallbacks mHostCallbacks = new HostCallbacks(this);
-    private final CollectionHostPort mHostPort = new CollectionHostPort(this);
+    final CollectionHostPort mHostPort = new CollectionHostPort(this);
     private final CollectionHostExtension.Registry mExtensions =
             new CollectionHostExtension.Registry();
-    private final ChildTransformArbiter mTransformArbiter = new ChildTransformArbiter();
-    private SystemEnvironmentHub mSystemEnvironmentHub;
-    private final VsyncFrameScheduler mVsyncScheduler = new VsyncFrameScheduler(mHostCallbacks);
+    final ChildTransformArbiter mTransformArbiter = new ChildTransformArbiter();
+    SystemEnvironmentHub mSystemEnvironmentHub;
+    final VsyncFrameScheduler mVsyncScheduler = new VsyncFrameScheduler(mHostCallbacks);
     private final ScrollListenerDispatcher mScrollListenerDispatcher =
             new ScrollListenerDispatcher();
     private final ItemUpdateObserver mDataSetObserver = new AdapterDataSetObserver(this);
     final CollectionMotionAndDrawHost mMotionHost = new CollectionMotionAndDrawHost(this);
-    private final CollectionPrefetchCoordinator mPrefetchCoordinator =
+    final CollectionPrefetchCoordinator mPrefetchCoordinator =
             new CollectionPrefetchCoordinator(this);
 
     final ParentBoundCachePreserver mBoundCachePreserver;
-    private final CollectionDetachedChildHost mDetachedHost;
+    final CollectionDetachedChildHost mDetachedHost;
     final CollectionFocusCoordinator mFocusCoordinator;
     final CollectionInputRouter mInputRouter;
     final CollectionFramePipeline mFramePipeline;
     final CollectionTouchCoordinator mTouchCoordinator;
     private final CollectionConfigAndStateCoordinator mConfigAndState;
-    private final ScrollTrajectoryPredictor mTrajectoryPredictor;
+    final ScrollTrajectoryPredictor mTrajectoryPredictor;
     final CollectionNavigation mNavigation;
-    private final CollectionAccessibility mAccessibility;
-    private final NestedDrag mNestedDrag;
+    final CollectionAccessibility mAccessibility;
+    final NestedDrag mNestedDrag;
     final GenericScrollInput mGenericScroll;
     private CollectionEdges mEdges;
 
     OnItemSelectedListener mOnItemSelectedListener;
     private ADAPTER mAdapter;
-    private ShelfStateStore.Binding mShelfBinding;
+    ShelfStateStore.Binding mShelfBinding;
     private ShelfStateStore.Binding mInstallingShelfBinding;
     private ADAPTER mInstallingShelfAdapter;
     private boolean mPreserveShelfScrap;
@@ -114,16 +114,16 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private View mOffsettingChild;
     private boolean mPositionOnlyPassiveInvalidation;
     private long mLastPassiveBindGeneration;
-    private boolean mChildrenChanged;
+    boolean mChildrenChanged;
 
-    private SceneHost mSceneHost;
-    private CheckedItems mCheckedItems;
+    SceneHost mSceneHost;
+    CheckedItems mCheckedItems;
     private OnCheckedItemsChangedListener mCheckedListener;
     @Nullable private ArrayList<OnCheckedItemsChangedListener> mCheckedListeners;
     ItemGestures mItemGestures;
     CardDeckTouchController mCardDeckController;
-    private GridPinchZoomController mPinchZoomController;
-    private DragRangeSelectController mDragRangeSelectController;
+    GridPinchZoomController mPinchZoomController;
+    DragRangeSelectController mDragRangeSelectController;
     ItemTransitions mItemTransitions;
     private final AccessibilityManager mAccessibilityManager;
     private boolean mHasAccessibilityDelegate;
@@ -219,9 +219,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                                     == FOCUSABLE_AUTO;
             if (input.getBoolean(
                     R.styleable.AbstractAdapterView_parchment_alignCircularItems, false)) {
-                layout.alignCircularItems();
+                layout.mSnap.alignCircularItems();
             }
-            layout.initializeCellOrder(
+            layout.mWindow.initializeCellOrder(
                     input.getBoolean(
                             R.styleable.AbstractAdapterView_parchment_reverseLayout, false),
                     input.getBoolean(
@@ -297,40 +297,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     protected abstract AdapterViewInitializer<Cell> getAdapterViewInitializer(
             final Context context, final AttributeSet attributeSet);
 
-    final CollectionHostPort hostPort() {
-        return mHostPort;
-    }
-
-    final CollectionDetachedChildHost detachedHost() {
-        return mDetachedHost;
-    }
-
-    final CollectionPrefetchCoordinator prefetchCoordinator() {
-        return mPrefetchCoordinator;
-    }
-
-    final CollectionFocusCoordinator focusCoordinator() {
-        return mFocusCoordinator;
-    }
-
-    final CollectionFramePipeline framePipeline() {
-        return mFramePipeline;
-    }
-
-    final CollectionAccessibility accessibility() {
-        return mAccessibility;
-    }
-
-    final NestedDrag nestedDrag() {
-        return mNestedDrag;
-    }
-
     final CollectionEdges edges() {
         return mEdges;
-    }
-
-    final void markChildrenChanged() {
-        mChildrenChanged = true;
     }
 
     final boolean consumeChildrenChanged() {
@@ -341,10 +309,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final CollectionHostExtension.Registry extensions() {
         return mExtensions;
-    }
-
-    final ChildTransformArbiter transformArbiter() {
-        return mTransformArbiter;
     }
 
     final SystemEnvironmentHub systemEnvironmentHub() {
@@ -405,36 +369,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return !vertical && itemView.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
     }
 
-    final boolean hasActiveGestureDropTarget() {
-        return mItemGestures != null && mItemGestures.hasActiveDropTarget();
-    }
-
-    final void onHostConfigurationChanged() {
-        if (mSystemEnvironmentHub != null) {
-            mSystemEnvironmentHub.onConfigurationChanged();
-        }
-    }
-
-    final void notifyItemGesturesRemoved(final View view) {
-        if (mItemGestures != null) mItemGestures.removed(view);
-    }
-
-    final void notifySceneHostForegroundCommitted() {
-        if (mSceneHost != null) mSceneHost.onForegroundCommitted();
-    }
-
     final boolean shouldDispatchScrollAccessibilityEvent() {
         return mHasAccessibilityDelegate
                 || (mAccessibilityManager != null && mAccessibilityManager.isEnabled());
     }
 
-    final ShelfStateStore.Binding shelfBinding() {
-        return mShelfBinding;
-    }
-
     final void setShelfBinding(final ShelfStateStore.Binding binding) {
         mShelfBinding = binding;
-        sceneLayout().retireShelfState();
+        sceneLayout().mState.retireShelfState();
     }
 
     final void installShelfAdapter(
@@ -478,26 +420,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         requestLayout();
     }
 
-    final boolean hasPendingShelfRestore() {
-        return sceneLayout().hasPendingShelfRestore();
-    }
-
-    final boolean hasDrawnCells() {
-        return sceneLayout().hasDrawnCells();
-    }
-
-    final boolean isPreservedInParentBoundCache() {
-        return mBoundCachePreserver.isPreserved();
-    }
-
-    final int prepareForParentReattach() {
-        return mBoundCachePreserver.prepareForParentReattach();
-    }
-
-    static void enterParentBoundCache(final View view) {
-        ParentBoundCachePreserver.enterParentBoundCache(view);
-    }
-
     final boolean isInCollectionLayoutPass() {
         return mAdapterViewInitializer != null
                 && mAdapterViewInitializer.getAdapterViewManager().isInLayoutPass();
@@ -529,7 +451,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final AttachmentMeasurer measurer =
                 mAdapterViewInitializer == null
                         ? null
-                        : mAdapterViewInitializer.getLayoutManager().attachmentMeasurer();
+                        : mAdapterViewInitializer.getLayoutManager().mAttachmentMeasurer;
         return measurer != null && measurer.coalesceLayoutRequest();
     }
 
@@ -543,18 +465,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mFocusCoordinator.setFocusAlignment(alignment);
     }
 
-    final void restoreShelfFocus() {
-        sceneLayout().restoreShelfFocus();
-    }
-
-    final StableLayoutManagerState captureShelfState() {
-        return sceneLayout().captureShelfState();
-    }
-
     final void restoreShelfState(final StableLayoutManagerState state, final boolean restoreFocus) {
         if (mItemTransitions != null) mItemTransitions.cancel();
         mTouchCoordinator.cancelTouchMotion();
-        sceneLayout().restoreShelfState(state, restoreFocus);
+        sceneLayout().mState.restoreShelfState(state, restoreFocus);
     }
 
     final boolean canRestoreShelfFocus() {
@@ -617,15 +531,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param distancePx pixel threshold from the trailing edge, or {@code -1} to disable
      */
     protected final void configureTailFollow(final int distancePx) {
-        sceneLayout().configureTailFollow(distancePx);
-    }
-
-    final boolean hasSceneHost() {
-        return mSceneHost != null;
-    }
-
-    final boolean isPassiveCollection() {
-        return mPassive;
+        sceneLayout().mUpdates.configureTailFollow(distancePx);
     }
 
     /**
@@ -636,7 +542,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @throws NullPointerException if {@code policy} is {@code null}
      */
     public final void setPrependAnchorPolicy(@NonNull final PrependAnchorPolicy policy) {
-        sceneLayout().setPrependAnchorPolicy(Objects.requireNonNull(policy, "policy"));
+        sceneLayout().mUpdates.setPrependAnchorPolicy(Objects.requireNonNull(policy, "policy"));
     }
 
     /**
@@ -646,7 +552,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      */
     @NonNull
     public final PrependAnchorPolicy getPrependAnchorPolicy() {
-        return sceneLayout().getPrependAnchorPolicy();
+        return sceneLayout().mUpdates.getPrependAnchorPolicy();
     }
 
     /**
@@ -656,7 +562,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param listener prepend anchor listener, or {@code null} to clear
      */
     public final void setOnPrependAnchorListener(@Nullable final OnPrependAnchorListener listener) {
-        sceneLayout().setOnPrependAnchorListener(listener);
+        sceneLayout().mUpdates.setOnPrependAnchorListener(listener);
     }
 
     /**
@@ -680,29 +586,25 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mPrefetchCoordinator.cancelPrefetch();
             mTrajectoryPredictor.reset();
             final LayoutManager<Cell> layout = sceneLayout();
-            layout.clearSettlingLandingZone();
-            layout.clearPlannedCandidates();
-            layout.clearPassivePrefetchScenes();
-            layout.setDragAdmissionMargins(0, 0);
+            layout.mPrefetch.clearSettlingLandingZone();
+            layout.mPrefetch.clearPlannedCandidates();
+            layout.mPrefetch.clearPassivePrefetchScenes();
+            layout.mWindow.setDragAdmissionMargins(0, 0);
             mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
             mPrefetchCoordinator.clearTracker();
             mTouchCoordinator.resetOnPassiveToggle();
             mFramePipeline.onPassiveChanged(passive);
-            layout.setPassive(passive);
+            layout.mPassive.setPassive(passive);
         } else if (host != null) {
             mTouchCoordinator.resetOnSceneHostAttach();
             mFramePipeline.clearStagedDragPrediction();
-            sceneLayout().setDragAdmissionMargins(0, 0);
+            sceneLayout().mWindow.setDragAdmissionMargins(0, 0);
             mFramePipeline.clearDragPredictionAndInvalidateIfNeeded();
         }
         mSceneHost = host;
         mPassive = passive;
         mLastPassiveBindGeneration =
                 mAdapterViewInitializer.getAdapterViewManager().viewportBindGeneration();
-    }
-
-    final void sceneDataChanged() {
-        if (mSceneHost != null) mSceneHost.onSceneDataChanged();
     }
 
     final void placeScene(
@@ -727,7 +629,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                                 && layout.supportsSubpixelCanvasTranslation()
                         ? subpixelResidual
                         : 0f);
-        layout.placeScene(this, occurrence, start, single, wrap, readingLine);
+        layout.mPassive.placeScene(this, occurrence, start, single, wrap, readingLine);
         mMotionHost.mSpatialHost.applyItemMotionPolicyIfNeeded();
         if (mFramePipeline.consumeRenderOffsetChanged()) {
             invalidatePassivePositionOnly();
@@ -736,22 +638,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void clearScene() {
         mFramePipeline.setSubpixelOffset(0f);
-        sceneLayout().clearScene();
+        sceneLayout().mPassive.clearScene();
         if (mFramePipeline.consumeRenderOffsetChanged()) {
             invalidate();
         }
-    }
-
-    final float subpixelOffset() {
-        return mFramePipeline.subpixelOffset();
-    }
-
-    final float dragPredictionOffset() {
-        return mFramePipeline.dragPredictionOffset();
-    }
-
-    final float stagedRenderOffsetForAdmission() {
-        return mFramePipeline.stagedRenderOffsetForAdmission();
     }
 
     final ScrollState currentScrollState() {
@@ -762,151 +652,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             return ScrollState.idle;
         }
         return ScrollState.from(state);
-    }
-
-    final ThermalGovernor.Tier currentThermalTier() {
-        return mFramePipeline.mTelemetry.currentThermalTier();
-    }
-
-    final ThermalGovernor.Tier updateThermalTier() {
-        return mFramePipeline.mTelemetry.updateThermalTierAndApplyPrefetch();
-    }
-
-    final long currentFrameTimeNanos() {
-        return mFramePipeline.currentFrameTimeNanos();
-    }
-
-    final long currentDeadlineNanos() {
-        return mFramePipeline.currentDeadlineNanos();
-    }
-
-    final long currentPhysicsTimeNanos() {
-        return mFramePipeline.currentPhysicsTimeNanos();
-    }
-
-    final long activeVsyncFrameTimeNanos() {
-        return mFramePipeline.activeVsyncFrameTimeNanos();
-    }
-
-    final long activeVsyncDeadlineNanos() {
-        return mFramePipeline.activeVsyncDeadlineNanos();
-    }
-
-    final int lastPhysicalFrameDisplacement() {
-        return mFramePipeline.lastPhysicalFrameDisplacement();
-    }
-
-    final ScrollTrajectoryPredictor trajectoryPredictor() {
-        return mTrajectoryPredictor;
-    }
-
-    final ScrollAnimator scrollAnimatorOracle() {
-        return mAdapterViewInitializer.getChildTouchListener().scrollAnimator();
-    }
-
-    final double predictRemainingTotalOffset() {
-        return mAdapterViewInitializer.getChildTouchListener().predictRemainingTotalOffset();
-    }
-
-    final long remainingDurationNanos(final long nowNanos) {
-        return mAdapterViewInitializer.getChildTouchListener().remainingDurationNanos(nowNanos);
-    }
-
-    final double predictVelocityAtNanos(final long timeNanos) {
-        return mAdapterViewInitializer.getChildTouchListener().predictVelocityAtNanos(timeNanos);
-    }
-
-    final boolean hasWorkingRangeSubscribers() {
-        return mPrefetchCoordinator.hasSubscribers();
-    }
-
-    final ThermalGovernor.Tier syncPassiveThermalTier(final ThermalGovernor.Tier foregroundTier) {
-        return mFramePipeline.mTelemetry.syncPassiveThermalTier(foregroundTier);
-    }
-
-    final void cancelPassiveScenePrefetch() {
-        mPrefetchCoordinator.cancelPassiveScenePrefetch();
-    }
-
-    final void schedulePassiveScenePrefetch(
-            final int[] scenes,
-            final int count,
-            final int imminentCount,
-            final int adapterDirection,
-            final long frameTimeNanos,
-            final long preferredDeadlineNanos,
-            final ThermalGovernor.Tier thermalTier) {
-        mPrefetchCoordinator.schedulePassiveScenePrefetch(
-                scenes,
-                count,
-                imminentCount,
-                adapterDirection,
-                frameTimeNanos,
-                preferredDeadlineNanos,
-                thermalTier);
-    }
-
-    final void dispatchPassiveWorkingRange(
-            final ThermalGovernor.Tier thermalTier,
-            final int scrollDirection,
-            final int[] upcomingScenes,
-            final int upcomingCount,
-            final int landingScene) {
-        mPrefetchCoordinator.dispatchPassiveWorkingRange(
-                thermalTier, scrollDirection, upcomingScenes, upcomingCount, landingScene);
-    }
-
-    final void clearPassiveWorkingRange() {
-        mPrefetchCoordinator.clearTracker();
-    }
-
-    final void applySubpixelOffsetForTest(final float nextSubpixel) {
-        mFramePipeline.setSubpixelOffset(nextSubpixel);
-    }
-
-    final void reportPassiveVelocity(
-            final float velocityPxPerSec, final ThermalGovernor.Tier tier) {
-        mFramePipeline.mTelemetry.reportPassiveVelocity(velocityPxPerSec, tier);
-    }
-
-    final int configuredPrefetchCount() {
-        return mPrefetchCoordinator.configuredPrefetchCount();
-    }
-
-    final int effectivePrefetchCount() {
-        return mPrefetchCoordinator.effectivePrefetchCount();
-    }
-
-    final AdjacentPrefetch prefetchForTest() {
-        return mPrefetchCoordinator.prefetchForTest();
-    }
-
-    final void installThermalGovernorForTest(final ThermalGovernor governor) {
-        mFramePipeline.mTelemetry.installThermalGovernorForTest(governor);
-    }
-
-    final void installFrameRateControllerForTest(final FrameRateController controller) {
-        mFramePipeline.mTelemetry.installFrameRateControllerForTest(controller);
-    }
-
-    final VsyncFrameScheduler vsyncSchedulerForTest() {
-        return mVsyncScheduler;
-    }
-
-    final TouchPredictionController touchPredictionControllerForTest() {
-        return mTouchCoordinator.touchPredictionControllerForTest();
-    }
-
-    final boolean wasUnbufferedRequestedThisGestureForTest() {
-        return mTouchCoordinator.wasUnbufferedRequestedThisGestureForTest();
-    }
-
-    final FlingLayerCache flingLayerCacheForTest() {
-        return mFramePipeline.mTelemetry.flingLayerCache();
-    }
-
-    final long displayFrameIntervalNanos() {
-        return mFramePipeline.mTelemetry.displayFrameIntervalNanos();
     }
 
     final View beginChildOffset(final View child) {
@@ -924,10 +669,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mOffsettingChild == target || (target == this && mPositionOnlyPassiveInvalidation);
     }
 
-    final int boundPositionForChild(final View child) {
-        return mAdapterViewInitializer.getAdapterViewManager().viewportPosition(child);
-    }
-
     final boolean isCardDeckTargetFresh(
             @Nullable final View view, final int position, final int expectedBindingGen) {
         final int lastCount = mFramePipeline.lastLaidOutAdapterCount();
@@ -939,7 +680,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
         if (expectedBindingGen != Integer.MIN_VALUE
                 && layout != null
-                && (layout.bindingGeneration() != expectedBindingGen || layout.hasPendingJump())) {
+                && (layout.bindingGeneration() != expectedBindingGen
+                        || layout.mRequests.hasPendingJump())) {
             return false;
         }
         if (view == null) return true;
@@ -949,15 +691,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return manager == null
                 || !manager.hasRecordedId(view)
                 || manager.recordedIdValue(view) == mAdapter.getItemId(position);
-    }
-
-    final long bindGenerationForChild(final View child) {
-        return mAdapterViewInitializer.getAdapterViewManager().bindGenerationForView(child);
-    }
-
-    final void drawPassivePlaneToCanvas(
-            final Canvas canvas, final float offsetX, final float offsetY) {
-        mMotionHost.drawPassivePlaneToCanvas(canvas, offsetX, offsetY);
     }
 
     @Override
@@ -1003,11 +736,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     public View getSelectedView() {
         final int selectedPosition = getSelectedItemPosition();
         if (selectedPosition == INVALID_POSITION) return null;
-        return adapterContent(sceneLayout().getViewForPosition(selectedPosition));
-    }
-
-    final View adapterContent(final View row) {
-        return mAdapterViewInitializer.getAdapterViewManager().adapterContent(row);
+        return mAdapterViewInitializer
+                .getAdapterViewManager()
+                .adapterContent(sceneLayout().getViewForPosition(selectedPosition));
     }
 
     /**
@@ -1069,10 +800,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return ActivePlaybackFocusController.observe(this, config, eligibility, listener);
     }
 
-    final boolean isItemEnabled(final View view) {
-        return mInputRouter.isItemEnabled(view);
-    }
-
     final boolean isItemEnabled(final View view, final int position) {
         return mInputRouter.isItemEnabled(view, position);
     }
@@ -1080,7 +807,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public boolean performItemClick(final View row, final int position, final long id) {
         if (!isItemEnabled(row, position)) return false;
-        return super.performItemClick(adapterContent(row), position, id);
+        return super.performItemClick(
+                mAdapterViewInitializer.getAdapterViewManager().adapterContent(row), position, id);
     }
 
     @Override
@@ -1146,7 +874,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param enabled {@code true} to mirror horizontal progression in RTL layouts
      */
     protected final void setLogicalCellDirection(final boolean enabled) {
-        sceneLayout().setUseLogicalDirection(enabled);
+        sceneLayout().mWindow.setUseLogicalDirection(enabled);
     }
 
     /**
@@ -1155,7 +883,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param reverse {@code true} to lay out items in reverse physical order
      */
     protected final void setCellOrderReversed(final boolean reverse) {
-        sceneLayout().setReverseLayout(reverse);
+        sceneLayout().mWindow.setReverseLayout(reverse);
     }
 
     /**
@@ -1164,7 +892,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param enabled {@code true} to anchor fresh viewports at the trailing end
      */
     protected final void setCellStackFromEnd(final boolean enabled) {
-        sceneLayout().setStackFromEnd(enabled);
+        sceneLayout().mWindow.setStackFromEnd(enabled);
     }
 
     /**
@@ -1173,7 +901,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param alignment reading-line alignment, or {@code null} to restore default snap alignment
      */
     protected final void setCellSnapAlignment(final SnapAlignment alignment) {
-        if (sceneLayout().setCellSnapAlignment(alignment)) requestLayout();
+        if (sceneLayout().mSnap.setCellSnapAlignment(alignment)) requestLayout();
     }
 
     /**
@@ -1184,7 +912,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @throws IllegalArgumentException if {@code maxItems < 0}
      */
     public final void setMaxFlingItems(final int maxItems) {
-        sceneLayout().setMaxFlingItems(maxItems);
+        sceneLayout().mSnap.setMaxFlingItems(maxItems);
     }
 
     /**
@@ -1193,7 +921,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @return nonnegative snap fling cell cap
      */
     public final int getMaxFlingItems() {
-        return sceneLayout().getMaxFlingItems();
+        return sceneLayout().mSnap.getMaxFlingItems();
     }
 
     /**
@@ -1202,7 +930,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param enabled {@code true} to smoothly snap tapped items onto the configured reading line
      */
     public final void setTapToSnapEnabled(final boolean enabled) {
-        sceneLayout().setTapToSnapEnabled(enabled);
+        sceneLayout().mSnap.setTapToSnapEnabled(enabled);
     }
 
     /**
@@ -1211,7 +939,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @return {@code true} if tapping an off-alignment visible item snaps it to the reading line
      */
     public final boolean isTapToSnapEnabled() {
-        return sceneLayout().isTapToSnapEnabled();
+        return sceneLayout().mSnap.isTapToSnapEnabled();
     }
 
     /**
@@ -1232,11 +960,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Nullable
     public final HapticDetentConfig getHapticDetentConfig() {
         return mFramePipeline.mTelemetry.getHapticDetentConfig();
-    }
-
-    @Nullable
-    final HapticDetentController getHapticDetentController() {
-        return mFramePipeline.mTelemetry.getHapticDetentController();
     }
 
     /**
@@ -1292,7 +1015,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @return monotonic request generation counter
      */
     protected final long viewportRequestGeneration() {
-        return sceneLayout().viewportRequest();
+        return sceneLayout().mRequests.viewportRequest();
     }
 
     /**
@@ -1324,20 +1047,22 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     final int moveViewportByPixels(final int distance) {
         if (distance == 0 || mPassive || isInLayout() || !isAttachedToWindow()) return 0;
         final LayoutManager<Cell> layout = sceneLayout();
-        final long previous = layout.viewportRequest();
-        if (getCount() == 0 || previous != layout.viewportRequest()) return 0;
-        layout.holdViewport();
-        final long request = layout.viewportRequest();
+        final long previous = layout.mRequests.viewportRequest();
+        if (getCount() == 0 || previous != layout.mRequests.viewportRequest()) return 0;
+        layout.mRequests.holdViewport();
+        final long request = layout.mRequests.viewportRequest();
         if (mAdapterViewInitializer.getChildTouchListener().isAFingerDown()) {
             mTouchCoordinator.cancelTouchMotion();
         }
         final int viewport = Math.max(1, layout.getSizeInsidePadding(this));
         final int limit =
-                Math.abs((long) distance) > viewport && !layout.canIndexPixelMovement()
+                Math.abs((long) distance) > viewport
+                                && !layout.usesSpatialPlacement()
+                                && !layout.preparePixelIndex()
                         ? viewport
                         : Integer.MAX_VALUE / 4;
         long remaining = distance;
-        while (remaining != 0 && request == layout.viewportRequest()) {
+        while (remaining != 0 && request == layout.mRequests.viewportRequest()) {
             final int step = (int) Math.max(-limit, Math.min(limit, remaining));
             final int consumed = -mFramePipeline.mScrollDriver.scrollForInput(-step, true, false);
             remaining -= consumed;
@@ -1480,11 +1205,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
     }
 
-    @Nullable
-    final CheckedItems checkedItems() {
-        return mCheckedItems;
-    }
-
     /**
      * Returns whether the row at the current adapter position is checked.
      *
@@ -1606,7 +1326,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         final boolean preservedValid =
                 mBoundCachePreserver.onAttachedToWindow(layoutManager, mDetachedHost);
-        layoutManager.sharedObserver().setHost(mDataSetObserver);
+        layoutManager.mObserver.setHost(mDataSetObserver);
         layoutManager.listenForDataSetChanges();
         if (mCheckedItems != null) mCheckedItems.updated(null);
         if (mShelfBinding != null) mShelfBinding.store().attaching(this);
@@ -1655,9 +1375,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         super.onDetachedFromWindow();
         mPrefetchCoordinator.cancelPrefetch();
         mTrajectoryPredictor.reset();
-        sceneLayout().clearSettlingLandingZone();
-        sceneLayout().clearPlannedCandidates();
-        sceneLayout().clearPassivePrefetchScenes();
+        sceneLayout().mPrefetch.clearSettlingLandingZone();
+        sceneLayout().mPrefetch.clearPlannedCandidates();
+        sceneLayout().mPrefetch.clearPassivePrefetchScenes();
         mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
         mPrefetchCoordinator.clearTracker();
         mFramePipeline.onDetachedFromWindow();
@@ -1667,7 +1387,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 mAdapterViewInitializer.getAdapterViewManager();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         layoutManager.clearPressedView();
-        layoutManager.sharedObserver().setHost(null);
+        layoutManager.mObserver.setHost(null);
         mBoundCachePreserver.onDetachedFromWindow(layoutManager, adapterViewManager, mDetachedHost);
         mTouchCoordinator.resetOnDetach();
     }
@@ -1924,10 +1644,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mMotionHost.mSpatialHost.refreshItemMotion();
     }
 
-    final void onItemTransitionsEnded() {
-        mMotionHost.mSpatialHost.onItemTransitionsEnded();
-    }
-
     /**
      * Retains up to this many detached, still-bound rows for immediate reuse on a reversal.
      *
@@ -2088,9 +1804,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mPrefetchCoordinator.cancelPrefetch();
         mTrajectoryPredictor.reset();
         mTouchCoordinator.resetOnAdapterOrDataChange();
-        layoutForReset.clearSettlingLandingZone();
-        layoutForReset.clearPlannedCandidates();
-        layoutForReset.clearPassivePrefetchScenes();
+        layoutForReset.mPrefetch.clearSettlingLandingZone();
+        layoutForReset.mPrefetch.clearPlannedCandidates();
+        layoutForReset.mPrefetch.clearPassivePrefetchScenes();
         manager.cancelAllPreparedJobs();
         mPrefetchCoordinator.clearTracker();
         cancelItemInteractions();
@@ -2105,7 +1821,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mFramePipeline.markPendingDataSetChange();
         if (mCheckedItems != null) mCheckedItems.updated(null);
         if (!manager.isAdapterSwapCurrent(installed)) return;
-        sceneDataChanged();
+        if (mSceneHost != null) mSceneHost.onSceneDataChanged();
         mFocusCoordinator.refreshAdapterFocus();
         updateTheEmptyViewVisibility();
         requestLayoutForCollection();
@@ -2121,10 +1837,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mTouchCoordinator.resetOnAdapterOrDataChange();
         mFramePipeline.onDataSetChanged();
         final LayoutManager<Cell> layoutForChange = mAdapterViewInitializer.getLayoutManager();
-        layoutForChange.setDragAdmissionMargins(0, 0);
-        layoutForChange.clearSettlingLandingZone();
-        layoutForChange.clearPlannedCandidates();
-        layoutForChange.clearPassivePrefetchScenes();
+        layoutForChange.mWindow.setDragAdmissionMargins(0, 0);
+        layoutForChange.mPrefetch.clearSettlingLandingZone();
+        layoutForChange.mPrefetch.clearPlannedCandidates();
+        layoutForChange.mPrefetch.clearPassivePrefetchScenes();
         mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
         cancelItemInteractions(
                 mItemGestures != null && mItemGestures.acceptMoveNotification(null)
@@ -2147,10 +1863,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mTouchCoordinator.resetOnAdapterOrDataChange();
         mFramePipeline.onItemsUpdatedStructureChanged(update);
         final LayoutManager<?> layout = mAdapterViewInitializer.getLayoutManager();
-        layout.setDragAdmissionMargins(0, 0);
-        layout.clearSettlingLandingZone();
-        layout.clearPlannedCandidates();
-        layout.clearPassivePrefetchScenes();
+        layout.mWindow.setDragAdmissionMargins(0, 0);
+        layout.mPrefetch.clearSettlingLandingZone();
+        layout.mPrefetch.clearPlannedCandidates();
+        layout.mPrefetch.clearPassivePrefetchScenes();
         mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
         mAdapterViewInitializer.getChildTouchListener().updateTrackedPosition(update);
         if (mCheckedItems != null) mCheckedItems.updated(update);
@@ -2196,7 +1912,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         try {
             measureCollection(layoutManager, widthMeasureSpec, heightMeasureSpec);
         } catch (final AdapterViewManager.StaleSceneBinding changed) {
-            sceneDataChanged();
+            if (mSceneHost != null) mSceneHost.onSceneDataChanged();
         } finally {
             recycler.endSceneBindings();
         }
@@ -2299,7 +2015,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (enabled == (mItemTransitions != null)) return;
         if (mItemTransitions != null) mItemTransitions.cancel();
         mItemTransitions = enabled ? new ItemTransitions(this) : null;
-        mAdapterViewInitializer.getLayoutManager().setItemTransitions(mItemTransitions);
+        mAdapterViewInitializer.getLayoutManager().mUpdates.setItemTransitions(mItemTransitions);
     }
 
     @Override
@@ -2322,24 +2038,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     final void setCardDeckTouchController(@Nullable final CardDeckTouchController controller) {
         mCardDeckController = controller;
         sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
-    }
-
-    final void setPinchZoomController(@Nullable final GridPinchZoomController controller) {
-        mPinchZoomController = controller;
-    }
-
-    @Nullable
-    final GridPinchZoomController getPinchZoomController() {
-        return mPinchZoomController;
-    }
-
-    final void setDragRangeSelectController(@Nullable final DragRangeSelectController controller) {
-        mDragRangeSelectController = controller;
-    }
-
-    @Nullable
-    final DragRangeSelectController getDragRangeSelectController() {
-        return mDragRangeSelectController;
     }
 
     private void cancelItemInteractions() {
@@ -2419,7 +2117,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 || renderOffsetChanged
                 || decorationRedraw
                 || mEdges.isActive()
-                || (applied != 0 && needsParentRedrawOnMove(Build.VERSION.SDK_INT))) {
+                || (applied != 0
+                        && mFramePipeline.needsParentRedrawOnMove(Build.VERSION.SDK_INT))) {
             invalidate();
         }
         mFocusCoordinator.afterLayout();
@@ -2437,30 +2136,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
     }
 
-    final void setChildrenDrawingOrderEnabledForLayout(final boolean enabled) {
-        mMotionHost.setChildrenDrawingOrderEnabledForLayout(enabled);
-    }
-
     @Override
     protected int getChildDrawingOrder(final int childCount, final int drawingPosition) {
         return mMotionHost.getChildDrawingOrder(childCount, drawingPosition);
-    }
-
-    final int[] acquireHitTestOrder(final int childCount) {
-        return mMotionHost.mHitTestRouter.acquireHitTestOrder(childCount);
-    }
-
-    final void releaseHitTestOrder(@NonNull final int[] order) {
-        mMotionHost.mHitTestRouter.releaseHitTestOrder(order);
-    }
-
-    @Nullable
-    final View childAtOrderedIndex(final int childCount, final int childIndex) {
-        return mMotionHost.mHitTestRouter.childAtOrderedIndex(childCount, childIndex);
-    }
-
-    final View childInDrawingOrder(final int childCount, final int drawingPosition) {
-        return mMotionHost.mHitTestRouter.childInDrawingOrder(childCount, drawingPosition);
     }
 
     @Override
@@ -2471,10 +2149,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     protected boolean drawChild(final Canvas canvas, final View child, final long drawingTime) {
         return mMotionHost.drawChild(canvas, child, drawingTime);
-    }
-
-    final boolean isMotionCulledChild(@Nullable final View child) {
-        return mMotionHost.mHitTestRouter.isMotionCulledChild(child);
     }
 
     @Override
@@ -2514,39 +2188,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mInputRouter.onKeyUp(keyCode, event);
     }
 
-    final boolean navigateFromJoystick(final int keyCode, final boolean repeating) {
-        return mInputRouter.navigateFromJoystick(keyCode, repeating);
-    }
-
-    final void playNavigationSound(final int direction, final boolean repeating) {
-        mInputRouter.playNavigationSound(direction, repeating);
-    }
-
-    final void describeItem(final View item, final AccessibilityNodeInfo info) {
-        mAccessibility.describeItem(item, info);
-        mExtensions.dispatchPopulateItemAccessibility(getPositionForView(item), info);
-    }
-
-    final boolean performChoiceAction(final View item, final int action) {
-        return mCheckedItems != null && mCheckedItems.action(getPositionForView(item), action);
-    }
-
-    final boolean performItemAction(final View item, final int action) {
-        return mExtensions.dispatchPerformItemAccessibilityAction(getPositionForView(item), action);
-    }
-
-    final void focusItem(final int target, final int direction) {
-        mFocusCoordinator.focusItem(target, direction, false, true);
-    }
-
-    final void focusItem(
-            final int target,
-            final int direction,
-            final boolean repeating,
-            final boolean allowHardJump) {
-        mFocusCoordinator.focusItem(target, direction, repeating, allowHardJump);
-    }
-
     @Override
     public void setAccessibilityDelegate(final AccessibilityDelegate delegate) {
         super.setAccessibilityDelegate(delegate);
@@ -2565,10 +2206,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mInputRouter.performAccessibilityAction(action, arguments);
     }
 
-    final boolean canScrollInDirection(final int direction) {
-        return mInputRouter.canScrollInDirection(direction);
-    }
-
     @Override
     public boolean canScrollHorizontally(final int direction) {
         return mInputRouter.canScrollHorizontally(direction);
@@ -2580,13 +2217,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final int scrollForInput(final int displacement) {
-        sceneLayout().clearReveal();
+        sceneLayout().mRequests.clearReveal();
         return mFramePipeline.mScrollDriver.scrollForInput(displacement, false, false);
-    }
-
-    final int scrollForInput(
-            final int displacement, final boolean measurePixels, final boolean repeating) {
-        return mFramePipeline.mScrollDriver.scrollForInput(displacement, measurePixels, repeating);
     }
 
     @Override
@@ -2619,18 +2251,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mTouchCoordinator.dispatchTouchEvent(event);
     }
 
-    final void cancelCollectionTouch(final MotionEvent source) {
-        mTouchCoordinator.cancelCollectionTouch(source);
-    }
-
-    final void cancelCollectionTouchWithoutSnap(final MotionEvent source) {
-        mTouchCoordinator.cancelCollectionTouchWithoutSnap(source);
-    }
-
-    final boolean isDisallowInterceptActive() {
-        return mTouchCoordinator.isDisallowInterceptActive();
-    }
-
     @Override
     public void requestDisallowInterceptTouchEvent(final boolean disallowIntercept) {
         mTouchCoordinator.requestDisallowInterceptTouchEvent(disallowIntercept);
@@ -2655,10 +2275,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mInputRouter.onClick(view);
     }
 
-    boolean needsParentRedrawOnMove(final int sdkInt) {
-        return mFramePipeline.needsParentRedrawOnMove(sdkInt);
-    }
-
     final void invalidatePassiveScene(final boolean force, final boolean moved) {
         final boolean childrenChanged = consumeChildrenChanged();
         final boolean renderOffsetChanged = mFramePipeline.consumeRenderOffsetChanged();
@@ -2673,7 +2289,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 || renderOffsetChanged
                 || decorationRedraw
                 || bindingsChanged
-                || (moved && needsParentRedrawOnMove(Build.VERSION.SDK_INT))) {
+                || (moved && mFramePipeline.needsParentRedrawOnMove(Build.VERSION.SDK_INT))) {
             final boolean dividerAffected =
                     childrenChanged && mAdapterViewInitializer.getCellDivider().hasDivider();
             if (!force && !decorationRedraw && !dividerAffected && !bindingsChanged) {
@@ -2692,22 +2308,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         } finally {
             mPositionOnlyPassiveInvalidation = previous;
         }
-    }
-
-    final void onFlingStarted(final float launchVelocityPxPerSec) {
-        mFramePipeline.mTelemetry.onFlingStarted(launchVelocityPxPerSec);
-    }
-
-    final void detachViewForLayout(final View view) {
-        mDetachedHost.detachViewForLayout(view, RemovalReason.SCROLL_OFF);
-    }
-
-    final void finishDetachedViews() {
-        mDetachedHost.finishDetachedViews();
-    }
-
-    final void finishDetachedView(final View view) {
-        mDetachedHost.finishDetachedView(view);
     }
 
     @Override
@@ -2980,18 +2580,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Nullable
     static AbstractAdapterView<?, ?> asAdapterViewFromParent(@Nullable final ViewParent parent) {
         return parent instanceof AbstractAdapterView ? (AbstractAdapterView<?, ?>) parent : null;
-    }
-
-    final ArrayList<View> detachedViewsForTest() {
-        return mDetachedHost.detachedViewsForTest();
-    }
-
-    final boolean isAnimationFrameRequestedForTest() {
-        return mFramePipeline.isAnimationFrameRequested();
-    }
-
-    final boolean wasMovingForWorkloadHintForTest() {
-        return mFramePipeline.mTelemetry.wasMovingForWorkloadHint();
     }
 
     private static final class AdapterDataSetObserver extends ItemUpdateObserver {

@@ -474,9 +474,9 @@ public final class ViewSpatial3DHardeningInstrumentedTest {
         final int width = listView.getWidth();
         final int height = listView.getHeight();
         for (int i = count - 1; i >= 0; i--) {
-            final View child = host.childInDrawingOrder(count, i);
+            final View child = host.mMotionHost.mHitTestRouter.childInDrawingOrder(count, i);
             if (child == null
-                    || host.isMotionCulledChild(child)
+                    || host.mMotionHost.mHitTestRouter.isMotionCulledChild(child)
                     || child.getAlpha() <= 0.2f
                     || Math.abs(child.getRotationY()) <= 5f) {
                 continue;

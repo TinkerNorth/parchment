@@ -17,7 +17,7 @@ final class FocalItemResolver {
         final LayoutManager<?> layout = host.sceneLayout();
         return layout != null
                 && (layout.getEffectiveSnapPosition() == SnapPosition.center
-                        || SnapAlignment.CENTER.equals(layout.sceneSnapAlignment())
+                        || SnapAlignment.CENTER.equals(layout.mSnap.alignment())
                         || host.getItemMotionPolicy() instanceof SpatialMotionPolicy);
     }
 

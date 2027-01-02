@@ -653,9 +653,9 @@ public final class ShelfStateStoreTest {
         attach(next);
         final AbstractAdapterView<?, ?> nextHost = next;
         restored.bind(-1, next, mCards);
-        assertState(a, nextHost.captureShelfState());
+        assertState(a, nextHost.sceneLayout().mState.captureShelfState());
         restored.bind(0, next, mCards);
-        assertState(b, nextHost.captureShelfState());
+        assertState(b, nextHost.sceneLayout().mState.captureShelfState());
     }
 
     private static void assertState(

@@ -76,9 +76,9 @@ public final class DragRangeSelectController implements AutoCloseable {
         mCallbacks = new HostCallbacks(this);
         mAutoScroller = new EdgeAutoScroller(host, mCallbacks, slop, maxSpeed);
 
-        final DragRangeSelectController previous = host.getDragRangeSelectController();
+        final DragRangeSelectController previous = host.mDragRangeSelectController;
         // Publish first. Rolling back the previous selection may attach another controller.
-        host.setDragRangeSelectController(this);
+        host.mDragRangeSelectController = this;
         host.extensions().register(mCallbacks);
         if (previous != null) previous.close();
     }
@@ -100,7 +100,7 @@ public final class DragRangeSelectController implements AutoCloseable {
             @NonNull final AbstractAdapterView<?, ?> host,
             @Nullable final OnRangeSelectListener listener) {
         Objects.requireNonNull(host, "host");
-        if (host.checkedItems() == null) {
+        if (host.mCheckedItems == null) {
             host.setMultiSelectEnabled(true);
         }
         return new DragRangeSelectController(host, listener);
@@ -113,7 +113,7 @@ public final class DragRangeSelectController implements AutoCloseable {
      */
     @MainThread
     public void startSelection(final int anchorPosition) {
-        final CheckedItems store = mHost.checkedItems();
+        final CheckedItems store = mHost.mCheckedItems;
         if (mClosed || !mHost.isEnabled() || store == null) {
             return;
         }
@@ -144,7 +144,7 @@ public final class DragRangeSelectController implements AutoCloseable {
      */
     @MainThread
     public void updateSelection(final int currentPosition) {
-        final CheckedItems store = mHost.checkedItems();
+        final CheckedItems store = mHost.mCheckedItems;
         if (mClosed || !isActive() || store == null) {
             return;
         }
@@ -194,7 +194,8 @@ public final class DragRangeSelectController implements AutoCloseable {
                 store.applyLassoRange(
                         mPreLassoSnapshot, mAnchorPosition, mCurrentPosition, mTargetCheckedState);
         if (revision != mSelectionRevision) return;
-        final HapticDetentController haptic = mHost.getHapticDetentController();
+        final HapticDetentController haptic =
+                mHost.mFramePipeline.mTelemetry.getHapticDetentController();
         if (haptic != null) haptic.trigger(mHost, detent);
         notifyIfCurrent(revision, selectedCount);
     }
@@ -239,7 +240,7 @@ public final class DragRangeSelectController implements AutoCloseable {
             final ViewParent parent = mHost.getParent();
             if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
         }
-        final CheckedItems store = mHost.checkedItems();
+        final CheckedItems store = mHost.mCheckedItems;
         if (revision == mSelectionRevision && snapshot != null && store != null) {
             store.restoreLassoSnapshot(snapshot);
         }
@@ -282,8 +283,8 @@ public final class DragRangeSelectController implements AutoCloseable {
         mClosed = true;
         mListener = null;
         mCallbacks.unregisterFromHost();
-        if (mHost.getDragRangeSelectController() == this) {
-            mHost.setDragRangeSelectController(null);
+        if (mHost.mDragRangeSelectController == this) {
+            mHost.mDragRangeSelectController = null;
         }
         cancelSelection();
     }
@@ -339,7 +340,7 @@ public final class DragRangeSelectController implements AutoCloseable {
             if (mHost.findFocus() == null
                     && mHost.getSelectedItemPosition() == AdapterView.INVALID_POSITION
                     && mCurrentPosition >= 0) {
-                mHost.sceneLayout().selectPosition(mCurrentPosition);
+                mHost.sceneLayout().mRequests.selectPosition(mCurrentPosition);
             }
             if (navigation.move(keyCode, event.getRepeatCount() > 0)) {
                 final View focused = mHost.findFocus();
@@ -376,7 +377,7 @@ public final class DragRangeSelectController implements AutoCloseable {
         final CheckedItems.LongIntTable snapshot = mPreLassoSnapshot;
         final boolean collectionDown = mHost.mTouchCoordinator.isPointerDown();
         if (collectionDown) {
-            mHost.cancelCollectionTouchWithoutSnap(event);
+            mHost.mTouchCoordinator.cancelCollectionTouchWithoutSnap(event);
             if (snapshot != mPreLassoSnapshot) return true;
         }
         if (action == MotionEvent.ACTION_CANCEL || !mHost.isEnabled()) {
@@ -491,7 +492,7 @@ public final class DragRangeSelectController implements AutoCloseable {
 
         @Override
         public boolean canScrollInDirection(final int direction) {
-            return mController.mHost.canScrollInDirection(direction);
+            return mController.mHost.mInputRouter.canScrollInDirection(direction);
         }
 
         @Override

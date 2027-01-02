@@ -180,7 +180,9 @@ public final class SpatialMotionAndCardDeckFixesTest {
         assertNotNull(phys1);
         assertTrue(
                 "Physical LTR lays pos 1 to the right of pos 0", phys1.getLeft() > phys0.getLeft());
-        assertFalse(((AbstractAdapterView<?, ?>) rtlPhysical).isMotionCulledChild(phys1));
+        assertFalse(
+                ((AbstractAdapterView<?, ?>) rtlPhysical)
+                        .mMotionHost.mHitTestRouter.isMotionCulledChild(phys1));
         assertTrue("Card 1 must stack visibly instead of being peeled", phys1.getAlpha() > 0.5f);
         assertTrue("Card 1 must scale down in depth", phys1.getScaleX() < 1f);
         assertTrue("Card 1 must fan positively in physical LTR", phys1.getRotation() > 0f);
@@ -193,7 +195,9 @@ public final class SpatialMotionAndCardDeckFixesTest {
         assertNotNull(log0);
         assertNotNull(log1);
         assertTrue("Logical RTL lays pos 1 to the left of pos 0", log1.getLeft() < log0.getLeft());
-        assertFalse(((AbstractAdapterView<?, ?>) rtlPhysical).isMotionCulledChild(log1));
+        assertFalse(
+                ((AbstractAdapterView<?, ?>) rtlPhysical)
+                        .mMotionHost.mHitTestRouter.isMotionCulledChild(log1));
         assertTrue("Logical RTL card 1 must stack visibly", log1.getAlpha() > 0.5f);
         assertTrue("Logical RTL card 1 must fan negatively", log1.getRotation() < 0f);
         final float log0Left = log0.getLeft() + log0.getTranslationX();
@@ -219,8 +223,12 @@ public final class SpatialMotionAndCardDeckFixesTest {
         assertTrue("Vertical reverseLayout lays pos 2 above pos 1", vr2.getTop() < vr1.getTop());
         // With height=480 and itemHeight=160, pos 1 sits dead-center (depth=0) and pos 2 stacks
         // behind it at depth=1 (above pos 1, scaled down, negative fan rotation).
-        assertFalse(((AbstractAdapterView<?, ?>) vertReversed).isMotionCulledChild(vr1));
-        assertFalse(((AbstractAdapterView<?, ?>) vertReversed).isMotionCulledChild(vr2));
+        assertFalse(
+                ((AbstractAdapterView<?, ?>) vertReversed)
+                        .mMotionHost.mHitTestRouter.isMotionCulledChild(vr1));
+        assertFalse(
+                ((AbstractAdapterView<?, ?>) vertReversed)
+                        .mMotionHost.mHitTestRouter.isMotionCulledChild(vr2));
         assertEquals(1f, vr1.getScaleY(), 0.001f);
         assertTrue(vr2.getAlpha() > 0.5f);
         assertTrue(vr2.getScaleY() < 1f);
@@ -412,24 +420,34 @@ public final class SpatialMotionAndCardDeckFixesTest {
 
         assertEquals(0f, card0.getAlpha(), 0.001f);
         assertEquals(0f, card1.getAlpha(), 0.001f);
-        assertTrue(((AbstractAdapterView<?, ?>) listView).isMotionCulledChild(card0));
-        assertTrue(((AbstractAdapterView<?, ?>) listView).isMotionCulledChild(card1));
+        assertTrue(
+                ((AbstractAdapterView<?, ?>) listView)
+                        .mMotionHost.mHitTestRouter.isMotionCulledChild(card0));
+        assertTrue(
+                ((AbstractAdapterView<?, ?>) listView)
+                        .mMotionHost.mHitTestRouter.isMotionCulledChild(card1));
 
         // First undo restores ONLY card 1; card 0 remains parked!
         final CardDeckTouchController.DismissedCard undone1 = controller.undoLastDismiss();
         assertNotNull(undone1);
         assertEquals(1, undone1.getPosition());
         assertEquals(1f, card1.getAlpha(), 0.001f);
-        assertFalse(((AbstractAdapterView<?, ?>) listView).isMotionCulledChild(card1));
+        assertFalse(
+                ((AbstractAdapterView<?, ?>) listView)
+                        .mMotionHost.mHitTestRouter.isMotionCulledChild(card1));
         assertEquals(0f, card0.getAlpha(), 0.001f);
-        assertTrue(((AbstractAdapterView<?, ?>) listView).isMotionCulledChild(card0));
+        assertTrue(
+                ((AbstractAdapterView<?, ?>) listView)
+                        .mMotionHost.mHitTestRouter.isMotionCulledChild(card0));
 
         // Second undo restores card 0!
         final CardDeckTouchController.DismissedCard undone0 = controller.undoLastDismiss();
         assertNotNull(undone0);
         assertEquals(0, undone0.getPosition());
         assertEquals(1f, card0.getAlpha(), 0.001f);
-        assertFalse(((AbstractAdapterView<?, ?>) listView).isMotionCulledChild(card0));
+        assertFalse(
+                ((AbstractAdapterView<?, ?>) listView)
+                        .mMotionHost.mHitTestRouter.isMotionCulledChild(card0));
 
         // Dismiss both again, then bringToFront(2) -> NEITHER card 0 nor card 1 is unparked!
         layoutView(listView, 480, 240);
@@ -472,7 +490,8 @@ public final class SpatialMotionAndCardDeckFixesTest {
         final AbstractAdapterView<?, ?> host = listView;
         assertSame(
                 card0,
-                host.childInDrawingOrder(listView.getChildCount(), listView.getChildCount() - 1));
+                host.mMotionHost.mHitTestRouter.childInDrawingOrder(
+                        listView.getChildCount(), listView.getChildCount() - 1));
 
         final AtomicInteger clickedPos = new AtomicInteger(-1);
         listView.setOnItemClickListener((parent, view, position, id) -> clickedPos.set(position));
@@ -496,7 +515,10 @@ public final class SpatialMotionAndCardDeckFixesTest {
         legacyFlow.setItemMotionPolicy(CardTransformPresets.coverFlow(30f, 0.8f, 0.6f, 4f));
         final View centerCard = legacyFlow.getChildAt(2);
         assertNotNull(centerCard);
-        assertSame(centerCard, ((AbstractAdapterView<?, ?>) legacyFlow).childInDrawingOrder(5, 4));
+        assertSame(
+                centerCard,
+                ((AbstractAdapterView<?, ?>) legacyFlow)
+                        .mMotionHost.mHitTestRouter.childInDrawingOrder(5, 4));
 
         // 5c. Generic ViewGroup direct ChildTouchGestureListener honors elevation Z-order.
         final FrameLayout directHost = new FrameLayout(mContext);

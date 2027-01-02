@@ -168,7 +168,7 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
         }
         final View frontCard = mController.findCardInZOrder(null);
         if (frontCard == null
-                || currentHost.transformArbiter().activeLeaseOwner(frontCard)
+                || currentHost.mTransformArbiter.activeLeaseOwner(frontCard)
                         != ChildTransformArbiter.OWNER_NONE) return false;
         final int position = currentHost.getPositionForView(frontCard);
         if (position == AbstractAdapterView.INVALID_POSITION
@@ -254,7 +254,8 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
                 continue;
             }
             if (parked == view) {
-                if (host.bindGenerationForChild(view) != mParkedGens[i]) {
+                if (host.mAdapterViewInitializer.getAdapterViewManager().bindGenerationForView(view)
+                        != mParkedGens[i]) {
                     removeParkedSlot(i);
                     return false;
                 }
@@ -331,7 +332,7 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
                 return;
             }
             final LayoutManager<?> layout = host.sceneLayout();
-            if (layout != null && layout.hasPendingReveal()) return;
+            if (layout != null && layout.mRequests.hasPendingReveal()) return;
             mPendingFocusPosition = AbstractAdapterView.INVALID_POSITION;
             final View rootView = host.getRootView();
             final View rootFocus = rootView != null ? rootView.findFocus() : null;
@@ -411,7 +412,7 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
         }
         final View frontCard = mController.findCardInZOrder(null);
         if (frontCard == null
-                || currentHost.transformArbiter().activeLeaseOwner(frontCard)
+                || currentHost.mTransformArbiter.activeLeaseOwner(frontCard)
                         != ChildTransformArbiter.OWNER_NONE) return false;
         final View hitCard =
                 ViewHitTest.findTopTransformedChild(
@@ -467,14 +468,15 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
         final float dx = x - mPointer.mDownX;
         final float dy = y - mPointer.mDownY;
         if (mState.mState == CardDeckStateMachine.STATE_TRACKING_BACKGROUND) {
-            if (host.isDisallowInterceptActive() || Math.hypot(dx, dy) > mTouchSlop) {
+            if (host.mTouchCoordinator.isDisallowInterceptActive()
+                    || Math.hypot(dx, dy) > mTouchSlop) {
                 clearTrackingState();
             }
             return false;
         }
         mPointer.move(event, x, y);
         if (mState.mState == CardDeckStateMachine.STATE_TRACKING_FRONT) {
-            if (host.isDisallowInterceptActive()) {
+            if (host.mTouchCoordinator.isDisallowInterceptActive()) {
                 clearTrackingState();
                 return false;
             }
@@ -483,14 +485,14 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
             if (!mState.isDirectionAllowed(initialDir)
                     || mActiveCard == null
                     || mActiveCard.getParent() != host
-                    || host.transformArbiter().activeLeaseOwner(mActiveCard)
+                    || host.mTransformArbiter.activeLeaseOwner(mActiveCard)
                             != ChildTransformArbiter.OWNER_NONE) {
                 clearTrackingState();
                 return false;
             }
             takeControl(host, mActiveCard);
             mState.mState = CardDeckStateMachine.STATE_DRAGGING;
-            host.cancelCollectionTouch(event);
+            host.mTouchCoordinator.cancelCollectionTouch(event);
             if (mHost == null || mState.mState != CardDeckStateMachine.STATE_DRAGGING) return false;
             final ViewParent parent = mHost.getParent();
             if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
@@ -537,13 +539,14 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
     boolean handleActionUp(@NonNull final MotionEvent event) {
         if (mState.mState == CardDeckStateMachine.STATE_TRACKING_BACKGROUND) {
             final int targetPosition = mTappedBackgroundPosition;
-            final boolean disallowed = mHost != null && mHost.isDisallowInterceptActive();
+            final boolean disallowed =
+                    mHost != null && mHost.mTouchCoordinator.isDisallowInterceptActive();
             clearTrackingState();
             if (!disallowed
                     && targetPosition >= 0
                     && mHost != null
                     && targetPosition < mHost.getCount()) {
-                mHost.cancelCollectionTouch(event);
+                mHost.mTouchCoordinator.cancelCollectionTouch(event);
                 bringToFront(targetPosition);
                 return true;
             }
@@ -596,7 +599,7 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
     }
 
     private void takeControl(final AbstractAdapterView<?, ?> host, final View activeCard) {
-        final ChildTransformArbiter arbiter = host.transformArbiter();
+        final ChildTransformArbiter arbiter = host.mTransformArbiter;
         if (host.mItemTransitions != null) host.mItemTransitions.releaseTrack(activeCard);
         mActiveLease.claim(
                 arbiter,
@@ -607,7 +610,10 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
         mBaseTranslationY = activeCard.getTranslationY();
         mBaseRotation = activeCard.getRotation();
         mBaseAlpha = activeCard.getAlpha();
-        mActiveBindGeneration = host.bindGenerationForChild(activeCard);
+        mActiveBindGeneration =
+                host.mAdapterViewInitializer
+                        .getAdapterViewManager()
+                        .bindGenerationForView(activeCard);
         if (activeCard.getWidth() > 0) mLastCardWidth = activeCard.getWidth();
         if (activeCard.getHeight() > 0) mLastCardHeight = activeCard.getHeight();
         if (mNextCard == null) return;
@@ -622,7 +628,10 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
                 ChildTransformArbiter.PROP_SCALE);
         mNextBaseScaleX = mNextCard.getScaleX();
         mNextBaseScaleY = mNextCard.getScaleY();
-        mNextBindGeneration = host.bindGenerationForChild(mNextCard);
+        mNextBindGeneration =
+                host.mAdapterViewInitializer
+                        .getAdapterViewManager()
+                        .bindGenerationForView(mNextCard);
     }
 
     private void startSnapBackAnimation(
@@ -717,7 +726,9 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
                     baseTy,
                     baseRot,
                     baseAlpha,
-                    host.bindGenerationForChild(activeCard));
+                    host.mAdapterViewInitializer
+                            .getAdapterViewManager()
+                            .bindGenerationForView(activeCard));
         } else {
             restoreCardVisuals(host, activeCard, activeBindGen, baseTx, baseTy, baseRot, baseAlpha);
         }
@@ -860,7 +871,12 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
             final float ty,
             final float rot,
             final float alpha) {
-        if (view != null && (host == null || host.bindGenerationForChild(view) == gen)) {
+        if (view != null
+                && (host == null
+                        || host.mAdapterViewInitializer
+                                        .getAdapterViewManager()
+                                        .bindGenerationForView(view)
+                                == gen)) {
             view.setTranslationX(tx);
             view.setTranslationY(ty);
             view.setRotation(rot);
@@ -874,7 +890,12 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
             final long gen,
             final float sx,
             final float sy) {
-        if (card != null && (host == null || host.bindGenerationForChild(card) == gen)) {
+        if (card != null
+                && (host == null
+                        || host.mAdapterViewInitializer
+                                        .getAdapterViewManager()
+                                        .bindGenerationForView(card)
+                                == gen)) {
             card.setScaleX(sx);
             card.setScaleY(sy);
         }

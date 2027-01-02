@@ -241,7 +241,7 @@ public final class PinchPrependPlaybackFocusTest {
         @Override
         public void onPinchProgress(
                 final float progress, final float scale, final boolean pinching) {
-            if (pinching && !mHost.getPinchZoomController().isPinching())
+            if (pinching && !mHost.mPinchZoomController.isPinching())
                 mRestartedAfterCancellation = true;
         }
     }

@@ -317,7 +317,7 @@ public final class NestedViewPager2AndAppBarLayoutInteropTest {
 
         final RecordingNestedConnection conn = new RecordingNestedConnection();
         list.setNestedFlingConnection(conn);
-        final NestedDrag nestedDrag = ((AbstractAdapterView<?, ?>) list).nestedDrag();
+        final NestedDrag nestedDrag = ((AbstractAdapterView<?, ?>) list).mNestedDrag;
         nestedDrag.start();
 
         // Prepare downward fling (velocityY = +2400 -> nested y = -2400, direction = -1).

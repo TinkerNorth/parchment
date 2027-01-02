@@ -129,11 +129,11 @@ public final class GridPinchZoomController implements AutoCloseable {
         mSettleAnimator.addUpdateListener(mSettleListener);
         mSettleAnimator.addListener(mSettleListener);
 
-        final GridPinchZoomController previous = host.getPinchZoomController();
+        final GridPinchZoomController previous = host.mPinchZoomController;
         if (previous != null) {
             previous.close();
         }
-        host.setPinchZoomController(this);
+        host.mPinchZoomController = this;
         host.extensions().register(mSettleListener);
     }
 
@@ -348,8 +348,8 @@ public final class GridPinchZoomController implements AutoCloseable {
         mAccessibilityInstalled = false;
         cancelActiveInteraction();
         mSettleListener.unregisterFromHost();
-        if (mHost.getPinchZoomController() == this) {
-            mHost.setPinchZoomController(null);
+        if (mHost.mPinchZoomController == this) {
+            mHost.mPinchZoomController = null;
         }
         mProgressListener = null;
     }
@@ -370,9 +370,9 @@ public final class GridPinchZoomController implements AutoCloseable {
         }
         if (action == MotionEvent.ACTION_POINTER_DOWN && event.getPointerCount() >= 2) {
             if (!mConsumingPinchGesture) {
-                if (mHost.isDisallowInterceptActive()) return false;
+                if (mHost.mTouchCoordinator.isDisallowInterceptActive()) return false;
                 mConsumingPinchGesture = true;
-                mHost.cancelCollectionTouchWithoutSnap(event);
+                mHost.mTouchCoordinator.cancelCollectionTouchWithoutSnap(event);
                 if (!mConsumingPinchGesture) return true;
                 final ViewParent parent = mHost.getParent();
                 if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
@@ -651,12 +651,12 @@ public final class GridPinchZoomController implements AutoCloseable {
     }
 
     private void applyVisualScale(final float scale, final float pivotX, final float pivotY) {
-        mHost.hostPort().setHostPreviewScale(scale, pivotX, pivotY);
+        mHost.mHostPort.setHostPreviewScale(scale, pivotX, pivotY);
     }
 
     private void resetVisualScale() {
         mVisualScale = 1f;
-        mHost.hostPort().clearHostPreviewScale();
+        mHost.mHostPort.clearHostPreviewScale();
     }
 
     private void cancelSettleAnimator() {

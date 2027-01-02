@@ -98,7 +98,7 @@ final class ItemTransitions extends AnimatorListenerAdapter
         for (int index = 0; index < mView.getChildCount(); index++) {
             final View row = mView.getChildAt(index);
             final int position = mView.getPositionForView(row);
-            final ChildTransformArbiter arbiter = mView.transformArbiter();
+            final ChildTransformArbiter arbiter = mView.mTransformArbiter;
             if (arbiter.activeLeaseOwner(
                             row,
                             ChildTransformArbiter.PROP_TRANSLATION
@@ -132,7 +132,7 @@ final class ItemTransitions extends AnimatorListenerAdapter
         final boolean hadTracks = !mTracks.isEmpty();
         clearTracks();
         if (hadTracks && !mCanceling) {
-            mView.onItemTransitionsEnded();
+            mView.mMotionHost.mSpatialHost.onItemTransitionsEnded();
         }
     }
 

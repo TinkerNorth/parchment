@@ -1019,13 +1019,16 @@ public final class CarouselHardeningRegressionTest {
 
     private static void driveToRest(
             final AbstractAdapterView<?, ?> view, final int width, final int height) {
-        long now = Math.max(view.currentFrameTimeNanos(), ScrollAnimator.defaultNowNanos());
+        long now =
+                Math.max(
+                        view.mFramePipeline.currentFrameTimeNanos(),
+                        ScrollAnimator.defaultNowNanos());
         for (int frame = 0; frame < 400; frame++) {
             if (view.currentScrollState() == ScrollState.idle) {
                 break;
             }
             now += 8_333_333L;
-            view.vsyncSchedulerForTest().dispatchFrameForTest(now, now, now + 4_000_000L);
+            view.mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
         }
         shadowOf(Looper.getMainLooper()).idle();
         layoutExactly(view, width, height);

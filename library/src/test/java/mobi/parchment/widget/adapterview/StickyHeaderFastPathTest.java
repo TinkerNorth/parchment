@@ -1295,12 +1295,12 @@ public final class StickyHeaderFastPathTest {
                 View.MeasureSpec.makeMeasureSpec(180, View.MeasureSpec.EXACTLY));
         badView.layout(0, 0, 200, 180);
         final AbstractAdapterView<?, ?> host = badView;
-        host.setChildrenDrawingOrderEnabledForLayout(true);
+        host.mMotionHost.setChildrenDrawingOrderEnabledForLayout(true);
 
         final int childCount = badView.getChildCount();
         assertThat(childCount).isGreaterThanOrEqualTo(3);
         for (int index = 0; index < childCount; index++) {
-            assertThat(host.childInDrawingOrder(childCount, index))
+            assertThat(host.mMotionHost.mHitTestRouter.childInDrawingOrder(childCount, index))
                     .isSameAs(badView.getChildAt(index));
         }
 
@@ -1308,7 +1308,8 @@ public final class StickyHeaderFastPathTest {
         badView.setOnItemClickListener((parent, view, position, id) -> clicked[0] = position);
         final RecordingGestureListener gestures = new RecordingGestureListener();
 
-        // ChildTouchGestureListener.onDown() calls host.childInDrawingOrder() without NPE.
+        // ChildTouchGestureListener.onDown() calls
+        // host.mMotionHost.mHitTestRouter.childInDrawingOrder() without NPE.
         final long tapTime = SystemClock.uptimeMillis();
         final MotionEvent tapDown =
                 MotionEvent.obtain(tapTime, tapTime, MotionEvent.ACTION_DOWN, 100, 90, 0);
@@ -1323,7 +1324,8 @@ public final class StickyHeaderFastPathTest {
         }
         assertThat(clicked[0]).isOne();
 
-        // ItemGestures.hit() calls host.childInDrawingOrder() without NPE.
+        // ItemGestures.hit() calls host.mMotionHost.mHitTestRouter.childInDrawingOrder() without
+        // NPE.
         final ItemGestures itemGestures =
                 new ItemGestures(badView, gestures, badView.sceneLayout());
         final long swipeTime = SystemClock.uptimeMillis();

@@ -170,14 +170,14 @@ public final class MaskedCarouselTest {
         mount(false, cards);
         cards.mHost = mCarousel;
         final LayoutManager<?> layout = host().sceneLayout();
-        cards.unregisterDataSetObserver(layout.sharedObserver());
-        cards.registerDataSetObserver(layout.sharedObserver());
+        cards.unregisterDataSetObserver(layout.mObserver);
+        cards.registerDataSetObserver(layout.mObserver);
         mCarousel.scrollToPosition(30);
         layout(320);
         layout(320);
         assertNull(mCarousel.getAdapter());
         assertEquals(0, mCarousel.getChildCount());
-        assertFalse(layout.hasPendingReveal());
+        assertFalse(layout.mRequests.hasPendingReveal());
     }
 
     private static final class RefreshAndRemove extends Cards {
@@ -508,10 +508,10 @@ public final class MaskedCarouselTest {
         final int logicalDisplacement = layout.axisDelta(displacement);
         final int position = 2;
         assertNull(layout.getViewForPosition(position));
-        assertEquals(position, layout.adjacentPosition(logicalDisplacement));
+        assertEquals(position, layout.mPrefetch.adjacentPosition(logicalDisplacement));
         assertNull(recycler.peekBoundView(position));
         final int binds = cards.mBinds;
-        layout.prefetchAdjacent(logicalDisplacement, Long.MAX_VALUE);
+        layout.mPrefetch.prefetchAdjacent(logicalDisplacement, Long.MAX_VALUE);
         final View cached = recycler.peekBoundView(position);
         assertNotNull(cached);
         assertNull(cached.getParent());
@@ -569,7 +569,7 @@ public final class MaskedCarouselTest {
         mCarousel.setItemPrefetchEnabled(true);
         final LayoutManager<?> layout = host().sceneLayout();
         final int binds = cards.mBinds;
-        layout.prefetchAdjacent(STEP, Long.MAX_VALUE);
+        layout.mPrefetch.prefetchAdjacent(STEP, Long.MAX_VALUE);
         assertEquals(binds, cards.mBinds);
         assertNull(layout.getAdapterViewManager().peekBoundView(2));
     }
@@ -689,7 +689,7 @@ public final class MaskedCarouselTest {
         final AdapterViewManager recycler = layout.getAdapterViewManager();
         final int generation = recycler.bindingGeneration();
         cards.mRefresh = true;
-        layout.prefetchAdjacent(-STEP, Long.MAX_VALUE);
+        layout.mPrefetch.prefetchAdjacent(-STEP, Long.MAX_VALUE);
         assertFalse(cards.mRefresh);
         assertTrue(generation != recycler.bindingGeneration());
         assertNull(recycler.peekBoundView(2));
@@ -1386,13 +1386,16 @@ public final class MaskedCarouselTest {
 
     private static void driveToRest(
             final AbstractAdapterView<?, ?> view, final int width, final int height) {
-        long now = Math.max(view.currentFrameTimeNanos(), ScrollAnimator.defaultNowNanos());
+        long now =
+                Math.max(
+                        view.mFramePipeline.currentFrameTimeNanos(),
+                        ScrollAnimator.defaultNowNanos());
         for (int frame = 0; frame < 400; frame++) {
             if (view.currentScrollState() == ScrollState.idle) {
                 break;
             }
             now += 8_333_333L;
-            view.vsyncSchedulerForTest().dispatchFrameForTest(now, now, now + 4_000_000L);
+            view.mVsyncScheduler.dispatchFrameForTest(now, now, now + 4_000_000L);
         }
         shadowOf(Looper.getMainLooper()).idle();
         layoutSize(view, width, height);

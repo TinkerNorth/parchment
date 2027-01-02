@@ -28,10 +28,10 @@ final class CollectionProgrammaticScrollDriver {
             final int displacement, final boolean measurePixels, final boolean repeating) {
         mPipeline.clearScrollBarAwakenedThisFrame();
         final LayoutManager<?> layout = mHost.sceneLayout();
-        final long request = layout.viewportRequest();
-        mHost.nestedDrag().stopFling();
+        final long request = layout.mRequests.viewportRequest();
+        mHost.mNestedDrag.stopFling();
         if (!repeating) {
-            mHost.prefetchCoordinator().cancelPrefetch();
+            mHost.mPrefetchCoordinator.cancelPrefetch();
         }
         mTelemetry.discardFlingLayers(false);
         final int generation = layout.bindingGeneration();
@@ -40,7 +40,7 @@ final class CollectionProgrammaticScrollDriver {
                         ? layout.exactScrollOffset()
                         : AbstractAdapterView.UNKNOWN_SCROLL_OFFSET;
         if (measurePixels
-                && (request != layout.viewportRequest()
+                && (request != layout.mRequests.viewportRequest()
                         || generation != layout.bindingGeneration())) {
             return 0;
         }
@@ -56,7 +56,7 @@ final class CollectionProgrammaticScrollDriver {
         final long now = mPipeline.nowFrameTimeNanos();
         mPipeline.setCurrentFrameTimeNanos(now);
         final ThermalGovernor.Tier thermalTier = mTelemetry.updateThermalTier(now);
-        mHost.prefetchCoordinator().applyEffectivePrefetchCount(thermalTier, false);
+        mHost.mPrefetchCoordinator.applyEffectivePrefetchCount(thermalTier, false);
         final Animation animation = motion.discreteScroll(displacement, outcome);
         mPipeline.clearPendingVsyncFrame();
         mHost.mTouchCoordinator.clearCoalescedDragPending();
@@ -75,8 +75,8 @@ final class CollectionProgrammaticScrollDriver {
                                 !mHost.isLayoutRequested(),
                                 false,
                                 0f);
-        layout.clearSettlingLandingZone();
-        layout.clearPlannedCandidates();
+        layout.mPrefetch.clearSettlingLandingZone();
+        layout.mPrefetch.clearPlannedCandidates();
         final int adapterDir;
         if (repeating) {
             final int physicalBias = frame != 0 ? frame : displacement;
@@ -84,7 +84,7 @@ final class CollectionProgrammaticScrollDriver {
         } else {
             adapterDir = 0;
         }
-        final CollectionPrefetchCoordinator prefetch = mHost.prefetchCoordinator();
+        final CollectionPrefetchCoordinator prefetch = mHost.mPrefetchCoordinator;
         if (prefetch.hasSubscribers() || prefetch.effectivePrefetchCount() > 0) {
             prefetch.updateWorkingRangeFromLayout(layout, thermalTier, adapterDir);
         }
@@ -140,14 +140,14 @@ final class CollectionProgrammaticScrollDriver {
         if (mHost.mPassive) return;
         mTelemetry.discardFlingLayers(false);
         final LayoutManager<?> layout = mHost.sceneLayout();
-        final boolean hadAdmissionMargins = layout.hasDragAdmissionMargins();
-        layout.holdViewport();
-        layout.clearSettlingLandingZone();
-        layout.clearPlannedCandidates();
-        mHost.trajectoryPredictor().reset();
+        final boolean hadAdmissionMargins = layout.mWindow.hasDragAdmissionMargins();
+        layout.mRequests.holdViewport();
+        layout.mPrefetch.clearSettlingLandingZone();
+        layout.mPrefetch.clearPlannedCandidates();
+        mHost.mTrajectoryPredictor.reset();
         mHost.mTouchCoordinator.resetOnAdapterOrDataChange();
         mPipeline.clearStagedDragPrediction();
-        layout.setDragAdmissionMargins(0, 0);
+        layout.mWindow.setDragAdmissionMargins(0, 0);
         mPipeline.clearDragPredictionAndInvalidateIfNeeded();
         mHost.mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
         final ChildTouchGestureListener motion =
@@ -158,13 +158,13 @@ final class CollectionProgrammaticScrollDriver {
         if (motion.isAFingerDown()) {
             mHost.mTouchCoordinator.cancelTouchMotion();
         } else {
-            mHost.prefetchCoordinator().cancelPrefetch();
+            mHost.mPrefetchCoordinator.cancelPrefetch();
             motion.discreteScroll(0);
-            mHost.nestedDrag().stopFling();
+            mHost.mNestedDrag.stopFling();
         }
         if (hadAdmissionMargins
                 && mHost.isAttachedToWindow()
-                && (mHost.isLaidOut() || mHost.hasDrawnCells())) {
+                && (mHost.isLaidOut() || !mHost.sceneLayout().mCells.isEmpty())) {
             mHost.mTouchCoordinator.flushAdmissionMarginsForStopScroll(layout);
             mPipeline.setDragPredictionOffset(0f);
         }
@@ -182,8 +182,8 @@ final class CollectionProgrammaticScrollDriver {
             if (mPipeline.consumeRenderOffsetChanged()) {
                 mHost.invalidate();
             }
-            mHost.notifySceneHostForegroundCommitted();
-            mHost.prefetchCoordinator().refreshWorkingRangeAtRest();
+            if (mHost.mSceneHost != null) mHost.mSceneHost.onForegroundCommitted();
+            mHost.mPrefetchCoordinator.refreshWorkingRangeAtRest();
         }
         mTelemetry.commitScrollItems(state);
         if (state == ScrollState.idle) {
@@ -196,13 +196,13 @@ final class CollectionProgrammaticScrollDriver {
     void reveal(final int position, final Integer edgeFromPadding) {
         if (mHost.mPassive) return;
         final LayoutManager<?> layout = mHost.mAdapterViewInitializer.getLayoutManager();
-        if (!layout.requestReveal(position, edgeFromPadding)) return;
-        mHost.prefetchCoordinator().cancelPrefetch();
+        if (!layout.mRequests.requestReveal(position, edgeFromPadding)) return;
+        mHost.mPrefetchCoordinator.cancelPrefetch();
         mTelemetry.discardFlingLayers(false);
         mHost.mAdapterViewInitializer
                 .getChildTouchListener()
                 .discreteScroll(0, ScrollCompletion.Outcome.REPLACED);
-        mHost.nestedDrag().stopFling();
+        mHost.mNestedDrag.stopFling();
         mTelemetry.armProgrammaticJumpVote(true);
         if (mHost.isInLayout()) layout.postRequestLayout();
         else mHost.requestLayout();
@@ -231,13 +231,13 @@ final class CollectionProgrammaticScrollDriver {
                 mHost.currentScrollState() != ScrollState.idle
                         || mTelemetry.wasMovingForWorkloadHint();
         final LayoutManager<?> layout = mHost.sceneLayout();
-        final long request = layout.viewportRequest();
+        final long request = layout.mRequests.viewportRequest();
         final boolean accepted = animator.smoothScrollToPosition(position, completion);
         if (accepted) {
             onAcceptedSeekMotion(animator, wasMoving);
-            if (request == layout.viewportRequest()) {
-                layout.cancelReveal();
-                layout.clearPendingJump();
+            if (request == layout.mRequests.viewportRequest()) {
+                layout.mRequests.cancelReveal();
+                layout.mRequests.clearPendingJump();
             }
         }
         return accepted;
@@ -250,18 +250,18 @@ final class CollectionProgrammaticScrollDriver {
                         || mTelemetry.wasMovingForWorkloadHint();
         mTelemetry.discardFlingLayers(false);
         final LayoutManager<?> layoutManager = mHost.mAdapterViewInitializer.getLayoutManager();
-        if (layoutManager.usesSpatialPlacement()) layoutManager.cancelReveal();
-        final long viewport = layoutManager.viewportRequest();
-        final long selection = layoutManager.hostSelectionRequest();
+        if (layoutManager.usesSpatialPlacement()) layoutManager.mRequests.cancelReveal();
+        final long viewport = layoutManager.mRequests.viewportRequest();
+        final long selection = layoutManager.mRequests.selectionRequest();
         mHost.mAdapterViewInitializer
                 .getChildTouchListener()
                 .cancelItemSeek(ScrollCompletion.Outcome.REPLACED);
-        mHost.nestedDrag().stopFling();
-        mHost.prefetchCoordinator().cancelPrefetch();
-        if (selection == layoutManager.hostSelectionRequest()) {
-            layoutManager.dispatchHostSelection(position, mHost, viewport);
+        mHost.mNestedDrag.stopFling();
+        mHost.mPrefetchCoordinator.cancelPrefetch();
+        if (selection == layoutManager.mRequests.selectionRequest()) {
+            layoutManager.mRequests.selectFromHost(position, mHost, viewport);
         }
-        final boolean hasPendingJump = layoutManager.hasPendingJump();
+        final boolean hasPendingJump = layoutManager.mRequests.hasPendingJump();
         if (!hasPendingJump
                 && !mHost.mTouchCoordinator.isPointerDown()
                 && mHost.currentScrollState() == ScrollState.idle
@@ -290,7 +290,7 @@ final class CollectionProgrammaticScrollDriver {
             }
             mTelemetry.onIdleFrameRate();
         }
-        mHost.nestedDrag().stopFling();
+        mHost.mNestedDrag.stopFling();
         mTelemetry.viewportChanged();
         mScrollListenerDispatcher.dispatchItems(mHost);
     }

@@ -228,8 +228,8 @@ public final class PatternViewportTest {
         mGrid.setItemPrefetchEnabled(true);
         final LayoutManager<?> layout = mGrid.mLayoutManager;
         final AdapterViewManager recycler = layout.getAdapterViewManager();
-        assertThat(layout.adjacentPosition(-1)).isEqualTo(3);
-        layout.prefetchAdjacent(-1, Long.MAX_VALUE);
+        assertThat(layout.mPrefetch.adjacentPosition(-1)).isEqualTo(3);
+        layout.mPrefetch.prefetchAdjacent(-1, Long.MAX_VALUE);
         final DirectionTile cached = (DirectionTile) recycler.peekBoundView(3);
         assertThat(cached).isNotNull();
         assertThat(cached.getParent()).isNull();
@@ -376,10 +376,10 @@ public final class PatternViewportTest {
         start();
         scroll(-1);
         final LayoutManager<?> manager = mGrid.mLayoutManager;
-        manager.selectPosition(2);
+        manager.mRequests.selectPosition(2);
         scroll(-1);
         assertThat(manager.getViewForPosition(2).isSelected()).isTrue();
-        manager.selectPosition(0);
+        manager.mRequests.selectPosition(0);
         scroll(1);
         assertThat(manager.getViewForPosition(2)).isNull();
         scroll(-126);
@@ -541,7 +541,7 @@ public final class PatternViewportTest {
         mGrid.addGridPatternGroupDefinition(tiles);
         start();
         final AbstractAdapterView<?, ?> view = mGrid;
-        view.focusItem(17, View.FOCUS_RIGHT);
+        view.mFocusCoordinator.focusItem(17, View.FOCUS_RIGHT, false, true);
         assertThat(mGrid.getSelectedItemPosition()).isEqualTo(17);
         assertThat(mGrid.mLayoutManager.getViewForPosition(17).getRight()).isEqualTo(WIDTH);
         assertThat(mGrid.getChildCount()).isLessThanOrEqualTo(4);
@@ -669,23 +669,24 @@ public final class PatternViewportTest {
         host.scrollForInput(-(100 * 7 * 106 + 6 * 106 + 39));
         assertThat(manager.getViewForPosition(6).getBottom()).isEqualTo(57);
         assertThat(manager.getViewForPosition(0)).isNull();
-        assertThat(manager.adjacentPosition(-3)).isEqualTo(LayoutManager.INVALID_POSITION);
-        assertThat(manager.adjacentPosition(-4)).isZero();
+        assertThat(manager.mPrefetch.adjacentPosition(-3))
+                .isEqualTo(LayoutManager.INVALID_POSITION);
+        assertThat(manager.mPrefetch.adjacentPosition(-4)).isZero();
         mTiles.mCountReads = 0;
-        manager.prefetchAdjacent(-4, 0);
+        manager.mPrefetch.prefetchAdjacent(-4, 0);
         assertThat(mTiles.mCountReads).isZero();
         host.scrollForInput(-64);
         assertThat(manager.getViewForPosition(0).getTop()).isEqualTo(3);
         assertThat(manager.getViewForPosition(6)).isNull();
-        assertThat(manager.adjacentPosition(7)).isEqualTo(LayoutManager.INVALID_POSITION);
-        assertThat(manager.adjacentPosition(8)).isEqualTo(6);
+        assertThat(manager.mPrefetch.adjacentPosition(7)).isEqualTo(LayoutManager.INVALID_POSITION);
+        assertThat(manager.mPrefetch.adjacentPosition(8)).isEqualTo(6);
         host.scrollForInput(8);
         final View focused = manager.getViewForPosition(6);
         focused.setFocusableInTouchMode(true);
         assertThat(focused.requestFocus()).isTrue();
         host.scrollForInput(-8);
         final int binds = mTiles.mBinds;
-        manager.prefetchAdjacent(8, Long.MAX_VALUE);
+        manager.mPrefetch.prefetchAdjacent(8, Long.MAX_VALUE);
         assertThat(mTiles.mBinds).isEqualTo(binds);
         mTiles.notifyItemRangeChanged(6, 1, null);
         assertThat(mTiles.mBinds).isEqualTo(binds + 1);
@@ -853,7 +854,7 @@ public final class PatternViewportTest {
         manager.layout(host, new Animation(), 0, 0, WIDTH, HEIGHT);
         assertThat(manager.getViewForPosition(63).getLeft()).isGreaterThan(WIDTH);
         final LayoutManager<?> layout = manager;
-        assertThat(layout.adjacentPosition(-8)).isEqualTo(64);
+        assertThat(layout.mPrefetch.adjacentPosition(-8)).isEqualTo(64);
         if (custom) {
             manager.snapTo(host);
             assertThat(((CustomPatternLayout) manager).mSnapSelection)
