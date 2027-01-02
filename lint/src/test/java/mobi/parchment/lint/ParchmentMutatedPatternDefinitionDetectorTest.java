@@ -309,4 +309,129 @@ public final class ParchmentMutatedPatternDefinitionDetectorTest {
                         .run()
                         .expectWarningCount(2));
     }
+
+    @Test
+    public void mutatedPatternDefinitionCoversArraysConstructorsJavaSwitchAndUnresolvedFactories() {
+        LintTestStubs.runAcrossKotlinModes(lint ->
+                lint.files(
+                                LintTestStubs.PATTERN_ITEM_STUB,
+                                LintTestStubs.PATTERN_STUBS,
+                                LintTestStubs.PATTERN_VIEW_STUBS,
+                                LintTestStubs.SECTION_LAYOUT_STUBS,
+                                LintTestStubs.COMPOSE_STUBS,
+                                LintTestStubs.UI_STUBS,
+                                LintTestStubs.PARCHMENT_NATIVE_STUBS,
+                                java(
+                                        "package sample;\n"
+                                                + "import java.util.List;\n"
+                                                + "import mobi.parchment.widget.adapterview"
+                                                + ".gridpatternview"
+                                                + ".GridPatternGroupDefinition;\n"
+                                                + "import mobi.parchment.widget.adapterview"
+                                                + ".gridpatternview"
+                                                + ".GridPatternItemDefinition;\n"
+                                                + "import mobi.parchment.widget.adapterview"
+                                                + ".gridpatternview.GridPatternView;\n"
+                                                + "import mobi.parchment.widget.adapterview"
+                                                + ".gridpatternview.SectionLayout;\n"
+                                                + "public abstract class SwitchAndArrayPattern {\n"
+                                                + "    public abstract void abstractNoBody();\n"
+                                                + "    public void run(\n"
+                                                + "            final GridPatternView view,\n"
+                                                + "            final int mode,\n"
+                                                + "            final boolean flag) {\n"
+                                                + "        final GridPatternItemDefinition item ="
+                                                + " new GridPatternItemDefinition(0, 0, 1, 1);\n"
+                                                + "        final GridPatternGroupDefinition g1 ="
+                                                + " new GridPatternGroupDefinition();\n"
+                                                + "        final GridPatternGroupDefinition g2 ="
+                                                + " new GridPatternGroupDefinition();\n"
+                                                + "        SectionLayout.mosaic(new"
+                                                + " GridPatternGroupDefinition[] { g1, g2 });\n"
+                                                + "        g1.addGridPatternItemDefinition(item);\n"
+                                                + "        g2.addGridPatternItemDefinition(item);\n"
+                                                + "        final GridPatternGroupDefinition g3 ="
+                                                + " new GridPatternGroupDefinition();\n"
+                                                + "        switch (mode) {\n"
+                                                + "            case 0:\n"
+                                                + "            case 1:\n"
+                                                + "                SectionLayout.mosaic(g3);\n"
+                                                + "                break;\n"
+                                                + "            default:\n"
+                                                + "                view"
+                                                + ".addGridPatternGroupDefinition(g3);\n"
+                                                + "                break;\n"
+                                                + "        }\n"
+                                                + "        g3.addGridPatternItemDefinition(item);\n"
+                                                + "        final GridPatternGroupDefinition g4 ="
+                                                + " new GridPatternGroupDefinition();\n"
+                                                + "        if (flag) {\n"
+                                                + "            SectionLayout.mosaic(g4);\n"
+                                                + "        }\n"
+                                                + "        // Registered on only one branch ->"
+                                                + " clean\n"
+                                                + "        g4.addGridPatternItemDefinition(item);\n"
+                                                + "        if (flag) { return; } else { return;"
+                                                + " }\n"
+                                                + "    }\n"
+                                                + "}\n"),
+                                kotlin(
+                                        "package sample\n"
+                                                + "import mobi.parchment.compose.lazy"
+                                                + ".ParchmentPattern\n"
+                                                + "import mobi.parchment.widget.adapterview"
+                                                + ".gridpatternview"
+                                                + ".GridPatternGroupDefinition\n"
+                                                + "import mobi.parchment.widget.adapterview"
+                                                + ".gridpatternview"
+                                                + ".GridPatternItemDefinition\n"
+                                                + "import mobi.parchment.widget.adapterview"
+                                                + ".gridpatternview.SectionLayout\n"
+                                                + "object FakeList {\n"
+                                                + "    fun of(x: Any): List<Any> = emptyList()\n"
+                                                + "    fun asList(x: Any): List<Any> ="
+                                                + " emptyList()\n"
+                                                + "    fun singletonList(x: Any): List<Any> ="
+                                                + " emptyList()\n"
+                                                + "}\n"
+                                                + "fun constructorAndUnresolvedListFactories("
+                                                + "mode: Int) {\n"
+                                                + "    val item = GridPatternItemDefinition(0, 0,"
+                                                + " 1, 1)\n"
+                                                + "    val g1 = GridPatternGroupDefinition()\n"
+                                                + "    ParchmentPattern(listOf(g1))\n"
+                                                + "    g1.addGridPatternItemDefinition(item)\n"
+                                                + "    // Unresolved List.of / Arrays.asList /"
+                                                + " Collections.singletonList fallback:\n"
+                                                + "    val g2 = GridPatternGroupDefinition()\n"
+                                                + "    ParchmentPattern(List.of(g2))\n"
+                                                + "    g2.addGridPatternItemDefinition(item)\n"
+                                                + "    val g3 = GridPatternGroupDefinition()\n"
+                                                + "    ParchmentPattern(Arrays.asList(g3))\n"
+                                                + "    g3.addGridPatternItemDefinition(item)\n"
+                                                + "    val g4 = GridPatternGroupDefinition()\n"
+                                                + "    ParchmentPattern("
+                                                + "Collections.singletonList(g4))\n"
+                                                + "    g4.addGridPatternItemDefinition(item)\n"
+                                                + "    // Unrelated factories must NOT mark as"
+                                                + " registered:\n"
+                                                + "    val g5 = GridPatternGroupDefinition()\n"
+                                                + "    ParchmentPattern(FakeList.of(g5))\n"
+                                                + "    ParchmentPattern(FakeList.asList(g5))\n"
+                                                + "    ParchmentPattern("
+                                                + "FakeList.singletonList(g5))\n"
+                                                + "    g5.addGridPatternItemDefinition(item)\n"
+                                                + "    // Subjectless when with non-exhaustive"
+                                                + " branch:\n"
+                                                + "    val g6 = GridPatternGroupDefinition()\n"
+                                                + "    when {\n"
+                                                + "        mode == 0 -> SectionLayout.mosaic(g6)\n"
+                                                + "    }\n"
+                                                + "    g6.addGridPatternItemDefinition(item)\n"
+                                                + "}\n"))
+                        .issues(ParchmentMutatedPatternDefinitionDetector.ISSUE)
+                        .allowMissingSdk()
+                        .run()
+                        .expectWarningCount(7));
+    }
 }

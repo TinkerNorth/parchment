@@ -300,4 +300,155 @@ public final class ParchmentConstantShelfIdDetectorTest {
                         .run()
                         .expectErrorCount(2));
     }
+
+    @Test
+    public void constantShelfIdCoversNegativeConstantsLoopsUnresolvedBindAndCarouselImports() {
+        LintTestStubs.runAcrossKotlinModes(lint ->
+                lint.files(
+                                LintTestStubs.ADAPTER_STUBS,
+                                LintTestStubs.COMPOSE_STUBS,
+                                LintTestStubs.SHELF_STORE_STUB,
+                                LintTestStubs.PARCHMENT_COMPOSE_STUBS,
+                                kotlin(
+                                        "package sample\n"
+                                                + "import android.widget.Adapter\n"
+                                                + "import androidx.compose.runtime.Composable\n"
+                                                + "import mobi.parchment.compose.ParchmentShelf\n"
+                                                + "import mobi.parchment.widget.adapterview"
+                                                + ".ShelfStateStore\n"
+                                                + "const val FIXED_ID = 77L\n"
+                                                + "class FakeStore {\n"
+                                                + "    fun bind(key: Long, s: Any, a: Adapter)"
+                                                + " {}\n"
+                                                + "}\n"
+                                                + "@Composable\n"
+                                                + "fun EdgeCases(\n"
+                                                + "    adapter: Adapter,\n"
+                                                + "    store: ShelfStateStore,\n"
+                                                + "    fake: FakeStore,\n"
+                                                + "    shelf: Any,\n"
+                                                + ") {\n"
+                                                + "    repeat(3) {\n"
+                                                + "        ParchmentShelf(-1L, adapter, store)\n"
+                                                + "        ParchmentShelf(FIXED_ID, adapter,"
+                                                + " store)\n"
+                                                + "        store.bind(10L, shelf, adapter)\n"
+                                                + "        fake.bind(10L, shelf, adapter)\n"
+                                                + "        // Unresolved bind overload on typed"
+                                                + " ShelfStateStore receiver:\n"
+                                                + "        store.bind(12L, shelf, adapter, true)\n"
+                                                + "    }\n"
+                                                + "}\n"),
+                                // Unresolved androidx.tv.material3.Carousel via FQN qualifier,
+                                // explicit import, star import, and unrelated imports.
+                                kotlin(
+                                        "package sample.tvfqn\n"
+                                                + "import androidx.compose.runtime.Composable\n"
+                                                + "@Composable\n"
+                                                + "fun FqnCarousel(a: Any, s: Any) {\n"
+                                                + "    androidx.tv.material3.Carousel(3) {\n"
+                                                + "        ParchmentShelf(1L, a, s)\n"
+                                                + "    }\n"
+                                                + "    com.example.Carousel(3) {\n"
+                                                + "        ParchmentShelf(2L, a, s)\n"
+                                                + "    }\n"
+                                                + "}\n"),
+                                kotlin(
+                                        "package sample.tvexplicit\n"
+                                                + "import androidx.compose.runtime.Composable\n"
+                                                + "import androidx.tv.material3.Carousel\n"
+                                                + "@Composable\n"
+                                                + "fun ExplicitImportCarousel(a: Any, s: Any) {\n"
+                                                + "    Carousel(3) {\n"
+                                                + "        ParchmentShelf(3L, a, s)\n"
+                                                + "    }\n"
+                                                + "}\n"),
+                                kotlin(
+                                        "package sample.tvstar\n"
+                                                + "import androidx.compose.runtime.Composable\n"
+                                                + "import androidx.tv.material3.*\n"
+                                                + "@Composable\n"
+                                                + "fun StarImportCarousel(a: Any, s: Any) {\n"
+                                                + "    Carousel(3) {\n"
+                                                + "        ParchmentShelf(4L, a, s)\n"
+                                                + "    }\n"
+                                                + "}\n"),
+                                kotlin(
+                                        "package sample.tvother\n"
+                                                + "import androidx.compose.runtime.Composable\n"
+                                                + "import com.example.other.*\n"
+                                                + "@Composable\n"
+                                                + "fun UnrelatedStarCarousel(a: Any, s: Any) {\n"
+                                                + "    Carousel(3) {\n"
+                                                + "        ParchmentShelf(5L, a, s)\n"
+                                                + "    }\n"
+                                                + "}\n"))
+                        .issues(ParchmentConstantShelfIdDetector.ISSUE)
+                        .allowMissingSdk()
+                        .allowCompilationErrors()
+                        .run()
+                        .expectErrorCount(7));
+    }
+
+    @Test
+    public void
+            constantShelfIdHandlesUnresolvedBindReceiverFallbackQualifiedCallsAndUnaryDynamic() {
+        LintTestStubs.runAcrossKotlinModes(lint ->
+                lint.files(
+                                LintTestStubs.ADAPTER_STUBS,
+                                LintTestStubs.COMPOSE_STUBS,
+                                LintTestStubs.PARCHMENT_COMPOSE_STUBS,
+                                java(
+                                        "package mobi.parchment.widget.adapterview;\n"
+                                                + "public final class ShelfStateStore {}\n"),
+                                kotlin(
+                                        "package sample\n"
+                                                + "import android.widget.Adapter\n"
+                                                + "import androidx.compose.runtime.Composable\n"
+                                                + "import mobi.parchment.widget.adapterview"
+                                                + ".ShelfStateStore\n"
+                                                + "class OtherStore\n"
+                                                + "@Composable\n"
+                                                + "fun UnresolvedBindAndQualifiedCalls(\n"
+                                                + "    adapter: Adapter,\n"
+                                                + "    store: ShelfStateStore,\n"
+                                                + "    other: OtherStore,\n"
+                                                + "    shelf: Any,\n"
+                                                + "    dynamicId: Long,\n"
+                                                + ") {\n"
+                                                + "    // Top-level bind outside loop/adapter"
+                                                + " method -> clean\n"
+                                                + "    store.bind(1L, shelf, adapter)\n"
+                                                + "    repeat(2) {\n"
+                                                + "        // Unresolved bind on typed"
+                                                + " ShelfStateStore -> MUST flag\n"
+                                                + "        store.bind(1L, shelf, adapter)\n"
+                                                + "        // Unresolved bind on unrelated"
+                                                + " receiver / no receiver -> clean\n"
+                                                + "        other.bind(1L, shelf, adapter)\n"
+                                                + "        bind(1L, shelf, adapter)\n"
+                                                + "        unknownStore.bind(1L, shelf,"
+                                                + " adapter)\n"
+                                                + "        // Qualified Kotlin call +"
+                                                + " parenthesized named arg -> MUST flag\n"
+                                                + "        mobi.parchment.compose"
+                                                + ".ParchmentShelf(\n"
+                                                + "            shelfId = ((5L)),\n"
+                                                + "            adapter = adapter,\n"
+                                                + "            state = store,\n"
+                                                + "        )\n"
+                                                + "        // Dynamic unary expression -> clean\n"
+                                                + "        mobi.parchment.compose"
+                                                + ".ParchmentShelf(\n"
+                                                + "            shelfId = -dynamicId,\n"
+                                                + "            adapter = adapter,\n"
+                                                + "            state = store,\n"
+                                                + "        )\n"
+                                                + "    }\n"
+                                                + "}\n"))
+                        .issues(ParchmentConstantShelfIdDetector.ISSUE)
+                        .allowMissingSdk()
+                        .run()
+                        .expectErrorCount(2));
+    }
 }

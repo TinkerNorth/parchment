@@ -3,6 +3,7 @@
 
 package mobi.parchment.lint;
 
+import static com.android.tools.lint.checks.infrastructure.TestFiles.java;
 import static com.android.tools.lint.checks.infrastructure.TestFiles.kotlin;
 
 import org.junit.Test;
@@ -298,5 +299,156 @@ public final class ParchmentDuplicateHostControllerDetectorTest {
                         .allowMissingSdk()
                         .run()
                         .expectErrorCount(2));
+    }
+
+    @Test
+    public void duplicateHostControllerCoversDoWhileJavaForWhenBranchesAndUnresolvedArgs() {
+        LintTestStubs.runAcrossKotlinModes(lint ->
+                lint.files(
+                                LintTestStubs.ADAPTER_STUBS,
+                                LintTestStubs.COMPOSE_STUBS,
+                                LintTestStubs.UI_STUBS,
+                                LintTestStubs.LAYOUT_STUBS,
+                                LintTestStubs.SHELF_STORE_STUB,
+                                LintTestStubs.PARCHMENT_COMPOSE_STUBS,
+                                LintTestStubs.PARCHMENT_NATIVE_STUBS,
+                                kotlin(
+                                        "package sample\n"
+                                                + "import android.widget.Adapter\n"
+                                                + "import androidx.compose.foundation.layout"
+                                                + ".Button\n"
+                                                + "import androidx.compose.runtime.Composable\n"
+                                                + "import androidx.compose.runtime.remember\n"
+                                                + "import mobi.parchment.compose.ParchmentList\n"
+                                                + "import mobi.parchment.compose"
+                                                + ".ParchmentListController\n"
+                                                + "import mobi.parchment.compose.lazy"
+                                                + ".LazyParchmentGrid\n"
+                                                + "import mobi.parchment.compose.lazy"
+                                                + ".LazyParchmentList\n"
+                                                + "import mobi.parchment.compose.lazy"
+                                                + ".ParchmentState\n"
+                                                + "class Holder(val controller:"
+                                                + " ParchmentListController)\n"
+                                                + "class Screen(private val ctrl:"
+                                                + " ParchmentListController) {\n"
+                                                + "    @Composable\n"
+                                                + "    fun BadAndGood(\n"
+                                                + "        adapter: Adapter,\n"
+                                                + "        holder: Holder,\n"
+                                                + "        s1: ParchmentState,\n"
+                                                + "        s2: ParchmentState,\n"
+                                                + "        s3: ParchmentState,\n"
+                                                + "        mode: Int,\n"
+                                                + "    ) {\n"
+                                                + "        // do-while hoisted state -> flag\n"
+                                                + "        var n = 0\n"
+                                                + "        do {\n"
+                                                + "            LazyParchmentList(state = s1)\n"
+                                                + "            n++\n"
+                                                + "        } while (n < 2)\n"
+                                                + "        // nested loops: outer local reused in"
+                                                + " inner loop -> flag\n"
+                                                + "        for (i in 0..1) {\n"
+                                                + "            val outer = remember {"
+                                                + " ParchmentState() }\n"
+                                                + "            for (j in 0..1) {\n"
+                                                + "                LazyParchmentList(state ="
+                                                + " outer)\n"
+                                                + "            }\n"
+                                                + "        }\n"
+                                                + "        // when exclusive vs post-when reuse\n"
+                                                + "        when (mode) {\n"
+                                                + "            0 -> LazyParchmentList(state = s2)\n"
+                                                + "            else -> LazyParchmentGrid(state ="
+                                                + " s2)\n"
+                                                + "        }\n"
+                                                + "        when {\n"
+                                                + "            mode == 1 ->"
+                                                + " LazyParchmentList(state = s3)\n"
+                                                + "        }\n"
+                                                + "        LazyParchmentGrid(state = s3)\n"
+                                                + "        // this.ctrl + holder.controller\n"
+                                                + "        ParchmentList(1L, adapter, this.ctrl)\n"
+                                                + "        ParchmentList(2L, adapter, ctrl)\n"
+                                                + "        ParchmentList(3L, adapter,"
+                                                + " holder.controller)\n"
+                                                + "        // Non-composable lambda + local class"
+                                                + " skipped cleanly\n"
+                                                + "        Button(onClick = {\n"
+                                                + "            ParchmentList(9L, adapter,"
+                                                + " holder.controller)\n"
+                                                + "        }) {}\n"
+                                                + "        class Local {\n"
+                                                + "            fun noop() {}\n"
+                                                + "        }\n"
+                                                + "        // Repeating lambda scanned"
+                                                + " independently\n"
+                                                + "        LazyParchmentList(state = remember {"
+                                                + " ParchmentState() }) {\n"
+                                                + "            items(3) { _ ->\n"
+                                                + "                val inner = remember {"
+                                                + " ParchmentState() }\n"
+                                                + "                LazyParchmentList(state ="
+                                                + " inner)\n"
+                                                + "                LazyParchmentGrid(state ="
+                                                + " inner)\n"
+                                                + "            }\n"
+                                                + "        }\n"
+                                                + "    }\n"
+                                                + "}\n"),
+                                java(
+                                        "package sample;\n"
+                                                + "import androidx.compose.runtime.Composable;\n"
+                                                + "import mobi.parchment.compose.lazy"
+                                                + ".ParchmentState;\n"
+                                                + "public abstract class JavaForLoopHost {\n"
+                                                + "    @Composable public abstract void"
+                                                + " abstractNoBody();\n"
+                                                + "    private void LazyParchmentList(final"
+                                                + " ParchmentState state) {}\n"
+                                                + "    @Composable\n"
+                                                + "    public void render(\n"
+                                                + "            final ParchmentState hoisted,\n"
+                                                + "            final boolean cond) {\n"
+                                                + "        for (int i = 0; i < 3; i++) {\n"
+                                                + "            LazyParchmentList(hoisted);\n"
+                                                + "        }\n"
+                                                + "        for (; cond;) {\n"
+                                                + "            final ParchmentState local = new"
+                                                + " ParchmentState();\n"
+                                                + "            LazyParchmentList(local);\n"
+                                                + "            break;\n"
+                                                + "        }\n"
+                                                + "    }\n"
+                                                + "}\n"))
+                        .issues(ParchmentDuplicateHostControllerDetector.ISSUE)
+                        .allowMissingSdk()
+                        .run()
+                        .expectErrorCount(6));
+
+        // Unresolved named controller / state parameter fallback without host stubs.
+        LintTestStubs.runAcrossKotlinModes(lint ->
+                lint.files(
+                                LintTestStubs.COMPOSE_STUBS,
+                                kotlin(
+                                        "package sample\n"
+                                                + "import androidx.compose.runtime.Composable\n"
+                                                + "@Composable\n"
+                                                + "fun UnresolvedHostArgs(a: Any, c: Any, s: Any,"
+                                                + " p: Any, store: Any) {\n"
+                                                + "    ParchmentList(1L, a, controller = c)\n"
+                                                + "    ParchmentList(2L, a, controller = c)\n"
+                                                + "    ParchmentParallaxStage(state = p)\n"
+                                                + "    ParchmentParallaxStage(state = p)\n"
+                                                + "    LazyParchmentList(state = s)\n"
+                                                + "    LazyParchmentGrid(state = s)\n"
+                                                + "    ParchmentList(3L, a, state = store)\n"
+                                                + "    ParchmentList(4L, a, state = store)\n"
+                                                + "}\n"))
+                        .issues(ParchmentDuplicateHostControllerDetector.ISSUE)
+                        .allowMissingSdk()
+                        .run()
+                        .expectErrorCount(3));
     }
 }

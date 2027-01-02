@@ -257,4 +257,133 @@ public final class ParchmentUnrememberedStateDetectorTest {
                         .run()
                         .expectWarningCount(1));
     }
+
+    @Test
+    public void unrememberedStateDoesNotFlagEventCallbacksOnUnresolvedContainersInK1AndK2() {
+        // Regression test for Bug #1: K2 UAST does not wrap named Kotlin args in UNamedExpression,
+        // so event callbacks on unresolved composable containers must still be excluded while real
+        // content lambdas are still flagged.
+        LintTestStubs.runAcrossKotlinModes(lint ->
+                lint.files(
+                                LintTestStubs.COMPOSE_STUBS,
+                                LintTestStubs.UI_STUBS,
+                                LintTestStubs.SHELF_STORE_STUB,
+                                LintTestStubs.PARCHMENT_NATIVE_STUBS,
+                                kotlin(
+                                        "package sample\n"
+                                                + "import androidx.compose.runtime.Composable\n"
+                                                + "import mobi.parchment.compose.lazy"
+                                                + ".ParchmentState\n"
+                                                + "import mobi.parchment.widget.adapterview"
+                                                + ".ShelfStateStore\n"
+                                                + "@Composable\n"
+                                                + "fun UnresolvedContainers() {\n"
+                                                + "    Box(onClick = { ShelfStateStore() }) {\n"
+                                                + "        val bad1 = ShelfStateStore()\n"
+                                                + "    }\n"
+                                                + "    Card(\n"
+                                                + "        onValueChange = { ParchmentState() },\n"
+                                                + "        content = { val bad2 ="
+                                                + " ParchmentState() },\n"
+                                                + "    )\n"
+                                                + "    LazyColumn(\n"
+                                                + "        key = { ShelfStateStore() },\n"
+                                                + "        contentType = { ParchmentState() },\n"
+                                                + "        predicate = { ShelfStateStore() },\n"
+                                                + "    ) {\n"
+                                                + "        val bad3 = ShelfStateStore()\n"
+                                                + "    }\n"
+                                                + "    Surface(on = { ParchmentState() }) {}\n"
+                                                + "    Surface(ongoing = { ParchmentState() }) {}\n"
+                                                + "}\n"))
+                        .issues(ParchmentUnrememberedStateDetector.ISSUE)
+                        .allowMissingSdk()
+                        .run()
+                        .expectWarningCount(5));
+    }
+
+    @Test
+    public void unrememberedStateCoversPatternFactoriesSubclassesAndUnresolvedCalls() {
+        LintTestStubs.runAcrossKotlinModes(lint ->
+                lint.files(
+                                LintTestStubs.COMPOSE_STUBS,
+                                LintTestStubs.UI_STUBS,
+                                kotlin(
+                                        "package mobi.parchment.compose.lazy\n"
+                                                + "open class ParchmentState\n"
+                                                + "class ParchmentPattern(val items: List<Any>) {\n"
+                                                + "    companion object {\n"
+                                                + "        fun vertical(items: List<Any>):"
+                                                + " ParchmentPattern = ParchmentPattern(items)\n"
+                                                + "        fun horizontal(items: List<Any>):"
+                                                + " ParchmentPattern = ParchmentPattern(items)\n"
+                                                + "        fun groups(items: List<Any>):"
+                                                + " ParchmentPattern = ParchmentPattern(items)\n"
+                                                + "    }\n"
+                                                + "}\n"),
+                                kotlin(
+                                        "package sample\n"
+                                                + "import androidx.compose.runtime.Composable\n"
+                                                + "import mobi.parchment.compose.lazy"
+                                                + ".ParchmentPattern\n"
+                                                + "import mobi.parchment.compose.lazy"
+                                                + ".ParchmentState\n"
+                                                + "open class CustomScrollState :"
+                                                + " ParchmentState()\n"
+                                                + "object OtherFactory {\n"
+                                                + "    fun vertical(x: List<Any>): String ="
+                                                + " \"\"\n"
+                                                + "    fun horizontal(x: List<Any>): String ="
+                                                + " \"\"\n"
+                                                + "    fun groups(x: List<Any>): String = \"\"\n"
+                                                + "}\n"
+                                                + "fun obtainState(): ParchmentState ="
+                                                + " ParchmentState()\n"
+                                                + "fun parchmentPattern(tag: String): String ="
+                                                + " tag\n"
+                                                + "@Composable\n"
+                                                + "fun FactoryAndSubclassCases() {\n"
+                                                + "    val sub = CustomScrollState()\n"
+                                                + "    val ctrl = ParchmentCustomController()\n"
+                                                + "    val patHoriz ="
+                                                + " ParchmentPattern.horizontal(emptyList())\n"
+                                                + "    val patGroups ="
+                                                + " ParchmentPattern.groups(emptyList())\n"
+                                                + "    val other1 ="
+                                                + " OtherFactory.vertical(emptyList())\n"
+                                                + "    val other2 ="
+                                                + " OtherFactory.horizontal(emptyList())\n"
+                                                + "    val other3 ="
+                                                + " OtherFactory.groups(emptyList())\n"
+                                                + "    val nonPat = parchmentPattern(\"ok\")\n"
+                                                + "    val helper = obtainState()\n"
+                                                + "    val unresolvedLower = unknownHelper()\n"
+                                                + "    val unresolvedOther ="
+                                                + " UnrelatedBox.vertical(emptyList())\n"
+                                                + "}\n"))
+                        .issues(ParchmentUnrememberedStateDetector.ISSUE)
+                        .allowMissingSdk()
+                        .run()
+                        .expectWarningCount(4));
+
+        // Unresolved ParchmentPattern factory call (no stubs) falls back to explicit receiver name.
+        LintTestStubs.runAcrossKotlinModes(lint ->
+                lint.files(
+                                LintTestStubs.COMPOSE_STUBS,
+                                kotlin(
+                                        "package sample\n"
+                                                + "import androidx.compose.runtime.Composable\n"
+                                                + "@Composable\n"
+                                                + "fun UnresolvedPatternFactories() {\n"
+                                                + "    val a ="
+                                                + " ParchmentPattern.vertical(emptyList())\n"
+                                                + "    val b = parchmentPattern { }\n"
+                                                + "    val c = vertical(emptyList())\n"
+                                                + "    val d = OtherType.vertical(emptyList())\n"
+                                                + "}\n"))
+                        .issues(ParchmentUnrememberedStateDetector.ISSUE)
+                        .allowMissingSdk()
+                        .run()
+                        .expectWarningCount(2));
+    }
 }

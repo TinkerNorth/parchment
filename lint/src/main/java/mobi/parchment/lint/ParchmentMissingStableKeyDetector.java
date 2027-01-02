@@ -14,6 +14,7 @@ import com.android.tools.lint.detector.api.Severity;
 import com.android.tools.lint.detector.api.SourceCodeScanner;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiMethod;
+import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiType;
 import java.util.Collections;
@@ -62,14 +63,17 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
             return false;
         }
         final PsiType receiverType = call.getReceiverType();
-        if (receiverType != null) {
-            return UastComposeAndSymbolSupport.isTypeAssignableTo(
-                    receiverType, ParchmentSymbolCatalog.PARCHMENT_SCOPE_TYPES);
+        if (receiverType != null
+                && UastComposeAndSymbolSupport.isTypeAssignableTo(
+                        receiverType, ParchmentSymbolCatalog.PARCHMENT_SCOPE_TYPES)) {
+            return true;
         }
         final UExpression receiver = UastCallAndSetterResolver.explicitReceiver(call);
-        if (receiver != null && receiver.getExpressionType() != null) {
-            return UastComposeAndSymbolSupport.isTypeAssignableTo(
-                    receiver.getExpressionType(), ParchmentSymbolCatalog.PARCHMENT_SCOPE_TYPES);
+        final PsiType explicitReceiverType = receiver != null ? receiver.getExpressionType() : null;
+        if (explicitReceiverType != null
+                && UastComposeAndSymbolSupport.isTypeAssignableTo(
+                        explicitReceiverType, ParchmentSymbolCatalog.PARCHMENT_SCOPE_TYPES)) {
+            return true;
         }
         final PsiMethod resolved = call.resolve();
         if (resolved != null) {
@@ -82,13 +86,19 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
                     return true;
                 }
             }
-            // Kotlin extension functions (e.g., ParchmentPatternScope.items / itemsIndexed or
-            // ParchmentCardDeckScope.items / itemsIndexed) pass the scope receiver as JVM param 0.
+            // Top-level Kotlin extension functions (e.g., ParchmentPatternScope.items /
+            // itemsIndexed or ParchmentCardDeckScope.items / itemsIndexed) are static JVM methods
+            // on a *Kt facade whose param 0 is the scope receiver.
             final PsiParameter[] params = resolved.getParameterList().getParameters();
-            if (params.length > 0) {
-                return UastComposeAndSymbolSupport.isTypeAssignableTo(
-                        params[0].getType(), ParchmentSymbolCatalog.PARCHMENT_SCOPE_TYPES);
+            if (params.length > 0
+                    && resolved.hasModifierProperty(PsiModifier.STATIC)
+                    && UastComposeAndSymbolSupport.isTypeAssignableTo(
+                            params[0].getType(), ParchmentSymbolCatalog.PARCHMENT_SCOPE_TYPES)) {
+                return true;
             }
+            return false;
+        }
+        if (receiverType != null || explicitReceiverType != null) {
             return false;
         }
         // Unresolved fallback: check whether the immediate enclosing lambda belongs to a

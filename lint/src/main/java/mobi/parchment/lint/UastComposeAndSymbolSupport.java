@@ -12,6 +12,7 @@ import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiNamedElement;
 import com.intellij.psi.PsiParameter;
+import com.intellij.psi.PsiSwitchLabelStatementBase;
 import com.intellij.psi.PsiType;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -117,11 +118,10 @@ final class UastComposeAndSymbolSupport {
                 if (param != null) {
                     return hasComposableParameterAnnotation(param);
                 }
-                if (arg instanceof UNamedExpression) {
-                    final String argName = ((UNamedExpression) arg).getName();
-                    if (isLikelyEventCallbackParam(argName)) {
-                        return false;
-                    }
+                final String argName =
+                        UastCallAndSetterResolver.parameterNameForArgument(enclosingCall, arg);
+                if (isLikelyEventCallbackParam(argName)) {
+                    return false;
                 }
             }
             final String callName = UastCallAndSetterResolver.callName(enclosingCall);
@@ -168,20 +168,7 @@ final class UastComposeAndSymbolSupport {
     }
 
     static boolean isNonComposableLambdaBoundary(final ULambdaExpression lambda) {
-        final UCallExpression enclosingCall =
-                UastCallAndSetterResolver.enclosingCallForLambda(lambda);
-        if (enclosingCall != null) {
-            final String name = UastCallAndSetterResolver.callName(enclosingCall);
-            if (name != null
-                    && ParchmentSymbolCatalog.NON_COMPOSABLE_EFFECT_OR_REMEMBER_FUNCTIONS.contains(
-                            name)) {
-                return true;
-            }
-        }
-        if (isComposableLambda(lambda)) {
-            return false;
-        }
-        return !isTransparentInlineLambda(lambda);
+        return !isComposableLambda(lambda) && !isTransparentInlineLambda(lambda);
     }
 
     static boolean isInsideComposable(final UElement element) {
@@ -189,16 +176,6 @@ final class UastComposeAndSymbolSupport {
         while (current != null) {
             if (current instanceof ULambdaExpression) {
                 final ULambdaExpression lambda = (ULambdaExpression) current;
-                final UCallExpression enclosingCall =
-                        UastCallAndSetterResolver.enclosingCallForLambda(lambda);
-                if (enclosingCall != null) {
-                    final String name = UastCallAndSetterResolver.callName(enclosingCall);
-                    if (name != null
-                            && ParchmentSymbolCatalog.NON_COMPOSABLE_EFFECT_OR_REMEMBER_FUNCTIONS
-                                    .contains(name)) {
-                        return false;
-                    }
-                }
                 if (isComposableLambda(lambda)) {
                     return true;
                 }
@@ -379,7 +356,10 @@ final class UastComposeAndSymbolSupport {
         }
         final UExpression receiver = UastCallAndSetterResolver.explicitReceiver(call);
         if (receiver != null) {
-            return ParchmentSymbolCatalog.TV_MATERIAL3_PACKAGE.equals(receiver.asSourceString());
+            final String source = receiver.asSourceString();
+            return source != null
+                    && ParchmentSymbolCatalog.TV_MATERIAL3_PACKAGE.equals(
+                            source.replaceAll("\\s+", ""));
         }
         final UFile file = UastUtils.getParentOfType(call, UFile.class, false);
         if (file == null) {
@@ -640,7 +620,18 @@ final class UastComposeAndSymbolSupport {
         if (src instanceof KtWhenEntry) {
             return ((KtWhenEntry) src).isElse();
         }
-        return clause.getCaseValues().isEmpty();
+        final List<UExpression> caseValues = clause.getCaseValues();
+        if (caseValues.isEmpty()) {
+            return true;
+        }
+        for (int i = 0; i < caseValues.size(); i++) {
+            final PsiElement casePsi = caseValues.get(i).getSourcePsi();
+            if (casePsi instanceof PsiSwitchLabelStatementBase
+                    && ((PsiSwitchLabelStatementBase) casePsi).isDefaultCase()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
