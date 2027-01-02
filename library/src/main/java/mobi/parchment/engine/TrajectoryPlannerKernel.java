@@ -10,6 +10,24 @@ import androidx.annotation.Nullable;
  * and exit timestamp solver.
  */
 final class TrajectoryPlannerKernel {
+    interface DistanceOracle {
+        /**
+         * Predicts offset in pixels at {@code timeNanos} without mutating oracle state.
+         *
+         * @param timeNanos monotonic timestamp in nanoseconds
+         * @return predicted scroll offset in pixels
+         */
+        double predictOffsetAtNanos(long timeNanos);
+
+        /**
+         * Predicts signed velocity in px/s at {@code timeNanos} without mutating oracle state.
+         *
+         * @param timeNanos monotonic timestamp in nanoseconds
+         * @return predicted signed velocity in px/s
+         */
+        double predictVelocityAtNanos(long timeNanos);
+    }
+
     static final int MAX_CANDIDATES = 32;
     static final int TIER_URGENT = 0;
     static final int TIER_LANDING = 1;
@@ -40,7 +58,7 @@ final class TrajectoryPlannerKernel {
             final long nowNanos,
             final double totalRemainingPx,
             final long remainingDurationNanos,
-            @Nullable final ScrollPhysicsEngine.TrajectoryOracle oracle) {
+            @Nullable final DistanceOracle oracle) {
         if (Double.isNaN(leadDistancePx) || Double.isInfinite(leadDistancePx)) {
             return Long.MAX_VALUE;
         }
@@ -72,7 +90,7 @@ final class TrajectoryPlannerKernel {
             final long nowNanos,
             final double totalRemainingPx,
             final long remainingDurationNanos,
-            @Nullable final ScrollPhysicsEngine.TrajectoryOracle oracle,
+            @Nullable final DistanceOracle oracle,
             final double baseOffset,
             final double signedSpan) {
         if (Double.isNaN(leadDistancePx) || Double.isInfinite(leadDistancePx)) {
@@ -168,7 +186,7 @@ final class TrajectoryPlannerKernel {
             final long nowNanos,
             final double totalRemainingPx,
             final long remainingDurationNanos,
-            @Nullable final ScrollPhysicsEngine.TrajectoryOracle oracle) {
+            @Nullable final DistanceOracle oracle) {
         if (Double.isNaN(leadDistancePx) || Double.isInfinite(leadDistancePx)) {
             return Long.MAX_VALUE;
         }
@@ -185,7 +203,7 @@ final class TrajectoryPlannerKernel {
             final long nowNanos,
             final double totalRemainingPx,
             final long remainingDurationNanos,
-            @Nullable final ScrollPhysicsEngine.TrajectoryOracle oracle,
+            @Nullable final DistanceOracle oracle,
             final double baseOffset,
             final double signedSpan) {
         if (Double.isNaN(leadDistancePx) || Double.isInfinite(leadDistancePx)) {
@@ -345,7 +363,7 @@ final class TrajectoryPlannerKernel {
             final double totalRemainingPx,
             final long remainingDurationNanos,
             final double currentSpeedPxPerSec,
-            @Nullable final ScrollPhysicsEngine.TrajectoryOracle oracle,
+            @Nullable final DistanceOracle oracle,
             final long totalPrepNanos,
             final long uiPrepNanos,
             final long frameIntervalNanos,
@@ -475,7 +493,7 @@ final class TrajectoryPlannerKernel {
             final double totalRemainingPx,
             final long remainingDurationNanos,
             final double currentSpeedPxPerSec,
-            @Nullable final ScrollPhysicsEngine.TrajectoryOracle oracle,
+            @Nullable final DistanceOracle oracle,
             final double baseOffset,
             final double signedSpan,
             final long totalPrepNanos,

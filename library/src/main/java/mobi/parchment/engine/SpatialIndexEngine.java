@@ -29,23 +29,7 @@ public final class SpatialIndexEngine {
 
     /** Pure-JVM provider supplying positive finite width-to-height aspect ratios per position. */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    public interface AspectRatioLookup {
-        /**
-         * Returns the positive finite width-to-height aspect ratio for {@code position}.
-         *
-         * <p>The lookup may read packed geometry or request more geometry one level deep. When a
-         * nested request advances the index, the outer request uses that geometry. Deeper packing
-         * and conflicting justified counts throw {@link IllegalStateException}. If the lookup
-         * invalidates this position or an earlier one, the invalidation takes effect. A later edit
-         * can also invalidate an earlier justified row through its lookahead. In either case the
-         * engine discards the result and throws {@link IllegalStateException} when the lookup
-         * returns normally. Exceptions from the lookup propagate unchanged.
-         *
-         * @param position nonnegative adapter item position
-         * @return positive finite aspect ratio
-         */
-        float getItemAspectRatio(int position);
-    }
+    public interface AspectRatioLookup extends SpatialKernel.RatioLookup {}
 
     private final SpatialKernel mKernel;
     private final int mWidthPx;

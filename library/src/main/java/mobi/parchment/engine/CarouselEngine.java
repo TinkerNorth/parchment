@@ -17,7 +17,7 @@ public final class CarouselEngine {
     public static final long DEFAULT_CIRCULAR_EPOCH_CYCLES = 2048L;
 
     /** Sentinel returned by {@link #focalPosition(long)} when no items exist. */
-    public static final int INVALID_POSITION = -1;
+    public static final int INVALID_POSITION = CarouselSlotKernel.INVALID_POSITION;
 
     private static final int INT_BITS = 32;
     private static final long LOW_INT_MASK = 0xFFFF_FFFFL;
@@ -71,7 +71,7 @@ public final class CarouselEngine {
                         spacingPx,
                         preferredCardExtentPx,
                         previewPx,
-                        preset,
+                        toPresetCode(preset),
                         itemCount,
                         circular,
                         DEFAULT_CIRCULAR_EPOCH_CYCLES));
@@ -105,7 +105,7 @@ public final class CarouselEngine {
                         spacingPx,
                         preferredCardExtentPx,
                         previewPx,
-                        preset,
+                        toPresetCode(preset),
                         itemCount,
                         circular,
                         0L));
@@ -149,7 +149,39 @@ public final class CarouselEngine {
      */
     @NonNull
     public Preset preset() {
-        return mKernel.mPreset;
+        return fromPresetCode(mKernel.mPreset);
+    }
+
+    private static int toPresetCode(final Preset preset) {
+        if (preset == Preset.MULTI_BROWSE) {
+            return CarouselSlotKernel.PRESET_MULTI_BROWSE;
+        }
+        if (preset == Preset.CENTERED_HERO) {
+            return CarouselSlotKernel.PRESET_CENTERED_HERO;
+        }
+        if (preset == Preset.UNCONTAINED) {
+            return CarouselSlotKernel.PRESET_UNCONTAINED;
+        }
+        if (preset == Preset.FULL_SCREEN) {
+            return CarouselSlotKernel.PRESET_FULL_SCREEN;
+        }
+        return CarouselSlotKernel.PRESET_HERO;
+    }
+
+    private static Preset fromPresetCode(final int code) {
+        switch (code) {
+            case CarouselSlotKernel.PRESET_MULTI_BROWSE:
+                return Preset.MULTI_BROWSE;
+            case CarouselSlotKernel.PRESET_CENTERED_HERO:
+                return Preset.CENTERED_HERO;
+            case CarouselSlotKernel.PRESET_UNCONTAINED:
+                return Preset.UNCONTAINED;
+            case CarouselSlotKernel.PRESET_FULL_SCREEN:
+                return Preset.FULL_SCREEN;
+            case CarouselSlotKernel.PRESET_HERO:
+            default:
+                return Preset.HERO;
+        }
     }
 
     /**

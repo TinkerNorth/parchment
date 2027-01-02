@@ -5,62 +5,36 @@ package mobi.parchment.engine;
 
 import androidx.annotation.Nullable;
 import java.util.Arrays;
-import java.util.List;
 
 /** Immutable group definitions and cached measurements for the engine host. */
-final class PatternGroupKernel {
-    private final boolean mVertical;
-    private final int mFixedExtent;
+final class PatternGroupKernel extends PatternIntervalKernel.GroupGeometrySource {
     @Nullable private final TileExtentLimit mLimit;
-    private final int[] mTops;
-    private final int[] mLefts;
-    private final int[] mHeights;
-    private final int[] mWidths;
-    private final int mWidthUnits;
-    private final int mHeightUnits;
     private volatile PatternIntervalKernel mCachedGeometry;
 
-    PatternGroupKernel(
+    static PatternGroupKernel ofTiles(
             final boolean vertical,
-            final List<PatternViewportEngine.TileSpec> tiles,
+            final int[] tops,
+            final int[] lefts,
+            final int[] heights,
+            final int[] widths,
+            final int count,
             @Nullable final TileExtentLimit limit) {
-        mVertical = vertical;
-        mFixedExtent = 0;
-        mLimit = limit;
-        final int rawCount = tiles == null ? 0 : tiles.size();
-        final int[] tops = new int[rawCount];
-        final int[] lefts = new int[rawCount];
-        final int[] heights = new int[rawCount];
-        final int[] widths = new int[rawCount];
-        int count = 0;
         int maxWidth = 0;
         int maxHeight = 0;
-        for (int i = 0; i < rawCount; i++) {
-            final PatternViewportEngine.TileSpec tile = tiles.get(i);
-            if (tile == null) {
-                continue;
-            }
-            final int top = tile.top();
-            final int left = tile.left();
-            final int height = tile.height();
-            final int width = tile.width();
-            if (PatternIntervalKernel.isUndrawable(top, left, height, width)) {
-                continue;
-            }
-            tops[count] = top;
-            lefts[count] = left;
-            heights[count] = height;
-            widths[count] = width;
-            count++;
-            maxHeight = Math.max(maxHeight, top + height);
-            maxWidth = Math.max(maxWidth, left + width);
+        for (int i = 0; i < count; i++) {
+            maxHeight = Math.max(maxHeight, tops[i] + heights[i]);
+            maxWidth = Math.max(maxWidth, lefts[i] + widths[i]);
         }
-        mTops = count == rawCount ? tops : Arrays.copyOf(tops, count);
-        mLefts = count == rawCount ? lefts : Arrays.copyOf(lefts, count);
-        mHeights = count == rawCount ? heights : Arrays.copyOf(heights, count);
-        mWidths = count == rawCount ? widths : Arrays.copyOf(widths, count);
-        mWidthUnits = maxWidth;
-        mHeightUnits = maxHeight;
+        return new PatternGroupKernel(
+                vertical,
+                0,
+                count == tops.length ? tops : Arrays.copyOf(tops, count),
+                count == lefts.length ? lefts : Arrays.copyOf(lefts, count),
+                count == heights.length ? heights : Arrays.copyOf(heights, count),
+                count == widths.length ? widths : Arrays.copyOf(widths, count),
+                maxWidth,
+                maxHeight,
+                limit);
     }
 
     private PatternGroupKernel(
@@ -73,15 +47,8 @@ final class PatternGroupKernel {
             final int widthUnits,
             final int heightUnits,
             @Nullable final TileExtentLimit limit) {
-        mVertical = vertical;
-        mFixedExtent = fixedExtent;
+        super(vertical, fixedExtent, tops, lefts, heights, widths, widthUnits, heightUnits);
         mLimit = limit;
-        mTops = tops;
-        mLefts = lefts;
-        mHeights = heights;
-        mWidths = widths;
-        mWidthUnits = widthUnits;
-        mHeightUnits = heightUnits;
     }
 
     static PatternGroupKernel fullBand(
@@ -140,38 +107,6 @@ final class PatternGroupKernel {
                 mLimit);
     }
 
-    boolean isVertical() {
-        return mVertical;
-    }
-
-    int itemCount() {
-        return mTops.length;
-    }
-
-    int tileTop(final int index) {
-        return mTops[index];
-    }
-
-    int tileLeft(final int index) {
-        return mLefts[index];
-    }
-
-    int tileHeight(final int index) {
-        return mHeights[index];
-    }
-
-    int tileWidth(final int index) {
-        return mWidths[index];
-    }
-
-    int widthUnits() {
-        return mWidthUnits;
-    }
-
-    int heightUnits() {
-        return mHeightUnits;
-    }
-
     PatternIntervalKernel geometry(final int breadth, final int spacing, final float ratio) {
         final PatternIntervalKernel cached = mCachedGeometry;
         if (cached != null && cached.matches(breadth, spacing, ratio)) {
@@ -181,28 +116,5 @@ final class PatternGroupKernel {
                 new PatternIntervalKernel(this, mVertical, breadth, spacing, ratio, mLimit);
         mCachedGeometry = measured;
         return measured;
-    }
-
-    int pixelStart(
-            final int breadth,
-            final int spacing,
-            final float ratio,
-            final boolean across,
-            final int line) {
-        final int units = mVertical ? mWidthUnits : mHeightUnits;
-        return PatternIntervalKernel.pixelEdge(
-                units, mFixedExtent, breadth, spacing, ratio, across, line, true);
-    }
-
-    int pixelSpan(
-            final int breadth,
-            final int spacing,
-            final float ratio,
-            final boolean across,
-            final int start,
-            final int count) {
-        final int units = mVertical ? mWidthUnits : mHeightUnits;
-        return PatternIntervalKernel.pixelSpan(
-                units, mFixedExtent, breadth, spacing, ratio, across, start, count);
     }
 }

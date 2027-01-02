@@ -42,7 +42,7 @@ final class JustifiedKernel extends SpatialKernel {
     private final double[] mDpCost = new double[MAX_HORIZON_ITEMS + 1];
 
     JustifiedKernel(
-            @Nullable final SpatialIndexEngine.AspectRatioLookup lookup,
+            @Nullable final RatioLookup lookup,
             final int width,
             final int target,
             final int gap,

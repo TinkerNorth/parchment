@@ -3,9 +3,16 @@
 
 package mobi.parchment.engine;
 
-/** Package-private pure-JVM carousel arrangement math backing {@link CarouselEngine}. */
+/** Package-private pure-JVM carousel arrangement math backing the public carousel engine. */
 final class CarouselSlotKernel {
-    final CarouselEngine.Preset mPreset;
+    static final int INVALID_POSITION = -1;
+    static final int PRESET_HERO = 0;
+    static final int PRESET_MULTI_BROWSE = 1;
+    static final int PRESET_CENTERED_HERO = 2;
+    static final int PRESET_UNCONTAINED = 3;
+    static final int PRESET_FULL_SCREEN = 4;
+
+    final int mPreset;
     final int mWidth;
     final int mCount;
     final int mLarge;
@@ -26,13 +33,13 @@ final class CarouselSlotKernel {
             final int spacing,
             final int preferred,
             final int preview,
-            final CarouselEngine.Preset preset,
+            final int preset,
             final int count,
             final boolean circular,
             final long circularEpochCycles) {
         mWidth = Math.max(0, width);
         mCount = Math.max(0, count);
-        mPreset = preset != null ? preset : CarouselEngine.Preset.HERO;
+        mPreset = preset;
         mEpochCycles = Math.max(0L, circularEpochCycles);
 
         final int safeSpacing = mCount < 2 || mWidth == 0 ? 0 : Math.max(0, spacing);
@@ -41,7 +48,7 @@ final class CarouselSlotKernel {
         final int safePreferred = Math.max(1, preferred);
         final int safePreview = Math.max(0, preview);
 
-        if (mPreset == CarouselEngine.Preset.FULL_SCREEN) {
+        if (mPreset == PRESET_FULL_SCREEN) {
             mGap =
                     mEpochCycles == 0L
                             ? cappedGap
@@ -53,7 +60,7 @@ final class CarouselSlotKernel {
             mPeek = 0;
             mMargin = 0;
             mCircularActive = circular && mCount >= 2 && mFullWidth > 0 && step() > 0;
-        } else if (mPreset == CarouselEngine.Preset.UNCONTAINED) {
+        } else if (mPreset == PRESET_UNCONTAINED) {
             mGap = cappedGap;
             mSymmetricPreviews = false;
             mTwoCardCentered = false;
@@ -76,7 +83,7 @@ final class CarouselSlotKernel {
                     mEpochCycles > 0L ? mCount >= minCircularItems : totalFiniteExtent > mWidth;
             mCircularActive =
                     circular && mCount > 1 && mFullWidth > 0 && st > 0 && enoughForCircular;
-        } else if (mPreset == CarouselEngine.Preset.CENTERED_HERO) {
+        } else if (mPreset == PRESET_CENTERED_HERO) {
             mTwoCardCentered = mCount == 2 && mWidth > 0;
             mGap =
                     mEpochCycles == 0L || mTwoCardCentered
@@ -129,7 +136,7 @@ final class CarouselSlotKernel {
             mTwoCardCentered = false;
             mSymmetricPreviews = false;
             mGap = cappedGap;
-            final boolean multi = mPreset == CarouselEngine.Preset.MULTI_BROWSE;
+            final boolean multi = mPreset == PRESET_MULTI_BROWSE;
             final int maxPeek =
                     multi ? Math.min(safePreview, Math.max(0, safePreferred - 1)) : safePreview;
             final int requestedPeek =
@@ -175,7 +182,7 @@ final class CarouselSlotKernel {
             mCenterScrollOffset = 0L;
             if (mCount <= 1 || mWidth == 0 || mFullWidth == 0 || st <= 0) {
                 mMaxScroll = 0L;
-            } else if (mPreset == CarouselEngine.Preset.UNCONTAINED) {
+            } else if (mPreset == PRESET_UNCONTAINED) {
                 final long total = (long) mCount * mFullWidth + (long) (mCount - 1) * mGap;
                 mMaxScroll = Math.max(0L, total - mWidth);
             } else {
@@ -189,8 +196,7 @@ final class CarouselSlotKernel {
     }
 
     boolean isUncontainedFlow() {
-        return mPreset == CarouselEngine.Preset.UNCONTAINED
-                || mPreset == CarouselEngine.Preset.FULL_SCREEN;
+        return mPreset == PRESET_UNCONTAINED || mPreset == PRESET_FULL_SCREEN;
     }
 
     long clamp(final long scroll) {
@@ -268,7 +274,7 @@ final class CarouselSlotKernel {
 
     int focalPosition(final long scroll) {
         if (mCount <= 0) {
-            return CarouselEngine.INVALID_POSITION;
+            return INVALID_POSITION;
         }
         final int st = step();
         if (mCount == 1 || st <= 0) {
@@ -539,7 +545,7 @@ final class CarouselSlotKernel {
 
     private int circularRestingEdge(final long slot, final long frame, final boolean end) {
         final long local = slot - frame;
-        if (mPreset == CarouselEngine.Preset.CENTERED_HERO && mSymmetricPreviews) {
+        if (mPreset == PRESET_CENTERED_HERO && mSymmetricPreviews) {
             final int occupiedEnd = mMargin + mFullWidth + 2 * mPeek + 2 * mGap;
             if (local < -1L) {
                 return mMargin;
@@ -572,7 +578,7 @@ final class CarouselSlotKernel {
         if (mCount == mLarge) {
             return mMargin + position * step() + (end ? mFullWidth : 0);
         }
-        if (mPreset == CarouselEngine.Preset.CENTERED_HERO && mSymmetricPreviews) {
+        if (mPreset == PRESET_CENTERED_HERO && mSymmetricPreviews) {
             final int occupiedEnd = mMargin + mFullWidth + 2 * mPeek + 2 * mGap;
             final int local = position - frame;
             if (frame == 0) {

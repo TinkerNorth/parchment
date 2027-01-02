@@ -17,7 +17,7 @@ import java.util.Objects;
 public final class PatternViewportEngine {
 
     /** Sentinel returned by {@link #adjacentEdge(long, boolean)} when no adjacent edge exists. */
-    public static final long NO_EDGE = Long.MIN_VALUE;
+    public static final long NO_EDGE = PatternVisibleBuffer.NO_EDGE;
 
     private static final int[] EMPTY_STARTS = new int[0];
 
@@ -170,11 +170,36 @@ public final class PatternViewportEngine {
                 @NonNull final List<TileSpec> tiles,
                 @Nullable final TileExtentLimit limit) {
             Objects.requireNonNull(tiles, "tiles");
-            final PatternGroupKernel kernel = new PatternGroupKernel(vertical, tiles, limit);
-            if (kernel.itemCount() == 0) {
+            final int rawCount = tiles.size();
+            final int[] tops = new int[rawCount];
+            final int[] lefts = new int[rawCount];
+            final int[] heights = new int[rawCount];
+            final int[] widths = new int[rawCount];
+            int count = 0;
+            for (int i = 0; i < rawCount; i++) {
+                final TileSpec tile = tiles.get(i);
+                if (tile == null) {
+                    continue;
+                }
+                final int top = tile.top();
+                final int left = tile.left();
+                final int height = tile.height();
+                final int width = tile.width();
+                if (PatternIntervalKernel.isUndrawable(top, left, height, width)) {
+                    continue;
+                }
+                tops[count] = top;
+                lefts[count] = left;
+                heights[count] = height;
+                widths[count] = width;
+                count++;
+            }
+            if (count == 0) {
                 throw new IllegalArgumentException("A pattern group must place at least one tile.");
             }
-            return new GroupSpec(kernel);
+            return new GroupSpec(
+                    PatternGroupKernel.ofTiles(
+                            vertical, tops, lefts, heights, widths, count, limit));
         }
 
         /**
@@ -183,7 +208,7 @@ public final class PatternViewportEngine {
          * @return width in grid units
          */
         public int widthUnits() {
-            return mKernel.widthUnits();
+            return mKernel.mWidthUnits;
         }
 
         /**
@@ -192,7 +217,7 @@ public final class PatternViewportEngine {
          * @return height in grid units
          */
         public int heightUnits() {
-            return mKernel.heightUnits();
+            return mKernel.mHeightUnits;
         }
     }
 
@@ -256,26 +281,14 @@ public final class PatternViewportEngine {
 
     /** Immutable pure-JVM layout specification for one section inside a sectioned pattern. */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    public static final class SectionSpec {
-        private final int mLanes;
-        @Nullable private final PatternGroupKernel[] mGroups;
-        private final int mHeaderExtentPx;
-        private final boolean mPinnedHeader;
-        private final int mFooterExtentPx;
-        private volatile PatternTemplateKernel mVerticalTemplate;
-        private volatile PatternTemplateKernel mHorizontalTemplate;
-
+    public static final class SectionSpec extends PatternTemplateKernel.SectionDescriptor {
         private SectionSpec(
                 final int lanes,
                 @Nullable final PatternGroupKernel[] groups,
                 final int headerExtentPx,
                 final boolean pinnedHeader,
                 final int footerExtentPx) {
-            mLanes = lanes;
-            mGroups = groups;
-            mHeaderExtentPx = headerExtentPx;
-            mPinnedHeader = pinnedHeader;
-            mFooterExtentPx = footerExtentPx;
+            super(lanes, groups, headerExtentPx, pinnedHeader, footerExtentPx);
         }
 
         /**
@@ -363,35 +376,24 @@ public final class PatternViewportEngine {
         public int footerExtentPx() {
             return mFooterExtentPx;
         }
+    }
 
-        PatternTemplateKernel template(final boolean vertical, final int count) {
-            final PatternTemplateKernel previous =
-                    vertical ? mVerticalTemplate : mHorizontalTemplate;
-            final int occupied = Math.min(mLanes, count);
-            if (previous != null && (mGroups != null || previous.firstGroupSize() >= occupied)) {
-                return previous;
-            }
-            final PatternTemplateKernel resolved;
-            if (mGroups == null) {
-                resolved =
-                        new PatternTemplateKernel(
-                                vertical,
-                                new PatternGroupKernel[] {
-                                    PatternGroupKernel.equalLanes(vertical, mLanes, occupied)
-                                });
-            } else {
-                final PatternGroupKernel[] oriented = new PatternGroupKernel[mGroups.length];
-                for (int i = 0; i < mGroups.length; i++) {
-                    oriented[i] = mGroups[i].forAxis(vertical);
-                }
-                resolved = new PatternTemplateKernel(vertical, oriented);
-            }
-            if (vertical) {
-                mVerticalTemplate = resolved;
-            } else {
-                mHorizontalTemplate = resolved;
-            }
-            return resolved;
+    private static final class EngineChapters extends PatternChapterKernel {
+        EngineChapters(
+                final TemplateIndex fallback,
+                final int[] counts,
+                final PatternTemplateKernel.SectionDescriptor[] specs) {
+            super(fallback, counts, specs, PatternTemplateKernel.SECTION_POLICY);
+        }
+
+        @Override
+        protected HeaderBounds createHeader(
+                final int group,
+                final int position,
+                final long start,
+                final long end,
+                final int extent) {
+            return new PatternPinnedHeader(group, position, start, end, extent);
         }
     }
 
@@ -490,8 +492,11 @@ public final class PatternViewportEngine {
         Objects.requireNonNull(fallback, "fallback");
         Objects.requireNonNull(sectionCounts, "sectionCounts");
         Objects.requireNonNull(sectionSpecs, "sectionSpecs");
+        if (sectionCounts.length != sectionSpecs.length) {
+            throw new IllegalArgumentException("Supply one section spec per section");
+        }
         return new PatternViewportEngine(
-                PatternTemplateKernel.sections(fallback.mKernel, sectionCounts, sectionSpecs),
+                new EngineChapters(fallback.mKernel, sectionCounts, sectionSpecs),
                 fallback.isVertical(),
                 breadthPx,
                 spacingPx,
@@ -857,7 +862,7 @@ public final class PatternViewportEngine {
      */
     @Nullable
     public PatternPinnedHeader pinnedHeaderAt(final long leading) {
-        return mPixels.pinnedHeaderAt(leading);
+        return (PatternPinnedHeader) mPixels.headerAt(leading);
     }
 
     /**

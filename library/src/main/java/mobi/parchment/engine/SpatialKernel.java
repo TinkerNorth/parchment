@@ -7,17 +7,27 @@ import androidx.annotation.Nullable;
 
 /** Package-private pure-JVM base kernel for masonry and justified spatial layout indexes. */
 abstract class SpatialKernel {
+    interface RatioLookup {
+        /**
+         * Returns the positive finite width-to-height aspect ratio for {@code position}.
+         *
+         * @param position nonnegative adapter item position
+         * @return positive finite aspect ratio
+         */
+        float getItemAspectRatio(int position);
+    }
+
     /** Matches Android {@code View.MEASURED_SIZE_MASK} ({@code (1 << 24) - 1}) without SDK deps. */
     static final int MAX_MEASURED_SIZE_PX = 0x00ffffff;
 
     private static final int NO_LOOKUP = -1;
     private static final int INVALIDATED_LOOKUP = -2;
 
-    @Nullable private final SpatialIndexEngine.AspectRatioLookup mLookup;
+    @Nullable private final RatioLookup mLookup;
     private int mLookupPosition = NO_LOOKUP;
     private int mOuterLookupPosition = NO_LOOKUP;
 
-    SpatialKernel(@Nullable final SpatialIndexEngine.AspectRatioLookup lookup) {
+    SpatialKernel(@Nullable final RatioLookup lookup) {
         mLookup = lookup;
     }
 

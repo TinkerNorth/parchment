@@ -6,8 +6,9 @@ package mobi.parchment.engine;
 import java.util.Arrays;
 import java.util.BitSet;
 
-/** Reusable primitive visible-tile buffer backing {@link PatternViewportEngine} with 0 B/op. */
+/** Reusable primitive visible-tile buffer operating with 0 B/op. */
 final class PatternVisibleBuffer {
+    static final long NO_EDGE = Long.MIN_VALUE;
     private static final int INITIAL_CAPACITY = 16;
 
     private final BitSet mScratchMatches = new BitSet();
@@ -67,11 +68,11 @@ final class PatternVisibleBuffer {
             final boolean forward) {
         final int groupCount = chapters.groupCount();
         if (groupCount == 0) {
-            return PatternViewportEngine.NO_EDGE;
+            return NO_EDGE;
         }
         final int first = pixels.groupForPixel(forward ? edge : edge - 1L);
         final long primary = findAdjacentInGroup(chapters, pixels, first, edge, forward);
-        if (primary != PatternViewportEngine.NO_EDGE) {
+        if (primary != NO_EDGE) {
             return primary;
         }
         return findAdjacentInGroup(chapters, pixels, first + (forward ? 1 : -1), edge, forward);
@@ -84,7 +85,7 @@ final class PatternVisibleBuffer {
             final long edge,
             final boolean forward) {
         if (group < 0 || group >= chapters.groupCount()) {
-            return PatternViewportEngine.NO_EDGE;
+            return NO_EDGE;
         }
         final long origin = pixels.start(group);
         final PatternIntervalKernel geometry = pixels.geometry(group);
@@ -103,7 +104,7 @@ final class PatternVisibleBuffer {
                 found = true;
             }
         }
-        return found ? best : PatternViewportEngine.NO_EDGE;
+        return found ? best : NO_EDGE;
     }
 
     int count() {

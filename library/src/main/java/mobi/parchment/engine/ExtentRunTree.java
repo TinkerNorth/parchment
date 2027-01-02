@@ -5,6 +5,16 @@ package mobi.parchment.engine;
 
 /** Run-length compressed B+ SumTree of positive row steps supporting O(log N) queries and edits. */
 final class ExtentRunTree {
+    interface StepReader {
+        /**
+         * Returns the positive row step at {@code position}, or {@code <= 0} when unavailable.
+         *
+         * @param position adapter item position
+         * @return positive step in pixels, or {@code <= 0}
+         */
+        long stepAt(int position);
+    }
+
     private static final long NO_START = -1L;
     private static final int NO_POSITION = -1;
 
@@ -194,8 +204,7 @@ final class ExtentRunTree {
         return true;
     }
 
-    boolean invalidateRange(
-            final int start, final int end, final ExtentSumEngine.StepSource source) {
+    boolean invalidateRange(final int start, final int end, final StepReader source) {
         if (mRoot == null || start >= end) {
             return true;
         }

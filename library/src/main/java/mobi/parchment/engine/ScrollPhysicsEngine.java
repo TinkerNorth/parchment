@@ -14,57 +14,44 @@ import androidx.annotation.RestrictTo;
 public final class ScrollPhysicsEngine {
 
     /** Physics mode constant when idle. */
-    public static final int MODE_IDLE = 0;
+    public static final int MODE_IDLE = ScrollPhysicsKernel.MODE_IDLE;
 
     /** Physics mode constant for quadratic deceleration. */
-    public static final int MODE_DECELERATE = 1;
+    public static final int MODE_DECELERATE = ScrollPhysicsKernel.MODE_DECELERATE;
 
     /** Physics mode constant for constant-velocity linear seek. */
-    public static final int MODE_LINEAR = 2;
+    public static final int MODE_LINEAR = ScrollPhysicsKernel.MODE_LINEAR;
 
     /** Physics mode constant for AOSP cubic-spline fling. */
-    public static final int MODE_SPLINE_FLING = 3;
+    public static final int MODE_SPLINE_FLING = ScrollPhysicsKernel.MODE_SPLINE_FLING;
 
     /** Physics mode constant for critically-damped harmonic spring. */
-    public static final int MODE_CRITICAL_SPRING = 4;
+    public static final int MODE_CRITICAL_SPRING = ScrollPhysicsKernel.MODE_CRITICAL_SPRING;
 
     /** Critically-damped spring position settle epsilon in pixels. */
-    public static final double SPRING_POSITION_EPSILON = 0.5;
+    public static final double SPRING_POSITION_EPSILON =
+            ScrollPhysicsKernel.SPRING_POSITION_EPSILON;
 
     /** Critically-damped spring velocity settle epsilon in px/s. */
-    public static final double SPRING_VELOCITY_EPSILON = 10.0;
+    public static final double SPRING_VELOCITY_EPSILON =
+            ScrollPhysicsKernel.SPRING_VELOCITY_EPSILON;
 
     /** Maximum spring settle duration cap in seconds. */
-    public static final double MAX_SPRING_SECONDS = 2.5;
+    public static final double MAX_SPRING_SECONDS = ScrollPhysicsKernel.MAX_SPRING_SECONDS;
 
     /** Minimum angular frequency (rad/s) selected by {@link #chooseSnapOmega}. */
-    public static final double MIN_SNAP_OMEGA = 10.0;
+    public static final double MIN_SNAP_OMEGA = ScrollPhysicsKernel.MIN_SNAP_OMEGA;
 
     /** Default upper angular frequency (rad/s) selected by {@link #chooseSnapOmega}. */
-    public static final double MAX_SNAP_OMEGA = 22.0;
+    public static final double MAX_SNAP_OMEGA = ScrollPhysicsKernel.MAX_SNAP_OMEGA;
 
     /** High-speed upper angular frequency (rad/s) selected to prevent same-direction overshoot. */
-    public static final double MAX_HIGH_SPEED_SNAP_OMEGA = 1_000.0;
+    public static final double MAX_HIGH_SPEED_SNAP_OMEGA =
+            ScrollPhysicsKernel.MAX_HIGH_SPEED_SNAP_OMEGA;
 
     /** Read-only trajectory oracle supplying position and velocity at arbitrary timestamps. */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    public interface TrajectoryOracle {
-        /**
-         * Predicts offset in pixels at {@code timeNanos} without mutating oracle state.
-         *
-         * @param timeNanos monotonic timestamp in nanoseconds
-         * @return predicted scroll offset in pixels
-         */
-        double predictOffsetAtNanos(long timeNanos);
-
-        /**
-         * Predicts signed velocity in px/s at {@code timeNanos} without mutating oracle state.
-         *
-         * @param timeNanos monotonic timestamp in nanoseconds
-         * @return predicted signed velocity in px/s
-         */
-        double predictVelocityAtNanos(long timeNanos);
-    }
+    public interface TrajectoryOracle extends TrajectoryPlannerKernel.DistanceOracle {}
 
     /**
      * Pure-JVM dual-mode scroll trajectory tracker combining a 3-state Kalman filter with a 4-tier
