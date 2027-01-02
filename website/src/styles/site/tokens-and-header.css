@@ -1,0 +1,263 @@
+:root {
+    color-scheme: light;
+    --paper: #fbfaf6;
+    --sheet: #fffefa;
+    --ink: #132f36;
+    --text: #3d5256;
+    --muted: #53696b;
+    --key: #12605b;
+    --hover: #0a4946;
+    --soft: #e3eee9;
+    --subtle: #f1f1e9;
+    --rule: #d7dfd9;
+    --accent: #b54b23;
+    --serif: Georgia, "Times New Roman", serif;
+    --sans: Inter, "Inter Fallback", "Inter Fallback DejaVu", system-ui, sans-serif;
+    --mono: Mono, "Mono Fallback", monospace;
+    --bar: 74px;
+}
+.night {
+    color-scheme: dark;
+    --paper: #122329;
+    --ink: #faf5e9;
+    --sheet: #172d32;
+    --text: #cedcd9;
+    --muted: #a2bab7;
+    --key: #80d0bf;
+    --hover: #a7e4d7;
+    --rule: #385456;
+    --subtle: #233b40;
+    --soft: #264946;
+    --accent: #ffab72;
+}
+* {
+    box-sizing: border-box;
+}
+html {
+    scroll-padding-top: calc(var(--bar) + 21px);
+}
+body {
+    margin: 0;
+    background: var(--paper);
+    font: 16px/1.6 var(--sans);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+}
+a {
+    text-decoration: none;
+    color: var(--key);
+}
+a:hover {
+    color: var(--hover);
+}
+:focus-visible {
+    outline: 3px solid #db8651;
+    outline-offset: 3px;
+    border-radius: 5px;
+}
+button,
+select,
+input {
+    color: inherit;
+    font: inherit;
+    line-height: 1.4;
+}
+button,
+select {
+    cursor: pointer;
+}
+button {
+    border: 0;
+    background: none;
+    padding: 0;
+}
+button,
+a,
+select {
+    touch-action: manipulation;
+}
+button:hover {
+    color: var(--key);
+}
+button,
+.button,
+.inline,
+.tool,
+.brand,
+.related a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+}
+a,
+button,
+input,
+select {
+    transition:
+        color 0.16s,
+        background-color 0.16s,
+        border-color 0.16s;
+}
+h1,
+h2,
+h3,
+p {
+    margin: 0;
+}
+h1,
+h2 {
+    font-family: var(--serif);
+    color: var(--ink);
+    font-weight: normal;
+    line-height: 1.1;
+    letter-spacing: -0.045em;
+}
+h1 {
+    font-size: clamp(41px, 4.5vw, 60px);
+}
+h2 {
+    font-size: 34px;
+}
+h3 {
+    color: var(--ink);
+}
+h1,
+h2,
+h3,
+code,
+small,
+p,
+td {
+    overflow-wrap: anywhere;
+}
+img {
+    max-width: 100%;
+    display: block;
+}
+.icon {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    vertical-align: middle;
+}
+#skip {
+    position: fixed;
+    top: -200px;
+    z-index: 31;
+    background: var(--sheet);
+    padding: 1em;
+}
+#skip:focus {
+    top: 10px;
+}
+#content:focus,
+#main-nav:focus {
+    outline: none;
+}
+#content {
+    min-height: calc(100vh - 159px);
+}
+.wrap {
+    width: min(1176px, 90%);
+    margin: auto;
+}
+header {
+    background: var(--paper);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    border-bottom: 1px solid var(--rule);
+}
+.topbar {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    height: var(--bar);
+}
+.brand {
+    color: var(--ink);
+    font-family: var(--serif);
+    font-size: 29px;
+    letter-spacing: -1.4px;
+    font-weight: bold;
+    gap: 10px;
+    line-height: 1;
+}
+.brand img {
+    width: 36px;
+}
+.version {
+    position: relative;
+}
+.version svg {
+    position: absolute;
+    right: 7px;
+    pointer-events: none;
+    width: 14px;
+}
+nav {
+    display: flex;
+    gap: clamp(14px, 1.68vw, 22px);
+    height: 100%;
+    margin-left: 12px;
+    white-space: nowrap;
+}
+nav a {
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    font-weight: 600;
+    color: var(--text);
+    border-bottom: 2px solid transparent;
+    padding-top: 2px;
+}
+nav a[aria-current] {
+    border-color: var(--key);
+    color: var(--key);
+}
+#find {
+    margin-left: auto;
+    color: var(--muted);
+    background: var(--sheet);
+    border: 1px solid var(--rule);
+    border-radius: 9px;
+    padding: 8px 10px 8px 12px;
+    gap: 9px;
+    font-size: 13px;
+}
+#find:hover {
+    border-color: var(--key);
+}
+#find svg {
+    width: 17px;
+}
+kbd {
+    font: 11px/1.1 var(--mono);
+    padding: 3px 5px;
+    background: var(--subtle);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    margin-left: 36px;
+}
+#menu {
+    display: none;
+}
+.tool {
+    width: 31px;
+    height: 37px;
+    color: var(--ink);
+    border-radius: 8px;
+}
+.tool:hover {
+    background: var(--soft);
+}
+.tool svg {
+    width: 21px;
+    height: 21px;
+}

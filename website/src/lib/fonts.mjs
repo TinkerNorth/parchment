@@ -1,4 +1,4 @@
-import assets from "../../.astro/assets.json";
+import assets from "../../.astro/assets.json" with { type: "json" };
 import { to } from "./paths.mjs";
 
 const interRegular = to("assets/" + assets.fonts.inter_regular.file);

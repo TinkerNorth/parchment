@@ -1,4 +1,4 @@
-import catalog from "../../.astro/artwork.json";
+import catalog from "../../.astro/artwork.json" with { type: "json" };
 import { to } from "./paths.mjs";
 
 export const prints = Object.keys(catalog);
