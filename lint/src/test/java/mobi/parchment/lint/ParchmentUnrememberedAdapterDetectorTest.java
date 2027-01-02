@@ -126,4 +126,75 @@ public final class ParchmentUnrememberedAdapterDetectorTest {
                         .run()
                         .expectClean());
     }
+
+    @Test
+    public void unrememberedAdapterHandlesObjectLiteralsUnresolvedAdaptersAndNonComposableSites() {
+        LintTestStubs.runAcrossKotlinModes(lint ->
+                lint.files(
+                                LintTestStubs.ADAPTER_STUBS,
+                                LintTestStubs.BASE_ADAPTER_STUBS,
+                                LintTestStubs.COMPOSE_STUBS,
+                                LintTestStubs.SHELF_STORE_STUB,
+                                LintTestStubs.PARCHMENT_COMPOSE_STUBS,
+                                kotlin(
+                                        "package sample\n"
+                                                + "import android.widget.BaseAdapter\n"
+                                                + "import androidx.compose.runtime.Composable\n"
+                                                + "import androidx.compose.runtime.remember\n"
+                                                + "import mobi.parchment.compose.ParchmentList\n"
+                                                + "import mobi.parchment.widget.adapterview"
+                                                + ".ShelfStateStore\n"
+                                                + "class CustomAdapter : BaseAdapter()\n"
+                                                + "fun outsideComposable(store: ShelfStateStore)"
+                                                + " {\n"
+                                                + "    ParchmentList(1L, CustomAdapter(), store)\n"
+                                                + "}\n"
+                                                + "@Composable\n"
+                                                + "fun ObjectLiteralAndHelperCases(store:"
+                                                + " ShelfStateStore) {\n"
+                                                + "    val anon = object : BaseAdapter() {}\n"
+                                                + "    ParchmentList(1L, object : BaseAdapter()"
+                                                + " {}, store)\n"
+                                                + "    ParchmentList(2L, anon, store)\n"
+                                                + "    ParchmentList(3L, remember {"
+                                                + " CustomAdapter() }, store)\n"
+                                                + "    val notAnAdapter = StringBuilder()\n"
+                                                + "    ParchmentList(4L, notAnAdapter, store)\n"
+                                                + "    class LocalHelper {\n"
+                                                + "        fun build(): CustomAdapter ="
+                                                + " CustomAdapter()\n"
+                                                + "    }\n"
+                                                + "    fun localFactory(): CustomAdapter ="
+                                                + " CustomAdapter()\n"
+                                                + "    val built = localFactory()\n"
+                                                + "    ParchmentList(5L, built, store)\n"
+                                                + "}\n"))
+                        .issues(ParchmentUnrememberedAdapterDetector.ISSUE)
+                        .allowMissingSdk()
+                        .run()
+                        .expectWarningCount(2));
+
+        // Unresolved *Adapter / ParallaxLayers fallback without stubs.
+        LintTestStubs.runAcrossKotlinModes(lint ->
+                lint.files(
+                                LintTestStubs.COMPOSE_STUBS,
+                                kotlin(
+                                        "package sample\n"
+                                                + "import androidx.compose.runtime.Composable\n"
+                                                + "@Composable\n"
+                                                + "fun UnresolvedAdapters(store: Any) {\n"
+                                                + "    val local = UnresolvedRowAdapter()\n"
+                                                + "    ParchmentList(1L, UnresolvedRowAdapter(),"
+                                                + " store)\n"
+                                                + "    ParchmentList(2L, local, store)\n"
+                                                + "    ParchmentParallax(3L,"
+                                                + " ParallaxLayers(local, local), store)\n"
+                                                + "    ParchmentList(4L, OtherObject(), store)\n"
+                                                + "    ParchmentList(5L, makeAdapter(), store)\n"
+                                                + "}\n"))
+                        .issues(ParchmentUnrememberedAdapterDetector.ISSUE)
+                        .allowMissingSdk()
+                        .run()
+                        .expectWarningCount(3));
+    }
 }
