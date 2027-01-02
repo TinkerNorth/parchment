@@ -5,8 +5,8 @@ package com.example.labs;
 
 import android.graphics.Rect;
 
-import mobi.parchment.widget.adapterview.FoldHingeBounds;
 import mobi.parchment.widget.adapterview.gridview.GridView;
+import mobi.parchment.widget.foldable.FoldHingeBounds;
 
 public final class FoldableGridSetup {
     // Convert FoldingFeature bounds to grid-local pixels before calling this on posture changes.

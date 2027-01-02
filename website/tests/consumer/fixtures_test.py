@@ -734,8 +734,12 @@ class TemplatesCoordinatesAndR8Test(unittest.TestCase):
             "PlaybackFocusConfig.Builder()",
             "setKeyboardControlEnabled(true)",
             "setPauseOnFocus(true)",
+            "import mobi.parchment.widget.foldable.FoldHingeBounds;",
+            "import mobi.parchment.widget.haptics.HapticDetentConfig;",
         ):
             self.assertIn(token, feature_java)
+        self.assertNotIn("import mobi.parchment.widget.adapterview.FoldHingeBounds;", feature_java)
+        self.assertNotIn("import mobi.parchment.widget.adapterview.HapticDetentConfig;", feature_java)
 
         tutorial_java = fixtures.next_tutorial_fragments(preview)
         self.assertTrue(tutorial_java.startswith("// SPDX-License-Identifier: Apache-2.0\n"))
