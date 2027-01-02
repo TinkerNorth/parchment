@@ -23,6 +23,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 public class ScrollOutcomeVisibilityContractTest {
     private class ConfigurableResolver(
@@ -145,12 +147,12 @@ public class ScrollOutcomeVisibilityContractTest {
             val partialOverlapAfterScroll = layoutWithItem(3L, IntOffset(0, 120) to tall, 300L)
             val completelyOffscreen = layoutWithItem(3L, IntOffset(0, 300) to tall, 300L)
 
-            var remeasureCalls = 0
+            val remeasureCalls = AtomicInteger(0)
             var nextLayout = spanningAfterScroll
             state.scrollEngine.onRemeasurementAvailable(
                 object : Remeasurement {
                     override fun forceRemeasure() {
-                        remeasureCalls++
+                        remeasureCalls.incrementAndGet()
                         state.applyMeasureResult(nextLayout, 0, 0, null)
                     }
                 },
@@ -161,7 +163,7 @@ public class ScrollOutcomeVisibilityContractTest {
 
             // Oversized item peeking at bottom does NOT take the complete-visibility fast path; it scrolls.
             assertEquals(ParchmentScrollOutcome.COMPLETED, state.revealItem(key = 3L, animate = false))
-            assertTrue(remeasureCalls > 0)
+            assertTrue(remeasureCalls.get() > 0)
             assertEquals(300L, state.scrollOffsetPixels)
 
             // Partial overlap for an oversized item (e.g. focal-line alignment) still completes.
@@ -345,13 +347,13 @@ public class ScrollOutcomeVisibilityContractTest {
             state.attach(resolver, resolver)
 
             // Outer coroutine cancellation must rethrow CancellationException instead of swallowing it.
-            var rethrown = false
+            val rethrown = AtomicBoolean(false)
             val outer =
                 async(start = CoroutineStart.UNDISPATCHED) {
                     try {
                         state.revealItem(key = 4L, animate = true)
                     } catch (cancelled: CancellationException) {
-                        rethrown = true
+                        rethrown.set(true)
                         throw cancelled
                     }
                 }
@@ -359,7 +361,7 @@ public class ScrollOutcomeVisibilityContractTest {
             outer.cancel("caller cancelled")
             val failure = runCatching { outer.await() }.exceptionOrNull()
             assertTrue(failure is CancellationException)
-            assertTrue(rethrown)
+            assertTrue(rethrown.get())
 
             // UserInput preemption after non-animated reveal generation check.
             state.scrollEngine.jumpTo(0L)

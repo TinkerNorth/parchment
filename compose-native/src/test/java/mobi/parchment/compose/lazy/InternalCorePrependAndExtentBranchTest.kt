@@ -31,6 +31,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 public class InternalCorePrependAndExtentBranchTest {
     private class ArraySnapshot(
@@ -249,6 +251,13 @@ public class InternalCorePrependAndExtentBranchTest {
         assertThrowsIllegalArgument { emptyUniform.spliceInsertAt(0, 0, replaceLeading = true) }
     }
 
+    private fun hybridExtent(position: Int): Int =
+        when {
+            position == 2 -> 0
+            position % 2 == 0 -> 40
+            else -> 50
+        }
+
     @Test
     public fun listExtentSurfaceCoversPrefixFallbackAndMeasuredRanges() {
         // Indexed surface transitioning from valid to invalid prefix mid-lookup forces fallback.
@@ -258,7 +267,7 @@ public class InternalCorePrependAndExtentBranchTest {
                 override fun getItemExtent(
                     position: Int,
                     vertical: Boolean,
-                ): Int = if (position == 2) 0 else 40 + (position % 2) * 10
+                ): Int = hybridExtent(position)
 
                 override fun getItemExtentPrefix(
                     count: Int,
@@ -346,12 +355,10 @@ public class InternalCorePrependAndExtentBranchTest {
 
             // Forward long jump (> glideSpan=1600) with jumpRebase != 0 and null resolveTarget.
             jumpShift = 40L
-            var correction: Long? = null
+            val correction = AtomicReference<Long?>(null)
             val job1 =
                 async(start = CoroutineStart.UNDISPATCHED) {
-                    state.scroll {
-                        correction = animateToTarget(state, target = 4_000L, viewportExtent = 800, resolveTarget = null)
-                    }
+                    state.scroll { correction.set(animateToTarget(state, 4_000L, 800, resolveTarget = null)) }
                 }
             for (step in 1..120) {
                 yield()
@@ -360,20 +367,17 @@ public class InternalCorePrependAndExtentBranchTest {
                 if (job1.isCompleted) break
             }
             job1.await()
-            assertTrue(correction == null || correction!! > 0L)
+            val firstCorrection = correction.get()
+            assertTrue(firstCorrection == null || firstCorrection > 0L)
 
             // Backward long jump (> glideSpan) with dynamic resolveTarget exhausting convergence passes.
-            var dynamicTarget = 500L
-            var calls = 0
+            val calls = AtomicInteger(0)
             val job2 =
                 async(start = CoroutineStart.UNDISPATCHED) {
                     state.scroll {
-                        correction =
-                            animateToTarget(state, target = 500L, viewportExtent = 400) {
-                                calls++
-                                dynamicTarget += 25L
-                                dynamicTarget
-                            }
+                        correction.set(
+                            animateToTarget(state, 500L, 400) { 500L + calls.incrementAndGet() * 25L },
+                        )
                     }
                 }
             for (step in 121..450) {
@@ -382,7 +386,8 @@ public class InternalCorePrependAndExtentBranchTest {
                 if (job2.isCompleted) break
             }
             job2.await()
-            assertNotNull(correction)
+            assertTrue(calls.get() > 0)
+            assertNotNull(correction.get())
         }
     }
 

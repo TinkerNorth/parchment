@@ -45,6 +45,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -268,7 +269,7 @@ public class PinchZoomRangeSelectAndMorphBranchTest {
         val selection = ParchmentSelectionState()
         var orderedKeys by mutableStateOf(listOf(1L, 2L, 3L, 4L))
         var enabled by mutableStateOf(true)
-        var changesCount = 0
+        val changesCount = AtomicInteger(0)
         val requester = FocusRequester()
         val shiftDown = KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, 0, KeyEvent.META_SHIFT_ON)
 
@@ -283,8 +284,9 @@ public class PinchZoomRangeSelectAndMorphBranchTest {
                         Modifier
                             .fillMaxSize()
                             .focusRequester(requester)
-                            .parchmentDragRangeSelect(state, selection, { orderedKeys }, cfg) { changesCount++ }
-                            .focusable(),
+                            .parchmentDragRangeSelect(state, selection, { orderedKeys }, cfg) {
+                                changesCount.incrementAndGet()
+                            }.focusable(),
                     )
                 }
             },
@@ -306,7 +308,7 @@ public class PinchZoomRangeSelectAndMorphBranchTest {
             dispatchRangeSelectKeys(host, selection, shiftDown) { orderedKeys = emptyList() }
             enabled = false
             host.stepFrames(2)
-            assertTrue(changesCount > 0)
+            assertTrue(changesCount.get() > 0)
         }
     }
 

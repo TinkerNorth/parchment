@@ -393,7 +393,9 @@ public class ItemGesturesAndInteractionsBranchTest {
             host.view.dispatchTouchEvent(down)
             down.recycle()
             host.stepFrames(1)
-            assertTrue(c.reordered.size >= 0)
+            assertTrue(c.reordered.isEmpty())
+            assertNull(c.gestureState.activeDragKey)
+            assertEquals(2, c.swipedStart.size)
         }
     }
 }

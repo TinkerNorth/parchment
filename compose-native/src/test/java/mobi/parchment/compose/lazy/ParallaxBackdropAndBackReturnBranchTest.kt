@@ -35,6 +35,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -246,7 +247,7 @@ public class ParallaxBackdropAndBackReturnBranchTest {
 
         var orientation by mutableStateOf(androidx.compose.foundation.gestures.Orientation.Vertical)
         var layoutDir by mutableStateOf(LayoutDirection.Ltr)
-        var renderedLayers = 0
+        val renderedLayers = AtomicInteger(0)
 
         withComposeNativeHost(
             width = 200,
@@ -259,13 +260,13 @@ public class ParallaxBackdropAndBackReturnBranchTest {
                         modifier = Modifier.fillMaxSize(),
                         orientation = orientation,
                     ) { _ ->
-                        renderedLayers++
+                        renderedLayers.incrementAndGet()
                         Box(Modifier.fillMaxSize())
                     }
                 }
             },
         ) { host ->
-            assertTrue(renderedLayers >= 2)
+            assertTrue(renderedLayers.get() >= 2)
             orientation = androidx.compose.foundation.gestures.Orientation.Horizontal
             layoutDir = LayoutDirection.Rtl
             host.stepFrames(2)

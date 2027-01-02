@@ -38,6 +38,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -139,9 +140,9 @@ public class ModifierNodeUpdatesAndValueContractsBranchTest {
     public fun workloadHintsNodeCoversDragInteractionsAndUpdates() {
         val stateA = makeState()
         val stateB = makeState()
-        var hintEvents = 0
-        val sinkA = WorkloadHintSink { _, _, _ -> hintEvents++ }
-        val sinkB = WorkloadHintSink { _, _, _ -> hintEvents += 2 }
+        val hintEvents = AtomicInteger(0)
+        val sinkA = WorkloadHintSink { _, _, _ -> hintEvents.incrementAndGet() }
+        val sinkB = WorkloadHintSink { _, _, _ -> hintEvents.addAndGet(2) }
         var hintState by mutableStateOf(stateA)
         var activeSink by mutableStateOf<WorkloadHintSink?>(sinkA)
         var hintThreshold by mutableFloatStateOf(500f)
@@ -175,7 +176,7 @@ public class ModifierNodeUpdatesAndValueContractsBranchTest {
             host.stepFrames(1)
             activeSink = null
             host.stepFrames(1)
-            assertTrue(hintEvents >= 0)
+            assertTrue(hintEvents.get() > 0)
         }
     }
 

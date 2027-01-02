@@ -46,6 +46,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -184,14 +185,14 @@ public class CarouselPagerAndDecorationBranchTest {
     @Test
     public fun sectionDecorationsPageIndicatorAndSnapFlingHelpersCoverRemainingBranches() {
         // SectionDecorationDrawer: sorted & unsorted visible lists, bg & fg passes, vertical & horizontal.
-        var bgCalls = 0
-        var divCalls = 0
-        var ovCalls = 0
+        val bgCalls = AtomicInteger(0)
+        val divCalls = AtomicInteger(0)
+        val ovCalls = AtomicInteger(0)
         val decFull =
             ParchmentSectionDecoration(
-                background = { _, _ -> bgCalls++ },
-                divider = { _, _ -> divCalls++ },
-                overlay = { _, _ -> ovCalls++ },
+                background = { _, _ -> bgCalls.incrementAndGet() },
+                divider = { _, _ -> divCalls.incrementAndGet() },
+                overlay = { _, _ -> ovCalls.incrementAndGet() },
             )
         val decEmpty = ParchmentSectionDecoration()
         val ranges =
@@ -223,9 +224,9 @@ public class CarouselPagerAndDecorationBranchTest {
             drawSectionDecorations(unsortedInfo, ranges, backgroundPass = true)
             drawSectionDecorations(unsortedInfo, ranges, backgroundPass = false)
         }
-        assertTrue(bgCalls >= 4)
-        assertTrue(divCalls >= 4)
-        assertTrue(ovCalls >= 4)
+        assertTrue(bgCalls.get() >= 4)
+        assertTrue(divCalls.get() >= 4)
+        assertTrue(ovCalls.get() >= 4)
     }
 
     @Test
