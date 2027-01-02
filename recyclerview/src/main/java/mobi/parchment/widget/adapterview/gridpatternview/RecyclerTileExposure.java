@@ -80,9 +80,9 @@ public final class RecyclerTileExposure {
 
         @Override
         public Long stableId(final View row) {
-            return mWatched != null && mWatched.hasStableIds()
-                    ? mHost.getChildViewHolder(row).getItemId()
-                    : null;
+            // Unused because supportsPrimitiveStableIds() always routes lookups through
+            // hasStableIds() and stableIdValue(View).
+            return null;
         }
 
         @Override

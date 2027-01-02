@@ -82,6 +82,34 @@ public final class PatternFillLayoutEngineTest {
         assertThat(harness.mDecorations.mClearDecorationsCalls).isPositive();
     }
 
+    @Test
+    public void fillAndScrollBeforeSnapshotAndEmptyPreLayoutHandleNullEngineGracefully() {
+        final Harness harness = new Harness(true, 0);
+        // Before any snapshot is committed, scroll returns 0 and fill clears decorations.
+        assertThat(harness.mEngine.scroll(harness.mLayout, null, 20)).isZero();
+        harness.mEngine.fill(harness.mLayout, null, 0L, 200L, false);
+        assertThat(harness.mDecorations.mClearDecorationsCalls).isPositive();
+
+        // Pre-layout with empty count does not reset committed count or clear snapshot.
+        final Harness nonEmpty = new Harness(true, 4);
+        nonEmpty.layout(100, 200);
+        final RecyclerView.State emptyPreLayout =
+                new RecyclerView.State() {
+                    @Override
+                    public boolean isPreLayout() {
+                        return true;
+                    }
+
+                    @Override
+                    public int getItemCount() {
+                        return 0;
+                    }
+                };
+        nonEmpty.mEngine.layoutChildren(
+                nonEmpty.mLayout, nonEmpty.mHost.new Recycler(), emptyPreLayout);
+        assertThat(nonEmpty.mCache.layoutSnapshot()).isNotNull();
+    }
+
     private static int scrollBy(final Harness harness, final int distance) {
         final long before = harness.mState.offset();
         harness.mHost.scrollBy(
