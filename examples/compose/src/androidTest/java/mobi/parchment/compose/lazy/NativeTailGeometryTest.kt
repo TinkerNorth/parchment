@@ -249,7 +249,9 @@ class NativeTailGeometryTest {
         start: Int,
     ): List<ParchmentItemInfo> =
         indices.map { index ->
-            val position = IntOffset(index % 3 * 367, start + (index - indices.first) / 3 * 315)
+            val column = index % 3
+            val row = (index - indices.first) / 3
+            val position = IntOffset(column * 367, start + row * 315)
             ParchmentItemInfo(index, index.toLong(), position, IntSize(346, 294))
         }
 
