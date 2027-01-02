@@ -3,7 +3,6 @@
 
 package mobi.parchment.compose.lazy
 
-import androidx.collection.MutableLongObjectMap
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.unit.IntOffset
@@ -23,16 +22,14 @@ internal class ViewabilityKeySnapshotTest {
         for (size in listOf(1, 4, 31, 32, 33, 2_048)) {
             val keys = LongArray(size) { it.toLong() + 1_000 }
             longArrayOf(0, -1, Long.MIN_VALUE, Long.MAX_VALUE).copyInto(keys, endIndex = minOf(size, 4))
-            val active = MutableLongObjectMap<Unit>()
-            keys.forEach { active[it] = Unit }
-            val expected = buildSet { active.forEachKey { add(it) } }
+            val expected = keys.toSet()
             val tracker = ParchmentViewabilityTracker()
             tracker.evaluateLayoutInfo(frame(keys), 0L) {}
             val saved = tracker.visibleKeys
             assertEquals(expected, saved)
             assertEquals(saved, expected)
             assertEquals(expected.hashCode(), saved.hashCode())
-            assertEquals(expected.toList(), saved.toList())
+            assertEquals(keys.toList(), saved.toList())
             val erased: Set<Any?> = saved
             assertFalse(null in erased)
             assertFalse(0 in erased)
@@ -56,9 +53,7 @@ internal class ViewabilityKeySnapshotTest {
     fun visibleKeysKeepIterationOrderAcrossBothPackedWordsAndTheArrayFallback() {
         for (size in listOf(11, 12, 13, 23, 24, 25)) {
             val keys = LongArray(size) { index -> Long.MAX_VALUE - (index * 7 % 32) }
-            val active = MutableLongObjectMap<Unit>()
-            keys.forEach { active[it] = Unit }
-            val expected = buildList { active.forEachKey { add(it) } }
+            val expected = keys.toList()
             val tracker = ParchmentViewabilityTracker()
             tracker.evaluateLayoutInfo(frame(keys), 0L) {}
             val visible = tracker.visibleKeys
@@ -136,15 +131,33 @@ internal class ViewabilityKeySnapshotTest {
     }
 
     @Test
+    fun unreadVisibleKeysMaterializeLazilyInsideFrozenSnapshotAndCacheInstance() {
+        val tracker = ParchmentViewabilityTracker()
+        val initialKeys = LongArray(24) { it + 10_000L }
+        tracker.evaluateLayoutInfo(frame(initialKeys), 0L) {}
+        val snapshot = Snapshot.takeSnapshot()
+        try {
+            val nextKeys = LongArray(24) { it + 10_003L }
+            tracker.evaluateLayoutInfo(frame(nextKeys), 1L) {}
+            assertEquals(nextKeys.toSet(), tracker.visibleKeys)
+            val frozenFirst = snapshot.enter { tracker.visibleKeys }
+            val frozenSecond = snapshot.enter { tracker.visibleKeys }
+            assertSame(frozenFirst, frozenSecond)
+            assertEquals(initialKeys.toSet(), frozenFirst)
+            assertEquals(initialKeys.toList(), frozenFirst.toList())
+        } finally {
+            snapshot.dispose()
+        }
+    }
+
+    @Test
     fun denseKeysStayImmutableAcrossSignedBoundariesAndRepeatedEntryReuse() {
         val tracker = ParchmentViewabilityTracker()
         val saved = mutableListOf<Pair<Set<Long>, List<Long>>>()
-        val active = MutableLongObjectMap<Unit>()
         for (edge in listOf(Long.MIN_VALUE, -1L, 0L, Long.MAX_VALUE)) {
             for (distance in listOf(1L, 4L, 8L, 255L, 256L, 257L)) {
                 val keys = LongArray(32) { edge + distance * it }
-                keys.forEach { active[it] = Unit }
-                val expected = buildList { active.forEachKey { add(it) } }
+                val expected = keys.toList()
                 tracker.evaluateLayoutInfo(frame(keys), 0L) {}
                 val snapshot = tracker.visibleKeys
                 assertEquals(expected, snapshot.toList())
@@ -152,7 +165,6 @@ internal class ViewabilityKeySnapshotTest {
                 val absent = edge + 32L * distance
                 assertFalse(absent in snapshot)
                 saved.add(snapshot to expected)
-                active.removeIf { _, _ -> true }
                 tracker.evaluateLayoutInfo(ParchmentLayoutInfo.Empty, 1L) {}
             }
         }
@@ -214,9 +226,7 @@ internal class ViewabilityKeySnapshotTest {
         for (size in 4..25) {
             for (span in listOf(31L, 32L, 255L)) {
                 val keys = LongArray(size) { Long.MAX_VALUE - 10 + if (it == 0) span else it - 1L }
-                val active = MutableLongObjectMap<Unit>()
-                keys.forEach { active[it] = Unit }
-                val expected = buildList { active.forEachKey { add(it) } }
+                val expected = keys.toList()
                 val tracker = ParchmentViewabilityTracker()
                 tracker.evaluateLayoutInfo(frame(keys), 1L) {}
                 val snapshot = tracker.visibleKeys

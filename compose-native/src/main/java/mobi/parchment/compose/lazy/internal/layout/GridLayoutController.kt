@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
 import mobi.parchment.compose.lazy.ParchmentAnchor
+import mobi.parchment.compose.lazy.ParchmentAxisConfig
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.PatternItemProvider
@@ -40,7 +41,8 @@ internal class GridLayoutController(
     private val providerState: State<PatternItemProvider>,
     scope: CoroutineScope,
     graphicsContext: GraphicsContext?,
-) : BaseParchmentLayoutController(state, scope, graphicsContext) {
+) : BaseParchmentLayoutController(state, scope, graphicsContext),
+    (Int) -> Constraints? {
     private var config: GridLayoutConfig? = null
     private var flags: GridLayoutFlags = GridLayoutFlags()
     private var spanEngine: GridSpanEngine? by mutableStateOf(null)
@@ -49,7 +51,17 @@ internal class GridLayoutController(
     private var lastMeasureCommandGeneration: Int = 0
     private var extraFocusBand: Int = -1
     private var lastFirstBand: Int = -1
+    private var lastVisibleCapacity: Int = 0
+    private var cachedAxisConfig: ParchmentAxisConfig? = null
     private val windowSize = ScrollWindowSize()
+    private val prefetchWindow = PrefetchWindow(0L, 0, -1, 0)
+    private var prefetchPass: GridMeasurePass? = null
+
+    override fun invoke(pos: Int): Constraints? {
+        val pass = prefetchPass ?: return null
+        val width = pass.spanWidth(pass.spans.lane(pos), pass.spans.span(pos))
+        return Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = Constraints.Infinity)
+    }
 
     internal val currentBandExtents: ListExtentSurface?
         get() = bandExtents
@@ -160,6 +172,7 @@ internal class GridLayoutController(
             lastFirstBand = -1
             if (provider.itemCount == 0) {
                 lineCount = 0
+                lastVisibleCapacity = 0
                 spanEngine = null
                 bandExtents = null
                 surfaceCache.clear()
@@ -192,17 +205,14 @@ internal class GridLayoutController(
         bandExtents = bands
         lineCount = bands.itemCount
         val pass = GridMeasurePass(provider, spans, bands, viewportSize, padding, flags.reverseLayout)
+        if (lastVisibleCapacity > 0) {
+            pass.placed.ensureCapacity(lastVisibleCapacity)
+            pass.infos.ensureCapacity(lastVisibleCapacity)
+        }
         pass.animations = animator.frame
         pass.paneGeometry = panes
         pass.measurements = surfaceCache.measurements
-        val restoreContext =
-            GridOffsetRestoreContext(
-                resolveResult = resolved.forRestore(state),
-                previousOffset = previousOffset,
-                previousAnchor = previousAnchor,
-                prependOptions = flags.prependOptions,
-            )
-        restoreGridOffset(state, pass, restoreContext, flags.clipToPadding)
+        restoreGridOffset(state, pass, resolved.forRestore(state), previousOffset, flags)
         return pass
     }
 
@@ -228,6 +238,10 @@ internal class GridLayoutController(
             measurePinnedGridItems(state, pass, pinned, visibleBands, measuredExtra)
         }
 
+        val measuredCount = pass.placed.size
+        if (measuredCount > lastVisibleCapacity || measuredCount * 2 < lastVisibleCapacity) {
+            lastVisibleCapacity = measuredCount
+        }
         val finalOffset = state.scrollEngine.offset
         val isInitialBind = lastScrollOffset == null || programmaticJump
         val scrollDelta = (lastScrollOffset?.let { finalOffset - it } ?: 0L) - pass.silentOffsetShift
@@ -235,7 +249,9 @@ internal class GridLayoutController(
         val clampedDelta = scrollDelta.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         val shift = IntOffset(0, if (flags.reverseLayout) clampedDelta else -clampedDelta)
         prepareItemAnimation(state, animator, shift)
-        recordGridState(state, pass, flags.clipToPadding)
+        val axis = resolveGridAxisConfig(cachedAxisConfig, pass, flags.clipToPadding)
+        cachedAxisConfig = axis
+        recordGridState(state, pass, flags.clipToPadding, axis)
         val remaining = pass.bands.itemCount - 1 - visibleBands.last
         state.recordScrollWindow(viewportExtent, pass.padding, remaining)
         if (spansChanged) prefetcher.invalidateConstraints()
@@ -253,17 +269,16 @@ internal class GridLayoutController(
             prefetcher.cancelAll()
             return
         }
-        val window =
-            PrefetchWindow(
-                scrollDelta = prefetcher.motion.delta(state),
-                firstVisible = pass.infos.first().index,
-                lastVisible = pass.infos.last().index,
-                itemCount = pass.provider.itemCount,
-                initialBind = isInitialBind,
-            )
-        prefetcher.update(window, state.prefetchConfig) { pos ->
-            val width = pass.spanWidth(pass.spans.lane(pos), pass.spans.span(pos))
-            Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = Constraints.Infinity)
+        prefetchWindow.scrollDelta = prefetcher.motion.delta(state)
+        prefetchWindow.firstVisible = pass.infos.first().index
+        prefetchWindow.lastVisible = pass.infos.last().index
+        prefetchWindow.itemCount = pass.provider.itemCount
+        prefetchWindow.initialBind = isInitialBind
+        prefetchPass = pass
+        try {
+            prefetcher.update(prefetchWindow, state.prefetchConfig, this)
+        } finally {
+            prefetchPass = null
         }
     }
 }
@@ -280,6 +295,7 @@ private class GridSurfaceCache {
     private var lookup: GridSpanSizeLookup? = null
     private var boundary: SnapshotBoundaryMeta = PrependAnchorCore.EMPTY_BOUNDARY
     private var snapshot: ParchmentSnapshot? = null
+    private val unchangedResolve = ExtentResolveResult(ExtentReuseMode.UNCHANGED)
 
     @JvmField val measurements = GridBandMeasurements()
 
@@ -329,7 +345,7 @@ private class GridSurfaceCache {
         breadth: Int,
         anchor: ParchmentAnchor?,
     ): ExtentResolveResult? {
-        if (snapshot === provider.snapshot) return ExtentResolveResult(ExtentReuseMode.UNCHANGED)
+        if (snapshot === provider.snapshot) return unchangedResolve
         val sameSize = PrependAnchorCore.isSnapshotUnchanged(provider, boundary, anchor)
         val footerCount = if (sameSize) 0 else PrependAnchorCore.detectAppendFooterCount(provider, boundary, anchor)
         return if (footerCount >= 0) {

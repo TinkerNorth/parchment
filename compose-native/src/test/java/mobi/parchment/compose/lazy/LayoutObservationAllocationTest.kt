@@ -5,12 +5,17 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleObserver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.cancel
-import mobi.parchment.compose.lazy.internal.core.DwellLayouts
+import mobi.parchment.compose.lazy.internal.core.DwellCoordinator
+import mobi.parchment.compose.lazy.internal.core.DwellRegistration
+import mobi.parchment.compose.lazy.internal.core.DwellSample
+import mobi.parchment.compose.lazy.internal.core.NO_DEADLINE
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -27,8 +32,10 @@ internal class LayoutObservationAllocationTest {
     fun bothTrackersAllocateLessPerLayoutThanTwoSnapshotFlows() {
         val bare = measure(Observation.NONE)
         val before = measure(Observation.FLOW)
-        val after = measure(Observation.FIXED_INPUT)
-        val report = "JVM bytes per layout with fixed membership: bare=$bare, snapshotFlow=$before, fixed input=$after"
+        val after = measure(Observation.SHARED_COORDINATOR)
+        val report =
+            "JVM bytes per layout with fixed membership: " +
+                "bare=$bare, snapshotFlow=$before, sharedCoordinator=$after"
         println(report)
         assertTrue(report, after < before)
         // Delivery itself must not periodically allocate a new buffer while scrolling.
@@ -52,19 +59,20 @@ internal class LayoutObservationAllocationTest {
         val playbackSamples = Samples("playback")
         val viewabilitySamples = Samples("viewability")
         try {
+            scope.startObservation(
+                observation = observation,
+                state = state,
+                queue = queue,
+                onPlayback = {
+                    playback.evaluate(it, 0f, 1, 0L, eligible)
+                    playbackSamples.record(it)
+                },
+                onViewability = {
+                    viewability.evaluateLayoutInfo(it, 0L, emit)
+                    viewabilitySamples.record(it)
+                },
+            )
             if (observation != Observation.NONE) {
-                scope.startCollector {
-                    observation.collect(state) {
-                        playback.evaluate(it, 0f, 1, 0L, eligible)
-                        playbackSamples.record(it)
-                    }
-                }
-                scope.startCollector {
-                    observation.collect(state) {
-                        viewability.evaluateLayoutInfo(it, 0L, emit)
-                        viewabilitySamples.record(it)
-                    }
-                }
                 queue.drain()
                 Snapshot.sendApplyNotifications()
                 assertEquals(5, events)
@@ -95,6 +103,44 @@ internal class LayoutObservationAllocationTest {
             queue.drain()
         }
     }
+
+    private fun CoroutineScope.startObservation(
+        observation: Observation,
+        state: ParchmentState,
+        queue: FrameQueue,
+        onPlayback: (ParchmentLayoutInfo) -> Unit,
+        onViewability: (ParchmentLayoutInfo) -> Unit,
+    ) {
+        when (observation) {
+            Observation.NONE -> Unit
+            Observation.FLOW -> {
+                startCollector { snapshotFlow { state.layoutInfo }.collect { onPlayback(state.layoutInfo) } }
+                startCollector { snapshotFlow { state.layoutInfo }.collect { onViewability(state.layoutInfo) } }
+            }
+            Observation.SHARED_COORDINATOR -> {
+                val coordinator = DwellCoordinator(state).also { it.testClock = { 0L } }
+                startCollector { coordinator.runLoop() }
+                queue.drain()
+                DwellRegistration(coordinator, this, StartedLifecycle, testSample(onPlayback)).start()
+                DwellRegistration(coordinator, this, StartedLifecycle, testSample(onViewability)).start()
+            }
+        }
+    }
+
+    private fun testSample(onLayout: (ParchmentLayoutInfo) -> Unit): DwellSample =
+        object : DwellSample(observesScroll = false, extraState = null, invalidationState = null) {
+            override fun evaluate(
+                layout: ParchmentLayoutInfo,
+                nowMillis: Long,
+                unchangedAtDeadline: Boolean,
+                invalidationOnly: Boolean,
+            ): Long {
+                onLayout(layout)
+                return NO_DEADLINE
+            }
+
+            override fun stop() = Unit
+        }
 
     // With assertions enabled, launch adds a debug coroutine ID and renames the thread
     // on every resume. Use the same dispatcher and Job in both arms without that probe.
@@ -130,22 +176,18 @@ internal class LayoutObservationAllocationTest {
     private enum class Observation {
         NONE,
         FLOW,
-        FIXED_INPUT,
-        ;
-
-        suspend fun collect(
-            state: ParchmentState,
-            sample: (ParchmentLayoutInfo) -> Unit,
-        ) {
-            when (this) {
-                NONE -> error("No observers in the bare arm")
-                FLOW -> snapshotFlow { state.layoutInfo }.collect { sample(state.layoutInfo) }
-                FIXED_INPUT -> DwellLayouts(state).observe(sample)
-            }
-        }
+        SHARED_COORDINATOR,
     }
 
-    /** Run every resumption, including the two collectors, on the thread measured by the probe. */
+    private object StartedLifecycle : Lifecycle() {
+        override val currentState: State = State.STARTED
+
+        override fun addObserver(observer: LifecycleObserver) = Unit
+
+        override fun removeObserver(observer: LifecycleObserver) = Unit
+    }
+
+    /** Run every resumption on the thread measured by the probe. */
     private class FrameQueue : CoroutineDispatcher() {
         private val tasks = ArrayDeque<Runnable>()
 

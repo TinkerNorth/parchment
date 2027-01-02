@@ -9,12 +9,16 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateObserver
+import androidx.compose.runtime.snapshots.StateObject
+import androidx.compose.runtime.snapshots.StateRecord
+import androidx.compose.runtime.snapshots.readable
+import androidx.compose.runtime.snapshots.withCurrent
+import androidx.compose.runtime.snapshots.writable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
@@ -25,7 +29,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CancellationException
 import mobi.parchment.compose.lazy.internal.core.DwellEffect
-import mobi.parchment.compose.lazy.internal.core.DwellLayouts
+import mobi.parchment.compose.lazy.internal.core.DwellRegistration
 import mobi.parchment.compose.lazy.internal.core.DwellSample
 import mobi.parchment.compose.lazy.internal.core.NO_DEADLINE
 import mobi.parchment.compose.lazy.internal.core.PlaybackFocusReducer
@@ -42,6 +46,9 @@ private const val DEFAULT_PLAYBACK_TARGET_FOCUS_FRACTION = 0.5f
 private const val DEFAULT_PLAYBACK_MAX_VELOCITY_PX_PER_SEC = 1_500f
 private const val DEFAULT_PLAYBACK_DWELL_MILLIS = 150L
 private const val DEFAULT_PLAYBACK_HYSTERESIS_FRACTION = 0.15f
+
+private val ALWAYS_PLAYABLE = ParchmentPlaybackEligibility { _, _ -> true }
+private val INVALIDATE_REGISTRATION: (DwellRegistration) -> Unit = { it.invalidate() }
 
 /**
  * Immutable scoring, velocity, dwell, and hysteresis configuration for
@@ -137,6 +144,53 @@ public fun interface ParchmentPlaybackEligibility {
     ): Boolean
 }
 
+private class PlaybackSlotRecord(
+    @JvmField var index: Int,
+    @JvmField var key: Long,
+    @JvmField var hasKey: Boolean,
+) : StateRecord() {
+    override fun assign(value: StateRecord) {
+        val other = value as PlaybackSlotRecord
+        index = other.index
+        key = other.key
+        hasKey = other.hasKey
+    }
+
+    override fun create(): StateRecord = PlaybackSlotRecord(index, key, hasKey)
+}
+
+private class PlaybackSlotState : StateObject {
+    private var next = PlaybackSlotRecord(-1, 0L, false)
+
+    override val firstStateRecord: StateRecord
+        get() = next
+
+    override fun prependStateRecord(value: StateRecord) {
+        next = value as PlaybackSlotRecord
+    }
+
+    fun read(): PlaybackSlotRecord = next.readable(this)
+
+    fun update(
+        index: Int,
+        key: Long,
+        hasKey: Boolean,
+    ) {
+        val unchanged =
+            next.withCurrent(this) { current ->
+                current.index == index &&
+                    current.hasKey == hasKey &&
+                    (!hasKey || current.key == key)
+            }
+        if (unchanged) return
+        next.writable(this) {
+            this.index = index
+            this.key = if (hasKey) key else 0L
+            this.hasKey = hasKey
+        }
+    }
+}
+
 /**
  * Snapshot-backed autoplay focus coordinator selecting a single active playable item and predicting
  * the upcoming playable item in the current scroll direction for pre-buffering.
@@ -151,16 +205,22 @@ public class ParchmentPlaybackFocusState(
     private val config: ParchmentPlaybackFocusConfig = ParchmentPlaybackFocusConfig.Default,
 ) {
     private val reducer = PlaybackFocusReducer(config)
-    private var activePlaybackKeyState: Long by mutableLongStateOf(0L)
-    private var activePlaybackIndexState: Int by mutableIntStateOf(-1)
-    private var upcomingPlaybackKeyState: Long by mutableLongStateOf(0L)
-    private var hasUpcomingKey: Boolean by mutableStateOf(false)
-    private var upcomingPlaybackIndexState: Int by mutableIntStateOf(-1)
+    private val activeSlot = PlaybackSlotState()
+    private val upcomingSlot = PlaybackSlotState()
     private var isScrollingTooFastState: Boolean by mutableStateOf(false)
-    internal var focusRevision: Int by mutableIntStateOf(0)
+    private val focusRevisionMutable = mutableIntStateOf(0)
+
+    @get:JvmSynthetic
+    internal val focusRevisionState: State<Int>
+        get() = focusRevisionMutable
+
+    internal var focusRevision: Int by focusRevisionMutable
         private set
     private var layoutDirection: LayoutDirection = LayoutDirection.Ltr
     private var snapshot: ParchmentSnapshot? = null
+    private var snapshotOwner: ParchmentState? = null
+    internal var readOffscreenSnapshot: Boolean = false
+        private set
 
     internal fun syncContext(
         layoutDirection: LayoutDirection,
@@ -168,23 +228,33 @@ public class ParchmentPlaybackFocusState(
     ) {
         this.layoutDirection = layoutDirection
         this.snapshot = snapshot
+        this.snapshotOwner = null
+    }
+
+    internal fun syncLazyContext(
+        layoutDirection: LayoutDirection,
+        owner: ParchmentState,
+    ) {
+        this.layoutDirection = layoutDirection
+        this.snapshot = null
+        this.snapshotOwner = owner
     }
 
     /** Stable key of the currently focused autoplay item, or `null` when playback is idle. */
     public val activePlaybackKey: Long?
-        get() = if (activePlaybackIndexState >= 0) activePlaybackKeyState else null
+        get() = activeSlot.read().let { if (it.hasKey) it.key else null }
 
     /** Index of the currently focused autoplay item, or `-1` when playback is idle. */
     public val activePlaybackIndex: Int
-        get() = activePlaybackIndexState
+        get() = activeSlot.read().index
 
     /** Stable key of the next playable item in the scroll travel direction, or `null` if none. */
     public val upcomingPlaybackKey: Long?
-        get() = if (hasUpcomingKey) upcomingPlaybackKeyState else null
+        get() = upcomingSlot.read().let { if (it.hasKey) it.key else null }
 
     /** Index of the next playable item in the scroll travel direction, or `-1` if none. */
     public val upcomingPlaybackIndex: Int
-        get() = upcomingPlaybackIndexState
+        get() = upcomingSlot.read().index
 
     /** `true` when scroll velocity exceeds [ParchmentPlaybackFocusConfig.maxScrollVelocityPxPerSec]. */
     public val isScrollingTooFast: Boolean
@@ -196,7 +266,7 @@ public class ParchmentPlaybackFocusState(
      * @param key stable 64-bit item key to test
      * @return `true` if [key] matches [activePlaybackKey]
      */
-    public fun isActive(key: Long): Boolean = activePlaybackIndexState >= 0 && activePlaybackKeyState == key
+    public fun isActive(key: Long): Boolean = activeSlot.read().let { it.hasKey && it.key == key }
 
     /**
      * Reports that the item at [index] with stable [key] currently holds Compose focus (for
@@ -233,11 +303,12 @@ public class ParchmentPlaybackFocusState(
 
     internal fun clearFocus() {
         reducer.clear()
-        activePlaybackIndexState = -1
-        upcomingPlaybackIndexState = -1
-        hasUpcomingKey = false
+        activeSlot.update(-1, 0L, hasKey = false)
+        upcomingSlot.update(-1, 0L, hasKey = false)
         isScrollingTooFastState = false
         snapshot = null
+        snapshotOwner = null
+        readOffscreenSnapshot = false
     }
 
     internal fun evaluate(
@@ -247,13 +318,17 @@ public class ParchmentPlaybackFocusState(
         nowMillis: Long,
         isPlayable: ParchmentPlaybackEligibility,
     ): Long {
+        readOffscreenSnapshot = false
         val safeVelocity = if (scrollVelocityPxPerSec.isFinite()) abs(scrollVelocityPxPerSec) else 0f
         val tooFast = safeVelocity > config.maxScrollVelocityPxPerSec
         isScrollingTooFastState = tooFast
         val nextDelay = reducer.evaluate(info, layoutDirection, tooFast, nowMillis, isPlayable)
         val active = reducer.active
-        if (active != null) activePlaybackKeyState = active.key
-        activePlaybackIndexState = active?.index ?: -1
+        if (active != null) {
+            activeSlot.update(active.index, active.key, hasKey = true)
+        } else {
+            activeSlot.update(-1, 0L, hasKey = false)
+        }
         updateUpcoming(info, reducer.anchorIndex(), reducer.direction(scrollDirection), isPlayable)
         return nextDelay
     }
@@ -265,35 +340,24 @@ public class ParchmentPlaybackFocusState(
         isPlayable: ParchmentPlaybackEligibility,
     ) {
         if (anchorIndex < 0) {
-            upcomingPlaybackIndexState = -1
-            hasUpcomingKey = false
+            upcomingSlot.update(-1, 0L, hasKey = false)
             return
         }
         val forward = scrollDirection >= 0
-        var chosen: ParchmentItemInfo? = null
-        val visible = info.visibleItemsInfo
-        for (i in visible.indices) {
-            val item = visible[i]
-            val matchesDirection = if (forward) item.index > anchorIndex else item.index < anchorIndex
-            val closer =
-                chosen == null ||
-                    if (forward) item.index < chosen.index else item.index > chosen.index
-            if (matchesDirection && closer && isPlayable(item.index, item.key)) {
-                chosen = item
-            }
-        }
+        val chosen = findVisibleUpcoming(info.visibleItemsInfo, anchorIndex, forward, isPlayable)
         if (chosen != null) {
-            upcomingPlaybackIndexState = chosen.index
-            upcomingPlaybackKeyState = chosen.key
-            hasUpcomingKey = true
-        } else {
-            val snap = snapshot
-            val index = scanOffscreenUpcomingIndex(info, anchorIndex, forward, snap, isPlayable)
-            upcomingPlaybackIndexState = index
-            val hasKey = index >= 0 && snap != null && snap.itemCount == info.totalItemsCount
-            if (hasKey) upcomingPlaybackKeyState = snap.idAt(index)
-            hasUpcomingKey = hasKey
+            upcomingSlot.update(chosen.index, chosen.key, hasKey = true)
+            return
         }
+        val snap =
+            snapshot
+                ?: snapshotOwner?.let { owner ->
+                    readOffscreenSnapshot = true
+                    resolvePlaybackSnapshot(owner)
+                }
+        val index = scanOffscreenUpcomingIndex(info, anchorIndex, forward, snap, isPlayable)
+        val hasKey = index >= 0 && snap != null && snap.itemCount == info.totalItemsCount
+        upcomingSlot.update(index, if (hasKey) snap.idAt(index) else 0L, hasKey)
     }
 }
 
@@ -314,7 +378,7 @@ public class ParchmentPlaybackFocusState(
 public fun rememberParchmentPlaybackFocusState(
     state: ParchmentState,
     config: ParchmentPlaybackFocusConfig = ParchmentPlaybackFocusConfig.Default,
-    isPlayable: ParchmentPlaybackEligibility = ParchmentPlaybackEligibility { _, _ -> true },
+    isPlayable: ParchmentPlaybackEligibility = ALWAYS_PLAYABLE,
 ): ParchmentPlaybackFocusState {
     val focusState = remember(state, config) { ParchmentPlaybackFocusState(config) }
     if (!LocalInspectionMode.current) {
@@ -324,12 +388,7 @@ public fun rememberParchmentPlaybackFocusState(
             remember(focusState, direction) {
                 PlaybackSample(state, focusState, direction, latestIsPlayable, config.dwellMillis)
             }
-        DwellEffect(
-            state = state,
-            sample = sample,
-            extraInput = { (focusState.focusRevision shl 1) or if (state.isScrollInProgress) 1 else 0 },
-            onStop = sample::stop,
-        )
+        DwellEffect(state = state, sample = sample)
     }
     return focusState
 }
@@ -340,39 +399,32 @@ private class PlaybackSample(
     private val direction: LayoutDirection,
     private val latestIsPlayable: State<ParchmentPlaybackEligibility>,
     dwellMillis: Long,
-) : DwellSample,
-    ParchmentPlaybackEligibility {
+) : DwellSample(observesScroll = true, extraState = focus.focusRevisionState, invalidationState = latestIsPlayable),
+    ParchmentPlaybackEligibility,
+    () -> Unit {
     private val settleDelay = dwellMillis.coerceAtLeast(MIN_SETTLE_RECHECK_MILLIS)
     private val tracker = VelocitySampleTracker()
     private var observer: SnapshotStateObserver? = null
-    private var checkActive: (() -> Unit)? = null
-    private val invalidate = DwellLayouts::invalidate
-    private val scan = ::scanCandidates
-    private var layouts: DwellLayouts? = null
+    private var needsOffscreenObserver = false
+    private var registration: DwellRegistration? = null
     private var layout = ParchmentLayoutInfo.Empty
     private var velocity = 0f
     private var velocityAt = 0L
     private var now = 0L
     private var delay = NO_DEADLINE
-    private var eligibility: ParchmentPlaybackEligibility? = null
+    private var eligibility: ParchmentPlaybackEligibility = ALWAYS_PLAYABLE
 
-    override fun attach(
-        layouts: DwellLayouts,
-        checkActive: () -> Unit,
-    ) {
-        this.layouts = layouts
-        this.checkActive = checkActive
-        // An interrupted observeReads can leave the read set open. Each lifetime owns its observer.
-        observer = SnapshotStateObserver { it() }.also { it.start() }
+    override fun attach(registration: DwellRegistration) {
+        this.registration = registration
     }
 
-    fun stop() {
-        layouts = null
-        checkActive = null
+    override fun stop() {
+        registration = null
+        needsOffscreenObserver = false
         observer?.stop()
         observer?.clear()
         observer = null
-        eligibility = null
+        eligibility = ALWAYS_PLAYABLE
         tracker.reset()
         focus.clearFocus()
         layout = ParchmentLayoutInfo.Empty
@@ -381,41 +433,62 @@ private class PlaybackSample(
     override fun evaluate(
         layout: ParchmentLayoutInfo,
         nowMillis: Long,
+        unchangedAtDeadline: Boolean,
+        invalidationOnly: Boolean,
     ): Long {
-        val owner = layouts ?: return NO_DEADLINE
+        val owner = registration ?: return NO_DEADLINE
         this.layout = layout
         now = nowMillis
         // A dwell timer can run immediately before the next frame. The previous layout
         // is still on screen, but its offset was measured earlier. Preserve that time.
-        if (owner.unchangedAtDeadline) {
+        if (unchangedAtDeadline) {
             velocity = 0f
-        } else if (!owner.invalidationOnly) {
+        } else if (!invalidationOnly) {
             velocity = tracker.sample(layout.viewportStartOffset, nowMillis, state.isScrollInProgress)
             velocityAt = nowMillis
         }
-        checkNotNull(observer).observeReads(owner, invalidate, scan)
-        return if (focus.isScrollingTooFast) remainingSettleDelay(nowMillis) else delay
+        val predicate = latestIsPlayable.value
+        eligibility = predicate
+        if (predicate === ALWAYS_PLAYABLE && !needsOffscreenObserver) {
+            observer?.clear(owner)
+            invoke()
+            if (focus.readOffscreenSnapshot && registration != null) {
+                needsOffscreenObserver = true
+                observeCandidates(owner)
+            }
+        } else {
+            observeCandidates(owner)
+            if (predicate === ALWAYS_PLAYABLE && !focus.readOffscreenSnapshot) {
+                needsOffscreenObserver = false
+                observer?.clear(owner)
+            }
+        }
+        return if (focus.isScrollingTooFast) (settleDelay - (nowMillis - velocityAt)).coerceAtLeast(0L) else delay
     }
 
-    private fun remainingSettleDelay(nowMillis: Long): Long {
-        val elapsed = nowMillis - velocityAt
-        return (settleDelay - elapsed).coerceAtLeast(0L)
+    private fun observeCandidates(owner: DwellRegistration) {
+        // An interrupted observeReads can leave the read set open. Each lifetime owns its observer.
+        val activeObserver =
+            observer ?: SnapshotStateObserver { it() }.also {
+                it.start()
+                observer = it
+            }
+        activeObserver.observeReads(owner, INVALIDATE_REGISTRATION, this)
     }
 
-    private fun scanCandidates() {
-        focus.syncContext(direction, resolvePlaybackSnapshot(state))
-        eligibility = latestIsPlayable.value
-        delay = focus.evaluate(layout, velocity, tracker.lastDirection, now, this)
+    override fun invoke() {
+        focus.syncLazyContext(direction, state)
+        val predicate = if (eligibility === ALWAYS_PLAYABLE) ALWAYS_PLAYABLE else this
+        delay = focus.evaluate(layout, velocity, tracker.lastDirection, now, predicate)
     }
 
     override fun invoke(
         index: Int,
         key: Long,
     ): Boolean {
-        val predicate = checkNotNull(eligibility)
-        val playable = predicate(index, key)
-        checkActive?.invoke()
-        if (layouts == null) throw CancellationException("Playback stopped during eligibility evaluation")
+        val playable = eligibility(index, key)
+        registration?.checkActive()
+        if (registration == null) throw CancellationException("Playback stopped during eligibility evaluation")
         return playable
     }
 }
@@ -567,6 +640,26 @@ private class PlaybackFocusTargetNode(
             playbackFocusState.clearFocusedItem(key)
         }
     }
+}
+
+private fun findVisibleUpcoming(
+    visible: List<ParchmentItemInfo>,
+    anchorIndex: Int,
+    forward: Boolean,
+    isPlayable: ParchmentPlaybackEligibility,
+): ParchmentItemInfo? {
+    var chosen: ParchmentItemInfo? = null
+    for (i in visible.indices) {
+        val item = visible[i]
+        val matchesDirection = if (forward) item.index > anchorIndex else item.index < anchorIndex
+        val closer =
+            chosen == null ||
+                if (forward) item.index < chosen.index else item.index > chosen.index
+        if (matchesDirection && closer && isPlayable(item.index, item.key)) {
+            chosen = item
+        }
+    }
+    return chosen
 }
 
 private fun scanOffscreenUpcomingIndex(

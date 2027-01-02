@@ -91,13 +91,6 @@ internal class GridLayoutFlags(
             isInspection == other.isInspection
 }
 
-internal class GridOffsetRestoreContext(
-    @JvmField val resolveResult: ExtentResolveResult,
-    @JvmField val previousOffset: Long,
-    @JvmField val previousAnchor: ParchmentAnchor?,
-    @JvmField val prependOptions: PrependAnchorOptions,
-)
-
 private fun Long.clampedCoordinate(): Int = coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
 
 internal class GridMeasurePass(
@@ -108,9 +101,9 @@ internal class GridMeasurePass(
     @JvmField val padding: ResolvedContentPadding,
     @JvmField val reversed: Boolean,
 ) {
-    @JvmField val placed: MutableList<MeasuredTilePlacement> = ArrayList()
+    @JvmField val placed: ArrayList<MeasuredTilePlacement> = ArrayList()
 
-    @JvmField val infos: MutableList<ParchmentItemInfo> = ArrayList()
+    @JvmField val infos: ArrayList<ParchmentItemInfo> = ArrayList()
 
     @JvmField var animations: AnimationFrameContext? = null
 
@@ -389,13 +382,15 @@ internal fun LazyLayoutMeasureScope.measureExtraFocusGridBand(
 internal fun LazyLayoutMeasureScope.restoreGridOffset(
     state: ParchmentState,
     pass: GridMeasurePass,
-    context: GridOffsetRestoreContext,
-    clip: Boolean,
+    resolveResult: ExtentResolveResult,
+    previousOffset: Long,
+    flags: GridLayoutFlags,
 ) {
     state.scrollEngine.updateBounds(pass.maximumOffset)
+    val clip = flags.clipToPadding
     val pending = state.pendingTarget
     val clampedAppend =
-        context.resolveResult.mode == ExtentReuseMode.APPENDED && context.previousOffset > state.scrollEngine.maximum
+        resolveResult.mode == ExtentReuseMode.APPENDED && previousOffset > state.scrollEngine.maximum
     when {
         pending != null -> {
             state.pendingTarget = null
@@ -406,14 +401,14 @@ internal fun LazyLayoutMeasureScope.restoreGridOffset(
             val position = state.pendingJumpIndex.coerceAtMost(pass.provider.itemCount - 1)
             pass.restoreBand(this, state, position, state.pendingJumpScrollOffset.toLong(), clip)
         }
-        context.resolveResult.mode == ExtentReuseMode.PREPENDED ->
-            applyGridPrependAnchor(state, pass, context, clip)
-        !context.resolveResult.isReusable || clampedAppend -> {
-            val saved = context.previousAnchor
+        resolveResult.mode == ExtentReuseMode.PREPENDED ->
+            applyGridPrependAnchor(state, pass, resolveResult, previousOffset, flags)
+        !resolveResult.isReusable || clampedAppend -> {
+            val saved = state.anchor
             val resolved = saved?.positionIn(pass.provider)
             if (saved != null && resolved != null && resolved >= 0) {
                 pass.restoreBand(this, state, resolved, -saved.edgeFromPadding.toLong(), clip)
-                pass.silentOffsetShift = state.scrollEngine.offset - context.previousOffset
+                pass.silentOffsetShift = state.scrollEngine.offset - previousOffset
             }
         }
     }
@@ -422,34 +417,62 @@ internal fun LazyLayoutMeasureScope.restoreGridOffset(
 private fun LazyLayoutMeasureScope.applyGridPrependAnchor(
     state: ParchmentState,
     pass: GridMeasurePass,
-    context: GridOffsetRestoreContext,
-    clip: Boolean,
+    resolveResult: ExtentResolveResult,
+    previousOffset: Long,
+    flags: GridLayoutFlags,
 ) {
     val target =
         PrependAnchorCore.resolvePrependAnchor(
             provider = pass.provider,
-            previousOffset = context.previousOffset,
-            previousAnchor = context.previousAnchor,
-            resolveResult = context.resolveResult,
-            policy = context.prependOptions.policy,
+            previousOffset = previousOffset,
+            previousAnchor = state.anchor,
+            resolveResult = resolveResult,
+            policy = flags.prependOptions.policy,
         ) ?: return
     if (target.pinToStart) {
         state.scrollEngine.setOffsetSilently(0L)
     } else {
-        pass.restoreBand(this, state, target.anchorPosition, -target.anchorEdgeFromPadding.toLong(), clip)
+        val anchorOffset = -target.anchorEdgeFromPadding.toLong()
+        pass.restoreBand(this, state, target.anchorPosition, anchorOffset, flags.clipToPadding)
         val event = target.event
         if (event != null) {
             state.anchor = ParchmentAnchor(event.anchorKey, target.anchorPosition, target.anchorEdgeFromPadding)
-            state.dispatchPrependEvent(context.prependOptions.onPrepend, event)
+            state.dispatchPrependEvent(flags.prependOptions.onPrepend, event)
         }
     }
-    pass.silentOffsetShift = state.scrollEngine.offset - context.previousOffset
+    pass.silentOffsetShift = state.scrollEngine.offset - previousOffset
+}
+
+internal fun resolveGridAxisConfig(
+    cached: ParchmentAxisConfig?,
+    pass: GridMeasurePass,
+    clipToPadding: Boolean,
+): ParchmentAxisConfig {
+    val padding = pass.padding
+    val crossStart = if (clipToPadding) padding.crossStartPx else 0
+    val crossEnd = if (clipToPadding) padding.crossEndPx else 0
+    val matchesMain =
+        cached != null &&
+            cached.reverseLayout == pass.reversed &&
+            cached.beforeContentPadding == padding.beforePx &&
+            cached.afterContentPadding == padding.afterPx
+    val matchesCross =
+        matchesMain &&
+            cached.clipToPadding == clipToPadding &&
+            cached.crossPadding.x == crossStart &&
+            cached.crossPadding.y == crossEnd
+    return if (matchesCross) {
+        checkNotNull(cached)
+    } else {
+        ParchmentAxisConfig(Orientation.Vertical, pass.reversed, padding, clipToPadding)
+    }
 }
 
 internal fun recordGridState(
     state: ParchmentState,
     pass: GridMeasurePass,
     clipToPadding: Boolean,
+    axis: ParchmentAxisConfig,
 ) {
     // A band can cover the leading edge with spacing or with just one of its taller tiles.
     val lead = if (clipToPadding) pass.padding.beforePx else 0
@@ -470,7 +493,6 @@ internal fun recordGridState(
     val offset = state.scrollEngine.offset
     val edgeFromPadding = if (first != null) (pass.bands.startOf(pass.spans.band(first.index)) - offset).toInt() else 0
     val anchor = first?.let { ParchmentAnchor(pass.provider.idAt(it.index), it.index, edgeFromPadding) }
-    val axis = ParchmentAxisConfig(Orientation.Vertical, pass.reversed, pass.padding, clipToPadding)
     val info =
         ParchmentLayoutInfo(
             visibleItemsInfo = pass.infos,
