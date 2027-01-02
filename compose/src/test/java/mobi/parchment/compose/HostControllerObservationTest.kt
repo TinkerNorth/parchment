@@ -4,6 +4,7 @@
 package mobi.parchment.compose
 
 import android.graphics.Rect
+import android.os.Looper
 import android.view.View
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateObserver
@@ -15,18 +16,25 @@ import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
 import mobi.parchment.widget.foldable.FoldHingeBounds
 import mobi.parchment.widget.haptics.HapticDetentConfig
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.reflect.KMutableProperty0
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35, 36])
 internal class HostControllerObservationTest {
+    @After
+    fun drainMainLooper() {
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     @Test
     fun sharedSettingsNotifySnapshotReadersWhileDetached() {
         val host: ParchmentHostController = ParchmentListController(ShelfStateStore())

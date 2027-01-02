@@ -45,11 +45,11 @@ internal class ParchmentNestedScrollHost<V : AbstractAdapterView<Adapter, *>>(
     internal var vertical: Boolean = true
     internal val helper = NestedScrollingChildHelper(this)
     internal val parentHelper = NestedScrollingParentHelper(this)
-    internal val location = IntArray(2)
-    internal val nestedOffset = IntArray(2)
+    private val location = IntArray(2)
+    private val nestedOffset = IntArray(2)
     internal var previousOrigin = 0
     internal var adjustment = 0
-    internal var inTouchDispatch = false
+    private var inTouchDispatch = false
     internal var disallowInterceptRequested = false
     internal var cancellingTouch = false
     internal var flingConnection: ComposeNestedFling? = null

@@ -207,7 +207,7 @@ public class ParchmentParallaxController(
 
     internal fun attachStage(
         stage: ParallaxView,
-        initialCallbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None,
+        initialCallbacks: ParchmentItemCallbacks,
     ) {
         val current = attachedStage
         check(current == null || current === stage) {

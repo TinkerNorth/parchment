@@ -24,7 +24,6 @@ internal class HostFocusCoordinator : ViewTreeObserver.OnGlobalFocusChangeListen
     private var focusObserverTree: ViewTreeObserver? = null
     private var onItemFocused: ((Int, Long) -> Unit)? = null
     private var lastFocusedItemId: Long = AdapterView.INVALID_ROW_ID
-    private var focusRequestGeneration: Long = 0L
     private var pendingRequest: PendingFocusRequest? = null
 
     fun attach(
@@ -67,7 +66,6 @@ internal class HostFocusCoordinator : ViewTreeObserver.OnGlobalFocusChangeListen
     }
 
     fun clearPendingFocus() {
-        focusRequestGeneration++
         pendingRequest = null
     }
 
@@ -96,8 +94,7 @@ internal class HostFocusCoordinator : ViewTreeObserver.OnGlobalFocusChangeListen
             }
             focused
         } else {
-            val generation = ++focusRequestGeneration
-            pendingRequest = PendingFocusRequest(generation, position, MAX_PENDING_FOCUS_ATTEMPTS)
+            pendingRequest = PendingFocusRequest(position, MAX_PENDING_FOCUS_ATTEMPTS)
             if (host.isLayoutRequested) {
                 host.postOnAnimation(host::requestLayout)
             }
@@ -111,7 +108,7 @@ internal class HostFocusCoordinator : ViewTreeObserver.OnGlobalFocusChangeListen
         schedulePostLayoutSync: () -> Unit,
     ) {
         val request = pendingRequest ?: return
-        if (attachedView !== view || request.generation != focusRequestGeneration || !view.isAttachedToWindow) {
+        if (!canFocusPosition(view, attachedView, request.position)) {
             clearPendingFocus()
             return
         }
@@ -169,7 +166,6 @@ internal class HostFocusCoordinator : ViewTreeObserver.OnGlobalFocusChangeListen
     }
 
     private class PendingFocusRequest(
-        val generation: Long,
         val position: Int,
         var remainingAttempts: Int,
     )

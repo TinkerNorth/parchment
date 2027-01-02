@@ -95,9 +95,9 @@ public class ParchmentComposeRow
 
         /**
          * Supplies an attached [ComposeViewContext] so detached measurement and prefetch can create
-         * the row's composition before window attachment. Passing `null` disposes the prior
-         * context-backed composition and recreates a window-attached composition if this row is
-         * currently bound and attached.
+         * the row's composition before window attachment. Passing a new context disposes any prior
+         * composition and creates a new one only while this row is currently bound; passing `null`
+         * falls back to a window-attached composition if this row is bound and attached.
          *
          * @param context host [ComposeViewContext], or `null` to fall back to window attachment
          */
@@ -108,13 +108,7 @@ public class ParchmentComposeRow
                 composeView.disposeComposition()
             }
             viewContext = context
-            if (contentInstalled && !composeView.hasComposition) {
-                if (context != null) {
-                    composeView.createComposition(context)
-                } else if (boundSlot != null && composeView.isAttachedToWindow) {
-                    composeView.createComposition()
-                }
-            }
+            ensureCompositionIfBound()
         }
 
         /**
@@ -142,13 +136,16 @@ public class ParchmentComposeRow
                     }
                 }
             }
-            if (!composeView.hasComposition) {
-                val hostContext = viewContext
-                if (hostContext != null) {
-                    composeView.createComposition(hostContext)
-                } else if (composeView.isAttachedToWindow) {
-                    composeView.createComposition()
-                }
+            ensureCompositionIfBound()
+        }
+
+        private fun ensureCompositionIfBound() {
+            if (!contentInstalled || boundSlot == null || composeView.hasComposition) return
+            val hostContext = viewContext
+            if (hostContext != null) {
+                composeView.createComposition(hostContext)
+            } else if (composeView.isAttachedToWindow) {
+                composeView.createComposition()
             }
         }
 
