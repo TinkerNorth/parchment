@@ -14,6 +14,7 @@ import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import java.time.Duration;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
@@ -46,7 +47,7 @@ public final class PixelScrollTest {
         assertThat(list.scrollByPixels(-18)).isEqualTo(-18);
         assertThat(row(list, target).getLeft()).isEqualTo(23);
         assertThat(list.getScrollOffsetPixels()).isEqualTo(origin - 18);
-        assertThat(rows.mBinds).isLessThan(32);
+        assertThat(rows.bindCount()).isLessThan(32);
     }
 
     @Test
@@ -66,7 +67,7 @@ public final class PixelScrollTest {
         assertThat(list.getScrollOffsetPixels()).isEqualTo(origin + 12);
         assertThat(list.scrollByPixels(-19)).isEqualTo(-19);
         assertThat(row(list, requested).getTop()).isEqualTo(24);
-        assertThat(rows.mBinds).isLessThan(28);
+        assertThat(rows.bindCount()).isLessThan(28);
     }
 
     @Test
@@ -94,7 +95,7 @@ public final class PixelScrollTest {
         layout(list);
         assertThat(row(list, position).getTop()).isEqualTo(17);
         assertThat(list.getScrollOffsetPixels()).isEqualTo(4100000013L);
-        assertThat(rows.mBinds).isLessThan(20);
+        assertThat(rows.bindCount()).isLessThan(20);
         assertThat(list.getSelectedItemPosition()).isEqualTo(-1);
         list.scrollToPositionWithOffset(position, 24);
         layout(list);
@@ -104,7 +105,8 @@ public final class PixelScrollTest {
 
     @Test
     public void unknownUnindexedPrefixAndCircularOriginNeverBecomeAnEstimatedPixelCount() {
-        final ListView<?> plain = open(R.layout.surface_vertical_padded_list_view, new Rows(500));
+        final ListView<?> plain =
+                open(R.layout.surface_vertical_padded_list_view, new FixedRows(500, 100, 100));
         plain.scrollToPositionWithOffset(150, -7);
         layout(plain);
         assertThat(row(plain, 150).getTop()).isEqualTo(23);
@@ -163,12 +165,13 @@ public final class PixelScrollTest {
         list.scrollToPositionWithOffset(400, Integer.MIN_VALUE);
         layout(list);
         assertThat(list.getScrollOffsetPixels()).isEqualTo(79760);
-        assertThat(rows.mBinds).isLessThan(25);
+        assertThat(rows.bindCount()).isLessThan(25);
     }
 
     @Test
     public void anUnindexedPlacementOutsideTheEntireFiniteDatasetClampsAtItsActualContent() {
-        final ListView<?> list = open(R.layout.surface_vertical_padded_list_view, new Rows(8));
+        final ListView<?> list =
+                open(R.layout.surface_vertical_padded_list_view, new FixedRows(8, 100, 100));
         list.scrollToPositionWithOffset(4, -1500);
         layout(list);
         assertThat(row(list, 7)).isNotNull();
@@ -181,7 +184,8 @@ public final class PixelScrollTest {
 
     @Test
     public void aNewPlacementFromTheMovementCallbackEndsTheOlderMultiFrameNudge() {
-        final ListView<?> list = open(R.layout.surface_vertical_padded_list_view, new Rows(800));
+        final ListView<?> list =
+                open(R.layout.surface_vertical_padded_list_view, new FixedRows(800, 100, 100));
         final PlaceOnMovement listener = new PlaceOnMovement();
         list.setOnScrollListener(listener);
         assertThat(list.scrollByPixels(12000)).isEqualTo(240);
@@ -192,7 +196,7 @@ public final class PixelScrollTest {
 
     @Test
     public void anUnindexedDeepEndpointReturnsTheDrawnDistanceWhenTheRequestPassesItsLastRow() {
-        final ListView<?> list = open(R.layout.settle_list_center, new Rows(80));
+        final ListView<?> list = open(R.layout.settle_list_center, new FixedRows(80, 100, 100));
         list.scrollToPositionWithOffset(78, 40);
         layout(list);
         final int before = row(list, 79).getTop();
@@ -216,7 +220,7 @@ public final class PixelScrollTest {
                 final AbstractAdapterView<?, ?> view, final ScrollState state) {}
     }
 
-    private ListView<?> open(final int resource, final Rows rows) {
+    private ListView<?> open(final int resource, final FixedRows rows) {
         mActivity.setContentView(mScreen);
         mScreen.removeAllViews();
         @SuppressWarnings("unchecked") // The inflated host is populated with the local adapter.
@@ -240,42 +244,9 @@ public final class PixelScrollTest {
         host.layout(0, 0, 300, 300);
     }
 
-    private static class Rows extends BaseAdapter {
-        final int mCount;
-        int mBinds;
-
-        Rows(final int count) {
-            mCount = count;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Integer getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convert, final ViewGroup parent) {
-            mBinds++;
-            if (convert != null) return convert;
-            final View row = new View(parent.getContext());
-            row.setLayoutParams(new ViewGroup.LayoutParams(100, 100));
-            return row;
-        }
-    }
-
-    private static final class IndexedRows extends Rows implements FixedItemExtentProvider {
+    private static final class IndexedRows extends FixedRows implements FixedItemExtentProvider {
         IndexedRows(final int count) {
-            super(count);
+            super(count, 100, 100);
         }
 
         @Override

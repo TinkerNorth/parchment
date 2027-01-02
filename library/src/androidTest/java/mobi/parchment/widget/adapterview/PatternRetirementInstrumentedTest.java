@@ -24,6 +24,7 @@ import mobi.parchment.harness.PaintedPixels;
 import mobi.parchment.harness.ParchmentViewHarness;
 import mobi.parchment.harness.ParchmentViewHarness.ViewSetup;
 import mobi.parchment.test.R;
+import mobi.parchment.testing.rules.AccessibilitySyncRule;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import org.junit.Before;

@@ -20,7 +20,6 @@ import android.os.Build;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
-import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -29,16 +28,17 @@ import android.widget.Adapter;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
-import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.test.core.app.ApplicationProvider;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.NeutralBoxAdapter;
+import mobi.parchment.widget.adapterview.SharedTestViews.HorizontalListView;
+import mobi.parchment.widget.adapterview.SharedTestViews.VerticalListView;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout;
-import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.After;
 import org.junit.Before;
@@ -104,7 +104,8 @@ public final class SpatialMotion3DAndCardDeckTest {
         final FrameLayout root = new FrameLayout(activity);
         activity.setContentView(root);
 
-        final FixedBoxAdapter sectionItems = new FixedBoxAdapter(activity, 20, 100, true);
+        final NeutralBoxAdapter sectionItems =
+                new NeutralBoxAdapter(activity, 20, 100, true, 200, "Card ");
         final SectionAdapter sections = new SectionAdapter(1, true);
         sections.insertSection(0, sectionItems);
 
@@ -315,7 +316,7 @@ public final class SpatialMotion3DAndCardDeckTest {
 
         // Full lifecycle reset in AbstractAdapterView on recycle, clear, and detach.
         final ListView<BaseAdapter> listView = createListView(false, 25, 100, 400, 200);
-        final FixedBoxAdapter adapter = (FixedBoxAdapter) listView.getAdapter();
+        final NeutralBoxAdapter adapter = (NeutralBoxAdapter) listView.getAdapter();
         listView.setItemMotionPolicy(CardTransformPresets.cardCube());
         final View firstChild = listView.getChildAt(0);
         assertNotNull(firstChild);
@@ -1578,8 +1579,11 @@ public final class SpatialMotion3DAndCardDeckTest {
             final int widthPx,
             final int heightPx) {
         final ListView<BaseAdapter> listView =
-                vertical ? new VerticalListView(mContext) : new HorizontalListView(mContext);
-        listView.setAdapter(new FixedBoxAdapter(mContext, count, itemExtentPx, vertical));
+                vertical
+                        ? new VerticalListView<BaseAdapter>(mContext)
+                        : new HorizontalListView(mContext);
+        listView.setAdapter(
+                new NeutralBoxAdapter(mContext, count, itemExtentPx, vertical, 200, "Card "));
         layoutView(listView, widthPx, heightPx);
         return listView;
     }
@@ -1693,130 +1697,6 @@ public final class SpatialMotion3DAndCardDeckTest {
         public void resetPivot() {
             mResetPivotCalls++;
             super.resetPivot();
-        }
-    }
-
-    private static final class HorizontalListView extends ListView<BaseAdapter> {
-        HorizontalListView(final Context context) {
-            super(context);
-        }
-
-        @Override
-        protected AdapterViewInitializer<View> getAdapterViewInitializer(
-                final Context context, final AttributeSet attributes) {
-            final AdapterViewManager recycler = new AdapterViewManager();
-            final LayoutManagerAttributes layoutAttributes =
-                    new LayoutManagerAttributes(
-                            false,
-                            false,
-                            false,
-                            0,
-                            SnapPosition.onScreen,
-                            false,
-                            0,
-                            false,
-                            false,
-                            false);
-            final ListLayoutManager layout =
-                    new ListLayoutManager(this, this, recycler, layoutAttributes);
-            return createAdapterViewInitializer(context, false, recycler, layout, false, null, 0);
-        }
-    }
-
-    private static final class VerticalListView extends ListView<BaseAdapter> {
-        VerticalListView(final Context context) {
-            super(context);
-        }
-
-        @Override
-        protected AdapterViewInitializer<View> getAdapterViewInitializer(
-                final Context context, final AttributeSet attributes) {
-            final AdapterViewManager recycler = new AdapterViewManager();
-            final LayoutManagerAttributes layoutAttributes =
-                    new LayoutManagerAttributes(
-                            false,
-                            false,
-                            false,
-                            0,
-                            SnapPosition.onScreen,
-                            false,
-                            0,
-                            false,
-                            false,
-                            true);
-            final ListLayoutManager layout =
-                    new ListLayoutManager(this, this, recycler, layoutAttributes);
-            return createAdapterViewInitializer(context, false, recycler, layout, true, null, 0);
-        }
-    }
-
-    private static final class FixedBoxAdapter extends BaseAdapter {
-        private final Context mContext;
-        private final int mCount;
-        private final int mItemExtentPx;
-        private final boolean mVertical;
-        int mRecycledCount;
-        boolean mAllRecycledViewsWereNeutral = true;
-
-        FixedBoxAdapter(
-                final Context context,
-                final int count,
-                final int itemExtentPx,
-                final boolean vertical) {
-            mContext = context;
-            mCount = count;
-            mItemExtentPx = itemExtentPx;
-            mVertical = vertical;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public boolean hasStableIds() {
-            return true;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            if (convertView != null) {
-                mRecycledCount++;
-                if (convertView.getTranslationX() != 0f
-                        || convertView.getTranslationY() != 0f
-                        || convertView.getTranslationZ() != 0f
-                        || convertView.getAlpha() != 1f
-                        || convertView.getScaleX() != 1f
-                        || convertView.getScaleY() != 1f
-                        || convertView.getRotation() != 0f
-                        || convertView.getRotationX() != 0f
-                        || convertView.getRotationY() != 0f) {
-                    mAllRecycledViewsWereNeutral = false;
-                }
-            }
-            final FrameLayout container =
-                    convertView instanceof FrameLayout
-                            ? (FrameLayout) convertView
-                            : new FrameLayout(mContext);
-            if (container.getChildCount() == 0) {
-                container.addView(new TextView(mContext));
-            }
-            ((TextView) container.getChildAt(0)).setText("Card " + position);
-            final int width = mVertical ? ViewGroup.LayoutParams.MATCH_PARENT : mItemExtentPx;
-            final int height = mVertical ? mItemExtentPx : 200;
-            container.setLayoutParams(new ViewGroup.LayoutParams(width, height));
-            return container;
         }
     }
 

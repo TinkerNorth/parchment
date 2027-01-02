@@ -12,7 +12,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Adapter;
 import android.widget.AdapterView;
-import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import java.util.Collections;
 import mobi.parchment.widget.adapterview.AdapterViewHandler;
@@ -20,6 +19,7 @@ import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.Animation;
 import mobi.parchment.widget.adapterview.ParallaxView;
 import mobi.parchment.widget.adapterview.SectionAdapter;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.SnapPosition;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
@@ -118,8 +118,18 @@ public final class SectionDecorationRedrawTest {
         host.layout(0, 0, HOST_SIZE, HOST_SIZE);
 
         final SectionAdapter sections = new SectionAdapter(4, false);
-        final Rows decoratedSection = new Rows(activity, 2);
-        final Rows plainSection = new Rows(activity, 12);
+        final FixedRows decoratedSection =
+                new FixedRows(
+                                2,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT)
+                        .withContext(activity);
+        final FixedRows plainSection =
+                new FixedRows(
+                                12,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT)
+                        .withContext(activity);
         sections.insertSection(0, decoratedSection);
         sections.insertSection(1, plainSection);
         host.setAdapter(sections);
@@ -226,8 +236,18 @@ public final class SectionDecorationRedrawTest {
         final ListView<Adapter> foreground = new ListView<>(activity);
 
         final SectionAdapter sections = new SectionAdapter(4, false);
-        final Rows decoratedSection = new Rows(activity, 2);
-        final Rows plainSection = new Rows(activity, 4);
+        final FixedRows decoratedSection =
+                new FixedRows(
+                                2,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT)
+                        .withContext(activity);
+        final FixedRows plainSection =
+                new FixedRows(
+                                4,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT)
+                        .withContext(activity);
         sections.insertSection(0, decoratedSection);
         sections.insertSection(1, plainSection);
         background.setSectionLayoutLookup(child ->
@@ -235,7 +255,7 @@ public final class SectionDecorationRedrawTest {
                         ? SectionLayout.grid(2).withDecoration(new NoOpDecoration())
                         : SectionLayout.grid(2));
         background.setAdapter(sections);
-        foreground.setAdapter(new FixedExtentRows(activity, 3, HOST_SIZE, 100));
+        foreground.setAdapter(new FixedRows(3, HOST_SIZE, 100).withContext(activity));
 
         stage.addView(background, new FrameLayout.LayoutParams(HOST_SIZE, HOST_SIZE));
         stage.addView(foreground, new FrameLayout.LayoutParams(HOST_SIZE, HOST_SIZE));
@@ -374,80 +394,6 @@ public final class SectionDecorationRedrawTest {
 
         GridPatternLayoutManager layoutManager() {
             return (GridPatternLayoutManager) sceneLayout();
-        }
-    }
-
-    private static final class FixedExtentRows extends BaseAdapter {
-        private final Context mContext;
-        private final int mCount;
-        private final int mWidth;
-        private final int mHeight;
-
-        private FixedExtentRows(
-                final Context context, final int count, final int width, final int height) {
-            mContext = context;
-            mCount = count;
-            mWidth = width;
-            mHeight = height;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final View view = convertView != null ? convertView : new View(mContext);
-            view.setLayoutParams(new ViewGroup.LayoutParams(mWidth, mHeight));
-            return view;
-        }
-    }
-
-    private static final class Rows extends BaseAdapter {
-        private final Context mContext;
-        private final int mCount;
-
-        Rows(final Context context, final int count) {
-            mContext = context;
-            mCount = count;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final View view = convertView != null ? convertView : new View(mContext);
-            if (convertView == null) {
-                view.setLayoutParams(
-                        new ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT));
-            }
-            return view;
         }
     }
 }

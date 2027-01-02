@@ -48,9 +48,7 @@ public final class CellDividerInstrumentedTest {
     private static final int FIRST_POSITION = 0;
     private static final int CELL_SPACING = 24;
     private static final int NO_CELL_SPACING = 0;
-    private static final int START_BREADTH_PADDING = 40;
     private static final int START_SIZE_PADDING = 30;
-    private static final int END_BREADTH_PADDING = 60;
     private static final int CELL_COLOUR = 0xff0000ff;
     private static final int DIVIDER_COLOUR = 0xff00ff00;
     private static final int NOTHING_PAINTED = 0;

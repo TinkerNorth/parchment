@@ -10,11 +10,11 @@ import android.app.Activity;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.SnapSettleTest.SettleListView;
 import org.junit.Before;
 import org.junit.Test;
@@ -38,7 +38,7 @@ public final class IndependentScrollObserversTest {
                 (SettleListView)
                         activity.getLayoutInflater()
                                 .inflate(R.layout.settle_list_start, root, false);
-        mList.setAdapter(new Rows());
+        mList.setAdapter(FixedRows.stable(60, 100, 100));
         root.addView(mList, new FrameLayout.LayoutParams(300, 300));
         shadowOf(Looper.getMainLooper()).idle();
     }
@@ -250,36 +250,6 @@ public final class IndependentScrollObserversTest {
             super.onScrolled(view, delta);
             remove(view, this);
             add(view, mLater);
-        }
-    }
-
-    private static final class Rows extends BaseAdapter {
-        @Override
-        public boolean hasStableIds() {
-            return true;
-        }
-
-        @Override
-        public int getCount() {
-            return 60;
-        }
-
-        @Override
-        public Integer getItem(final int p) {
-            return p;
-        }
-
-        @Override
-        public long getItemId(final int p) {
-            return p;
-        }
-
-        @Override
-        public View getView(final int p, final View convert, final ViewGroup host) {
-            if (convert != null) return convert;
-            final View row = new View(host.getContext());
-            row.setLayoutParams(new ViewGroup.LayoutParams(100, 100));
-            return row;
         }
     }
 }

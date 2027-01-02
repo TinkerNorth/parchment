@@ -11,7 +11,6 @@ import android.os.Build;
 import android.os.PowerManager;
 import android.view.Display;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import androidx.test.core.app.ApplicationProvider;
 import java.util.ArrayList;
@@ -19,6 +18,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -718,7 +718,7 @@ public class FrameRateAndThermalTest {
         final Context context = ApplicationProvider.getApplicationContext();
         final AbstractAdapterView<BaseAdapter, ?> plane = new ListView<>(context);
         plane.setSceneHost(null, true);
-        plane.setAdapter(new FixedRowAdapter(context, 10, 100));
+        plane.setAdapter(new FixedRows(10, 100, 100).withContext(context));
         final int spec = View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY);
         plane.measure(spec, spec);
         plane.layout(0, 0, 200, 200);
@@ -1063,40 +1063,6 @@ public class FrameRateAndThermalTest {
         public void unregisterHeadroomListener() {
             mListenerUnregistrations++;
             mObserver = null;
-        }
-    }
-
-    private static final class FixedRowAdapter extends BaseAdapter {
-        private final Context mContext;
-        private final int mCount;
-        private final int mRowHeight;
-
-        FixedRowAdapter(final Context context, final int count, final int rowHeight) {
-            mContext = context;
-            mCount = count;
-            mRowHeight = rowHeight;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final View view = convertView != null ? convertView : new View(mContext);
-            view.setLayoutParams(new ViewGroup.LayoutParams(mRowHeight, mRowHeight));
-            return view;
         }
     }
 }

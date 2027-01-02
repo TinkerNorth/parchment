@@ -11,13 +11,12 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.assertj.core.api.ThrowableAssert;
 import org.junit.Before;
@@ -71,7 +70,7 @@ public final class GpuWorkloadHintDispatchTest {
 
     @Test
     public void gpuHintsDefaultOffAndOptInForwardsGpuFlagOnScrollAndExplicitBurst() {
-        final ListView<SimpleRows> list = new ListView<>(mActivity);
+        final ListView<FixedRows> list = new ListView<>(mActivity);
         mountWithVisibleWindow(list, 300, 300, 25);
         final RecordingGpuSink sink = new RecordingGpuSink();
         list.setWorkloadHintSink(sink);
@@ -125,7 +124,7 @@ public final class GpuWorkloadHintDispatchTest {
 
     @Test
     public void maskedCarouselAndParallaxStageGateGpuHintsProperly() {
-        final MaskedCarouselView<SimpleRows> carousel = new MaskedCarouselView<>(mActivity);
+        final MaskedCarouselView<FixedRows> carousel = new MaskedCarouselView<>(mActivity);
         carousel.setCardCornerRadius(24f);
         mountWithVisibleWindow(carousel, 320, 200, 10);
         final RecordingGpuSink carouselSink = new RecordingGpuSink();
@@ -138,10 +137,10 @@ public final class GpuWorkloadHintDispatchTest {
 
         // Passive background collection in ParallaxView never emits GPU hints.
         mRoot.removeAllViews();
-        final ListView<SimpleRows> front = new ListView<>(mActivity);
-        final ListView<SimpleRows> back = new ListView<>(mActivity);
-        front.setAdapter(new SimpleRows(20, 300, 100));
-        back.setAdapter(new SimpleRows(20, 300, 100));
+        final ListView<FixedRows> front = new ListView<>(mActivity);
+        final ListView<FixedRows> back = new ListView<>(mActivity);
+        front.setAdapter(FixedRows.stable(20, 300, 100));
+        back.setAdapter(FixedRows.stable(20, 300, 100));
         final ParallaxView stage = new ParallaxView(mActivity);
         stage.setOptions(ParallaxOptions.DEFAULT);
         stage.addView(back, new FrameLayout.LayoutParams(300, 300));
@@ -168,11 +167,11 @@ public final class GpuWorkloadHintDispatchTest {
     }
 
     private void mountWithVisibleWindow(
-            final AbstractAdapterView<SimpleRows, ?> view,
+            final AbstractAdapterView<FixedRows, ?> view,
             final int width,
             final int height,
             final int count) {
-        view.setAdapter(new SimpleRows(count, width, 100));
+        view.setAdapter(FixedRows.stable(count, width, 100));
         mRoot.addView(view, new FrameLayout.LayoutParams(width, height));
         view.measure(
                 View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -245,45 +244,6 @@ public final class GpuWorkloadHintDispatchTest {
             }
             mGpuDirectCount++;
             mLastGpuDurationNanos = durationNanos;
-        }
-    }
-
-    private static final class SimpleRows extends BaseAdapter {
-        private final int mCount;
-        private final int mWidth;
-        private final int mHeight;
-
-        SimpleRows(final int count, final int width, final int height) {
-            mCount = count;
-            mWidth = width;
-            mHeight = height;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public boolean hasStableIds() {
-            return true;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final View row = convertView != null ? convertView : new View(parent.getContext());
-            row.setLayoutParams(new ViewGroup.LayoutParams(mWidth, mHeight));
-            return row;
         }
     }
 

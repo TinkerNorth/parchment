@@ -21,7 +21,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
-import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -38,7 +37,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
+import mobi.parchment.widget.adapterview.SharedTestViews.HorizontalListView;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.After;
 import org.junit.Before;
@@ -1205,33 +1204,6 @@ public final class ViewMotionAndDeckHardeningTest {
             mRecordedRtl.set(rtl);
             mRecordedDensity.set(density);
             out.reset();
-        }
-    }
-
-    private static final class HorizontalListView extends ListView<BaseAdapter> {
-        HorizontalListView(final Context context) {
-            super(context);
-        }
-
-        @Override
-        protected AdapterViewInitializer<View> getAdapterViewInitializer(
-                final Context context, final AttributeSet attributes) {
-            final AdapterViewManager recycler = new AdapterViewManager();
-            final LayoutManagerAttributes layoutAttributes =
-                    new LayoutManagerAttributes(
-                            false,
-                            false,
-                            false,
-                            0,
-                            SnapPosition.onScreen,
-                            false,
-                            0,
-                            false,
-                            false,
-                            false);
-            final ListLayoutManager layout =
-                    new ListLayoutManager(this, this, recycler, layoutAttributes);
-            return createAdapterViewInitializer(context, false, recycler, layout, false, null, 0);
         }
     }
 

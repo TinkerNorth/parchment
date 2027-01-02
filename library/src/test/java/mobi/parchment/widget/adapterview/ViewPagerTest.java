@@ -5,17 +5,10 @@ package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import android.content.Context;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.BaseAdapter;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import androidx.test.core.app.ApplicationProvider;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.TestAdapter;
+import mobi.parchment.widget.adapterview.SharedTestViews.MyViewGroup;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import org.junit.Before;
 import org.junit.Test;
@@ -1129,10 +1122,6 @@ public class ViewPagerTest {
         return sizes;
     }
 
-    private void doLayout() {
-        doLayout(new Animation());
-    }
-
     private void doLayout(Animation animation) {
         listLayoutManager.layout(mViewGroup, animation, 0, 0, VIEW_GROUP_SIZE, VIEW_GROUP_SIZE);
     }
@@ -1199,7 +1188,7 @@ public class ViewPagerTest {
             mPagerLayoutManager =
                     new ListLayoutManager(
                             mPagerViewGroup, null, pagerAdapterViewManager, pagerAttributes);
-            pagerAdapterViewManager.setAdapter(new TestAdapter(cellSizes));
+            pagerAdapterViewManager.setAdapter(TestAdapter.variableNested(cellSizes));
 
             mPagerViewGroup.setPadding(
                     viewportPadding, viewportPadding, viewportPadding, viewportPadding);
@@ -1264,95 +1253,6 @@ public class ViewPagerTest {
         private int startOfView(final View view) {
             if (mIsVertical) return view.getTop();
             return view.getLeft();
-        }
-    }
-
-    public static class MyViewGroup extends LinearLayout implements AdapterViewHandler {
-        public final List<View> mViews = new ArrayList<View>();
-
-        public MyViewGroup(Context context) {
-            super(context);
-        }
-
-        public View forPosition(int position) {
-            Collections.sort(mViews, new LeftToRightComparator());
-
-            return mViews.get(position);
-        }
-
-        @Override
-        public boolean addViewInAdapterView(
-                View view, int index, ViewGroup.LayoutParams layoutParams) {
-            mViews.add(index, view);
-            return true;
-        }
-
-        @Override
-        public void removeViewInAdapterView(View view) {
-            mViews.remove(view);
-        }
-    }
-
-    private static final class LeftToRightComparator implements Comparator<View> {
-        @Override
-        public int compare(final View lhs, final View rhs) {
-            return lhs.getLeft() - rhs.getLeft();
-        }
-    }
-
-    public static class TestAdapter extends BaseAdapter {
-        private final int[] mCellSizes;
-        private final int mViewSize;
-        private int mAdapterSize;
-
-        public TestAdapter(int viewSize) {
-            mViewSize = viewSize;
-            mCellSizes = null;
-        }
-
-        private TestAdapter(final int[] cellSizes) {
-            mCellSizes = cellSizes;
-            mViewSize = 0;
-            mAdapterSize = cellSizes.length;
-        }
-
-        public void setAdapterSize(final int adapterSize) {
-            mAdapterSize = adapterSize;
-            notifyDataSetChanged();
-        }
-
-        @Override
-        public int getCount() {
-            return mAdapterSize;
-        }
-
-        @Override
-        public Object getItem(int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(int position) {
-            return position;
-        }
-
-        private int getViewSize(final int position) {
-            if (mCellSizes == null) return mViewSize;
-            return mCellSizes[position];
-        }
-
-        @Override
-        public View getView(int position, View convertView, ViewGroup parent) {
-            final int viewSize = getViewSize(position);
-            FrameLayout outer = new FrameLayout(ApplicationProvider.getApplicationContext());
-            outer.setTag(position);
-            outer.setLayoutParams(new android.view.ViewGroup.LayoutParams(viewSize, viewSize));
-
-            // TODO: necessary to have an outer and an inner?
-            final FrameLayout inner = new FrameLayout(ApplicationProvider.getApplicationContext());
-            inner.setLayoutParams(new android.view.ViewGroup.LayoutParams(viewSize, viewSize));
-            outer.addView(inner);
-            return outer;
         }
     }
 }

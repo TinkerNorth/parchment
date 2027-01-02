@@ -42,6 +42,7 @@ import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mobi.parchment.compose.test.R
+import mobi.parchment.testing.rules.AnimatorScaleRule
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.NativeCarousel
@@ -787,8 +788,7 @@ private class ParallaxReplay(
         screen.setContentView(host, ViewGroup.LayoutParams(width, height))
         host.awaitPhotoLayout(compose, ::ready)
         if (compose) {
-            AnimatorScaleRule.syncComposeMotionScale(
-                resolver = screen.contentResolver,
+            ComposeMotionScaleSync.syncComposeMotionScale(
                 expectedScale = 1f,
                 currentScale = { observedScale },
                 awaitComposition = { host.awaitPhotoLayout(compose = true, ::ready) },

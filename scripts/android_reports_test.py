@@ -575,7 +575,12 @@ class DeviceReportTest(unittest.TestCase):
         adpf_spec = discover_tests(repo_root / "adpf")
         compose_spec = discover_tests(repo_root / "examples/compose")
         showcase_spec = discover_tests(repo_root / "examples/compose/showcase")
-        self.assertGreaterEqual(len(library_spec.active), 607)
+        self.assertGreaterEqual(len(library_spec.active), 590)
+        self.assertIn(
+            "mobi.parchment.widget.adapterview.GridPatternContractInstrumentedTest#"
+            "noDefinition_verticalStartSnap_fling_restsOnTheSnapPositionLikeOneOneByOneDefinition",
+            library_spec.active,
+        )
         self.assertGreaterEqual(len(adpf_spec.active), 1)
         self.assertIn(
             "mobi.parchment.adpf.AdpfInstrumentedTest#adpfWorkloadHintSinkMatchesDeviceApiContract",

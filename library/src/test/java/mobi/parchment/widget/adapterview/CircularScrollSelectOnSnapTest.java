@@ -5,15 +5,14 @@ package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import android.content.Context;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import androidx.test.core.app.ApplicationProvider;
 import java.util.ArrayList;
 import java.util.List;
+import mobi.parchment.widget.adapterview.SharedTestViews.MyViewGroup;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -213,26 +212,6 @@ public class CircularScrollSelectOnSnapTest {
         public void onSelected(final View view) {
             final Integer position = (Integer) view.getTag();
             mPositions.add(position);
-        }
-    }
-
-    private static final class MyViewGroup extends LinearLayout implements AdapterViewHandler {
-        private final List<View> mViews = new ArrayList<View>();
-
-        private MyViewGroup(final Context context) {
-            super(context);
-        }
-
-        @Override
-        public boolean addViewInAdapterView(
-                final View view, final int index, final ViewGroup.LayoutParams layoutParams) {
-            mViews.add(index, view);
-            return true;
-        }
-
-        @Override
-        public void removeViewInAdapterView(final View view) {
-            mViews.remove(view);
         }
     }
 

@@ -18,6 +18,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import mobi.parchment.testing.rules.AccessibilitySyncRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -32,7 +33,7 @@ import kotlin.math.roundToInt
 @RunWith(AndroidJUnit4::class)
 class MasonryAccessibilityTest {
     @get:Rule(order = 0)
-    val accessibilitySync = ComposeAccessibilitySyncRule(enableTouchExploration = true)
+    val accessibilitySync = AccessibilitySyncRule(true)
 
     @get:Rule(order = 1)
     val activity = ActivityScenarioRule(ShelfConsumerActivity::class.java)
@@ -137,7 +138,7 @@ class MasonryAccessibilityTest {
             withTimeoutOrNull(8_000) {
                 while (isActive) {
                     awaitFrame()
-                    val label = ComposeAccessibilitySyncRule.freshRoot(this@owner)?.caption(print.label, points)
+                    val label = AccessibilitySyncRule.freshRoot(this@owner)?.caption(print.label, points)
                     val ancestors = generateSequence(label) { it.parent }
                     val match = ancestors.firstOrNull { it.refresh() && action in it.actionList }
                     if (match != null) return@withTimeoutOrNull match
@@ -145,7 +146,7 @@ class MasonryAccessibilityTest {
                 null
             }
         checkNotNull(owner) {
-            val label = ComposeAccessibilitySyncRule.freshRoot(this)?.caption(print.label, points)
+            val label = AccessibilitySyncRule.freshRoot(this)?.caption(print.label, points)
             if (label == null) {
                 "Expected one visible Android caption at each center in $points"
             } else {

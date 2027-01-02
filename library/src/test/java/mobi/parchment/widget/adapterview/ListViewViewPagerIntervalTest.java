@@ -35,7 +35,6 @@ public class ListViewViewPagerIntervalTest {
     private static final int CELL_SIZE = 100;
     private static final int ADAPTER_SIZE = 10;
     private static final int TWO_CELLS_PER_GESTURE = 2;
-    private static final int ONE_CELL_PER_GESTURE = 1;
     private static final int CELLS_THAT_FIT_THE_VIEWPORT = VIEWPORT_SIZE / CELL_SIZE;
     private static final int START_OF_THE_VIEWPORT = 0;
     private static final int NOT_DRAWN = Integer.MIN_VALUE;

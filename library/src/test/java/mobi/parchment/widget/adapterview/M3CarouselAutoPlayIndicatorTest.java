@@ -30,6 +30,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.engine.CarouselEngine;
+import mobi.parchment.widget.adapterview.ParchmentViewTestFixtures.FakeClock;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -348,7 +349,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
 
     @Test
     public void autoPlayController_closeDuringProgressLeavesNoPendingTickOrResume() {
-        final FakeClock clock = new FakeClock(1_000L);
+        final FakeClock clock = FakeClock.fromMillis(1_000L);
         final CarouselAutoPlayController controller = new CarouselAutoPlayController(clock);
         final RecordingCarousel carousel = new RecordingCarousel(mActivity);
         mountCarousel(carousel, new MaskAwareCards(3), 300, 100);
@@ -356,7 +357,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
         controller.setOnAutoPlayProgressListener(new CloseOnProgress(controller));
         controller.attach(carousel);
         assertTrue(controller.isRunning());
-        clock.advanceBy(500L);
+        clock.advanceMillis(500L);
         carousel.runTick();
         assertFalse(controller.isAttached());
         assertFalse(carousel.hasPendingWork());
@@ -372,7 +373,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
 
     @Test
     public void autoPlayController_retiredCompletionAndTickCannotDriveAnotherAttachment() {
-        final FakeClock clock = new FakeClock(1_000L);
+        final FakeClock clock = FakeClock.fromMillis(1_000L);
         final CarouselAutoPlayController controller = new CarouselAutoPlayController(clock);
         final RecordingCarousel first = new RecordingCarousel(mActivity);
         mountCarousel(first, new MaskAwareCards(3), 300, 100);
@@ -391,7 +392,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
         assertTrue(controller.advanceNow());
         oldCompletion.onFinished(ScrollCompletion.Outcome.INTERRUPTED);
         assertEquals(1, controller.getCurrentPosition());
-        clock.advanceBy(controller.getIntervalMillis());
+        clock.advanceMillis(controller.getIntervalMillis());
         oldTick.run();
         assertEquals(1, controller.getCurrentPosition());
         second.mCompletion.onFinished(ScrollCompletion.Outcome.TARGET_REMOVED);
@@ -408,7 +409,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
 
     @Test
     public void rejectedTimedSeekRetriesWithoutSpinningOrLosingAPendingCompletion() {
-        final FakeClock clock = new FakeClock(1_000L);
+        final FakeClock clock = FakeClock.fromMillis(1_000L);
         final RecordingCarousel carousel = new RecordingCarousel(mActivity);
         mountCarousel(carousel, new MaskAwareCards(3), 300, 100);
         try (CarouselAutoPlayController controller = new CarouselAutoPlayController(clock)) {
@@ -420,7 +421,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
             assertEquals(1, controller.getCurrentPosition());
 
             carousel.mReject = true;
-            clock.advanceBy(controller.getIntervalMillis());
+            clock.advanceMillis(controller.getIntervalMillis());
             carousel.runDelay();
             assertEquals(2, carousel.mRequested);
             assertEquals(1, controller.getCurrentPosition());
@@ -430,7 +431,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
             assertEquals(0, controller.getCurrentPosition());
 
             carousel.mReject = false;
-            clock.advanceBy(controller.getIntervalMillis());
+            clock.advanceMillis(controller.getIntervalMillis());
             controller.onScheduledRun();
             assertEquals(1, carousel.mRequested);
             assertEquals(1, controller.getCurrentPosition());
@@ -515,7 +516,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
     public void autoPlayController_wrapPingPongAndStopModesWithDeterministicClock() {
         final MaskAwareCards adapter = new MaskAwareCards(3);
         final MaskedCarouselView<MaskAwareCards> carousel = mountCarousel(adapter, 300, 100);
-        final FakeClock clock = new FakeClock(1_000L);
+        final FakeClock clock = FakeClock.fromMillis(1_000L);
         final CarouselAutoPlayController controller = new CarouselAutoPlayController(clock);
         controller.setIntervalMillis(4_000L);
 
@@ -529,7 +530,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
         assertEquals(0, controller.getCurrentPosition());
 
         // Half-interval emits progress == 0.5f.
-        clock.advanceBy(2_000L);
+        clock.advanceMillis(2_000L);
         controller.onScheduledRun();
         assertEquals(0.5f, controller.getProgress(), 0.001f);
         assertFalse(progressEvents.isEmpty());
@@ -538,13 +539,13 @@ public final class M3CarouselAutoPlayIndicatorTest {
         assertEquals(0.5f, mid.mFraction, 0.001f);
 
         // WRAP mode: 0 -> 1 -> 2 -> 0.
-        clock.advanceBy(2_000L);
+        clock.advanceMillis(2_000L);
         controller.onScheduledRun();
         assertEquals(1, controller.getCurrentPosition());
-        clock.advanceBy(4_000L);
+        clock.advanceMillis(4_000L);
         controller.onScheduledRun();
         assertEquals(2, controller.getCurrentPosition());
-        clock.advanceBy(4_000L);
+        clock.advanceMillis(4_000L);
         controller.onScheduledRun();
         assertEquals(0, controller.getCurrentPosition());
 
@@ -578,7 +579,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
     public void autoPlayController_pausesOnTouchResumeDelayReducedMotionAndTalkBack() {
         final MaskAwareCards adapter = new MaskAwareCards(4);
         final MaskedCarouselView<MaskAwareCards> carousel = mountCarousel(adapter, 300, 100);
-        final FakeClock clock = new FakeClock(10_000L);
+        final FakeClock clock = FakeClock.fromMillis(10_000L);
         final CarouselAutoPlayController controller = new CarouselAutoPlayController(clock);
         controller.setIntervalMillis(4_000L);
         controller.setResumeDelayMillis(1_500L);
@@ -588,20 +589,20 @@ public final class M3CarouselAutoPlayIndicatorTest {
         // 1. Touch drag pauses auto-play; settling enforces resumeDelayMillis before resuming.
         controller.onHostScrollStateChanged(carousel, ScrollState.dragging);
         assertFalse(controller.isRunning());
-        clock.advanceBy(5_000L);
+        clock.advanceMillis(5_000L);
         controller.onScheduledRun();
         assertEquals(0, controller.getCurrentPosition());
 
         controller.onHostScrollStateChanged(carousel, ScrollState.idle);
-        clock.advanceBy(1_000L);
+        clock.advanceMillis(1_000L);
         controller.onScheduledRun();
         assertFalse("Should still wait during resume delay", controller.isRunning());
         assertEquals(0, controller.getCurrentPosition());
 
-        clock.advanceBy(500L);
+        clock.advanceMillis(500L);
         controller.onScheduledRun();
         assertTrue(controller.isRunning());
-        clock.advanceBy(4_000L);
+        clock.advanceMillis(4_000L);
         controller.onScheduledRun();
         assertEquals(1, controller.getCurrentPosition());
 
@@ -609,7 +610,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
         setReducedMotion(true);
         controller.onScheduledRun();
         assertFalse(controller.isRunning());
-        clock.advanceBy(10_000L);
+        clock.advanceMillis(10_000L);
         controller.onScheduledRun();
         assertEquals(1, controller.getCurrentPosition());
 
@@ -617,7 +618,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
         controller.onScheduledRun();
         assertTrue(controller.isRunning());
         assertEquals(1, controller.getCurrentPosition());
-        clock.advanceBy(4_000L);
+        clock.advanceMillis(4_000L);
         controller.onScheduledRun();
         assertEquals(2, controller.getCurrentPosition());
 
@@ -625,7 +626,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
         setTouchExploration(true);
         controller.onTouchExplorationStateChanged();
         assertFalse(controller.isRunning());
-        clock.advanceBy(10_000L);
+        clock.advanceMillis(10_000L);
         controller.onScheduledRun();
         assertEquals(2, controller.getCurrentPosition());
 
@@ -634,19 +635,19 @@ public final class M3CarouselAutoPlayIndicatorTest {
         assertTrue(controller.isRunning());
 
         // 4. Manual pause preserves progress and blocks ticks.
-        clock.advanceBy(1_000L);
+        clock.advanceMillis(1_000L);
         controller.setPaused(true);
         assertTrue(controller.isPaused());
         assertFalse(controller.isRunning());
         assertEquals(0.25f, controller.getProgress(), 0.01f);
-        clock.advanceBy(10_000L);
+        clock.advanceMillis(10_000L);
         controller.onScheduledRun();
         assertEquals(2, controller.getCurrentPosition());
 
         controller.setPaused(false);
         assertFalse(controller.isPaused());
         assertTrue(controller.isRunning());
-        clock.advanceBy(3_000L);
+        clock.advanceMillis(3_000L);
         controller.onScheduledRun();
         assertEquals(3, controller.getCurrentPosition());
 
@@ -716,7 +717,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
         // 4. SEGMENTED_BAR synced to CarouselAutoPlayController progress.
         final MaskAwareCards adapter = new MaskAwareCards(4);
         final MaskedCarouselView<MaskAwareCards> carousel = mountCarousel(adapter, 300, 100);
-        final FakeClock clock = new FakeClock(5_000L);
+        final FakeClock clock = FakeClock.fromMillis(5_000L);
         final CarouselAutoPlayController autoPlay = new CarouselAutoPlayController(clock);
         autoPlay.setIntervalMillis(4_000L);
 
@@ -730,7 +731,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
         });
         autoPlay.attach(carousel);
 
-        clock.advanceBy(2_000L);
+        clock.advanceMillis(2_000L);
         autoPlay.onScheduledRun();
         assertEquals(0.5f, indicator.getSegmentProgress(), 0.001f);
         indicator.measure(
@@ -870,23 +871,6 @@ public final class M3CarouselAutoPlayIndicatorTest {
                 (AccessibilityManager) mActivity.getSystemService(Context.ACCESSIBILITY_SERVICE);
         if (manager != null) {
             shadowOf(manager).setTouchExplorationEnabled(enabled);
-        }
-    }
-
-    private static final class FakeClock implements CarouselAutoPlayController.Clock {
-        private long mNowMs;
-
-        private FakeClock(final long initialMs) {
-            mNowMs = initialMs;
-        }
-
-        void advanceBy(final long deltaMs) {
-            mNowMs += deltaMs;
-        }
-
-        @Override
-        public long uptimeMillis() {
-            return mNowMs;
         }
     }
 

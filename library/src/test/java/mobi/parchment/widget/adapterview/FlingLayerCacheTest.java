@@ -44,7 +44,7 @@ import android.widget.VideoView;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
+import mobi.parchment.widget.adapterview.SharedTestViews.FakeThermalSource;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
@@ -1091,7 +1091,7 @@ public final class FlingLayerCacheTest {
         list.setLayerType(View.LAYER_TYPE_NONE, null);
 
         // 9. ThermalGovernor.Tier.SEVERE discards and suppresses until cooled.
-        final MutableThermalSource thermalSource = new MutableThermalSource();
+        final FakeThermalSource thermalSource = new FakeThermalSource();
         host(list)
                 .mFramePipeline
                 .mTelemetry
@@ -1717,25 +1717,6 @@ public final class FlingLayerCacheTest {
         public void discardDisplayList() {
             mDiscardCount++;
             mHasDisplayList = false;
-        }
-    }
-
-    private static final class MutableThermalSource implements ThermalGovernor.ThermalSignalSource {
-        int mStatus = ThermalGovernor.STATUS_NONE;
-
-        @Override
-        public float getThermalHeadroom(final int forecastSeconds) {
-            return Float.NaN;
-        }
-
-        @Override
-        public int getCurrentThermalStatus() {
-            return mStatus;
-        }
-
-        @Override
-        public Map<Integer, Float> getThermalHeadroomThresholds() {
-            return null;
         }
     }
 

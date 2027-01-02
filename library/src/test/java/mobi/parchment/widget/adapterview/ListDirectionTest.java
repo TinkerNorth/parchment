@@ -16,7 +16,7 @@ import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.AdapterViewSurfaceTest.SurfaceListView;
-import mobi.parchment.widget.adapterview.GridPatternLayoutManagerTest.MyViewGroup;
+import mobi.parchment.widget.adapterview.SharedTestViews.MyViewGroup;
 import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;

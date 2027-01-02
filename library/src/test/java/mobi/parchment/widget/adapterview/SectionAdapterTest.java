@@ -12,12 +12,12 @@ import android.database.DataSetObserver;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
-import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import androidx.test.core.app.ApplicationProvider;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -139,14 +139,14 @@ public class SectionAdapterTest {
 
     @Test
     public void unstableIdPolicyAcceptsOrdinaryAdaptersAndUsesTheirFullBinder() {
-        final PlainRows rows = new PlainRows();
+        final FixedRows rows = FixedRows.unmeasured(1);
         final SectionAdapter sections = new SectionAdapter(1, false);
         sections.insertSection(0, rows);
         assertThat(sections.hasStableIds()).isFalse();
         assertThat(sections.areAllItemsEnabled()).isTrue();
         final View regular = sections.getView(0, null, mParent);
         assertThat(sections.getView(0, regular, mParent, "ignored")).isSameAs(regular);
-        assertThat(rows.mBinds).isEqualTo(2);
+        assertThat(rows.bindCount()).isEqualTo(2);
     }
 
     @Test
@@ -287,7 +287,7 @@ public class SectionAdapterTest {
     }
 
     private void insertUnstable() {
-        mSections.insertSection(0, new PlainRows());
+        mSections.insertSection(0, FixedRows.unmeasured(1));
     }
 
     private void insertDuplicate() {
@@ -324,31 +324,6 @@ public class SectionAdapterTest {
         @Override
         public void onChanged() {
             mFull++;
-        }
-    }
-
-    private static final class PlainRows extends BaseAdapter {
-        private int mBinds;
-
-        @Override
-        public int getCount() {
-            return 1;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View view, final ViewGroup parent) {
-            mBinds++;
-            return view == null ? new View(parent.getContext()) : view;
         }
     }
 

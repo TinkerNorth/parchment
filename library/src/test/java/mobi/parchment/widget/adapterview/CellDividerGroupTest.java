@@ -5,18 +5,15 @@ package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.BaseAdapter;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import androidx.test.core.app.ApplicationProvider;
 import java.util.ArrayList;
 import java.util.List;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.TestAdapter;
+import mobi.parchment.widget.adapterview.SharedTestViews.MyViewGroup;
 import mobi.parchment.widget.adapterview.divideraxis.BreadthDividerAxis;
 import mobi.parchment.widget.adapterview.divideraxis.DividerAxisInterface;
 import mobi.parchment.widget.adapterview.divideraxis.SizeDividerAxis;
@@ -574,7 +571,7 @@ public class CellDividerGroupTest {
                 viewGroup,
                 isVertical,
                 isTop,
-                new TestAdapter(isVertical),
+                new TestAdapter(GRID_VIEW_SIZE, isVertical),
                 CELL_SPACING,
                 NOT_CIRCULAR,
                 EIGHT_ITEMS);
@@ -586,7 +583,7 @@ public class CellDividerGroupTest {
                 viewGroup,
                 IS_VERTICAL,
                 GRAVITY_TOP,
-                new TestAdapter(IS_VERTICAL),
+                new TestAdapter(GRID_VIEW_SIZE, IS_VERTICAL),
                 cellSpacing,
                 NOT_CIRCULAR,
                 adapterSize);
@@ -597,7 +594,7 @@ public class CellDividerGroupTest {
                 viewGroup,
                 IS_VERTICAL,
                 GRAVITY_CENTRE,
-                new TestAdapter(IS_VERTICAL),
+                new TestAdapter(GRID_VIEW_SIZE, IS_VERTICAL),
                 CELL_SPACING,
                 NOT_CIRCULAR,
                 EIGHT_ITEMS);
@@ -608,7 +605,7 @@ public class CellDividerGroupTest {
                 viewGroup,
                 IS_VERTICAL,
                 GRAVITY_TOP,
-                new TestAdapter(IS_VERTICAL),
+                new TestAdapter(GRID_VIEW_SIZE, IS_VERTICAL),
                 CELL_SPACING,
                 CIRCULAR,
                 SIX_ITEMS);
@@ -630,7 +627,7 @@ public class CellDividerGroupTest {
                 viewGroup,
                 IS_VERTICAL,
                 GRAVITY_TOP,
-                new TestAdapter(IS_VERTICAL),
+                new TestAdapter(GRID_VIEW_SIZE, IS_VERTICAL),
                 CELL_SPACING,
                 NOT_CIRCULAR,
                 THREE_ITEMS,
@@ -643,7 +640,7 @@ public class CellDividerGroupTest {
                 viewGroup,
                 isVertical,
                 GRAVITY_TOP,
-                new TestAdapter(isVertical),
+                new TestAdapter(GRID_VIEW_SIZE, isVertical),
                 NEGATIVE_CELL_SPACING,
                 NOT_CIRCULAR,
                 EIGHT_ITEMS,
@@ -906,78 +903,6 @@ public class CellDividerGroupTest {
     private static void layOut(final MyViewGroup viewGroup) {
         viewGroup.measure(measureSpec(), measureSpec());
         viewGroup.layout(0, 0, VIEW_GROUP_SIZE, VIEW_GROUP_SIZE);
-    }
-
-    private static final class MyViewGroup extends LinearLayout implements AdapterViewHandler {
-        private final List<View> mViews = new ArrayList<View>();
-
-        private MyViewGroup(final Context context) {
-            super(context);
-        }
-
-        @Override
-        public boolean addViewInAdapterView(
-                final View view, final int index, final ViewGroup.LayoutParams layoutParams) {
-            mViews.add(index, view);
-            return true;
-        }
-
-        @Override
-        public void removeViewInAdapterView(final View view) {
-            mViews.remove(view);
-        }
-    }
-
-    private static class TestAdapter extends BaseAdapter {
-        private final int mViewSize;
-        private final boolean mIsVertical;
-        private int mAdapterSize;
-
-        private TestAdapter(final boolean isVertical) {
-            this(GRID_VIEW_SIZE, isVertical);
-        }
-
-        private TestAdapter(final int viewSize, final boolean isVertical) {
-            mViewSize = viewSize;
-            mIsVertical = isVertical;
-        }
-
-        private void setAdapterSize(final int adapterSize) {
-            mAdapterSize = adapterSize;
-            notifyDataSetChanged();
-        }
-
-        protected int getViewSize(final int position) {
-            return mViewSize;
-        }
-
-        @Override
-        public int getCount() {
-            return mAdapterSize;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final FrameLayout view = new FrameLayout(parent.getContext());
-            final int fill = ViewGroup.LayoutParams.MATCH_PARENT;
-            final int size = getViewSize(position);
-            if (mIsVertical) {
-                view.setLayoutParams(new ViewGroup.LayoutParams(fill, size));
-            } else {
-                view.setLayoutParams(new ViewGroup.LayoutParams(size, fill));
-            }
-            return view;
-        }
     }
 
     private static final class CountingGridLayoutManager extends GridLayoutManager {

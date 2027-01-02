@@ -21,13 +21,16 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.AspectRatioRows;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
+import mobi.parchment.widget.adapterview.SharedTestViews.FakeThermalSource;
+import mobi.parchment.widget.adapterview.SharedTestViews.VerticalListView;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroup;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
@@ -89,13 +92,13 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                         .build();
 
         // 1. ListView (vertical)
-        final VerticalListView listView = new VerticalListView(mActivity);
-        listView.setAdapter(new FixedRowsAdapter(40, VIEWPORT, ROW_EXTENT));
+        final VerticalListView<Adapter> listView = new VerticalListView<Adapter>(mActivity);
+        listView.setAdapter(FixedRows.stable(40, VIEWPORT, ROW_EXTENT));
         verifyWorkingRangeOnCollection(listView, spec, VIEWPORT, VIEWPORT, 250);
 
         // 2. GridView (vertical, 2 columns)
         final GridView<Adapter> gridView = new GridView<>(mActivity);
-        gridView.setAdapter(new FixedRowsAdapter(60, VIEWPORT / 2, ROW_EXTENT));
+        gridView.setAdapter(FixedRows.stable(60, VIEWPORT / 2, ROW_EXTENT));
         verifyWorkingRangeOnCollection(gridView, spec, VIEWPORT, VIEWPORT, 250);
 
         // 3. GridPatternView (vertical, repeating 2x1 mosaic)
@@ -104,32 +107,32 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         tiles.add(new GridPatternItemDefinition(0, 0, 1, 1));
         tiles.add(new GridPatternItemDefinition(0, 1, 1, 1));
         patternView.addGridPatternGroupDefinition(tiles);
-        patternView.setAdapter(new FixedRowsAdapter(60, VIEWPORT / 2, ROW_EXTENT));
+        patternView.setAdapter(FixedRows.stable(60, VIEWPORT / 2, ROW_EXTENT));
         verifyWorkingRangeOnCollection(patternView, spec, VIEWPORT, VIEWPORT, 250);
 
         // 4. MasonryGridView (vertical, 2 columns)
         final MasonryGridView<Adapter> masonryView = new MasonryGridView<>(mActivity);
-        masonryView.setAdapter(new AspectRatioRowsAdapter(60, 1.0f));
+        masonryView.setAdapter(new AspectRatioRows(60, 1.0f));
         verifyWorkingRangeOnCollection(masonryView, spec, VIEWPORT, VIEWPORT, 250);
 
         // 5. JustifiedGridView (vertical)
         final JustifiedGridView<Adapter> justifiedView = new JustifiedGridView<>(mActivity);
-        justifiedView.setAdapter(new AspectRatioRowsAdapter(60, 1.5f));
+        justifiedView.setAdapter(new AspectRatioRows(60, 1.5f));
         verifyWorkingRangeOnCollection(justifiedView, spec, VIEWPORT, VIEWPORT, 250);
 
         // 6. MaskedCarouselView (horizontal)
         final MaskedCarouselView<Adapter> carouselView = new MaskedCarouselView<>(mActivity);
-        carouselView.setAdapter(new FixedRowsAdapter(30, 180, VIEWPORT));
+        carouselView.setAdapter(FixedRows.stable(30, 180, VIEWPORT));
         verifyWorkingRangeOnCollection(carouselView, spec, 400, VIEWPORT, 450);
     }
 
     @Test
     public void observerBeforeFirstAdapterWaitsForLayoutInsteadOfReceivingAnEmptyReset() {
-        final VerticalListView list = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> list = new VerticalListView<Adapter>(mActivity);
         final RecordingRangeListener listener = new RecordingRangeListener();
         final WorkingRangeSubscription subscription = list.observeWorkingRange(listener);
 
-        list.setAdapter(new FixedRowsAdapter(40, VIEWPORT, ROW_EXTENT));
+        list.setAdapter(FixedRows.stable(40, VIEWPORT, ROW_EXTENT));
         assertThat(listener.mSnapshots).isEmpty();
         assertThat(listener.mEntered).isEmpty();
         assertThat(listener.mExited).isEmpty();
@@ -184,7 +187,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         final RecordingRangeListener pending = chain.mListeners.get(pendingIndex);
         assertThat(pending.mSnapshots).isEmpty();
 
-        chain.mList.setAdapter(new FixedRowsAdapter(4, VIEWPORT, ROW_EXTENT));
+        chain.mList.setAdapter(FixedRows.stable(4, VIEWPORT, ROW_EXTENT));
         shadowOf(Looper.getMainLooper()).idleFor(OBSERVER_FRAMES);
 
         assertThat(first.mLastSnapshot).isSameAs(WorkingRangeSnapshot.EMPTY);
@@ -205,8 +208,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
     }
 
     private ObserverChain startObserverChain(final int length) {
-        final VerticalListView list = new VerticalListView(mActivity);
-        list.setAdapter(new FixedRowsAdapter(5, VIEWPORT, ROW_EXTENT));
+        final VerticalListView<Adapter> list = new VerticalListView<Adapter>(mActivity);
+        list.setAdapter(FixedRows.stable(5, VIEWPORT, ROW_EXTENT));
         final ObserverChain chain = new ObserverChain(list, length);
         chain.subscribeNext();
         // Keep the list attached for frame callbacks without incidental parent layouts.
@@ -227,7 +230,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
     @Test
     public void adapterReplacementClearsExistingObserversAndKeepsNewObserversPending() {
-        final VerticalListView list = mountedWorkingRangeList();
+        final VerticalListView<Adapter> list = mountedWorkingRangeList();
         final RecordingRangeListener existing = new RecordingRangeListener();
         final WorkingRangeSubscription first = list.observeWorkingRange(existing);
         assertThat(existing.mEntered).isNotEmpty();
@@ -235,7 +238,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         final RecordingRangeListener late = new RecordingRangeListener();
         final WorkingRangeSubscription second = list.observeWorkingRange(late);
 
-        list.setAdapter(new FixedRowsAdapter(5, VIEWPORT, ROW_EXTENT));
+        list.setAdapter(FixedRows.stable(5, VIEWPORT, ROW_EXTENT));
         assertThat(existing.mLastSnapshot).isSameAs(WorkingRangeSnapshot.EMPTY);
         assertThat(existing.mExited).containsExactlyElementsOf(existing.mEntered);
         assertThat(late.mSnapshots).isEmpty();
@@ -254,7 +257,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
     @Test
     public void lateObserverDuringPendingLayoutReceivesInitialEntersEvenIfBoundsStayTheSame() {
-        final VerticalListView list = mountedWorkingRangeList();
+        final VerticalListView<Adapter> list = mountedWorkingRangeList();
         final RecordingRangeListener existing = new RecordingRangeListener();
         final WorkingRangeSubscription first = list.observeWorkingRange(existing);
         assertThat(existing.mEntered).isNotEmpty();
@@ -278,7 +281,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
     @Test
     public void lateObserverDuringPendingLayoutStartsWithSettledTiersAndNoInheritedExits() {
-        final VerticalListView list = mountedWorkingRangeList();
+        final VerticalListView<Adapter> list = mountedWorkingRangeList();
         final RecordingRangeListener existing = new RecordingRangeListener();
         final WorkingRangeSubscription first = list.observeWorkingRange(existing);
         list.requestLayout();
@@ -303,7 +306,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
     @Test
     public void throwingDuringInitialDeliveryReleasesOnlyTheUnreturnedSubscription() {
-        final VerticalListView list = mountedWorkingRangeList();
+        final VerticalListView<Adapter> list = mountedWorkingRangeList();
         final RecordingRangeListener existing = new RecordingRangeListener();
         final WorkingRangeSubscription first = list.observeWorkingRange(existing);
         final IllegalStateException failure = new IllegalStateException("initial enter failed");
@@ -328,9 +331,9 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         mRoot.removeView(list);
     }
 
-    private VerticalListView mountedWorkingRangeList() {
-        final VerticalListView list = new VerticalListView(mActivity);
-        list.setAdapter(new FixedRowsAdapter(40, VIEWPORT, ROW_EXTENT));
+    private VerticalListView<Adapter> mountedWorkingRangeList() {
+        final VerticalListView<Adapter> list = new VerticalListView<Adapter>(mActivity);
+        list.setAdapter(FixedRows.stable(40, VIEWPORT, ROW_EXTENT));
         mountAndLayout(list, VIEWPORT, VIEWPORT);
         return list;
     }
@@ -340,7 +343,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         final FakeThermalSource thermalSource = new FakeThermalSource();
         final ThermalGovernor governor = new ThermalGovernor(thermalSource);
 
-        final VerticalListView list = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> list = new VerticalListView<Adapter>(mActivity);
         host(list).mFramePipeline.mTelemetry.installThermalGovernorForTest(governor);
         list.setItemPrefetchCount(2);
         list.setWorkingRangeSpec(
@@ -350,7 +353,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                         .trailingScreens(0.5f)
                         .displayListWarmupEnabled(true)
                         .build());
-        list.setAdapter(new FixedRowsAdapter(60, VIEWPORT, ROW_EXTENT));
+        list.setAdapter(FixedRows.stable(60, VIEWPORT, ROW_EXTENT));
         mountAndLayout(list, VIEWPORT, VIEWPORT);
         assertThat(list.scrollByPixels(300)).isEqualTo(300);
 
@@ -415,7 +418,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         try {
             final TrackingStagedAdapter adapter =
                     new TrackingStagedAdapter(80, VIEWPORT, ROW_EXTENT, true);
-            final VerticalListView list = new VerticalListView(mActivity);
+            final VerticalListView<Adapter> list = new VerticalListView<Adapter>(mActivity);
             list.setItemPrefetchEnabled(true);
             list.setItemViewCacheSize(6);
             list.setWorkingRangeSpec(
@@ -558,7 +561,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
             // Part A: Direct host warming into local scrap pool.
             final ThreadTrackingStagedAdapter directAdapter =
                     new ThreadTrackingStagedAdapter(30, VIEWPORT, ROW_EXTENT, null);
-            final VerticalListView directList = new VerticalListView(mActivity);
+            final VerticalListView<Adapter> directList = new VerticalListView<Adapter>(mActivity);
             directList.setAdapter(directAdapter);
             mountAndLayout(directList, VIEWPORT, VIEWPORT);
             directAdapter.resetUiCreateCount();
@@ -604,7 +607,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                 shadowOf(Looper.getMainLooper()).idle();
             }
 
-            final VerticalListView sharedList = new VerticalListView(mActivity);
+            final VerticalListView<Adapter> sharedList = new VerticalListView<Adapter>(mActivity);
             sharedList.setAdapter(sharedAdapter);
             mountAndLayout(sharedList, VIEWPORT, VIEWPORT);
             // Initial 3 visible rows + 2 scrolled rows = 5 warmed donors -> 0 UI-thread creates!
@@ -624,12 +627,12 @@ public final class WorkingRangeAndParallaxPrefetchTest {
             parallaxView_passiveBackgroundPrefetch_optInPrePreparesNextSceneWithZeroHandoffCost() {
         final ParallaxView stage = new ParallaxView(mActivity);
         stage.setOptions(ONE_SCENE_START);
-        final VerticalListView background = new VerticalListView(mActivity);
-        final VerticalListView foreground = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> background = new VerticalListView<Adapter>(mActivity);
+        final VerticalListView<Adapter> foreground = new VerticalListView<Adapter>(mActivity);
 
         final TrackingStagedAdapter bgAdapter =
                 new TrackingStagedAdapter(10, VIEWPORT, VIEWPORT, false);
-        final FixedRowsAdapter fgAdapter = new FixedRowsAdapter(10, VIEWPORT, VIEWPORT);
+        final FixedRows fgAdapter = FixedRows.stable(10, VIEWPORT, VIEWPORT);
         background.setItemPrefetchEnabled(true);
         background.setItemViewCacheSize(4);
         background.setAdapter(bgAdapter);
@@ -674,12 +677,12 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         // Part A: Disabled by default -> 0 speculative background creates/binds.
         final ParallaxView defaultStage = new ParallaxView(mActivity);
         defaultStage.setOptions(ONE_SCENE_START);
-        final VerticalListView defaultBg = new VerticalListView(mActivity);
-        final VerticalListView defaultFg = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> defaultBg = new VerticalListView<Adapter>(mActivity);
+        final VerticalListView<Adapter> defaultFg = new VerticalListView<Adapter>(mActivity);
         final TrackingStagedAdapter defaultBgAdapter =
                 new TrackingStagedAdapter(10, VIEWPORT, VIEWPORT, false);
         defaultBg.setAdapter(defaultBgAdapter);
-        defaultFg.setAdapter(new FixedRowsAdapter(10, VIEWPORT, VIEWPORT));
+        defaultFg.setAdapter(FixedRows.stable(10, VIEWPORT, VIEWPORT));
         defaultStage.addView(defaultBg);
         defaultStage.addView(defaultFg);
         mountAndLayout(defaultStage, VIEWPORT, VIEWPORT);
@@ -703,8 +706,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
         final ParallaxView severeStage = new ParallaxView(mActivity);
         severeStage.setOptions(ONE_SCENE_START);
-        final VerticalListView severeBg = new VerticalListView(mActivity);
-        final VerticalListView severeFg = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> severeBg = new VerticalListView<Adapter>(mActivity);
+        final VerticalListView<Adapter> severeFg = new VerticalListView<Adapter>(mActivity);
         host(severeFg).mFramePipeline.mTelemetry.installThermalGovernorForTest(fgGovernor);
         host(severeBg).mFramePipeline.mTelemetry.installThermalGovernorForTest(bgGovernor);
         severeBg.setItemPrefetchEnabled(true);
@@ -713,7 +716,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         final TrackingStagedAdapter severeBgAdapter =
                 new TrackingStagedAdapter(10, VIEWPORT, VIEWPORT, false);
         severeBg.setAdapter(severeBgAdapter);
-        severeFg.setAdapter(new FixedRowsAdapter(10, VIEWPORT, VIEWPORT));
+        severeFg.setAdapter(FixedRows.stable(10, VIEWPORT, VIEWPORT));
         severeStage.addView(severeBg);
         severeStage.addView(severeFg);
         mountAndLayout(severeStage, VIEWPORT, VIEWPORT);
@@ -751,7 +754,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                         .displayLeadingScreens(1.0f)
                         .trailingScreens(0.4f)
                         .build());
-        list.setAdapter(new FixedRowsAdapter(20, VIEWPORT, ROW_EXTENT));
+        list.setAdapter(FixedRows.stable(20, VIEWPORT, ROW_EXTENT));
         mountAndLayout(list, VIEWPORT, VIEWPORT);
 
         final RecordingRangeListener listener = new RecordingRangeListener();
@@ -828,7 +831,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
             gridPatternView_pinnedStickyHeadingAndTallVirtualGroup_resolvesInFlowTilesAndPrefetchesEnteringTiles() {
         // Part A: Pinned sticky heading must NOT pull visibleFirst back to 0 when body has
         // scrolled far down, and backward working range must remain non-empty.
-        final FixedRowsAdapter pinnedSection = new FixedRowsAdapter(24, VIEWPORT / 2, ROW_EXTENT);
+        final FixedRows pinnedSection = FixedRows.stable(24, VIEWPORT / 2, ROW_EXTENT);
         final SectionAdapter sections = new SectionAdapter(1, true);
         sections.insertSection(0, pinnedSection);
         final GridPatternView<Adapter> pinnedPattern = new GridPatternView<>(mActivity);
@@ -908,12 +911,12 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         // bounds and NEVER merges with sequential DISPLAY/PRELOAD.
         final ParallaxView stage = new ParallaxView(mActivity);
         stage.setOptions(ONE_SCENE_START);
-        final VerticalListView background = new VerticalListView(mActivity);
-        final VerticalListView foreground = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> background = new VerticalListView<Adapter>(mActivity);
+        final VerticalListView<Adapter> foreground = new VerticalListView<Adapter>(mActivity);
         background.setItemPrefetchEnabled(true);
         background.setItemViewCacheSize(4);
-        background.setAdapter(new FixedRowsAdapter(20, VIEWPORT, VIEWPORT));
-        foreground.setAdapter(new FixedRowsAdapter(20, VIEWPORT, VIEWPORT));
+        background.setAdapter(FixedRows.stable(20, VIEWPORT, VIEWPORT));
+        foreground.setAdapter(FixedRows.stable(20, VIEWPORT, VIEWPORT));
         stage.addView(background);
         stage.addView(foreground);
         mountAndLayout(stage, VIEWPORT, VIEWPORT);
@@ -952,8 +955,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                         .build());
         final CircularVerticalListView wrapBg = new CircularVerticalListView(mActivity);
         final CircularVerticalListView wrapFg = new CircularVerticalListView(mActivity);
-        wrapBg.setAdapter(new FixedRowsAdapter(10, VIEWPORT, VIEWPORT));
-        wrapFg.setAdapter(new FixedRowsAdapter(10, VIEWPORT, VIEWPORT));
+        wrapBg.setAdapter(FixedRows.stable(10, VIEWPORT, VIEWPORT));
+        wrapFg.setAdapter(FixedRows.stable(10, VIEWPORT, VIEWPORT));
         wrapStage.addView(wrapBg);
         wrapStage.addView(wrapFg);
         mountAndLayout(wrapStage, VIEWPORT, VIEWPORT);
@@ -987,12 +990,12 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         stage.setOptions(ONE_SCENE_START);
         final TrackingStagedAdapter bgAdapter =
                 new TrackingStagedAdapter(20, VIEWPORT, VIEWPORT, false);
-        final VerticalListView background = new VerticalListView(mActivity);
-        final VerticalListView foreground = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> background = new VerticalListView<Adapter>(mActivity);
+        final VerticalListView<Adapter> foreground = new VerticalListView<Adapter>(mActivity);
         background.setItemPrefetchEnabled(true);
         background.setItemViewCacheSize(6);
         background.setAdapter(bgAdapter);
-        foreground.setAdapter(new FixedRowsAdapter(20, VIEWPORT, ROW_EXTENT));
+        foreground.setAdapter(FixedRows.stable(20, VIEWPORT, ROW_EXTENT));
         stage.addView(background);
         stage.addView(foreground);
         mountAndLayout(stage, VIEWPORT, VIEWPORT);
@@ -1039,12 +1042,12 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                         .build());
         final TrackingStagedAdapter centerBgAdapter =
                 new TrackingStagedAdapter(20, VIEWPORT, VIEWPORT, false);
-        final VerticalListView centerBg = new VerticalListView(mActivity);
-        final VerticalListView centerFg = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> centerBg = new VerticalListView<Adapter>(mActivity);
+        final VerticalListView<Adapter> centerFg = new VerticalListView<Adapter>(mActivity);
         centerBg.setItemPrefetchEnabled(true);
         centerBg.setItemViewCacheSize(6);
         centerBg.setAdapter(centerBgAdapter);
-        centerFg.setAdapter(new FixedRowsAdapter(20, VIEWPORT, ROW_EXTENT));
+        centerFg.setAdapter(FixedRows.stable(20, VIEWPORT, ROW_EXTENT));
         centerStage.addView(centerBg);
         centerStage.addView(centerFg);
         mountAndLayout(centerStage, VIEWPORT, VIEWPORT);
@@ -1083,12 +1086,12 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                         .build());
         final TrackingStagedAdapter endBgAdapter =
                 new TrackingStagedAdapter(20, VIEWPORT, VIEWPORT, false);
-        final VerticalListView endBg = new VerticalListView(mActivity);
-        final VerticalListView endFg = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> endBg = new VerticalListView<Adapter>(mActivity);
+        final VerticalListView<Adapter> endFg = new VerticalListView<Adapter>(mActivity);
         endBg.setItemPrefetchEnabled(true);
         endBg.setItemViewCacheSize(6);
         endBg.setAdapter(endBgAdapter);
-        endFg.setAdapter(new FixedRowsAdapter(20, VIEWPORT, ROW_EXTENT));
+        endFg.setAdapter(FixedRows.stable(20, VIEWPORT, ROW_EXTENT));
         endStage.addView(endBg);
         endStage.addView(endFg);
         mountAndLayout(endStage, VIEWPORT, VIEWPORT);
@@ -1122,7 +1125,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
             parallaxView_gridPatternForegroundWithPinnedStickyHeading_excludesStickySceneZero() {
         final ParallaxView stage = new ParallaxView(mActivity);
         stage.setOptions(ONE_SCENE_START);
-        final FixedRowsAdapter sectionItems = new FixedRowsAdapter(26, VIEWPORT / 2, ROW_EXTENT);
+        final FixedRows sectionItems = FixedRows.stable(26, VIEWPORT / 2, ROW_EXTENT);
         final SectionAdapter sections = new SectionAdapter(1, true);
         sections.insertSection(0, sectionItems);
 
@@ -1132,7 +1135,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
         final TrackingStagedAdapter bgAdapter =
                 new TrackingStagedAdapter(14, VIEWPORT, VIEWPORT, false);
-        final VerticalListView background = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> background = new VerticalListView<Adapter>(mActivity);
         background.setItemPrefetchEnabled(true);
         background.setItemViewCacheSize(6);
         background.setAdapter(bgAdapter);
@@ -1186,10 +1189,10 @@ public final class WorkingRangeAndParallaxPrefetchTest {
     @Test
     public void dragReleaseAndCancel_withoutScrollListener_resetsDirectionToZeroAndCancelsPrefetch()
             throws Exception {
-        final VerticalListView list = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> list = new VerticalListView<Adapter>(mActivity);
         list.setItemPrefetchEnabled(true);
         list.setItemViewCacheSize(4);
-        list.setAdapter(new FixedRowsAdapter(30, VIEWPORT, ROW_EXTENT));
+        list.setAdapter(FixedRows.stable(30, VIEWPORT, ROW_EXTENT));
         mountAndLayout(list, VIEWPORT, VIEWPORT);
 
         final RecordingRangeListener listener = new RecordingRangeListener();
@@ -1343,7 +1346,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
     public void prefetchPlanned_zeroCacheSize_protectsLandingZoneEntryOnFirstCandidate() {
         final TrackingStagedAdapter adapter =
                 new TrackingStagedAdapter(40, VIEWPORT, ROW_EXTENT, false);
-        final VerticalListView list = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> list = new VerticalListView<Adapter>(mActivity);
         list.setItemPrefetchEnabled(true);
         list.setItemViewCacheSize(0); // capacity() == 1
         list.setAdapter(adapter);
@@ -1501,7 +1504,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
         final TrackingStagedAdapter siblingAdapter =
                 new TrackingStagedAdapter(30, VIEWPORT, ROW_EXTENT, false);
-        final VerticalListView sibling = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> sibling = new VerticalListView<Adapter>(mActivity);
         sibling.setItemPrefetchEnabled(true);
         sibling.setItemViewCacheSize(4);
         sibling.setAdapter(siblingAdapter);
@@ -1533,7 +1536,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
     @Test
     public void
             reentrantSetWorkingRangeSpec_insideOnWorkingRangeChangedDuringLayout_emitsUpdatedWiderRangeImmediately() {
-        final VerticalListView list = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> list = new VerticalListView<Adapter>(mActivity);
         final WorkingRangeSpec narrow =
                 new WorkingRangeSpec.Builder()
                         .displayLeadingScreens(0.5f)
@@ -1547,7 +1550,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                         .trailingScreens(0.0f)
                         .build();
         list.setWorkingRangeSpec(narrow);
-        list.setAdapter(new FixedRowsAdapter(40, VIEWPORT, ROW_EXTENT));
+        list.setAdapter(FixedRows.stable(40, VIEWPORT, ROW_EXTENT));
 
         final List<WorkingRangeSnapshot> snapshots = new ArrayList<>();
         final boolean[] widened = {false};
@@ -1586,7 +1589,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         final int viewport = 480;
         final TrackingStagedAdapter adapter =
                 new TrackingStagedAdapter(80, VIEWPORT, cardExtent, false);
-        final VerticalListView list = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> list = new VerticalListView<Adapter>(mActivity);
         list.setItemViewCacheSize(2);
         list.setItemPrefetchEnabled(true);
         list.setItemPrefetchCount(1);
@@ -1642,14 +1645,14 @@ public final class WorkingRangeAndParallaxPrefetchTest {
     public void parallaxViewPredictsTheNextCutWhileTheCurrentSceneIsStillPanning() {
         final ParallaxView stage = new ParallaxView(mActivity);
         stage.setOptions(ONE_SCENE_START);
-        final VerticalListView foreground = new VerticalListView(mActivity);
-        final VerticalListView background = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> foreground = new VerticalListView<Adapter>(mActivity);
+        final VerticalListView<Adapter> background = new VerticalListView<Adapter>(mActivity);
         final TrackingStagedAdapter rows = new TrackingStagedAdapter(3, VIEWPORT, VIEWPORT, false);
         background.setItemViewCacheSize(2);
         background.setItemPrefetchEnabled(true);
         background.setItemPrefetchCount(1);
         background.setAdapter(rows);
-        foreground.setAdapter(new FixedRowsAdapter(3, VIEWPORT, 2 * VIEWPORT));
+        foreground.setAdapter(FixedRows.stable(3, VIEWPORT, 2 * VIEWPORT));
         stage.addView(background);
         stage.addView(foreground);
         mountAndLayout(stage, VIEWPORT, VIEWPORT);
@@ -1679,13 +1682,13 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                         .build());
         final TrackingStagedAdapter stripBgAdapter =
                 new TrackingStagedAdapter(20, VIEWPORT, 96, false);
-        final VerticalListView stripBg = new VerticalListView(mActivity);
-        final VerticalListView stripFg = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> stripBg = new VerticalListView<Adapter>(mActivity);
+        final VerticalListView<Adapter> stripFg = new VerticalListView<Adapter>(mActivity);
         stripBg.setItemViewCacheSize(2);
         stripBg.setItemPrefetchEnabled(true);
         stripBg.setItemPrefetchCount(1);
         stripBg.setAdapter(stripBgAdapter);
-        stripFg.setAdapter(new FixedRowsAdapter(40, VIEWPORT, ROW_EXTENT));
+        stripFg.setAdapter(FixedRows.stable(40, VIEWPORT, ROW_EXTENT));
         stripStage.addView(stripBg);
         stripStage.addView(stripFg);
         mountAndLayout(stripStage, VIEWPORT, VIEWPORT);
@@ -1710,13 +1713,13 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         oneStage.setOptions(ONE_SCENE_START);
         final TrackingStagedAdapter oneBgAdapter =
                 new TrackingStagedAdapter(20, VIEWPORT, VIEWPORT, false);
-        final VerticalListView oneBg = new VerticalListView(mActivity);
-        final VerticalListView oneFg = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> oneBg = new VerticalListView<Adapter>(mActivity);
+        final VerticalListView<Adapter> oneFg = new VerticalListView<Adapter>(mActivity);
         oneBg.setItemViewCacheSize(2);
         oneBg.setItemPrefetchEnabled(true);
         oneBg.setItemPrefetchCount(1);
         oneBg.setAdapter(oneBgAdapter);
-        oneFg.setAdapter(new FixedRowsAdapter(40, VIEWPORT, ROW_EXTENT));
+        oneFg.setAdapter(FixedRows.stable(40, VIEWPORT, ROW_EXTENT));
         oneStage.addView(oneBg);
         oneStage.addView(oneFg);
         mountAndLayout(oneStage, VIEWPORT, VIEWPORT);
@@ -1745,13 +1748,13 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         stage.setOptions(ONE_SCENE_START);
         final TrackingStagedAdapter bgAdapter =
                 new TrackingStagedAdapter(20, VIEWPORT, VIEWPORT, false);
-        final VerticalListView bg = new VerticalListView(mActivity);
-        final VerticalListView fg = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> bg = new VerticalListView<Adapter>(mActivity);
+        final VerticalListView<Adapter> fg = new VerticalListView<Adapter>(mActivity);
         bg.setItemViewCacheSize(2);
         bg.setItemPrefetchEnabled(true);
         bg.setItemPrefetchCount(1);
         bg.setAdapter(bgAdapter);
-        fg.setAdapter(new FixedRowsAdapter(20, VIEWPORT, VIEWPORT));
+        fg.setAdapter(FixedRows.stable(20, VIEWPORT, VIEWPORT));
         stage.addView(bg);
         stage.addView(fg);
         mountAndLayout(stage, VIEWPORT, VIEWPORT);
@@ -1781,7 +1784,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         final ParallaxView stage = new ParallaxView(mActivity);
         stage.setOptions(ONE_SCENE_START);
         final TimedListView bg = new TimedListView(mActivity, clock);
-        final VerticalListView fg = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> fg = new VerticalListView<Adapter>(mActivity);
         final TimedStagedAdapter bgAdapter =
                 new TimedStagedAdapter(
                         20, VIEWPORT, VIEWPORT, clock, 1_000_000L, 1_000_000L, 1_000_000L);
@@ -1789,7 +1792,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         bg.setItemPrefetchEnabled(true);
         bg.setItemPrefetchCount(1);
         bg.setAdapter(bgAdapter);
-        fg.setAdapter(new FixedRowsAdapter(20, VIEWPORT, VIEWPORT));
+        fg.setAdapter(FixedRows.stable(20, VIEWPORT, VIEWPORT));
         stage.addView(bg);
         stage.addView(fg);
         mountAndLayout(stage, VIEWPORT, VIEWPORT);
@@ -1825,7 +1828,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         final ParallaxView stage = new ParallaxView(mActivity);
         stage.setOptions(ONE_SCENE_START);
         final TimedListView bg = new TimedListView(mActivity, clock);
-        final VerticalListView fg = new VerticalListView(mActivity);
+        final VerticalListView<Adapter> fg = new VerticalListView<Adapter>(mActivity);
         final TimedStagedAdapter bgAdapter =
                 new TimedStagedAdapter(
                         20, VIEWPORT, VIEWPORT, clock, 1_000_000L, 1_000_000L, 1_000_000L);
@@ -1833,7 +1836,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         bg.setItemPrefetchEnabled(true);
         bg.setItemPrefetchCount(1);
         bg.setAdapter(bgAdapter);
-        fg.setAdapter(new FixedRowsAdapter(20, VIEWPORT, VIEWPORT));
+        fg.setAdapter(FixedRows.stable(20, VIEWPORT, VIEWPORT));
         stage.addView(bg);
         stage.addView(fg);
         mountAndLayout(stage, VIEWPORT, VIEWPORT);
@@ -2026,13 +2029,13 @@ public final class WorkingRangeAndParallaxPrefetchTest {
     }
 
     private static final class ObserverChain {
-        final VerticalListView mList;
+        final VerticalListView<Adapter> mList;
         final int mLength;
         final List<ChainedRangeListener> mListeners = new ArrayList<>();
         int mDepth;
         int mMaxDepth;
 
-        ObserverChain(final VerticalListView list, final int length) {
+        ObserverChain(final VerticalListView<Adapter> list, final int length) {
             mList = list;
             mLength = length;
         }
@@ -2087,65 +2090,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         }
     }
 
-    private static final class FakeThermalSource implements ThermalGovernor.ThermalSignalSource {
-        int mStatus = ThermalGovernor.STATUS_NONE;
-
-        @Override
-        public float getThermalHeadroom(final int forecastSeconds) {
-            return Float.NaN;
-        }
-
-        @Override
-        public int getCurrentThermalStatus() {
-            return mStatus;
-        }
-
-        @Override
-        public Map<Integer, Float> getThermalHeadroomThresholds() {
-            return null;
-        }
-    }
-
     private static final class Clock {
         long mNow = 50_000_000L;
-    }
-
-    private static final class VerticalListView extends ListView<Adapter> {
-        AdapterViewInitializer<View> mInitializer;
-
-        VerticalListView(final Context context) {
-            super(context);
-        }
-
-        @Override
-        protected AdapterViewInitializer<View> getAdapterViewInitializer(
-                final Context context, final AttributeSet attributes) {
-            final AdapterViewManager recycler = new AdapterViewManager();
-            final LayoutManagerAttributes layoutAttributes =
-                    new LayoutManagerAttributes(
-                            false,
-                            false,
-                            false,
-                            0,
-                            SnapPosition.onScreen,
-                            false,
-                            0,
-                            false,
-                            false,
-                            true);
-            final ListLayoutManager layout =
-                    new ListLayoutManager(this, this, recycler, layoutAttributes);
-            mInitializer =
-                    createAdapterViewInitializer(context, false, recycler, layout, true, null, 0);
-            return mInitializer;
-        }
-
-        void advanceSettlingFrame(final long deltaNanos) {
-            final long base = mInitializer.getChildTouchListener().nowNanos();
-            final long frameTime = base + deltaNanos;
-            final long deadline = frameTime + 16_666_667L;
-            host(this).mVsyncScheduler.dispatchFrameForTest(frameTime, frameTime, deadline);
-        }
     }
 
     private static final class VerticalPatternView
@@ -2386,83 +2332,6 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         @Override
         long nanoTime() {
             return mClock == null ? 0L : mClock.mNow;
-        }
-    }
-
-    private static final class FixedRowsAdapter extends BaseAdapter {
-        private final int mCount;
-        private final int mWidth;
-        private final int mHeight;
-
-        FixedRowsAdapter(final int count, final int width, final int height) {
-            mCount = count;
-            mWidth = width;
-            mHeight = height;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public boolean hasStableIds() {
-            return true;
-        }
-
-        @Override
-        public View getView(final int position, final View convert, final ViewGroup parent) {
-            final View view = convert != null ? convert : new View(parent.getContext());
-            if (view.getLayoutParams() == null) {
-                view.setLayoutParams(new ViewGroup.LayoutParams(mWidth, mHeight));
-            }
-            return view;
-        }
-    }
-
-    private static final class AspectRatioRowsAdapter extends BaseAdapter
-            implements ItemAspectRatios, MasonryItemAspectRatios {
-        private final int mCount;
-        private final float mRatio;
-
-        AspectRatioRowsAdapter(final int count, final float ratio) {
-            mCount = count;
-            mRatio = ratio;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public float getItemAspectRatio(final int position) {
-            return mRatio;
-        }
-
-        @Override
-        public View getView(final int position, final View convert, final ViewGroup parent) {
-            return convert != null ? convert : new View(parent.getContext());
         }
     }
 

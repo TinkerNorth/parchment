@@ -38,6 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
@@ -670,9 +671,10 @@ public final class CoreObserversAndAdaptersHardeningTest {
         final FrameLayout screen = new FrameLayout(activity);
         activity.setContentView(screen);
 
-        final ShelfCards cards = new ShelfCards(20);
+        final FixedRows cards =
+                FixedRows.stable(20, SHELF_TILE, SHELF_TILE).withFirstId(100L).withIdTag();
         final ShelfStateStore store = new ShelfStateStore(3);
-        final ListView<ShelfCards> holder = inflateShelf(screen);
+        final ListView<FixedRows> holder = inflateShelf(screen);
         screen.addView(holder, new FrameLayout.LayoutParams(SHELF_SIZE, SHELF_SIZE));
 
         // Visit keys 1, 2, 3 with distinct scroll positions.
@@ -702,7 +704,7 @@ public final class CoreObserversAndAdaptersHardeningTest {
         final ShelfStateStore restored = new ShelfStateStore(3);
         restored.restoreState(saved);
         screen.removeView(holder);
-        final ListView<ShelfCards> fresh = inflateShelf(screen);
+        final ListView<FixedRows> fresh = inflateShelf(screen);
         screen.addView(fresh, new FrameLayout.LayoutParams(SHELF_SIZE, SHELF_SIZE));
         restored.bind(2L, fresh, cards);
         layoutShelf(fresh);
@@ -718,8 +720,8 @@ public final class CoreObserversAndAdaptersHardeningTest {
         // Two simultaneously attached shelves with maxSavedEntries=1 stay live without crashing
         // and saveState() still caps serialized entries to 1.
         final ShelfStateStore singleCap = new ShelfStateStore(1);
-        final ListView<ShelfCards> liveA = inflateShelf(screen);
-        final ListView<ShelfCards> liveB = inflateShelf(screen);
+        final ListView<FixedRows> liveA = inflateShelf(screen);
+        final ListView<FixedRows> liveB = inflateShelf(screen);
         screen.addView(liveA, new FrameLayout.LayoutParams(SHELF_SIZE, SHELF_SIZE));
         screen.addView(liveB, new FrameLayout.LayoutParams(SHELF_SIZE, SHELF_SIZE));
         bindAndScrollShelf(singleCap, liveA, cards, 100L, 4, 11);
@@ -733,9 +735,10 @@ public final class CoreObserversAndAdaptersHardeningTest {
         final FrameLayout screen = new FrameLayout(activity);
         activity.setContentView(screen);
 
-        final ShelfCards cards = new ShelfCards(10);
+        final FixedRows cards =
+                FixedRows.stable(10, SHELF_TILE, SHELF_TILE).withFirstId(100L).withIdTag();
         final ShelfStateStore store = new ShelfStateStore();
-        final ListView<ShelfCards> holder = inflateShelf(screen);
+        final ListView<FixedRows> holder = inflateShelf(screen);
         screen.addView(holder, new FrameLayout.LayoutParams(SHELF_SIZE, SHELF_SIZE));
         store.bind(0L, holder, cards);
         layoutShelf(holder);
@@ -770,7 +773,7 @@ public final class CoreObserversAndAdaptersHardeningTest {
         assertThat(restored.saveState().getLongArray("keys")).containsExactly(keys);
     }
 
-    private static ListView<ShelfCards> inflateShelf(final FrameLayout screen) {
+    private static ListView<FixedRows> inflateShelf(final FrameLayout screen) {
         final View inflated = View.inflate(screen.getContext(), R.layout.surface_list_view, null);
         return inflated.findViewById(R.id.surface_list_view);
     }
@@ -783,8 +786,8 @@ public final class CoreObserversAndAdaptersHardeningTest {
 
     private static void bindAndScrollShelf(
             final ShelfStateStore store,
-            final ListView<ShelfCards> holder,
-            final ShelfCards cards,
+            final ListView<FixedRows> holder,
+            final FixedRows cards,
             final long key,
             final int position,
             final int travel) {
@@ -932,7 +935,7 @@ public final class CoreObserversAndAdaptersHardeningTest {
         activity.setContentView(root);
 
         final NullDisplayListView view = new NullDisplayListView(activity);
-        view.setAdapter(new FixedExtentAdapter(20, PREFETCH_VIEWPORT, PREFETCH_CELL));
+        view.setAdapter(new FixedRows(20, PREFETCH_VIEWPORT, PREFETCH_CELL));
         root.addView(view, PREFETCH_VIEWPORT, PREFETCH_VIEWPORT);
         shadowOf(Looper.getMainLooper()).idle();
 
@@ -958,7 +961,7 @@ public final class CoreObserversAndAdaptersHardeningTest {
         activity.setContentView(root);
 
         final NullDisplayListView view = new NullDisplayListView(activity);
-        view.setAdapter(new FixedExtentAdapter(20, PREFETCH_VIEWPORT, PREFETCH_CELL));
+        view.setAdapter(new FixedRows(20, PREFETCH_VIEWPORT, PREFETCH_CELL));
         root.addView(view, PREFETCH_VIEWPORT, PREFETCH_VIEWPORT);
         shadowOf(Looper.getMainLooper()).idle();
 
@@ -1216,42 +1219,6 @@ public final class CoreObserversAndAdaptersHardeningTest {
         }
     }
 
-    private static final class ShelfCards extends BaseAdapter {
-        private final int mCount;
-
-        ShelfCards(final int count) {
-            mCount = count;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Long getItem(final int position) {
-            return getItemId(position);
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return 100L + position;
-        }
-
-        @Override
-        public boolean hasStableIds() {
-            return true;
-        }
-
-        @Override
-        public View getView(final int position, final View recycled, final ViewGroup parent) {
-            final View row = recycled == null ? new View(parent.getContext()) : recycled;
-            row.setLayoutParams(new ViewGroup.LayoutParams(SHELF_TILE, SHELF_TILE));
-            row.setTag(getItemId(position));
-            return row;
-        }
-    }
-
     private static final class ManualExecutor implements Executor {
         private final ArrayDeque<Runnable> mTasks = new ArrayDeque<>();
         private boolean mReject;
@@ -1439,43 +1406,6 @@ public final class CoreObserversAndAdaptersHardeningTest {
             mPrefetchCalls++;
             mLastDeadline = deadline;
             return true;
-        }
-    }
-
-    private static final class FixedExtentAdapter extends BaseAdapter {
-        private final int mCount;
-        private final int mWidth;
-        private final int mHeight;
-
-        FixedExtentAdapter(final int count, final int width, final int height) {
-            mCount = count;
-            mWidth = width;
-            mHeight = height;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Integer getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convert, final ViewGroup parent) {
-            if (convert != null) {
-                return convert;
-            }
-            final View row = new View(parent.getContext());
-            row.setLayoutParams(new ViewGroup.LayoutParams(mWidth, mHeight));
-            return row;
         }
     }
 }

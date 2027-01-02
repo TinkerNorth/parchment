@@ -15,15 +15,12 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.SystemClock;
 import android.provider.Settings;
-import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.test.core.app.ApplicationProvider;
 import java.util.ArrayList;
@@ -33,7 +30,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.NeutralBoxAdapter;
+import mobi.parchment.widget.adapterview.SharedTestViews.VerticalListView;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.After;
 import org.junit.Before;
@@ -95,7 +93,7 @@ public final class ViewMotionPoliciesAndPresetsTest {
 
         // Scroll far enough to recycle the initial children and verify reset(View) fired before
         // any recycled convertView was rebound.
-        final FixedBoxAdapter adapter = (FixedBoxAdapter) listView.getAdapter();
+        final NeutralBoxAdapter adapter = (NeutralBoxAdapter) listView.getAdapter();
         final View initialFirstChild = listView.getChildAt(0);
         assertTrue(initialFirstChild.getAlpha() < 1f);
         listView.scrollToPosition(20);
@@ -363,8 +361,9 @@ public final class ViewMotionPoliciesAndPresetsTest {
             final int widthPx,
             final int heightPx) {
         final ListView<BaseAdapter> listView =
-                vertical ? new VerticalListView(mContext) : new ListView<>(mContext);
-        listView.setAdapter(new FixedBoxAdapter(mContext, count, itemExtentPx, vertical));
+                vertical ? new VerticalListView<BaseAdapter>(mContext) : new ListView<>(mContext);
+        listView.setAdapter(
+                new NeutralBoxAdapter(mContext, count, itemExtentPx, vertical, 120, "Item "));
         layoutListView(listView, widthPx, heightPx);
         return listView;
     }
@@ -411,99 +410,6 @@ public final class ViewMotionPoliciesAndPresetsTest {
         assertEquals(0f, view.getRotationY(), 0.001f);
         assertEquals(1f, view.getAlpha(), 0.001f);
         assertEquals(0f, view.getElevation(), 0.001f);
-    }
-
-    private static final class VerticalListView extends ListView<BaseAdapter> {
-        VerticalListView(final Context context) {
-            super(context);
-        }
-
-        @Override
-        protected AdapterViewInitializer<View> getAdapterViewInitializer(
-                final Context context, final AttributeSet attributes) {
-            final AdapterViewManager recycler = new AdapterViewManager();
-            final LayoutManagerAttributes layoutAttributes =
-                    new LayoutManagerAttributes(
-                            false,
-                            false,
-                            false,
-                            0,
-                            SnapPosition.onScreen,
-                            false,
-                            0,
-                            false,
-                            false,
-                            true);
-            final ListLayoutManager layout =
-                    new ListLayoutManager(this, this, recycler, layoutAttributes);
-            return createAdapterViewInitializer(context, false, recycler, layout, true, null, 0);
-        }
-    }
-
-    private static final class FixedBoxAdapter extends BaseAdapter {
-        private final Context mContext;
-        private final int mCount;
-        private final int mItemExtentPx;
-        private final boolean mVertical;
-        int mRecycledCount;
-        boolean mAllRecycledViewsWereNeutral = true;
-
-        FixedBoxAdapter(
-                final Context context,
-                final int count,
-                final int itemExtentPx,
-                final boolean vertical) {
-            mContext = context;
-            mCount = count;
-            mItemExtentPx = itemExtentPx;
-            mVertical = vertical;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public boolean hasStableIds() {
-            return true;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            if (convertView != null) {
-                mRecycledCount++;
-                if (convertView.getTranslationX() != 0f
-                        || convertView.getTranslationY() != 0f
-                        || convertView.getAlpha() != 1f
-                        || convertView.getScaleX() != 1f
-                        || convertView.getRotation() != 0f) {
-                    mAllRecycledViewsWereNeutral = false;
-                }
-            }
-            final FrameLayout container =
-                    convertView instanceof FrameLayout
-                            ? (FrameLayout) convertView
-                            : new FrameLayout(mContext);
-            if (container.getChildCount() == 0) {
-                container.addView(new TextView(mContext));
-            }
-            ((TextView) container.getChildAt(0)).setText("Item " + position);
-            final int width = mVertical ? ViewGroup.LayoutParams.MATCH_PARENT : mItemExtentPx;
-            final int height = mVertical ? mItemExtentPx : 120;
-            container.setLayoutParams(new ViewGroup.LayoutParams(width, height));
-            return container;
-        }
     }
 
     private static final class RecordingPolicy implements ItemMotionPolicy {

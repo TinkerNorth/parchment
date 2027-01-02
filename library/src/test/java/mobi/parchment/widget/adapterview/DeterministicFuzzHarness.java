@@ -94,10 +94,6 @@ public final class DeterministicFuzzHarness {
             return mSeed;
         }
 
-        public int currentStep() {
-            return mStep;
-        }
-
         public void recordOp(final int step, final String op) {
             mStep = step;
             mTrace[mTraceCount & (TRACE_CAPACITY - 1)] = "#" + step + ": " + op;

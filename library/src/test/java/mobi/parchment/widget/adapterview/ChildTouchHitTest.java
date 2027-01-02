@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.SharedTestViews.NoOpLayoutManagerBridge;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Before;
@@ -339,30 +340,6 @@ public final class ChildTouchHitTest {
     private static final class NoOpFrameScheduler implements AnimationFrameScheduler {
         @Override
         public void requestAnimationFrame() {}
-    }
-
-    private static final class NoOpLayoutManagerBridge extends LayoutManagerBridge {
-        private NoOpLayoutManagerBridge() {
-            super(null);
-        }
-
-        @Override
-        public void setAnimationStoppedListener(final AnimationStoppedListener listener) {}
-
-        @Override
-        public int onSingleTapUp(final ViewGroup parent, final View view) {
-            return 0;
-        }
-
-        @Override
-        public int snapTo(final ViewGroup parent) {
-            return 0;
-        }
-
-        @Override
-        public boolean snapsToItem() {
-            return false;
-        }
     }
 
     private static final class ReversedDrawingOrderListView

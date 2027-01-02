@@ -5,17 +5,16 @@ package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import android.content.Context;
 import android.os.Parcelable;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import androidx.test.core.app.ApplicationProvider;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.TestAdapter;
+import mobi.parchment.widget.adapterview.SharedTestViews.MyViewGroup;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -41,7 +40,7 @@ public class ListLayoutManagerSnapPaddingTest {
     private final MyViewGroup mViewGroup =
             new MyViewGroup(ApplicationProvider.getApplicationContext());
     private final AdapterViewManager mAdapterViewManager = new AdapterViewManager();
-    private final TestAdapter mTestAdapter = new TestAdapter();
+    private final TestAdapter mTestAdapter = TestAdapter.horizontal(VIEW_SIZE);
     private final Animation mAnimation = new Animation();
     private ListLayoutManager mListLayoutManager;
 
@@ -296,59 +295,6 @@ public class ListLayoutManagerSnapPaddingTest {
         @Override
         public void removeViewInAdapterView(final View view) {
             mRemoved.add(view);
-        }
-    }
-
-    public static final class MyViewGroup extends LinearLayout implements AdapterViewHandler {
-        public final List<View> mViews = new ArrayList<View>();
-
-        public MyViewGroup(final Context context) {
-            super(context);
-        }
-
-        @Override
-        public boolean addViewInAdapterView(
-                final View view, final int index, final ViewGroup.LayoutParams layoutParams) {
-            mViews.add(index, view);
-            return true;
-        }
-
-        @Override
-        public void removeViewInAdapterView(final View view) {
-            mViews.remove(view);
-        }
-    }
-
-    public static final class TestAdapter extends BaseAdapter {
-        private int mAdapterSize;
-
-        public void setAdapterSize(final int adapterSize) {
-            mAdapterSize = adapterSize;
-            notifyDataSetChanged();
-        }
-
-        @Override
-        public int getCount() {
-            return mAdapterSize;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final FrameLayout view = new FrameLayout(ApplicationProvider.getApplicationContext());
-            view.setTag(position);
-            view.setLayoutParams(
-                    new ViewGroup.LayoutParams(VIEW_SIZE, ViewGroup.LayoutParams.MATCH_PARENT));
-            return view;
         }
     }
 }

@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import mobi.parchment.widget.adapterview.SharedTestAdapters.FixedRows;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import mobi.parchment.widget.adapterview.snapposition.CenterSnapPosition;
@@ -483,7 +484,8 @@ public final class CoreMotionSnapTouchHardeningTest {
     @Test
     public void childTouchGestureListener_onScrollWithNullE1_exceedsSlopAndTransitionsCleanly() {
         final ProbeVerticalListView listView = new ProbeVerticalListView(mContext);
-        listView.setAdapter(new SimpleBoxAdapter(mContext, 20, 100));
+        listView.setAdapter(
+                new FixedRows(20, ViewGroup.LayoutParams.MATCH_PARENT, 100).withContext(mContext));
         listView.measure(
                 View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY));
@@ -996,7 +998,7 @@ public final class CoreMotionSnapTouchHardeningTest {
         }
     }
 
-    private static final class ProbeVerticalListView extends ListView<SimpleBoxAdapter> {
+    private static final class ProbeVerticalListView extends ListView<FixedRows> {
         ChildTouchGestureListener mGestureListener;
 
         ProbeVerticalListView(final Context context) {
@@ -1025,41 +1027,6 @@ public final class CoreMotionSnapTouchHardeningTest {
                     createAdapterViewInitializer(context, false, recycler, layout, true, null, 0);
             mGestureListener = init.getChildTouchListener();
             return init;
-        }
-    }
-
-    private static final class SimpleBoxAdapter extends BaseAdapter {
-        private final Context mContext;
-        private final int mCount;
-        private final int mItemHeight;
-
-        SimpleBoxAdapter(final Context context, final int count, final int itemHeight) {
-            mContext = context;
-            mCount = count;
-            mItemHeight = itemHeight;
-        }
-
-        @Override
-        public int getCount() {
-            return mCount;
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return position;
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final View row = convertView != null ? convertView : new View(mContext);
-            row.setLayoutParams(
-                    new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, mItemHeight));
-            return row;
         }
     }
 }

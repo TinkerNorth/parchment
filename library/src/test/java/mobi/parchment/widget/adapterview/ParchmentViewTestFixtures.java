@@ -107,20 +107,42 @@ public final class ParchmentViewTestFixtures {
         }
     }
 
-    /** Deterministic monotonic nanosecond clock eliminating {@link System#nanoTime()} jitter. */
-    public static final class FakeClock {
+    /** Deterministic monotonic clock eliminating {@link System#nanoTime()} jitter. */
+    public static final class FakeClock
+            implements ScrollAnimator.FrameClock,
+                    CarouselAutoPlayController.Clock,
+                    HapticDetentController.Clock {
         private long mNowNanos;
 
         public FakeClock(final long initialNanos) {
             mNowNanos = initialNanos;
         }
 
+        public static FakeClock fromMillis(final long initialMillis) {
+            return new FakeClock(initialMillis * 1_000_000L);
+        }
+
+        @Override
         public long nowNanos() {
             return mNowNanos;
         }
 
+        @Override
+        public long uptimeMillis() {
+            return mNowNanos / 1_000_000L;
+        }
+
+        @Override
+        public long nowMs() {
+            return mNowNanos / 1_000_000L;
+        }
+
         public void setNanos(final long nowNanos) {
             mNowNanos = nowNanos;
+        }
+
+        public void setMillis(final long nowMillis) {
+            mNowNanos = nowMillis * 1_000_000L;
         }
 
         public void advanceNanos(final long deltaNanos) {
@@ -138,7 +160,6 @@ public final class ParchmentViewTestFixtures {
         private final int mWidthPx;
         private final int mHeightPx;
         private final boolean mFocusable;
-        private int mBindCount;
 
         public FixedRowsAdapter(
                 final int count, final int widthPx, final int heightPx, final boolean focusable) {
@@ -168,17 +189,8 @@ public final class ParchmentViewTestFixtures {
             return true;
         }
 
-        public int bindCount() {
-            return mBindCount;
-        }
-
-        public void resetBindCount() {
-            mBindCount = 0;
-        }
-
         @Override
         public View getView(final int position, final View convertView, final ViewGroup parent) {
-            mBindCount++;
             final Context context = parent.getContext();
             final View row = convertView != null ? convertView : new View(context);
             row.setLayoutParams(new ViewGroup.LayoutParams(mWidthPx, mHeightPx));
