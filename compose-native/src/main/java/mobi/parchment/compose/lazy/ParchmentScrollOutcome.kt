@@ -16,7 +16,10 @@ import mobi.parchment.compose.lazy.internal.core.animateToTarget
  */
 @Immutable
 public enum class ParchmentScrollOutcome {
-    /** The target item is now completely revealed inside the visible viewport. */
+    /**
+     * The target item is now completely revealed inside the visible viewport, or overlapping the
+     * visible viewport when the item itself is larger than the padded viewport extent.
+     */
     COMPLETED,
 
     /** User touch or external scroll interrupted the reveal before completion. */
@@ -117,9 +120,10 @@ private fun ParchmentState.isRevealSatisfied(
 ): Boolean {
     val info = layoutInfo
     if (info.visibleItemsInfo.isNotEmpty() && info.viewportStartOffset == scrollOffsetPixels) {
-        return isItemVisibleInViewport(key)
+        return evaluateItemViewportVisibility(key, requireComplete = true, allowOversizedOverlap = true)
     }
-    return isItemVisibleInViewport(key) || isTargetOffsetReached(targetOffset, viewportExtent)
+    return evaluateItemViewportVisibility(key, requireComplete = true, allowOversizedOverlap = true) ||
+        isTargetOffsetReached(targetOffset, viewportExtent)
 }
 
 private fun ParchmentState.isTargetOffsetReached(
@@ -132,25 +136,17 @@ private fun ParchmentState.isTargetOffsetReached(
     return targetOffset == current || (viewportExtent > 0 && targetOffset in current until windowEnd)
 }
 
-internal fun ParchmentState.isItemVisibleInViewport(key: Long): Boolean {
-    val info = layoutInfo
-    val item = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return false
-    val vertical = info.orientation == Orientation.Vertical
-    val start = (if (vertical) item.offset.y else item.offset.x).toLong() - info.viewportOriginPx
-    val extent = if (vertical) item.size.height else item.size.width
-    val viewportMain = if (vertical) info.viewportSize.height else info.viewportSize.width
-    val mirrored =
-        CircularVirtualSpace.isEffectiveReverseScrolling(
-            info.orientation,
-            info.reverseLayout,
-            scrollEngine.layoutDirection,
-        )
-    val contentStart = if (mirrored) info.afterContentPadding else info.beforeContentPadding
-    val contentEnd = viewportMain - if (mirrored) info.beforeContentPadding else info.afterContentPadding
-    return start + extent.coerceAtLeast(1) > contentStart && start < contentEnd
-}
+internal fun ParchmentState.isItemVisibleInViewport(key: Long): Boolean =
+    evaluateItemViewportVisibility(key, requireComplete = false, allowOversizedOverlap = true)
 
-internal fun ParchmentState.isItemCompletelyVisible(key: Long): Boolean {
+internal fun ParchmentState.isItemCompletelyVisible(key: Long): Boolean =
+    evaluateItemViewportVisibility(key, requireComplete = true, allowOversizedOverlap = false)
+
+private fun ParchmentState.evaluateItemViewportVisibility(
+    key: Long,
+    requireComplete: Boolean,
+    allowOversizedOverlap: Boolean,
+): Boolean {
     val info = layoutInfo
     val item = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return false
     val vertical = info.orientation == Orientation.Vertical
@@ -165,5 +161,11 @@ internal fun ParchmentState.isItemCompletelyVisible(key: Long): Boolean {
         )
     val contentStart = if (mirrored) info.afterContentPadding else info.beforeContentPadding
     val contentEnd = viewportMain - if (mirrored) info.beforeContentPadding else info.afterContentPadding
-    return start >= contentStart && start + extent <= contentEnd
+    val contentExtent = (contentEnd - contentStart).coerceAtLeast(0)
+    val partialAllowed = !requireComplete || (allowOversizedOverlap && extent > contentExtent)
+    return if (partialAllowed) {
+        start + extent.coerceAtLeast(1) > contentStart && start < contentEnd
+    } else {
+        start >= contentStart && start + extent <= contentEnd
+    }
 }
