@@ -329,6 +329,11 @@ describe("Next lab examples and their Android sources", () => {
 
     test("Hinge examples forward host-local bounds and clear the Views split on unfolding", () => {
         assert.doesNotMatch(snippets.hingeViewsCode, /parallax/i);
+        assert.match(
+            snippets.hingeViewsCode,
+            /^import mobi\.parchment\.widget\.foldable\.FoldHingeBounds;$/m,
+        );
+        assert.doesNotMatch(snippets.hingeViewsCode, /widget\.adapterview\.FoldHingeBounds/);
         assert.match(snippets.hingeViewsCode, /grid\.setFoldHingeBounds\(FoldHingeBounds\.NONE\)/);
         const hingeKt = readRepo(
             "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentHingeBounds.kt",

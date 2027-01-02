@@ -1222,7 +1222,7 @@ class PublishedDataTest(unittest.TestCase):
         self.assertEqual(len(self.api["stable"]), 84)
         self.assertEqual(sum(len(item["members"]) for item in self.api["stable"]), 457)
         self.assertEqual(len(self.api["next"]), 134)
-        self.assertEqual(sum(len(item["members"]) for item in self.api["next"]), 894)
+        self.assertEqual(sum(len(item["members"]) for item in self.api["next"]), 893)
         expected_next_only_types = {
             "Orientation",
             "SnapPosition",
@@ -1399,6 +1399,21 @@ class PublishedDataTest(unittest.TestCase):
         self.assertIn("public boolean isKeyboardControlEnabled()", candidate["CardDeckTouchController"]["members"])
         self.assertIn("public void setPauseOnFocus(boolean)", candidate["CarouselAutoPlayController"]["members"])
         self.assertIn("public boolean isPauseOnFocus()", candidate["CarouselAutoPlayController"]["members"])
+        for type_name, expected_package in (
+            ("DepthBackdropLayer", "mobi.parchment.widget.adapterview.backdrop"),
+            ("DepthBackdropRenderer", "mobi.parchment.widget.adapterview.backdrop"),
+            ("FoldHingeBounds", "mobi.parchment.widget.foldable"),
+            ("HingeSpanPolicy", "mobi.parchment.widget.foldable"),
+            ("HapticDetentType", "mobi.parchment.widget.haptics"),
+            ("HapticDetentConfig", "mobi.parchment.widget.haptics"),
+            ("HapticDetentConfig.Builder", "mobi.parchment.widget.haptics"),
+            ("HapticDetentController", "mobi.parchment.widget.haptics"),
+        ):
+            self.assertEqual(candidate[type_name]["package"], expected_package, type_name)
+        self.assertNotIn(
+            "public static SnapAlignment snapAlignmentForHinge(FoldHingeBounds, int, int)",
+            candidate["FoldHingeBounds"]["members"],
+        )
         self.assertIn(
             "public static final boolean DEFAULT_PREFER_FOCUSED_ITEM",
             candidate["PlaybackFocusConfig"]["members"],

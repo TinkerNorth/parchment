@@ -603,9 +603,6 @@ CATALOG = {
             "bottomPaneHeight": "Compute the lower pane height in pixels in [0, max(0, hostHeightPx)] for a horizontal hinge.",
             "computeLeftLaneCount":
                 "Split totalLanes proportionally across non-empty left and right panes with at least one lane per pane when totalLanes >= 2.",
-            "snapAlignmentForHinge":
-                "Compute a hinge-aware SnapAlignment centered in the upper pane for horizontal tabletop folds or the wider pane "
-                "(preferring left on equal splits) for vertical book folds, falling back to SnapAlignment.CENTER when absent.",
         },
         stable=False,
     ),
