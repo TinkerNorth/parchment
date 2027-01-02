@@ -188,5 +188,21 @@ final class SharedTestViews {
         public Map<Integer, Float> getThermalHeadroomThresholds() {
             return null;
         }
+
+        @Override
+        public boolean registerHeadroomListener(final ThermalGovernor.HeadroomObserver observer) {
+            return false;
+        }
+
+        @Override
+        public void unregisterHeadroomListener() {}
+
+        @Override
+        public boolean registerStatusListener(final ThermalGovernor.StatusObserver observer) {
+            return false;
+        }
+
+        @Override
+        public void unregisterStatusListener() {}
     }
 }

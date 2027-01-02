@@ -581,8 +581,11 @@ final class ItemExtentIndex {
             invalidateKnownExtents();
             return;
         }
+        final int existingPending = findPendingScalarIndex(position);
         if (reported == actualExtent) {
-            removePendingScalarPatch(position);
+            if (existingPending >= 0) {
+                removePendingAt(existingPending);
+            }
             if (position == tree.rowCount() && position < MAX_MATERIALIZED_ROWS) {
                 if (!tree.appendRun(1, actualStep)) {
                     invalidateKnownExtents();
@@ -590,7 +593,6 @@ final class ItemExtentIndex {
             }
             return;
         }
-        final int existingPending = findPendingScalarIndex(position);
         if (existingPending >= 0 && mPendingSteps[existingPending] == actualStep) {
             return;
         }
@@ -600,12 +602,16 @@ final class ItemExtentIndex {
             return;
         }
         if (position == tree.rowCount() && position < MAX_MATERIALIZED_ROWS) {
-            removePendingScalarPatch(position);
+            if (existingPending >= 0) {
+                removePendingAt(existingPending);
+            }
             if (!tree.appendRun(1, actualStep)) {
                 invalidateKnownExtents();
                 return;
             }
-        } else if (!recordPendingScalarPatch(position, actualStep)) {
+        } else if (existingPending >= 0) {
+            mPendingSteps[existingPending] = actualStep;
+        } else if (!appendPendingScalarPatch(position, actualStep)) {
             invalidateKnownExtents();
             return;
         }
@@ -623,12 +629,7 @@ final class ItemExtentIndex {
         return NO_POSITION;
     }
 
-    private boolean recordPendingScalarPatch(final int position, final long step) {
-        final int existing = findPendingScalarIndex(position);
-        if (existing >= 0) {
-            mPendingSteps[existing] = step;
-            return true;
-        }
+    private boolean appendPendingScalarPatch(final int position, final long step) {
         if (mPendingCount >= MAX_DELTA_ENTRIES) {
             return false;
         }
@@ -646,34 +647,21 @@ final class ItemExtentIndex {
         return true;
     }
 
-    private void removePendingScalarPatch(final int position) {
-        final int index = findPendingScalarIndex(position);
-        if (index < 0) {
-            return;
-        }
-        final int last = mPendingCount - 1;
+    private void removePendingAt(final int index) {
+        final int last = --mPendingCount;
         if (index != last) {
             mPendingPositions[index] = mPendingPositions[last];
             mPendingSteps[index] = mPendingSteps[last];
         }
-        mPendingCount--;
     }
 
     private long consumePendingScalarStep(final int position) {
-        if (mPendingCount == 0) {
-            return NO_START;
-        }
         final int index = findPendingScalarIndex(position);
         if (index < 0) {
             return NO_START;
         }
         final long step = mPendingSteps[index];
-        final int last = mPendingCount - 1;
-        if (index != last) {
-            mPendingPositions[index] = mPendingPositions[last];
-            mPendingSteps[index] = mPendingSteps[last];
-        }
-        mPendingCount--;
+        removePendingAt(index);
         return step;
     }
 
@@ -682,12 +670,7 @@ final class ItemExtentIndex {
         while (index < mPendingCount) {
             final int position = mPendingPositions[index];
             if (position >= start && position < end) {
-                final int last = mPendingCount - 1;
-                if (index != last) {
-                    mPendingPositions[index] = mPendingPositions[last];
-                    mPendingSteps[index] = mPendingSteps[last];
-                }
-                mPendingCount--;
+                removePendingAt(index);
             } else {
                 index++;
             }

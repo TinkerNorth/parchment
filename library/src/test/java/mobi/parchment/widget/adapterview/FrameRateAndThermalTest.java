@@ -1064,5 +1064,13 @@ public class FrameRateAndThermalTest {
             mListenerUnregistrations++;
             mObserver = null;
         }
+
+        @Override
+        public boolean registerStatusListener(final ThermalGovernor.StatusObserver observer) {
+            return false;
+        }
+
+        @Override
+        public void unregisterStatusListener() {}
     }
 }

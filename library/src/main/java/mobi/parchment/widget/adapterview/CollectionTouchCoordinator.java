@@ -3,7 +3,6 @@
 
 package mobi.parchment.widget.adapterview;
 
-import android.content.Context;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -19,10 +18,10 @@ import android.view.ViewParent;
  */
 final class CollectionTouchCoordinator {
     private final AbstractAdapterView<?, ?> mHost;
-    private final TouchPredictionController mTouchPredictionController;
     private final int mTouchSlop;
     private final float mHalfTouchSlop;
 
+    private TouchPredictionController mTouchPredictionController;
     private boolean mTouchPredictionEnabled;
     private boolean mPointerDown;
     private boolean mDisallowInterceptThisGesture;
@@ -52,11 +51,8 @@ final class CollectionTouchCoordinator {
     private float mPreSlopOriginY;
 
     CollectionTouchCoordinator(
-            final AbstractAdapterView<?, ?> host,
-            final Context context,
-            final ViewConfiguration viewConfiguration) {
+            final AbstractAdapterView<?, ?> host, final ViewConfiguration viewConfiguration) {
         mHost = host;
-        mTouchPredictionController = new TouchPredictionController(context);
         mTouchSlop = viewConfiguration.getScaledTouchSlop();
         mHalfTouchSlop = mTouchSlop * 0.5f;
     }
@@ -108,7 +104,9 @@ final class CollectionTouchCoordinator {
     }
 
     boolean hasFedPredictor() {
-        return mTouchPredictionEnabled && mTouchPredictionController.hasFedPredictor();
+        return mTouchPredictionEnabled
+                && mTouchPredictionController != null
+                && mTouchPredictionController.hasFedPredictor();
     }
 
     int consumeClickModifiers() {
@@ -122,22 +120,37 @@ final class CollectionTouchCoordinator {
             return;
         }
         mTouchPredictionEnabled = enabled;
-        if (!enabled) {
-            mTouchPredictionController.reset();
+        if (enabled) {
+            ensureTouchPredictionController();
+        } else {
+            resetTouchPrediction();
             mHost.mFramePipeline.clearDragPredictionAndInvalidateIfNeeded();
             flushPendingCoalescedDrag();
             mUnbufferedRequestedThisGesture = false;
         }
     }
 
+    private TouchPredictionController ensureTouchPredictionController() {
+        if (mTouchPredictionController == null) {
+            mTouchPredictionController = new TouchPredictionController(mHost.getContext());
+        }
+        return mTouchPredictionController;
+    }
+
+    private void resetTouchPrediction() {
+        if (mTouchPredictionController != null) {
+            mTouchPredictionController.reset();
+        }
+    }
+
     void resetPredictionOnVisibilityLoss() {
-        mTouchPredictionController.reset();
+        resetTouchPrediction();
     }
 
     void resetOnDetach() {
         releasePreSlopDisallow();
         mPointerDown = false;
-        mTouchPredictionController.reset();
+        resetTouchPrediction();
         mDisallowInterceptThisGesture = false;
         mChildDisallowsIntercept = false;
         mMultiPointerThisGesture = false;
@@ -152,7 +165,7 @@ final class CollectionTouchCoordinator {
         mInterceptTarget = null;
         releasePreSlopDisallow();
         mPointerDown = false;
-        mTouchPredictionController.reset();
+        resetTouchPrediction();
         mDisallowInterceptThisGesture = false;
         mMultiPointerThisGesture = false;
         mUnbufferedRequestedThisGesture = false;
@@ -161,21 +174,21 @@ final class CollectionTouchCoordinator {
     }
 
     void resetOnSceneHostAttach() {
-        mTouchPredictionController.reset();
+        resetTouchPrediction();
         mHasCoalescedDragPending = false;
         mHost.mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
     }
 
     void resetOnAdapterOrDataChange() {
         mInterceptTarget = null;
-        mTouchPredictionController.reset();
+        resetTouchPrediction();
         mHasCoalescedDragPending = false;
         mHost.mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
     }
 
     void resetOnConfigurationChange() {
         cancelTouchMotion();
-        mTouchPredictionController.reset();
+        resetTouchPrediction();
         mHasCoalescedDragPending = false;
         mHost.mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
     }
@@ -235,7 +248,7 @@ final class CollectionTouchCoordinator {
                     recordTouchPredictionSample(event);
                 }
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                mTouchPredictionController.reset();
+                resetTouchPrediction();
                 pipeline.clearDragPredictionAndInvalidateIfNeeded();
                 flushPendingCoalescedDrag();
             }
@@ -298,7 +311,7 @@ final class CollectionTouchCoordinator {
         mChildDisallowsIntercept = disallowIntercept;
         if (disallowIntercept) {
             mDisallowInterceptThisGesture = true;
-            mTouchPredictionController.reset();
+            resetTouchPrediction();
             mHost.mFramePipeline.clearDragPredictionAndInvalidateIfNeeded();
             flushPendingCoalescedDrag();
         }
@@ -348,7 +361,7 @@ final class CollectionTouchCoordinator {
         if (!activeTouch) {
             return;
         }
-        mTouchPredictionController.reset();
+        resetTouchPrediction();
         mHasCoalescedDragPending = false;
         mHost.mFramePipeline.clearStagedDragPrediction();
         mHost.sceneLayout().mWindow.setDragAdmissionMargins(0, 0);
@@ -392,7 +405,7 @@ final class CollectionTouchCoordinator {
         }
         releasePreSlopDisallow();
         mHost.mPrefetchCoordinator.cancelPrefetch();
-        mTouchPredictionController.reset();
+        resetTouchPrediction();
         mHasCoalescedDragPending = false;
         pipeline.clearStagedDragPrediction();
         mHost.sceneLayout().mWindow.setDragAdmissionMargins(0, 0);
@@ -492,11 +505,11 @@ final class CollectionTouchCoordinator {
         } finally {
             mFlushingCoalescedDrag = previousFlushing;
         }
-        mTouchPredictionController.reset();
+        resetTouchPrediction();
     }
 
     void clearDragPredictionOnNestedConsumption() {
-        mTouchPredictionController.reset();
+        resetTouchPrediction();
         mHost.mFramePipeline.clearDragPredictionAndInvalidateIfNeeded();
     }
 
@@ -505,7 +518,9 @@ final class CollectionTouchCoordinator {
             final ThermalGovernor.Tier thermalTier,
             final long physicsTimeNanos,
             final long frameTimeNanos) {
+        final TouchPredictionController controller = mTouchPredictionController;
         if (!mTouchPredictionEnabled
+                || controller == null
                 || mHost.mMotionHost.mSpatialHost.mItemMotionPolicy != null
                 || mHost.mPassive
                 || mHost.mSceneHost != null
@@ -532,7 +547,7 @@ final class CollectionTouchCoordinator {
                                 frameTimeNanos, frameIntervalNanos);
         final float density = mHost.getResources().getDisplayMetrics().density;
         final ScrollTrajectoryPredictor predictor = mHost.mTrajectoryPredictor;
-        return mTouchPredictionController.computePredictionOffset(
+        return controller.computePredictionOffset(
                 frameTimeNanos,
                 targetPresentationNanos,
                 frameIntervalNanos,
@@ -617,7 +632,7 @@ final class CollectionTouchCoordinator {
             }
         } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) {
             releasePreSlopDisallow();
-            mTouchPredictionController.reset();
+            resetTouchPrediction();
             pipeline.clearDragPredictionAndInvalidateIfNeeded();
             flushPendingCoalescedDrag();
         }
@@ -634,7 +649,7 @@ final class CollectionTouchCoordinator {
             if (mHost.isEnabled()) {
                 mHost.mNestedDrag.start();
                 if (mHost.mNestedDrag.hasNestedParent()) {
-                    mTouchPredictionController.reset();
+                    resetTouchPrediction();
                 } else {
                     maybeClaimScopedHorizontalPreSlopDisallow(event);
                     if (mTouchPredictionEnabled
@@ -677,14 +692,14 @@ final class CollectionTouchCoordinator {
         mHasLastTouchCrossAxis = false;
         mHost.mNestedDrag.resetGestureState();
         mHost.mTrajectoryPredictor.reset();
-        mTouchPredictionController.reset();
+        resetTouchPrediction();
         pipeline.onTouchDown(wasIdle);
     }
 
     private void handleMultiPointerTransition() {
         releasePreSlopDisallow();
         mMultiPointerThisGesture = true;
-        mTouchPredictionController.reset();
+        resetTouchPrediction();
         mHost.mFramePipeline.clearDragPredictionAndInvalidateIfNeeded();
         flushPendingCoalescedDrag();
     }
@@ -749,18 +764,17 @@ final class CollectionTouchCoordinator {
         if (mHost.mSceneHost != null || mHost.mNestedDrag.hasNestedParent()) {
             return;
         }
+        final TouchPredictionController controller = ensureTouchPredictionController();
         final boolean vertical = mHost.sceneLayout().isVerticalScroll();
         mLastTouchCrossAxisPx = vertical ? event.getX(0) : event.getY(0);
         mHasLastTouchCrossAxis = true;
-        mTouchPredictionController.recordMotionEvent(event, vertical, mHost.mTrajectoryPredictor);
+        controller.recordMotionEvent(event, vertical, mHost.mTrajectoryPredictor);
         final float activePrediction = mHost.mFramePipeline.dragPredictionOffset();
         if (activePrediction != 0f) {
-            final float lastRawDelta = mTouchPredictionController.lastRawDeltaPx();
+            final float lastRawDelta = controller.lastRawDeltaPx();
             final boolean microReversal =
                     lastRawDelta != 0f && lastRawDelta * activePrediction < 0f;
-            final boolean holdStale =
-                    mTouchPredictionController.isHoldStale(
-                            mTouchPredictionController.lastSampleTimeNanos());
+            final boolean holdStale = controller.isHoldStale(controller.lastSampleTimeNanos());
             if (microReversal || holdStale) {
                 mHost.mFramePipeline.clearDragPredictionAndInvalidateIfNeeded();
             }
