@@ -14,8 +14,6 @@ import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import java.util.Arrays;
-import mobi.parchment.benchmark.Phase14GraphicsScenarios.BenchmarkCarouselView;
-import mobi.parchment.benchmark.Phase14GraphicsScenarios.ControllableListView;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.BenchmarkInspection;
 import mobi.parchment.widget.adapterview.CardTransformPresets;
@@ -37,7 +35,7 @@ final class ViewsTvWorkload extends ViewsWorkload {
     private final boolean mCarousel;
     private final boolean mShelves;
     private AbstractAdapterView<?, ?> mHost;
-    private ControllableListView mParent;
+    private Phase14ControllableListView mParent;
     private ViewsCards mCards;
     private int mPresses;
     private long mFirst;
@@ -72,15 +70,15 @@ final class ViewsTvWorkload extends ViewsWorkload {
             grid.setAdapter(mCards);
             mHost = grid;
         } else if (mCarousel) {
-            final BenchmarkCarouselView carousel = ViewsCards.carousel(root, true, false);
+            final Phase14CarouselView carousel = ViewsCards.carousel(root, true, false);
             carousel.setAdapter(mCards);
             mHost = carousel;
         } else {
-            final ControllableListView list = horizontal(root, mCards);
+            final Phase14ControllableListView list = horizontal(root, mCards);
             mHost = list;
             if (mShelves) {
                 mParent =
-                        (ControllableListView)
+                        (Phase14ControllableListView)
                                 LayoutInflater.from(root.getContext())
                                         .inflate(R.layout.phase14_vertical_list, root, false);
                 mParent.setAdapter(
@@ -102,8 +100,9 @@ final class ViewsTvWorkload extends ViewsWorkload {
                         Gravity.CENTER));
     }
 
-    private static ControllableListView horizontal(final FrameLayout root, final ViewsCards cards) {
-        final ControllableListView list = ViewsCards.horizontal(root);
+    private static Phase14ControllableListView horizontal(
+            final FrameLayout root, final ViewsCards cards) {
+        final Phase14ControllableListView list = ViewsCards.horizontal(root);
         list.setAdapter(cards);
         list.setItemMotionPolicy(CardTransformPresets.coverFlow3D());
         list.setFocusAlignment(SnapAlignment.CENTER);

@@ -21,16 +21,13 @@ final class ReleaseSuiteRunner {
             final SuiteCounters counters) {
         switch (config.mWorkload) {
             case DRAG_REVERSAL:
-                return MotionWorkloads.createDragReversal(
-                        themedContext, container, config, counters);
+                return new DragReversalSession(themedContext, container, config, counters);
             case FLING_SNAP:
-                return MotionWorkloads.createFlingSnap(themedContext, container, config, counters);
+                return new FlingSnapSession(themedContext, container, config, counters);
             case EDGE_STRETCH:
-                return MotionWorkloads.createEdgeStretch(
-                        themedContext, container, config, counters);
+                return new EdgeStretchSession(themedContext, container, config, counters);
             case PAGED_RELEASE:
-                return MotionWorkloads.createPagedRelease(
-                        themedContext, container, config, counters);
+                return new PagedReleaseSession(themedContext, container, config, counters);
             case PARALLAX_CONTINUOUS:
                 return ParallaxWorkloads.createParallaxContinuous(
                         themedContext, container, config, counters);
@@ -38,16 +35,16 @@ final class ReleaseSuiteRunner {
                 return ParallaxWorkloads.createSceneHandoff(
                         themedContext, container, config, counters);
             case RESIZE_LANE_BOUNDARY:
-                return AdaptiveAndSectionWorkloads.createResizeLaneBoundary(
+                return ResizeLaneWorkloads.createResizeLaneBoundary(
                         themedContext, container, config, counters);
             case STICKY_HEADERS_MUTATION:
-                return AdaptiveAndSectionWorkloads.createStickyHeadersMutation(
+                return StickyHeadersWorkloads.createStickyHeadersMutation(
                         themedContext, container, config, counters);
             case NESTED_CAROUSELS:
-                return NestedAndVariableWorkloads.createNestedCarousels(
+                return NestedShelfWorkloads.createNestedCarousels(
                         themedContext, container, config, counters);
             case VARIABLE_HEIGHT_JUMP:
-                return NestedAndVariableWorkloads.createVariableHeightJump(
+                return VariableHeightWorkloads.createVariableHeightJump(
                         themedContext, container, config, counters);
             default:
                 throw new IllegalArgumentException("Unhandled workload: " + config.mWorkload);
