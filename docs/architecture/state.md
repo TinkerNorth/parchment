@@ -15,7 +15,7 @@ and reattachment. Empty means a missing adapter or `Adapter.isEmpty()`. When no
 empty view is configured the check leaves host visibility alone. It never calls
 the application's `setEmptyView` override again. On replacement the old window
 is released and the new layout clamps the retained start to the available data.
-See [`AdapterViewEmptyViewTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/AdapterViewEmptyViewTest.java) and [`CoreObserversAndAdaptersHardeningTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/CoreObserversAndAdaptersHardeningTest.java).
+See [`AdapterViewEmptyViewTest`](../../library/src/test/adapters/java/mobi/parchment/widget/adapterview/AdapterViewEmptyViewTest.java) and [`CoreObserversAndAdaptersHardeningTest`](../../library/src/test/architecture/java/mobi/parchment/widget/adapterview/CoreObserversAndAdaptersHardeningTest.java).
 
 ## Remapping a window
 
@@ -35,13 +35,13 @@ during a sort should not trigger that callback.
 [`SectionAdapterUpdates`](../../library/src/main/java/mobi/parchment/widget/adapterview/SectionAdapterUpdates.java) maps child edits into the combined adapter. A section can
 prepend behind a header. Its local insertion then starts after position zero.
 Keep that distinction when updating extent indexes and deciding whether a
-top-of-feed policy applies. See [`SectionAdapterPrependAndSaveTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/SectionAdapterPrependAndSaveTest.java).
+top-of-feed policy applies. See [`SectionAdapterPrependAndSaveTest`](../../library/src/test/adapters/java/mobi/parchment/widget/adapterview/SectionAdapterPrependAndSaveTest.java).
 
 [`AsyncSubmissionMachine`](../../library/src/main/java/mobi/parchment/widget/adapterview/AsyncSubmissionMachine.java) separates allocating a submission number from publishing
 the active generation. A rejected worker submission rolls back without cancelling
 an older comparison still in flight. A successful newer submission supersedes the
 previous listener. [`ListDiffEngine`](../../library/src/main/java/mobi/parchment/widget/adapterview/ListDiffEngine.java) computes the mapping and payloads. Duplicate
-stable IDs remain an error. See [`AsyncListAdapterFuzzTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/AsyncListAdapterFuzzTest.java).
+stable IDs remain an error. See [`AsyncListAdapterFuzzTest`](../../library/src/test/adapters/java/mobi/parchment/widget/adapterview/AsyncListAdapterFuzzTest.java).
 
 ## View parcels
 
@@ -66,7 +66,7 @@ foreground on the next projection.
 to the application. The scroll anchor survives independently. Checked IDs resolve
 against the first nonempty snapshot, including incremental insertion.
 See [Saving large selections](../USAGE.md#saving-large-selections),
-[`ParcelableClassLoaderCreatorTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/ParcelableClassLoaderCreatorTest.java) and [`CheckedItemsRestoreTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/CheckedItemsRestoreTest.java).
+[`ParcelableClassLoaderCreatorTest`](../../library/src/test/adapters/java/mobi/parchment/widget/adapterview/ParcelableClassLoaderCreatorTest.java) and [`CheckedItemsRestoreTest`](../../library/src/test/input/java/mobi/parchment/widget/adapterview/CheckedItemsRestoreTest.java).
 
 On API 31+, [`CollectionScrollCapture`](../../library/src/main/java/mobi/parchment/widget/adapterview/CollectionScrollCapture.java) can capture a finite vertical collection
 in tiles. It saves the original viewport before moving, checks binding generation
@@ -84,7 +84,7 @@ prefetch. Binding installs the adapter and restores state in one layout request.
 The store holds weak references to holders. Its configurable history limit defaults
 to 1,024 saved entries. Least-recently-used detached entries can be evicted while
 active owners and the focused shelf are protected. See the
-[shelf example](../USAGE.md#remember-an-independently-scrolling-shelf) and [`ShelfStateStoreTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/ShelfStateStoreTest.java).
+[shelf example](../USAGE.md#remember-an-independently-scrolling-shelf) and [`ShelfStateStoreTest`](../../library/src/test/adapters/java/mobi/parchment/widget/adapterview/ShelfStateStoreTest.java).
 
 [`SectionAdapter`](../../library/src/main/java/mobi/parchment/widget/adapterview/SectionAdapter.java) can hide a collapsed section or retain its first row as a
 header. It emits the corresponding range edit. `saveExpandedState()` stores up
@@ -102,4 +102,4 @@ remeasurement. Paired scenes receive a geometry change too.
 
 `clearRecycledViews()` releases cached resources and cell containers without
 replacing the adapter. Temporary detaches complete when safe outside a layout
-frame. See [`MillionItemConfigAndTrimSoakTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/MillionItemConfigAndTrimSoakTest.java) and [`RealWorldChaosAndParcelStressTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/RealWorldChaosAndParcelStressTest.java).
+frame. See [`MillionItemConfigAndTrimSoakTest`](../../library/src/test/architecture/java/mobi/parchment/widget/adapterview/MillionItemConfigAndTrimSoakTest.java) and [`RealWorldChaosAndParcelStressTest`](../../library/src/test/architecture/java/mobi/parchment/widget/adapterview/RealWorldChaosAndParcelStressTest.java).

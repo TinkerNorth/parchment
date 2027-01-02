@@ -292,7 +292,7 @@ start with 13 pixels cropped from **Print 33**, add a column by widening
 the window one pixel, then reverse the change in both renderers. They also compare the
 visible prints with direct jumps at the two- and three-column thresholds.
 The [Compose layout tests](src/androidTest/java/mobi/parchment/widget/adapterview/AdaptiveMasonryResizeTest.kt)
-and [View tests](../../library/src/test/java/mobi/parchment/widget/adapterview/MasonryLayoutManagerTest.java)
+and [View tests](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/MasonryLayoutManagerTest.java)
 check that scrolling, jumping or editing the album takes precedence over
 the earlier reading position.
 

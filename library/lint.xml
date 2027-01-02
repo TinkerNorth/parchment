@@ -58,11 +58,11 @@
     </issue>
     <!-- Intentional test fixtures exercising edge cases, synchronous harnesses, or reflection. -->
     <issue id="WrongConstant">
-        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]FocusApiCompatibilityTest\.java$" />
-        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]HardwareParallaxPlaneTest\.java$" />
+        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]input[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]FocusApiCompatibilityTest\.java$" />
+        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]parallax[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]HardwareParallaxPlaneTest\.java$" />
     </issue>
     <issue id="SoonBlockedPrivateApi">
-        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]AdapterViewEmptyViewTest\.java$" />
+        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]adapters[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]AdapterViewEmptyViewTest\.java$" />
     </issue>
     <issue id="ThreadConstraint">
         <ignore regexp="(?:^|[/\\])src[/\\]androidTest[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]PairedLayoutInstrumentedTest\.java$" />
@@ -70,13 +70,13 @@
         <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]RecyclerParallaxViewTest\.java$" />
     </issue>
     <issue id="ParcelClassLoader">
-        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]ShelfStateStoreTest\.java$" />
+        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]adapters[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]ShelfStateStoreTest\.java$" />
     </issue>
     <issue id="RecyclerView">
         <ignore regexp="(?:^|[/\\])src[/\\]androidTest[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]LiveSnapParityInstrumentedTest\.java$" />
     </issue>
     <issue id="StaticFieldLeak">
-        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]LayoutManagerPagingMethodsTest\.java$" />
+        <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]layout[/\\]java[/\\]mobi[/\\]parchment[/\\]widget[/\\]adapterview[/\\]LayoutManagerPagingMethodsTest\.java$" />
     </issue>
     <issue id="ResourceType">
         <ignore regexp="(?:^|[/\\])src[/\\]test[/\\]java[/\\]mobi[/\\]parchment[/\\]recyclerview[/\\]PatternLayoutManagerFocusAndAccessibilityTest\.java$" />

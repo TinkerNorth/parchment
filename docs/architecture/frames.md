@@ -32,7 +32,7 @@ A restored negative offset, backfill or end correction may bring in a wider or t
 cell. The manager records the largest **uncapped** breadth before posting a layout
 request. Comparing against a capped result would repeat that request every frame.
 The new child may clip until the next measure. Scrolling a large child away does
-not force a shrink. See [`MeasuredBreadthTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/MeasuredBreadthTest.java) and [`WrapContentCrossAxisTest`](../../library/src/test/java/mobi/parchment/WrapContentCrossAxisTest.java).
+not force a shrink. See [`MeasuredBreadthTest`](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/MeasuredBreadthTest.java) and [`WrapContentCrossAxisTest`](../../library/src/test/java/mobi/parchment/WrapContentCrossAxisTest.java).
 
 ## Committing a frame
 
@@ -67,7 +67,7 @@ finalizing detached children.
 Ordinary movement avoids an ancestor measure pass. On API 23+ a pure integer child
 offset can also skip host invalidation. Child changes, render offsets, effects, cached
 layers, dividers, section drawing and scrollbars can require a parent redraw.
-[`AnimationFrameSchedulingTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/AnimationFrameSchedulingTest.java) and [`ReentrantLayoutUpdateTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/ReentrantLayoutUpdateTest.java) cover both paths.
+[`AnimationFrameSchedulingTest`](../../library/src/test/motion/java/mobi/parchment/widget/adapterview/AnimationFrameSchedulingTest.java) and [`ReentrantLayoutUpdateTest`](../../library/src/test/adapters/java/mobi/parchment/widget/adapterview/ReentrantLayoutUpdateTest.java) cover both paths.
 
 ## Scroll callbacks
 
@@ -81,7 +81,7 @@ Nested scrolling also needs the distance the gesture used to reach an endpoint.
 Suppose a late frame offers 1,235 px and the list has 202 px left. Even if every
 visible row gets replaced, the parent can take at most 1,033 px. The layout
 captures both distances before a scene callback can lay out the list again.
-[`AnimationFrameSchedulingTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/AnimationFrameSchedulingTest.java)
+[`AnimationFrameSchedulingTest`](../../library/src/test/motion/java/mobi/parchment/widget/adapterview/AnimationFrameSchedulingTest.java)
 checks the handoff in both directions.
 
 If a frame arrives after a spline fling has finished, the animator reports zero
@@ -100,7 +100,7 @@ landing and snapping all map to `settling`, so the handoffs do not insert idle e
 The primary slot and additive listeners share one registration per listener.
 Removing the last registration during a callback prevents further delivery to it.
 Reentrant dispatch queues the event with its registration snapshot. Item changes
-are compared separately. See [`IndependentScrollObserversTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/IndependentScrollObserversTest.java).
+are compared separately. See [`IndependentScrollObserversTest`](../../library/src/test/observers/java/mobi/parchment/widget/adapterview/IndependentScrollObserversTest.java).
 
 ## Visible positions
 
@@ -114,7 +114,7 @@ pinned heading takes precedence at the start.
 The host validates against the current count. With no valid entries,
 `getFirstVisiblePosition()` returns 0 and `getLastVisiblePosition()` returns
 `INVALID_POSITION`. A circular window can legitimately report first 2 and last 1.
-See [`AdapterViewSurfaceTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/AdapterViewSurfaceTest.java).
+See [`AdapterViewSurfaceTest`](../../library/src/test/architecture/java/mobi/parchment/widget/adapterview/AdapterViewSurfaceTest.java).
 
 ## Exposure and playback
 
@@ -125,8 +125,8 @@ A position in the first-to-last range alone cannot establish an impression.
 [`ActivePlaybackFocusController`](../../library/src/main/java/mobi/parchment/widget/adapterview/ActivePlaybackFocusController.java) chooses at most one eligible item. Its target line,
 velocity gate, dwell and hysteresis prevent rapid switching during a fling.
 [`MediaForecastSubscription`](../../library/src/main/java/mobi/parchment/widget/adapterview/MediaForecastSubscription.java) manages upcoming items separately. Closing that
-subscription cancels its outstanding speculative work. See [`TileExposureTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/TileExposureTest.java),
-[`PinchPrependPlaybackFocusTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/PinchPrependPlaybackFocusTest.java) and [`ForecastLifecycleInstrumentedTest`](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/ForecastLifecycleInstrumentedTest.java).
+subscription cancels its outstanding speculative work. See [`TileExposureTest`](../../library/src/test/observers/java/mobi/parchment/widget/adapterview/TileExposureTest.java),
+[`PinchPrependPlaybackFocusTest`](../../library/src/test/input/java/mobi/parchment/widget/adapterview/PinchPrependPlaybackFocusTest.java) and [`ForecastLifecycleInstrumentedTest`](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/ForecastLifecycleInstrumentedTest.java).
 
 ## Display and workload policy
 
@@ -146,4 +146,4 @@ a fling from 600 dp/s or a programmatic jump, with a shared 250 ms cooldown. The
 host must be attached, enabled, visible, nonempty and active. Severe heat suppresses
 hints. GPU hints require a separate opt-in. [`AdpfWorkloadHintSink`](../../adpf/src/main/java/mobi/parchment/adpf/AdpfWorkloadHintSink.java) handles API 36+
 native sessions and can disable unsupported GPU hints independently of CPU hints.
-See [`FrameRateAndThermalTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/FrameRateAndThermalTest.java) and [`GpuWorkloadHintDispatchTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/GpuWorkloadHintDispatchTest.java).
+See [`FrameRateAndThermalTest`](../../library/src/test/motion/java/mobi/parchment/widget/adapterview/FrameRateAndThermalTest.java) and [`GpuWorkloadHintDispatchTest`](../../library/src/test/observers/java/mobi/parchment/widget/adapterview/GpuWorkloadHintDispatchTest.java).

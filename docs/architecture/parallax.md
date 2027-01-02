@@ -50,7 +50,7 @@ distance is distinct from a zero distance.
 The stage checks configuration, anchor, start and both generations after callbacks.
 If a bind changes them it clears the stale placement and requests another projection.
 An invalid mapping on an unchanged source still surfaces its error.
-See [`ParallaxAbsoluteOracleTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/ParallaxAbsoluteOracleTest.java) and [`SceneGeometryCacheTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/SceneGeometryCacheTest.java).
+See [`ParallaxAbsoluteOracleTest`](../../library/src/test/parallax/java/mobi/parchment/widget/adapterview/ParallaxAbsoluteOracleTest.java) and [`SceneGeometryCacheTest`](../../library/src/test/parallax/java/mobi/parchment/widget/adapterview/SceneGeometryCacheTest.java).
 
 ## Passive window
 
@@ -74,7 +74,7 @@ binding. Background preparation requires its own enabled budget and uses the
 [staged recycler](recycling.md#deadlines-and-prediction). It stops for idle,
 reduced motion, severe heat or a non-native foreground.
 
-See [`ParallaxProjectionSubpixelTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/ParallaxProjectionSubpixelTest.java), [`WorkingRangeAndParallaxPrefetchTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/WorkingRangeAndParallaxPrefetchTest.java)
+See [`ParallaxProjectionSubpixelTest`](../../library/src/test/parallax/java/mobi/parchment/widget/adapterview/ParallaxProjectionSubpixelTest.java), [`WorkingRangeAndParallaxPrefetchTest`](../../library/src/test/observers/java/mobi/parchment/widget/adapterview/WorkingRangeAndParallaxPrefetchTest.java)
 and [`PairedLayoutInstrumentedTest`](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/PairedLayoutInstrumentedTest.java) for the nine ordered list, grid and pattern pairings.
 
 ## Other hosts
@@ -116,4 +116,4 @@ A changing viewport, including an animating IME, uses Canvas during resize and
 the next two stable frames. Unsupported transforms, a non-opaque backdrop,
 incompatible descendants such as a `SurfaceView`, or a software draw can also
 require Canvas. Hardware eligibility alone cannot guarantee display offload.
-See [`HardwareBufferSessionTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/HardwareBufferSessionTest.java) and [`HardwareParallaxPlaneInstrumentedTest`](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/HardwareParallaxPlaneInstrumentedTest.java).
+See [`HardwareBufferSessionTest`](../../library/src/test/parallax/java/mobi/parchment/widget/adapterview/HardwareBufferSessionTest.java) and [`HardwareParallaxPlaneInstrumentedTest`](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/HardwareParallaxPlaneInstrumentedTest.java).

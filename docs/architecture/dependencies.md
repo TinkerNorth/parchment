@@ -79,12 +79,12 @@ A manager owns the list of cells. Its host owns the child hierarchy.
 - [`SystemEnvironmentHub`](../../library/src/main/java/mobi/parchment/widget/adapterview/SystemEnvironmentHub.java) caches motion preference, accessibility and display signals
   and owns the subscriptions used by host controllers.
 
-[`PackageBoundaryAndCorePurityRulesTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/PackageBoundaryAndCorePurityRulesTest.java) checks the Java implementation graph for
+[`PackageBoundaryAndCorePurityRulesTest`](../../library/src/test/architecture/java/mobi/parchment/widget/adapterview/PackageBoundaryAndCorePurityRulesTest.java) checks the Java implementation graph for
 cycles, parent-to-child imports and host downcasts. It identifies the published types
 in `SectionAdapter`, `MasonryLayoutManager`, `SpatialLayoutManager` and
 `SnapStrategyFactory` individually. Other references in those files still count.
 The same suite checks the [Native Compose package graph](compose.md#lazy-layouts).
-[`EngineSpiAllocationAndContractTest`](../../library/src/test/java/mobi/parchment/engine/EngineSpiAllocationAndContractTest.java) and [`HotPathAllocationLawsTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/HotPathAllocationLawsTest.java) exercise specific
+[`EngineSpiAllocationAndContractTest`](../../library/src/test/java/mobi/parchment/engine/EngineSpiAllocationAndContractTest.java) and [`HotPathAllocationLawsTest`](../../library/src/test/architecture/java/mobi/parchment/widget/adapterview/HotPathAllocationLawsTest.java) exercise specific
 hot paths on the JVM. [Device tests](../TESTING.md) cover framework behavior.
 
 ## RecyclerView

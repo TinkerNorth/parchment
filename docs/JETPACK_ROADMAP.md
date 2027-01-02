@@ -163,7 +163,7 @@ The [View and Compose masonry examples](../examples/compose/README.md#resize-a-m
 also keep the original print through a resize. At the second column,
 one pixel of extra width can expose an earlier print. Device tests check
 the return to **Print 33** with the same 13 pixels cropped, including
-its caption and visible artwork. The [View tests](../library/src/test/java/mobi/parchment/widget/adapterview/MasonryLayoutManagerTest.java)
+its caption and visible artwork. The [View tests](../library/src/test/layout/java/mobi/parchment/widget/adapterview/MasonryLayoutManagerTest.java)
 also check temporary end clamps, focus and album edits at zero height.
 
 The [gallery launch command](../examples/compose/README.md#open-the-masonry-comparison)
@@ -202,16 +202,16 @@ spacing. [The Android tests](../library/src/androidTest/java/mobi/parchment/widg
 check recycled and cached tiles, focus and selection. A [pinned heading](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PatternPinnedDirectionInstrumentedTest.java)
 first shown after a distant jump needs one measurement. A direction change
 adds one and scrolling within the section adds none. The
-[sparse grid checks](../library/src/test/java/mobi/parchment/widget/adapterview/PatternViewportTest.java)
+[sparse grid checks](../library/src/test/layout/java/mobi/parchment/widget/adapterview/PatternViewportTest.java)
 verify that a jump to tile 1,000 binds only the three landing tiles.
-[Four more tests](../library/src/test/java/mobi/parchment/widget/adapterview/GridPatternLayoutManagerTest.java)
+[Four more tests](../library/src/test/layout/java/mobi/parchment/widget/adapterview/GridPatternLayoutManagerTest.java)
 clear the data or remove the adapter while the grid binds a destination
 tile. The pattern recycler and a plain recycler both leave an empty grid
 with no pending request. Two more cases change an offscreen item while
 scrolling in either direction. If that interrupts a bind, the next layout
 restores the missing tile at its original edge. The tests check the exact
 bind count and both visible positions without forcing a layout.
-The [pinned heading tests](../library/src/test/java/mobi/parchment/widget/adapterview/StickyPatternLayoutTest.java)
+The [pinned heading tests](../library/src/test/layout/java/mobi/parchment/widget/adapterview/StickyPatternLayoutTest.java)
 interrupt vertical and horizontal scrolls. They check the original heading,
 button focus and body positions after the grid settles.
 
@@ -242,7 +242,7 @@ In a foreground [Android grid](USAGE.md#horizontal-reading-direction), a
 wrapping card can change the height of its row or the width of its column.
 The [device tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/GridDirectionInstrumentedTest.java)
 check individual spans, a partially filled last row and cached cards on
-both axes. The [jump tests](../library/src/test/java/mobi/parchment/widget/adapterview/GridDirectionTest.java)
+both axes. The [jump tests](../library/src/test/layout/java/mobi/parchment/widget/adapterview/GridDirectionTest.java)
 center the whole row even when the selected card is shorter. They also
 change the column count and direction together at a one-pixel breakpoint.
 
@@ -337,16 +337,16 @@ desktop resizing and 1× and 2× text. Record TalkBack and Switch Access outcome
 on devices separately from semantics tests.
 
 An immediate scroll can cause the adapter to load and bind more rows.
-The [list tests](../library/src/test/java/mobi/parchment/widget/adapterview/ImmediateRevealTest.java)
+The [list tests](../library/src/test/motion/java/mobi/parchment/widget/adapterview/ImmediateRevealTest.java)
 check that a data refresh during binding keeps the requested ID, pixel
 offset and focus when the item survives. One case selects ID 12, focuses
 ID 21 and places ID 20 at a 39 px offset. It follows all three items
 through changes during ID lookup. The
-[pattern grid](../library/src/test/java/mobi/parchment/widget/adapterview/GridPatternLayoutManagerTest.java)
-and [carousel](../library/src/test/java/mobi/parchment/widget/adapterview/MaskedCarouselTest.java)
+[pattern grid](../library/src/test/layout/java/mobi/parchment/widget/adapterview/GridPatternLayoutManagerTest.java)
+and [carousel](../library/src/test/parallax/java/mobi/parchment/widget/adapterview/MaskedCarouselTest.java)
 also cover an edit before the target appears.
 
-The [selection checks](../library/src/test/java/mobi/parchment/widget/adapterview/ImmediateRevealTest.java)
+The [selection checks](../library/src/test/motion/java/mobi/parchment/widget/adapterview/ImmediateRevealTest.java)
 exercise a snapping list before its first draw and after adapter replacement.
 They follow the selected item through inserts, changes during binding and
 a callback that chooses a different item. When that callback chooses item 27
@@ -382,11 +382,11 @@ to receive calls through its public selection override.
 
 An animated scroll can report `REPLACED` and still lose the new
 destination. The tests check both the result and the visible row on
-finite, circular and snapping lists. A [workload callback](../library/src/test/java/mobi/parchment/widget/adapterview/WorkloadHintSinkTest.java)
+finite, circular and snapping lists. A [workload callback](../library/src/test/observers/java/mobi/parchment/widget/adapterview/WorkloadHintSinkTest.java)
 also requests row 14 at a 13 px offset while the list starts an
 animated scroll to row 35. The test checks that exact offset.
 
-[Observer tests](../library/src/test/java/mobi/parchment/widget/adapterview/ListLayoutManagerUpdatesTest.java)
+[Observer tests](../library/src/test/adapters/java/mobi/parchment/widget/adapterview/ListLayoutManagerUpdatesTest.java)
 replace listeners while an incremental adapter delivers a refresh.
 Two distinct observers can compare equal. The tests replace one with
 the other before its turn during a refresh, invalidation and single
@@ -405,9 +405,9 @@ selection. Other cases choose a newer selection, request an offset or
 replace the adapter during the lookup.
 
 For Android adapters the tests switch data sources after reattachment
-during selection and checked-item lookup. [Nested shelf checks](../library/src/test/java/mobi/parchment/widget/adapterview/NestedShelfPoolContinuityTest.java)
+during selection and checked-item lookup. [Nested shelf checks](../library/src/test/adapters/java/mobi/parchment/widget/adapterview/NestedShelfPoolContinuityTest.java)
 identify the observer while the view is attached, held for reuse or released.
-[Extension tests](../library/src/test/java/mobi/parchment/widget/adapterview/LayoutManagerExtensionTest.java)
+[Extension tests](../library/src/test/architecture/java/mobi/parchment/widget/adapterview/LayoutManagerExtensionTest.java)
 check independent subscriptions. The empty view must still appear when a
 custom layout overrides a change callback or stops listening. Another
 case gives a custom manager and layout their own observer helpers. The
@@ -417,7 +417,7 @@ The same tests save a selection before a replacement adapter has drawn.
 They restore it with and without stable IDs, wait for data and repeat
 the save after a newer selection. They also check a focused neighbor,
 narrower rows, circular wrapping and a grid that starts at the end.
-[Saved shelf tests](../library/src/test/java/mobi/parchment/widget/adapterview/ShelfStateStoreTest.java)
+[Saved shelf tests](../library/src/test/adapters/java/mobi/parchment/widget/adapterview/ShelfStateStoreTest.java)
 use signed IDs and restore a button on the neighboring card after a prepend.
 [Android tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/ImmediateRevealInstrumentedTest.java)
 save the view hierarchy before layout, pass it through a parcel and restore
