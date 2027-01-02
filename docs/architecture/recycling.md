@@ -48,8 +48,8 @@ unused rows to the bound cache, so reversing a resize can reuse them.
 
 When a cached row contains a nested shelf, [`ParentBoundCachePreserver`](../../library/src/main/java/mobi/parchment/widget/adapterview/ParentBoundCachePreserver.java) tracks the
 inner window. A matching prepared snapshot can reattach preserved children. An
-invalidated or evicted parent tears that window down. See [`AdaptiveGridReflowTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/AdaptiveGridReflowTest.java)
-and [`NestedShelfPoolContinuityTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/NestedShelfPoolContinuityTest.java).
+invalidated or evicted parent tears that window down. See [`AdaptiveGridReflowTest`](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/AdaptiveGridReflowTest.java)
+and [`NestedShelfPoolContinuityTest`](../../library/src/test/adapters/java/mobi/parchment/widget/adapterview/NestedShelfPoolContinuityTest.java).
 
 ## Bound cache
 
@@ -65,8 +65,8 @@ claimed by incoming cells. Read-only victim queries let prefetch estimate the co
 of admitting a new row before it evicts anything.
 
 An incremental update remaps surviving bindings and unchanged ghost positions.
-A full refresh or adapter swap clears the position history. See [`BoundViewCacheTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/BoundViewCacheTest.java)
-and [`ExtentSumEngineAndBoundCacheFuzzTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/ExtentSumEngineAndBoundCacheFuzzTest.java).
+A full refresh or adapter swap clears the position history. See [`BoundViewCacheTest`](../../library/src/test/adapters/java/mobi/parchment/widget/adapterview/BoundViewCacheTest.java)
+and [`ExtentSumEngineAndBoundCacheFuzzTest`](../../library/src/test/adapters/java/mobi/parchment/widget/adapterview/ExtentSumEngineAndBoundCacheFuzzTest.java).
 
 ## Deadlines and prediction
 
@@ -101,8 +101,8 @@ and updated from observed times. Work can pause between stages.
 A foreground request arriving early can take the prepared payload, created View
 or bound View. [`PreparedJobPool`](../../library/src/main/java/mobi/parchment/widget/adapterview/PreparedJobPool.java) tracks outstanding work and rejects obsolete
 results. [`AsyncPoolWarmer`](../../library/src/main/java/mobi/parchment/widget/adapterview/AsyncPoolWarmer.java) is a separate opt-in path for creating eligible typed
-scrap off the UI thread. See [`StagedAdapterAndPreparedRowJobTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/StagedAdapterAndPreparedRowJobTest.java),
-[`WorkingRangeAndParallaxPrefetchTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/WorkingRangeAndParallaxPrefetchTest.java) and [`AsyncPoolWarmerTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/AsyncPoolWarmerTest.java).
+scrap off the UI thread. See [`StagedAdapterAndPreparedRowJobTest`](../../library/src/test/adapters/java/mobi/parchment/widget/adapterview/StagedAdapterAndPreparedRowJobTest.java),
+[`WorkingRangeAndParallaxPrefetchTest`](../../library/src/test/observers/java/mobi/parchment/widget/adapterview/WorkingRangeAndParallaxPrefetchTest.java) and [`AsyncPoolWarmerTest`](../../library/src/test/adapters/java/mobi/parchment/widget/adapterview/AsyncPoolWarmerTest.java).
 
 ## Generated factories
 

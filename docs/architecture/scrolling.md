@@ -39,7 +39,7 @@ can be dragged to either boundary and still return to its own snap point.
 A custom `SnapAlignment` defines a reading line inside the padded viewport.
 `forHinge` can place it in the upper tabletop pane or the larger book pane.
 A masked carousel can instead use the nearest reachable focal offset.
-See [`ScrollWithinContentTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/ScrollWithinContentTest.java) and [`SnapSettleTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/SnapSettleTest.java).
+See [`ScrollWithinContentTest`](../../library/src/test/motion/java/mobi/parchment/widget/adapterview/ScrollWithinContentTest.java) and [`SnapSettleTest`](../../library/src/test/motion/java/mobi/parchment/widget/adapterview/SnapSettleTest.java).
 
 ## Circular windows
 
@@ -51,7 +51,7 @@ The effective strategy defaults to `onScreen`. With `parchment_alignCircularItem
 and `parchment_snapToPosition` enabled, configured start, center or end alignment
 can continue across the seam. The alignment opt-in also permits a custom reading
 line. A seek to an undrawn cell compares the two estimated pixel distances and
-goes forward on a tie. See [`CircularScrollSelectOnSnapTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/CircularScrollSelectOnSnapTest.java) and [`GridLayoutManagerCircularScrollTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/GridLayoutManagerCircularScrollTest.java).
+goes forward on a tie. See [`CircularScrollSelectOnSnapTest`](../../library/src/test/motion/java/mobi/parchment/widget/adapterview/CircularScrollSelectOnSnapTest.java) and [`GridLayoutManagerCircularScrollTest`](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/GridLayoutManagerCircularScrollTest.java).
 
 ## Pages
 
@@ -72,8 +72,8 @@ the next step makes no progress, including zero-size and negative-spacing cases.
 
 The release animation covers the page distance less the displacement the drag
 actually achieved. A gesture and its release share an animation ID. A programmatic
-seek takes a new ID so it can cross several pages. See [`LayoutManagerPagingMethodsTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/LayoutManagerPagingMethodsTest.java)
-and [`ViewPagerTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/ViewPagerTest.java).
+seek takes a new ID so it can cross several pages. See [`LayoutManagerPagingMethodsTest`](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/LayoutManagerPagingMethodsTest.java)
+and [`ViewPagerTest`](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/ViewPagerTest.java).
 
 ## Fling and release
 
@@ -92,7 +92,7 @@ alignment check uses actual cell sizes.
 
 [`MagneticSnapPolicy`](../../library/src/main/java/mobi/parchment/widget/adapterview/MagneticSnapPolicy.java) lets a free scroll settle near a target. The candidate must
 be inside the inclusive capture radius and at or below the escape speed. A throw
-continues freely if capture would reverse its direction. See [`ScrollPhysicsMagneticAndFocalSnapTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/ScrollPhysicsMagneticAndFocalSnapTest.java).
+continues freely if capture would reverse its direction. See [`ScrollPhysicsMagneticAndFocalSnapTest`](../../library/src/test/motion/java/mobi/parchment/widget/adapterview/ScrollPhysicsMagneticAndFocalSnapTest.java).
 
 ## Seeking and landing
 
@@ -119,4 +119,4 @@ can clamp a position seek. A stable-ID seek can follow the item or report remova
 
 [`ScrollCompletion`](../../library/src/main/java/mobi/parchment/widget/adapterview/ScrollCompletion.java) delivers one terminal outcome on the main looper for an
 accepted request. The outcomes are `COMPLETED`, `INTERRUPTED`, `REPLACED` and
-`TARGET_REMOVED`. See [`ListLayoutManagerScrollToPositionTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/ListLayoutManagerScrollToPositionTest.java) and [`ScrollCompletionTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/ScrollCompletionTest.java).
+`TARGET_REMOVED`. See [`ListLayoutManagerScrollToPositionTest`](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/ListLayoutManagerScrollToPositionTest.java) and [`ScrollCompletionTest`](../../library/src/test/observers/java/mobi/parchment/widget/adapterview/ScrollCompletionTest.java).

@@ -377,7 +377,7 @@ cannot optimize away allocations measured by the JVM tests.
 
 ### Check prefetch during a fling
 
-The [working range test](library/src/test/java/mobi/parchment/widget/adapterview/WorkingRangeAndParallaxPrefetchTest.java)
+The [working range test](library/src/test/observers/java/mobi/parchment/widget/adapterview/WorkingRangeAndParallaxPrefetchTest.java)
 advances the fling by one frame. Pause the next animation callback before
 draining the main looper, then execute the submitted tasks on a background
 thread. Otherwise the list can reach its destination and cancel the work

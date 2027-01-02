@@ -6,6 +6,19 @@ plugins {
 android {
     sourceSets.getByName("androidTest").java.srcDir(project(":recyclerview").file("src/pagingFixture/java"))
     sourceSets.getByName("androidTest").java.srcDir("src/androidRulesFixture/java")
+    sourceSets {
+        getByName("test").java.directories.addAll(
+            listOf(
+                "src/test/layout/java",
+                "src/test/motion/java",
+                "src/test/input/java",
+                "src/test/observers/java",
+                "src/test/parallax/java",
+                "src/test/adapters/java",
+                "src/test/architecture/java",
+            ),
+        )
+    }
     namespace = "mobi.parchment"
 
     defaultConfig {

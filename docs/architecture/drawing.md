@@ -38,8 +38,8 @@ The host sorts a child-index permutation when needed. A visible focused card can
 rise above its peers while the pinned heading stays frontmost. Drawing and
 [`CollectionMotionHitTestRouter`](../../library/src/main/java/mobi/parchment/widget/adapterview/CollectionMotionHitTestRouter.java) use the same order. [`ViewHitTest`](../../library/src/main/java/mobi/parchment/widget/adapterview/ViewHitTest.java) acquires it
 once per query and maps the hit through each child's inverse transform. Culled
-and parked items stay out of hit tests as well as paint. See [`ChildTransformArbiterTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/ChildTransformArbiterTest.java),
-[`ChildTouchHitTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/ChildTouchHitTest.java) and [`ViewSpatial3DHardeningInstrumentedTest`](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/ViewSpatial3DHardeningInstrumentedTest.java).
+and parked items stay out of hit tests as well as paint. See [`ChildTransformArbiterTest`](../../library/src/test/parallax/java/mobi/parchment/widget/adapterview/ChildTransformArbiterTest.java),
+[`ChildTouchHitTest`](../../library/src/test/input/java/mobi/parchment/widget/adapterview/ChildTouchHitTest.java) and [`ViewSpatial3DHardeningInstrumentedTest`](../../library/src/androidTest/java/mobi/parchment/widget/adapterview/ViewSpatial3DHardeningInstrumentedTest.java).
 
 ## Card masks and shading
 
@@ -56,7 +56,7 @@ Severe thermal load suppresses the specular pass. [Compose shading](compose.md#m
 uses a supplied clip shape for a similar optimization.
 
 [`BlurEffects`](../../library/src/main/java/mobi/parchment/widget/adapterview/BlurEffects.java) provides an API 31+ downsampled blur for decorative content.
-See [`MaskedCarouselAgslTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/MaskedCarouselAgslTest.java) and [`SpatialMotion3DAndCardDeckTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/SpatialMotion3DAndCardDeckTest.java).
+See [`MaskedCarouselAgslTest`](../../library/src/test/parallax/java/mobi/parchment/widget/adapterview/MaskedCarouselAgslTest.java) and [`SpatialMotion3DAndCardDeckTest`](../../library/src/test/motion/java/mobi/parchment/widget/adapterview/SpatialMotion3DAndCardDeckTest.java).
 
 ## Sections and dividers
 
@@ -86,7 +86,7 @@ positive, non-overlapping rectangles. Degenerate or overlapping inputs fall
 back to scalar `CellEdges` checks. The sweep reuses its primitive arrays and
 segment buffers. Pattern layouts with nonnegative spacing cache up to eight
 adjacent group pairs by geometry, occupancy and distance between starts.
-See [`DividerGeometryTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/DividerGeometryTest.java), [`CellDividerGroupTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/CellDividerGroupTest.java) and [`CellDividerPaintTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/CellDividerPaintTest.java).
+See [`DividerGeometryTest`](../../library/src/test/parallax/java/mobi/parchment/widget/adapterview/DividerGeometryTest.java), [`CellDividerGroupTest`](../../library/src/test/parallax/java/mobi/parchment/widget/adapterview/CellDividerGroupTest.java) and [`CellDividerPaintTest`](../../library/src/test/parallax/java/mobi/parchment/widget/adapterview/CellDividerPaintTest.java).
 
 ## Fling layers
 
@@ -104,4 +104,4 @@ The offset observer brackets child movement so genuine invalidations still
 discard dirty records. If a record was drawn earlier in the pass, disposal
 waits until the pass ends. Repeated invalidation suppresses the row for that
 fling. Touch, lost visibility, changed data, detach, reduced motion and severe
-heat can all end caching. See [`FlingLayerCacheTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/FlingLayerCacheTest.java) and [`DisplayListTeardownAndHygieneTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/DisplayListTeardownAndHygieneTest.java).
+heat can all end caching. See [`FlingLayerCacheTest`](../../library/src/test/motion/java/mobi/parchment/widget/adapterview/FlingLayerCacheTest.java) and [`DisplayListTeardownAndHygieneTest`](../../library/src/test/observers/java/mobi/parchment/widget/adapterview/DisplayListTeardownAndHygieneTest.java).

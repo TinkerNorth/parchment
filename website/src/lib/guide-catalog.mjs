@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { hasSource, source } from "./git-source.mjs";
+import { hasSource, source, uniqueSource } from "./git-source.mjs";
 import { archiveChecks, editParagraphs, render, sections } from "./markdown.mjs";
 import { repo, slug, trackName } from "./paths.mjs";
 import {
@@ -110,7 +110,7 @@ export function guides(next, ref) {
     if (next) {
         full("grid", "Layouts");
     }
-    for (const { id, title, group, body } of usageGuides(usage, next)) {
+    for (const { id, title, group, body } of usageGuides(usage, next, ref)) {
         const content =
             next && id === archiveChecks.guide ? body + "\n\n" + archiveSection(ref) : body;
         put(id, topicNames[id] || textOf(title), group, content, file, "#" + id);
@@ -198,8 +198,18 @@ function promoteLabel(body, title) {
     ]);
 }
 
-function selectionSections(body) {
-    const additions = sections(nextPart("selection"), ["h2"]);
+const immediateRevealPath =
+    "../library/src/test/motion/java/mobi/parchment/widget/adapterview/ImmediateRevealTest.java";
+
+function nextTestPart(name, ref) {
+    return nextPart(name).replaceAll(
+        immediateRevealPath,
+        "../" + uniqueSource(ref, "library/src/test/", "ImmediateRevealTest.java"),
+    );
+}
+
+function selectionSections(body, ref) {
+    const additions = sections(nextTestPart("selection", ref), ["h2"]);
     const markers = [
         "With `parchment_snapToPosition` enabled",
         "If Android saves the list",
@@ -215,13 +225,14 @@ function selectionSections(body) {
     );
 }
 
-function usageBody(id, body, next) {
+function usageBody(id, body, next, ref) {
     if (id === "paging") return body + "\n\n" + renderStableTutorial(read("content/paging.md"));
     if (id === "loading-an-empty-result-and-retry") return promoteLabel(body, "Row gestures");
     if (id === "xml-attributes") return promoteLabel(body, "Per-item spans");
     if (next) {
-        if (id === "scrolling-programmatically") return body + "\n\n" + nextPart("scrolling");
-        if (id === "pixel-movement-and-exact-offsets") return selectionSections(body);
+        if (id === "scrolling-programmatically")
+            return body + "\n\n" + nextTestPart("scrolling", ref);
+        if (id === "pixel-movement-and-exact-offsets") return selectionSections(body, ref);
     } else {
         // The 3.1.0 tag predates publication. Replace only those two named
         // paragraphs, leaving other prose, code fences and all Next content intact.
@@ -235,7 +246,7 @@ function usageBody(id, body, next) {
     return body;
 }
 
-function usageGuides(usage, next) {
+function usageGuides(usage, next, ref) {
     const seen = new Set();
     return sections(usage, ["h2", "h3", "h4"]).map(({ title, body }) => {
         const id = heading(title);
@@ -243,6 +254,6 @@ function usageGuides(usage, next) {
         if (!group) throw Error("Unclassified guide " + id);
         if (seen.has(id)) throw Error("Duplicate guide " + id);
         seen.add(id);
-        return { id, title, group, body: usageBody(id, body, next) };
+        return { id, title, group, body: usageBody(id, body, next, ref) };
     });
 }

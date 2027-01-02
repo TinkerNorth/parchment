@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import MarkdownIt from "markdown-it";
 import { allPages, guideLink, guides as buildGuides } from "../src/lib/content.mjs";
+import { uniqueSource } from "../src/lib/git-source.mjs";
 import { nextRef, repo, stable } from "../src/lib/paths.mjs";
 import { recipeFor } from "../src/lib/recipes.mjs";
 import versions from "../versions.json" with { type: "json" };
@@ -1038,12 +1039,11 @@ test("Next connects scrolling to selection before the first draw and after recre
     const restore = "restore-selection-after-recreation";
     const android =
         "library/src/androidTest/java/mobi/parchment/widget/adapterview/ImmediateRevealInstrumentedTest.java";
-    const source =
-        "library/src/test/java/mobi/parchment/widget/adapterview/ImmediateRevealTest.java";
     for (const [items, ref] of [
         [guides.filter((page) => page.next), nextRef],
         [checkout, "HEAD"],
     ]) {
+        const source = uniqueSource(ref, "library/src/test/", "ImmediateRevealTest.java");
         const html = (id) => items.find((page) => page.id === id).html;
         const scrolling = html("scrolling-programmatically");
         for (const link of [

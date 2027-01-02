@@ -55,7 +55,7 @@ non-touch steps even when the child is at its first item. That lets a collapsing
 app bar expand. For an accepted shared fling with a touch parent, natural completion
 closes the non-touch session and delivers the deferred consumed fling. Interruption
 closes the session without that notification. See [`AndroidXNestedFling`](../../recyclerview/src/main/java/mobi/parchment/recyclerview/AndroidXNestedFling.java),
-[`ComposeNestedFling`](../../compose/src/main/java/mobi/parchment/compose/internal/ComposeNestedFling.kt) and [`NestedViewPager2AndAppBarLayoutInteropTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/NestedViewPager2AndAppBarLayoutInteropTest.java).
+[`ComposeNestedFling`](../../compose/src/main/java/mobi/parchment/compose/internal/ComposeNestedFling.kt) and [`NestedViewPager2AndAppBarLayoutInteropTest`](../../library/src/test/input/java/mobi/parchment/widget/adapterview/NestedViewPager2AndAppBarLayoutInteropTest.java).
 
 ## Prediction and feedback
 
@@ -73,7 +73,7 @@ strip without changing the committed [visible range](frames.md#visible-positions
 Ending the gesture or switching to multiple pointers flushes pending drag motion.
 Replacing data or stopping the scroll clears stale work. Paired planes and nested
 parents need committed positions. Nonlinear carousel masks, active overscroll
-effects and severe thermal load suppress the visual offset. See [`TouchPredictionTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/TouchPredictionTest.java).
+effects and severe thermal load suppress the visual offset. See [`TouchPredictionTest`](../../library/src/test/input/java/mobi/parchment/widget/adapterview/TouchPredictionTest.java).
 
 [`HapticDetentController`](../../library/src/main/java/mobi/parchment/widget/haptics/HapticDetentController.java) maps semantic events to the available platform feedback.
 The default cooldown is 28 ms across event types. Snap and scrub ticks also use
@@ -103,7 +103,7 @@ The default descendant policy is `FOCUS_AFTER_DESCENDANTS` unless XML overrides
 it. `ListTabFocus` excludes fully clipped stops. [`FocusKeylineController`](../../library/src/main/java/mobi/parchment/widget/adapterview/FocusKeylineController.java) aligns
 untransformed bounds and clears pinned headings. A carousel can open a cropped
 preview. A [nested shelf](state.md#shelves-and-sections) remembers the focused
-card and inner control. See [`InputModalityAndControllerFuzzTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/InputModalityAndControllerFuzzTest.java) and [`TvFocusInputAndScrollHardeningTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/TvFocusInputAndScrollHardeningTest.java).
+card and inner control. See [`InputModalityAndControllerFuzzTest`](../../library/src/test/input/java/mobi/parchment/widget/adapterview/InputModalityAndControllerFuzzTest.java) and [`TvFocusInputAndScrollHardeningTest`](../../library/src/test/input/java/mobi/parchment/widget/adapterview/TvFocusInputAndScrollHardeningTest.java).
 
 ## Text input and resizing
 
@@ -115,4 +115,4 @@ request space for its caret.
 When the IME shrinks the viewport, `WindowLayoutDriver` can keep a finite
 stack-from-end collection at its tail, or preserve a nearby tail under `TailFollow`.
 It checks the old end before shifting the offset and skips the adjustment while a
-finger is down or the host is scrolling. See [`ImeResizeAndEditTextBringIntoViewTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/ImeResizeAndEditTextBringIntoViewTest.java).
+finger is down or the host is scrolling. See [`ImeResizeAndEditTextBringIntoViewTest`](../../library/src/test/input/java/mobi/parchment/widget/adapterview/ImeResizeAndEditTextBringIntoViewTest.java).

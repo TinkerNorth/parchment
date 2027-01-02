@@ -29,7 +29,7 @@ lanes between usable panes using [`FoldHingeBounds`](../../library/src/main/java
 Single-lane tiles use their pane. [`HingeSpanPolicy`](../../library/src/main/java/mobi/parchment/widget/foldable/HingeSpanPolicy.java) can confine a banner to one
 pane or explicitly allow a span across both.
 
-See [`IndexedListLayoutManagerTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/IndexedListLayoutManagerTest.java), [`SpanGridLayoutManagerTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/SpanGridLayoutManagerTest.java) and [`WrappedHingeGridTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/WrappedHingeGridTest.java).
+See [`IndexedListLayoutManagerTest`](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/IndexedListLayoutManagerTest.java), [`SpanGridLayoutManagerTest`](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/SpanGridLayoutManagerTest.java) and [`WrappedHingeGridTest`](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/WrappedHingeGridTest.java).
 
 ## Pattern admission
 
@@ -48,7 +48,7 @@ take effect only when it is submitted again.
 Null items, negative origins, spans below one and integer-overflowing extents are
 skipped. Null and empty groups are ignored. Every admitted group consumes adapter
 positions, which lets a circular fill terminate even with no spacing.
-See [`GridPatternLayoutManagerAdmissionTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/GridPatternLayoutManagerAdmissionTest.java) and [`GridPatternLayoutManagerEmptyGroupTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/GridPatternLayoutManagerEmptyGroupTest.java).
+See [`GridPatternLayoutManagerAdmissionTest`](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/GridPatternLayoutManagerAdmissionTest.java) and [`GridPatternLayoutManagerEmptyGroupTest`](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/GridPatternLayoutManagerEmptyGroupTest.java).
 
 ## Pattern windows
 
@@ -79,7 +79,7 @@ Pinning moves the original child and keeps its adapter identity and heading sema
 In a loop the current occurrence maps to the corresponding position in one cycle.
 [Drawing](drawing.md#sections-and-dividers) keeps the pinned child above the body
 and excludes it from section overlays. See [mixed layouts](../USAGE.md#different-layouts-in-one-collection),
-[pinned headings](../USAGE.md#pin-a-section-heading) and [`StickyPatternLayoutTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/StickyPatternLayoutTest.java).
+[pinned headings](../USAGE.md#pin-a-section-heading) and [`StickyPatternLayoutTest`](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/StickyPatternLayoutTest.java).
 
 ## Photo layouts
 
@@ -96,7 +96,7 @@ creating earlier Views.
 
 [`SpatialIndexEngine`](../../library/src/main/java/mobi/parchment/engine/SpatialIndexEngine.java) returns primitive slots for the intersecting items.
 The native Views and Compose grid controller both consume that geometry.
-See [`MasonryIndexTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/MasonryIndexTest.java) and [`JustifiedIndexTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/JustifiedIndexTest.java).
+See [`MasonryIndexTest`](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/MasonryIndexTest.java) and [`JustifiedIndexTest`](../../library/src/test/layout/java/mobi/parchment/widget/adapterview/JustifiedIndexTest.java).
 
 ## Masked cards
 
@@ -114,4 +114,4 @@ the same geometry engine. Focus can open a preview at a reachable focal offset.
 It can wrap, reverse or stop. Touch, visibility, attachment, motion settings and
 accessibility affect advancement. [`FocalItemResolver`](../../library/src/main/java/mobi/parchment/widget/adapterview/FocalItemResolver.java) supplies the current stop
 for autoplay, page state for [`CarouselIndicatorView`](../../library/src/main/java/mobi/parchment/widget/adapterview/CarouselIndicatorView.java) and centering offsets for
-the card deck. See [carousel setup](../USAGE.md#masked-photo-carousels) and [`M3CarouselAutoPlayIndicatorTest`](../../library/src/test/java/mobi/parchment/widget/adapterview/M3CarouselAutoPlayIndicatorTest.java).
+the card deck. See [carousel setup](../USAGE.md#masked-photo-carousels) and [`M3CarouselAutoPlayIndicatorTest`](../../library/src/test/observers/java/mobi/parchment/widget/adapterview/M3CarouselAutoPlayIndicatorTest.java).
