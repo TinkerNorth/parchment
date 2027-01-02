@@ -29,8 +29,8 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitMainCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.onMainScreen
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.AdapterViewInitializer
 import mobi.parchment.widget.adapterview.AdapterViewManager
@@ -47,8 +47,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 @RunWith(AndroidJUnit4::class)
 class FragmentViewRecreationTest {
@@ -64,11 +62,11 @@ class FragmentViewRecreationTest {
             val viewLifecycle1 = ViewTreeLifecycleOwner()
 
             owner.attachView(container, view1, adapter1, viewLifecycle1)
-            awaitCondition { view1.isLaidOut && view1.isNotEmpty() && view1.activeListeners == 1 }
+            awaitMainCondition { view1.isLaidOut && view1.isNotEmpty() && view1.activeListeners == 1 }
             assertEquals(1, adapter1.observerCount)
 
             view1.scrollToPositionWithOffset(12, -18)
-            awaitCondition { view1.viewportState.firstVisiblePosition == 12 }
+            awaitMainCondition { view1.viewportState.firstVisiblePosition == 12 }
             val savedPosition = view1.viewportState.firstVisiblePosition
             val savedEdge = view1.viewportState.firstVisibleEdgePixels
 
@@ -89,7 +87,7 @@ class FragmentViewRecreationTest {
             val view2 = RecreatedListView(screen)
             val viewLifecycle2 = ViewTreeLifecycleOwner()
             owner.attachView(container, view2, adapter2, viewLifecycle2)
-            awaitCondition { view2.isLaidOut && view2.isNotEmpty() && view2.activeListeners == 1 }
+            awaitMainCondition { view2.isLaidOut && view2.isNotEmpty() && view2.activeListeners == 1 }
 
             assertEquals(System.identityHashCode(view2), owner.attachedViewId)
             assertEquals(0, view1.activeListeners)
@@ -118,14 +116,14 @@ class FragmentViewRecreationTest {
                 val view = RecreatedListView(screen)
                 val lifecycle = ViewTreeLifecycleOwner()
                 owner.attachView(container, view, adapter, lifecycle)
-                awaitCondition { view.isLaidOut && view.isNotEmpty() && view.activeListeners == 1 }
+                awaitMainCondition { view.isLaidOut && view.isNotEmpty() && view.activeListeners == 1 }
                 assertEquals(1, view.activeListeners)
                 assertEquals(1, adapter.observerCount)
                 for (old in retiredViews) assertEquals("Retired view $cycle", 0, old.activeListeners)
                 for (oldAdapter in retiredAdapters) assertEquals(0, oldAdapter.observerCount)
 
                 view.scrollToPositionWithOffset(cycle * 4 + 2, -10)
-                awaitCondition { view.viewportState.firstVisiblePosition == cycle * 4 + 2 }
+                awaitMainCondition { view.viewportState.firstVisiblePosition == cycle * 4 + 2 }
                 owner.destroyView(container, view, lifecycle)
                 retiredViews += view
                 retiredAdapters += adapter
@@ -137,21 +135,11 @@ class FragmentViewRecreationTest {
         }
 
     private fun runOnScreen(block: suspend (ShelfConsumerActivity, FrameLayout) -> Unit) {
-        val screen =
-            runBlocking {
-                suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
-            }
-        runBlocking(Dispatchers.Main) {
+        onMainScreen(activity) { screen ->
             val container = FrameLayout(screen)
             screen.setContentView(container, ViewGroup.LayoutParams(480, 320))
-            awaitCondition { container.isLaidOut }
+            awaitMainCondition { container.isLaidOut }
             block(screen, container)
-        }
-    }
-
-    private suspend fun awaitCondition(predicate: () -> Boolean) {
-        withTimeout(8_000) {
-            while (!predicate()) awaitFrame()
         }
     }
 }

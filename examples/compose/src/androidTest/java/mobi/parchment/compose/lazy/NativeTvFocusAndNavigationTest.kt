@@ -4,10 +4,7 @@
 package mobi.parchment.compose.lazy
 
 import android.os.SystemClock
-import android.view.Choreographer
 import android.view.KeyEvent
-import android.view.View
-import android.view.ViewGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
@@ -21,11 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
@@ -33,17 +27,17 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.AndroidUiDispatcher
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.IntSize
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import mobi.parchment.compose.ShelfConsumerActivity
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitFrames
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.runOnMain
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.withRecomposer
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchKey
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import org.junit.Assert.assertEquals
@@ -51,11 +45,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
-
-private const val TV_SETTLE_TIMEOUT_MS = 6_000L
 
 @RunWith(AndroidJUnit4::class)
 class NativeTvFocusAndNavigationTest {
@@ -72,7 +62,7 @@ class NativeTvFocusAndNavigationTest {
         var focused = -1
         var sawScrollInProgress = false
 
-        withTvRecomposer(400, 500, content = {
+        withRecomposer(activity, IntSize(400, 500), content = {
             fm = LocalFocusManager.current
             TvInstrumentedPivotList(state, req0, composed, tops, { focused = it }) { sawScrollInProgress = true }
         }) {
@@ -115,7 +105,7 @@ class NativeTvFocusAndNavigationTest {
         val tops = HashMap<Int, Float>()
         var focused = -1
 
-        withTvRecomposer(320, 400, content = {
+        withRecomposer(activity, IntSize(320, 400), content = {
             fm = LocalFocusManager.current
             val density = LocalDensity.current
             val headerH = with(density) { 60.toDp() }
@@ -161,7 +151,7 @@ class NativeTvFocusAndNavigationTest {
         var fm: FocusManager? = null
         var focusedPair: Pair<Int, Int> = -1 to -1
 
-        withTvRecomposer(500, 600, content = {
+        withRecomposer(activity, IntSize(500, 600), content = {
             fm = LocalFocusManager.current
             val density = LocalDensity.current
             val rowH = with(density) { 180.toDp() }
@@ -227,7 +217,7 @@ class NativeTvFocusAndNavigationTest {
         var focused = -1
         val itemX = HashMap<Int, Float>()
 
-        withTvRecomposer(300, 200, content = {
+        withRecomposer(activity, IntSize(300, 200), content = {
             fm = LocalFocusManager.current
             LazyParchmentMasonryGrid(
                 columns = ParchmentGridCells.Fixed(3),
@@ -271,7 +261,7 @@ class NativeTvFocusAndNavigationTest {
         var focusedLabel = ""
         var headerFocused = false
 
-        withTvRecomposer(320, 400, content = {
+        withRecomposer(activity, IntSize(320, 400), content = {
             val rowH = with(LocalDensity.current) { 64.toDp() }
             LazyParchmentList(state = state, modifier = Modifier.fillMaxSize()) {
                 expandableSection(
@@ -317,7 +307,7 @@ class NativeTvFocusAndNavigationTest {
         val req0 = FocusRequester()
         var focused = -1
 
-        withTvRecomposer(320, 400, content = {
+        withRecomposer(activity, IntSize(320, 400), content = {
             val rowH = with(LocalDensity.current) { 100.toDp() }
             LazyParchmentList(state = state, modifier = Modifier.fillMaxSize()) {
                 items(30, key = { it.toLong() + 1L }) { idx ->
@@ -337,21 +327,21 @@ class NativeTvFocusAndNavigationTest {
             awaitCondition("Item 0 focused") { focused == 0 }
 
             val baseTime = SystemClock.uptimeMillis() + 500L
-            runOnMain { assertTrue(dispatchKey(host, KeyEvent.KEYCODE_CHANNEL_DOWN, baseTime)) }
+            runOnMain { assertTrue(dispatchKey(host, KeyEvent.KEYCODE_CHANNEL_DOWN, eventTime = baseTime)) }
             awaitCondition("ChannelDown scrolls forward and retains focus in viewport") {
                 state.scrollOffsetPixels >= 300L && focused >= 3
             }
             val afterChannelDown = state.scrollOffsetPixels
 
-            runOnMain { assertTrue(dispatchKey(host, KeyEvent.KEYCODE_BUTTON_R1, baseTime + 250L)) }
+            runOnMain { assertTrue(dispatchKey(host, KeyEvent.KEYCODE_BUTTON_R1, eventTime = baseTime + 250L)) }
             awaitCondition("ButtonR1 scrolls further forward and updates focus") {
                 state.scrollOffsetPixels > afterChannelDown && focused >= 7
             }
 
-            runOnMain { assertTrue(dispatchKey(host, KeyEvent.KEYCODE_MOVE_END, baseTime + 500L)) }
+            runOnMain { assertTrue(dispatchKey(host, KeyEvent.KEYCODE_MOVE_END, eventTime = baseTime + 500L)) }
             awaitCondition("MoveEnd jumps to tail and focuses tail viewport") { focused >= 25 }
 
-            runOnMain { assertTrue(dispatchKey(host, KeyEvent.KEYCODE_MOVE_HOME, baseTime + 750L)) }
+            runOnMain { assertTrue(dispatchKey(host, KeyEvent.KEYCODE_MOVE_HOME, eventTime = baseTime + 750L)) }
             awaitCondition("MoveHome returns to start and focuses leading viewport") {
                 state.scrollOffsetPixels == 0L && focused in 0..3
             }
@@ -364,7 +354,7 @@ class NativeTvFocusAndNavigationTest {
         var fm: FocusManager? = null
         var focused = -1
 
-        withTvRecomposer(320, 160, content = {
+        withRecomposer(activity, IntSize(320, 160), content = {
             fm = LocalFocusManager.current
             val cardW = with(LocalDensity.current) { 160.toDp() }
             LazyParchmentShelf(state = state, circular = true, modifier = Modifier.fillMaxSize()) {
@@ -412,7 +402,7 @@ class NativeTvFocusAndNavigationTest {
                 listOf(GridPatternItemDefinition(0, 0, 1, 1), GridPatternItemDefinition(0, 1, 1, 1)),
             )
 
-        withTvRecomposer(300, 300, content = {
+        withRecomposer(activity, IntSize(300, 300), content = {
             fm = LocalFocusManager.current
             LazyParchmentPattern(pattern = pattern, state = state, circular = true, modifier = Modifier.fillMaxSize()) {
                 items(6, key = { it.toLong() + 1L }) { idx ->
@@ -440,7 +430,7 @@ class NativeTvFocusAndNavigationTest {
         var fm: FocusManager? = null
         var focused = -1
 
-        withTvRecomposer(600, 240, content = {
+        withRecomposer(activity, IntSize(600, 240), content = {
             fm = LocalFocusManager.current
             val cardW = with(LocalDensity.current) { 300.toDp() }
             LazyParchmentCarousel(
@@ -479,7 +469,7 @@ class NativeTvFocusAndNavigationTest {
         var fm: FocusManager? = null
         var focused = -1
 
-        withTvRecomposer(400, 200, content = {
+        withRecomposer(activity, IntSize(400, 200), content = {
             fm = LocalFocusManager.current
             val pad = with(LocalDensity.current) { 40.toDp() }
             LazyParchmentPager(
@@ -511,80 +501,6 @@ class NativeTvFocusAndNavigationTest {
             }
         }
     }
-
-    private fun withTvRecomposer(
-        widthPx: Int,
-        heightPx: Int,
-        content: @Composable () -> Unit,
-        block: (ComposeView) -> Unit,
-    ) {
-        val recomposerJob = Job()
-        val context = AndroidUiDispatcher.Main + TvActiveMotionScale + recomposerJob
-        val recomposer = Recomposer(context)
-        var runner: Job? = null
-        lateinit var host: ComposeView
-        try {
-            runOnMain {
-                runner = CoroutineScope(context).launch { recomposer.runRecomposeAndApplyChanges() }
-                activity.scenario.onActivity { screen ->
-                    val view = ComposeView(screen)
-                    view.setParentCompositionContext(recomposer)
-                    view.setContent(content)
-                    screen.setContentView(view, ViewGroup.LayoutParams(widthPx, heightPx))
-                    host = view
-                }
-            }
-            block(host)
-        } finally {
-            runOnMain {
-                recomposer.cancel()
-                runner?.cancel()
-                recomposerJob.cancel()
-            }
-        }
-    }
-
-    private fun dispatchKey(
-        view: View,
-        keyCode: Int,
-        eventTime: Long,
-        repeat: Int = 0,
-    ): Boolean {
-        val down = KeyEvent(eventTime, eventTime, KeyEvent.ACTION_DOWN, keyCode, repeat)
-        val handled = view.dispatchKeyEvent(down)
-        Snapshot.sendApplyNotifications()
-        return handled
-    }
-
-    private fun awaitCondition(
-        description: String,
-        predicate: () -> Boolean,
-    ) {
-        val deadline = SystemClock.uptimeMillis() + TV_SETTLE_TIMEOUT_MS
-        var satisfied = false
-        while (!satisfied && SystemClock.uptimeMillis() < deadline) {
-            awaitFrames(1)
-            runOnMain { satisfied = predicate() }
-        }
-        assertTrue(description, satisfied)
-    }
-
-    private fun awaitFrames(count: Int) {
-        repeat(count) {
-            val latch = CountDownLatch(1)
-            runOnMain { Choreographer.getInstance().postFrameCallback { latch.countDown() } }
-            assertTrue("Timed out waiting for frame", latch.await(5, TimeUnit.SECONDS))
-        }
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-    }
-
-    private fun runOnMain(block: () -> Unit) {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
-    }
-}
-
-private object TvActiveMotionScale : MotionDurationScale {
-    override val scaleFactor: Float = 1f
 }
 
 @Composable

@@ -38,9 +38,10 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitActivity
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitMainCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.onMainScreen
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.listview.ListView
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
@@ -48,8 +49,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 @RunWith(AndroidJUnit4::class)
 class MultiTabStateRestorationTest {
@@ -58,7 +57,7 @@ class MultiTabStateRestorationTest {
 
     @Test
     fun multiTabSaveableStateHolderPreservesIndependentShelfPositionsAcrossTabSwitches() =
-        onMainScreen { screen ->
+        onMainScreen(activity) { screen ->
             val currentTab = mutableStateOf("home")
             val adapters =
                 mapOf(
@@ -103,7 +102,7 @@ class MultiTabStateRestorationTest {
 
     @Test
     fun multiTabBackStackAndSavedStateHandleSurviveSimulatedProcessDeathParcelRoundTrip() =
-        onMainScreen { screen ->
+        onMainScreen(activity) { screen ->
             val owner1 = ProcessDeathOwner().apply { attachAndRestore(null) }
             val vm1 = owner1.multiTabViewModel()
             val adapterA = TabRows(40)
@@ -160,9 +159,9 @@ class MultiTabStateRestorationTest {
         ActivityScenario.launch<GalleryActivity>(intent).use { scenario ->
             val beforeOffset =
                 runBlocking(Dispatchers.Main) {
-                    val screen = suspendCoroutine<GalleryActivity> { scenario.onActivity(it::resume) }
+                    val screen = awaitActivity(scenario)
                     val content = screen.findViewById<ComposeView>(mobi.parchment.compose.test.R.id.gallery_content)
-                    awaitCondition {
+                    awaitMainCondition {
                         val grid = content.allViews.filterIsInstance<MasonryGridView<*>>().singleOrNull()
                         grid != null && grid.isLaidOut && grid.isNotEmpty()
                     }
@@ -173,9 +172,9 @@ class MultiTabStateRestorationTest {
             assertEquals(120L, beforeOffset)
             scenario.recreate()
             runBlocking(Dispatchers.Main) {
-                val screen = suspendCoroutine<GalleryActivity> { scenario.onActivity(it::resume) }
+                val screen = awaitActivity(scenario)
                 val content = screen.findViewById<ComposeView>(mobi.parchment.compose.test.R.id.gallery_content)
-                awaitCondition {
+                awaitMainCondition {
                     val grid = content.allViews.filterIsInstance<MasonryGridView<*>>().singleOrNull()
                     grid != null && grid.isLaidOut && grid.isNotEmpty()
                 }
@@ -186,14 +185,6 @@ class MultiTabStateRestorationTest {
         }
     }
 
-    private fun onMainScreen(block: suspend (ShelfConsumerActivity) -> Unit) {
-        val screen =
-            runBlocking {
-                suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
-            }
-        runBlocking(Dispatchers.Main) { block(screen) }
-    }
-
     private suspend fun scrollActiveList(
         host: ComposeView,
         position: Int,
@@ -201,7 +192,7 @@ class MultiTabStateRestorationTest {
     ) {
         val list = awaitReadyList(host, expectedPos = null)
         list.scrollToPositionWithOffset(position, edge)
-        awaitCondition {
+        awaitMainCondition {
             list.viewportState.firstVisiblePosition == position &&
                 list.viewportState.firstVisibleEdgePixels == edge
         }
@@ -211,18 +202,12 @@ class MultiTabStateRestorationTest {
         host: ComposeView,
         expectedPos: Int?,
     ): ListView<*> {
-        awaitCondition {
+        awaitMainCondition {
             val list = host.allViews.filterIsInstance<ListView<*>>().singleOrNull()
             val ready = list != null && list.isLaidOut && !list.isLayoutRequested && list.isNotEmpty()
             ready && (expectedPos == null || list.viewportState.firstVisiblePosition == expectedPos)
         }
         return host.allViews.filterIsInstance<ListView<*>>().single()
-    }
-
-    private suspend fun awaitCondition(predicate: () -> Boolean) {
-        withTimeout(8_000) {
-            while (!predicate()) awaitFrame()
-        }
     }
 }
 

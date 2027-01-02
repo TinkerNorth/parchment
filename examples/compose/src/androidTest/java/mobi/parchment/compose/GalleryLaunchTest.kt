@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitActivity
 import mobi.parchment.compose.test.R
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
@@ -32,8 +33,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
@@ -162,7 +161,7 @@ class GalleryLaunchTest {
         renderer: Int,
         sample: Boolean = false,
     ): ComposeView {
-        val screen = runBlocking { suspendCoroutine<GalleryActivity> { onActivity(it::resume) } }
+        val screen = runBlocking { awaitActivity(this@content) }
         return runBlocking(Dispatchers.Main) {
             val host = screen.findViewById<ComposeView>(R.id.gallery_content)
             withTimeout(8_000) {

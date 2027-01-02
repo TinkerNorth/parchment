@@ -17,7 +17,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -106,7 +105,7 @@ class NativeMovingReleaseTest {
         showRows(Surface.LIST, 50) { _, _ -> 16 }
         val snap = ParchmentSnapFlingBehavior(state, maxCellsPerFling = 6)
         compose.runOnIdle {
-            runBlocking(ReducedMotion) {
+            runBlocking(ZeroMotionScale) {
                 state.scrollToItem(39)
                 assertEquals(47.25f, state.dispatchRawDelta(47.25f), 0f)
                 assertEquals(983, position(Surface.LIST))
@@ -150,7 +149,7 @@ class NativeMovingReleaseTest {
         }
         val target = start + 5
         compose.runOnIdle {
-            runBlocking(ReducedMotion) {
+            runBlocking(ZeroMotionScale) {
                 state.scrollToItem(start)
                 assertEquals(41.25f, state.dispatchRawDelta(41.25f), 0f)
                 assertEquals(343, coordinate(Surface.LIST, target - 1))
@@ -239,7 +238,7 @@ class NativeMovingReleaseTest {
         var delivered = 0f
         var finished = false
         compose.runOnIdle {
-            scope.launch(ActiveMotion) {
+            scope.launch(FullMotionScale) {
                 state.scroll {
                     val start = position(surface)
                     val parent = this
@@ -327,13 +326,5 @@ class NativeMovingReleaseTest {
         LIST,
         SHELF,
         GRID(2),
-    }
-
-    private object ActiveMotion : MotionDurationScale {
-        override val scaleFactor = 1f
-    }
-
-    private object ReducedMotion : MotionDurationScale {
-        override val scaleFactor = 0f
     }
 }

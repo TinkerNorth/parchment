@@ -26,20 +26,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,18 +49,20 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isNotEmpty
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.awaitFrame
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitActivity
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitComposeFrames
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitMainCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.mountComposeContent
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.sendInstrumentationKey
 import mobi.parchment.compose.lazy.LazyParchmentList
 import mobi.parchment.compose.lazy.ParchmentState
+import mobi.parchment.compose.lazy.ZeroMotionScale
 import mobi.parchment.compose.lazy.rememberParchmentSnapFlingBehavior
 import mobi.parchment.testing.rules.AnimatorScaleRule
 import mobi.parchment.widget.adapterview.AbstractAdapterView
@@ -81,8 +81,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.Locale
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -114,38 +112,38 @@ class A5AutomatedInputMatrixTest {
                 withContext(Dispatchers.Main) {
                     val view = mountVerticalList(screen, 5101L)
                     assertTrue(view.getChildAt(0).requestFocus())
-                    awaitFrames(2)
+                    awaitComposeFrames(2)
                     view
                 }
             assertEquals(0, focusedPositionOnMain(listView))
 
-            sendKey(KeyEvent.KEYCODE_DPAD_DOWN)
+            sendInstrumentationKey(KeyEvent.KEYCODE_DPAD_DOWN)
             val afterDown = focusedPositionOnMain(listView)
             assertTrue("DPAD_DOWN advances focus beyond 0, got $afterDown", afterDown > 0)
 
-            sendKey(KeyEvent.KEYCODE_TAB)
+            sendInstrumentationKey(KeyEvent.KEYCODE_TAB)
             val afterTab = focusedPositionOnMain(listView)
             assertTrue("TAB advances focus beyond $afterDown, got $afterTab", afterTab > afterDown)
 
-            sendKey(KeyEvent.KEYCODE_TAB, KeyEvent.META_SHIFT_ON)
+            sendInstrumentationKey(KeyEvent.KEYCODE_TAB, KeyEvent.META_SHIFT_ON)
             val afterShiftTab = focusedPositionOnMain(listView)
             assertTrue("Shift+TAB moves back from $afterTab, got $afterShiftTab", afterShiftTab < afterTab)
 
-            sendKey(KeyEvent.KEYCODE_DPAD_UP)
+            sendInstrumentationKey(KeyEvent.KEYCODE_DPAD_UP)
             val afterUp = focusedPositionOnMain(listView)
             assertTrue("DPAD_UP moves back from $afterShiftTab, got $afterUp", afterUp <= afterShiftTab)
 
-            sendKey(KeyEvent.KEYCODE_PAGE_DOWN)
+            sendInstrumentationKey(KeyEvent.KEYCODE_PAGE_DOWN)
             assertTrue("Native PAGE_DOWN advances viewport", firstVisibleOnMain(listView) > 0)
 
-            sendKey(KeyEvent.KEYCODE_MOVE_END)
+            sendInstrumentationKey(KeyEvent.KEYCODE_MOVE_END)
             val afterEnd = lastVisibleOnMain(listView)
             assertTrue("Native MOVE_END reaches tail, got $afterEnd", afterEnd >= MATRIX_ITEM_COUNT - 2)
 
-            sendKey(KeyEvent.KEYCODE_PAGE_UP)
+            sendInstrumentationKey(KeyEvent.KEYCODE_PAGE_UP)
             assertTrue("Native PAGE_UP scrolls back from tail", lastVisibleOnMain(listView) < afterEnd)
 
-            sendKey(KeyEvent.KEYCODE_MOVE_HOME)
+            sendInstrumentationKey(KeyEvent.KEYCODE_MOVE_HOME)
             assertEquals(0, firstVisibleOnMain(listView))
         }
 
@@ -161,7 +159,7 @@ class A5AutomatedInputMatrixTest {
             }
             assertEquals(0, state.firstVisibleItemIndex)
 
-            sendKey(KeyEvent.KEYCODE_PAGE_DOWN)
+            sendInstrumentationKey(KeyEvent.KEYCODE_PAGE_DOWN)
             val afterPageDown =
                 awaitNativeCondition("Native PAGE_DOWN advances offset") {
                     state.scrollOffsetPixels > 0L && state.firstVisibleItemIndex > 0
@@ -169,7 +167,7 @@ class A5AutomatedInputMatrixTest {
             assertTrue(afterPageDown)
 
             withContext(Dispatchers.Main) { focusVisibleNativeItem(state, requesters, preferLast = false) }
-            sendKey(KeyEvent.KEYCODE_MOVE_END)
+            sendInstrumentationKey(KeyEvent.KEYCODE_MOVE_END)
             val reachedEnd =
                 awaitNativeCondition("Native MOVE_END reaches tail") {
                     val lastVisible =
@@ -188,7 +186,7 @@ class A5AutomatedInputMatrixTest {
                 }
 
             withContext(Dispatchers.Main) { focusVisibleNativeItem(state, requesters, preferLast = true) }
-            sendKey(KeyEvent.KEYCODE_PAGE_UP)
+            sendInstrumentationKey(KeyEvent.KEYCODE_PAGE_UP)
             val afterPageUp =
                 awaitNativeCondition("Native PAGE_UP scrolls back from tail") {
                     val lastVisible =
@@ -200,7 +198,7 @@ class A5AutomatedInputMatrixTest {
             assertTrue(afterPageUp)
 
             withContext(Dispatchers.Main) { focusVisibleNativeItem(state, requesters, preferLast = false) }
-            sendKey(KeyEvent.KEYCODE_MOVE_HOME)
+            sendInstrumentationKey(KeyEvent.KEYCODE_MOVE_HOME)
             val backHome =
                 awaitNativeCondition("Native MOVE_HOME returns to index 0") {
                     state.firstVisibleItemIndex == 0 && state.scrollOffsetPixels == 0L
@@ -216,16 +214,16 @@ class A5AutomatedInputMatrixTest {
                 withContext(Dispatchers.Main) {
                     val view = mountHorizontalShelf(screen, 5102L, LayoutDirection.Ltr)
                     assertTrue(view.getChildAt(0).requestFocus())
-                    awaitFrames(2)
+                    awaitComposeFrames(2)
                     view
                 }
             assertEquals(0, focusedPositionOnMain(shelfView))
 
-            sendKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+            sendInstrumentationKey(KeyEvent.KEYCODE_DPAD_RIGHT)
             val afterRight = focusedPositionOnMain(shelfView)
             assertTrue("DPAD_RIGHT moves right, got $afterRight", afterRight > 0)
 
-            sendKey(KeyEvent.KEYCODE_DPAD_LEFT)
+            sendInstrumentationKey(KeyEvent.KEYCODE_DPAD_LEFT)
             val afterLeft = focusedPositionOnMain(shelfView)
             assertTrue("DPAD_LEFT moves left from $afterRight, got $afterLeft", afterLeft < afterRight)
         }
@@ -250,7 +248,7 @@ class A5AutomatedInputMatrixTest {
 
                 val wheelHandled =
                     dispatchCenteredScroll(listView, InputDevice.SOURCE_MOUSE, MotionEvent.AXIS_VSCROLL, -3f)
-                awaitFrames(3)
+                awaitComposeFrames(3)
                 assertTrue("Mouse VSCROLL handled", wheelHandled)
                 assertTrue(
                     "Mouse VSCROLL scrolls list forward",
@@ -266,7 +264,7 @@ class A5AutomatedInputMatrixTest {
                         MotionEventCompat.AXIS_SCROLL,
                         -3f,
                     )
-                awaitFrames(3)
+                awaitComposeFrames(3)
                 assertTrue("Rotary scroll handled", rotaryHandled)
                 assertTrue(
                     "Rotary AXIS_SCROLL advances list",
@@ -283,7 +281,7 @@ class A5AutomatedInputMatrixTest {
                 val shelfView = mountHorizontalShelf(screen, 5104L, LayoutDirection.Ltr)
                 val initialLeft = shelfView.getChildAt(0).left
                 val handled = dispatchCenteredScroll(shelfView, InputDevice.SOURCE_MOUSE, MotionEvent.AXIS_HSCROLL, 3f)
-                awaitFrames(3)
+                awaitComposeFrames(3)
                 assertTrue("Mouse HSCROLL handled", handled)
                 assertTrue(
                     "Mouse HSCROLL scrolls shelf",
@@ -317,9 +315,9 @@ class A5AutomatedInputMatrixTest {
                 screen.setContentView(container)
 
                 val grid = awaitHostView<MasonryGridView<*>>(host)
-                awaitFrames(2)
+                awaitComposeFrames(2)
                 grid.scrollToPosition(ANCHOR_POSITION)
-                awaitFrames(2)
+                awaitComposeFrames(2)
                 assertTrue("Anchor visible at compact width", isPositionVisible(grid, ANCHOR_POSITION))
 
                 val breakpoints =
@@ -334,7 +332,7 @@ class A5AutomatedInputMatrixTest {
                     columnsState.intValue = cols
                     host.layoutParams = FrameLayout.LayoutParams(widthPx, VIEWPORT_HEIGHT_PX)
                     host.requestLayout()
-                    awaitFrames(4)
+                    awaitComposeFrames(4)
                     assertEquals(widthPx, grid.width)
                     assertBoundedChildren(grid, widthPx)
                     assertTrue("Anchor stays visible at ${widthDp}dp", isPositionVisible(grid, ANCHOR_POSITION))
@@ -373,7 +371,7 @@ class A5AutomatedInputMatrixTest {
         screen.setContentView(host, ViewGroup.LayoutParams(VIEWPORT_WIDTH_PX, VIEWPORT_HEIGHT_PX))
         val listView = awaitHostView<ListView<*>>(host)
         listView.scrollToPosition(12)
-        awaitFrames(2)
+        awaitComposeFrames(2)
         val fullHeight = listView.height
         assertEquals(VIEWPORT_HEIGHT_PX, fullHeight)
 
@@ -384,7 +382,7 @@ class A5AutomatedInputMatrixTest {
                 .build()
         assertNotNull(ViewCompat.dispatchApplyWindowInsets(listView, imeInsets))
         imeBottomDpState.intValue = (IME_INSET_PX / screen.resources.displayMetrics.density).roundToInt()
-        awaitFrames(4)
+        awaitComposeFrames(4)
         assertTrue("IME shrinks viewport from $fullHeight, got ${listView.height}", listView.height < fullHeight)
         assertTrue("Anchor 12 stays visible under IME", isPositionVisible(listView, 12))
     }
@@ -429,7 +427,7 @@ class A5AutomatedInputMatrixTest {
         }
         screen.setContentView(host, ViewGroup.LayoutParams(VIEWPORT_WIDTH_PX, VIEWPORT_HEIGHT_PX))
         val listView = awaitHostView<ListView<*>>(host)
-        awaitFrames(2)
+        awaitComposeFrames(2)
         return listView
     }
 
@@ -457,7 +455,7 @@ class A5AutomatedInputMatrixTest {
         withTimeout(WAIT_TIMEOUT_MS) {
             while (nativeState.layoutInfo.visibleItemsInfo.isEmpty()) awaitFrame()
         }
-        awaitFrames(2)
+        awaitComposeFrames(2)
         val normalHeight =
             nativeState.layoutInfo.visibleItemsInfo
                 .first()
@@ -472,7 +470,7 @@ class A5AutomatedInputMatrixTest {
                 scaledRowHeight = firstVisibleItemHeight(nativeState)
             }
         }
-        awaitFrames(2)
+        awaitComposeFrames(2)
         val visible = nativeState.layoutInfo.visibleItemsInfo
         val scaledHeight = visible.first().size.height
         assertTrue(
@@ -506,10 +504,7 @@ class A5AutomatedInputMatrixTest {
         }
     }
 
-    private suspend fun screen(): ShelfConsumerActivity =
-        suspendCoroutine { next ->
-            activity.scenario.onActivity(next::resume)
-        }
+    private suspend fun screen(): ShelfConsumerActivity = awaitActivity(activity)
 }
 
 private suspend fun mountRtlShelf(
@@ -533,7 +528,7 @@ private suspend fun mountRtlShelf(
         screen.setContentView(shelfHost, ViewGroup.LayoutParams(VIEWPORT_WIDTH_PX, SHELF_HEIGHT_PX))
         val view = awaitHostView<ListView<*>>(shelfHost)
         view.setUseLogicalDirection(true)
-        awaitFrames(2)
+        awaitComposeFrames(2)
         view
     }
 
@@ -546,7 +541,7 @@ private suspend fun verifyRtlShelfOrder(
     assertTrue("LTR order: $ltrZero < $ltrOne", ltrZero < ltrOne)
 
     directionState.value = LayoutDirection.Rtl
-    awaitFrames(4)
+    awaitComposeFrames(4)
     val rtlZero = childForPosition(shelfView, 0)!!.left
     val rtlOne = childForPosition(shelfView, 1)!!.left
     assertTrue("RTL order: $rtlZero > $rtlOne", rtlZero > rtlOne)
@@ -587,7 +582,7 @@ private suspend fun verifyReducedMotionIdentityAndSmoothScroll(shelfView: ListVi
         assertTrue("smoothScrollToPosition(6) should be accepted", accepted)
         val outcome = withTimeout(WAIT_TIMEOUT_MS) { completion.await() }
         assertEquals(ScrollCompletion.Outcome.COMPLETED, outcome)
-        awaitFrames(2)
+        awaitComposeFrames(2)
         assertTrue("Shelf reaches position 6 via smoothScrollToPosition", isPositionVisible(shelfView, 6))
         assertTrue(
             "Children remain at neutral identity after smooth scroll under reduced motion",
@@ -596,50 +591,13 @@ private suspend fun verifyReducedMotionIdentityAndSmoothScroll(shelfView: ListVi
     }
 
 private suspend fun verifyComposeNativeReducedMotionSnapsSmoothScroll(screen: ShelfConsumerActivity) {
-    val recomposerJob = Job()
-    val zeroContext = AndroidUiDispatcher.Main + ZeroMotionDurationScale + recomposerJob
-    val recomposer = Recomposer(zeroContext)
     val state = ParchmentState()
-    var runner: Job? = null
-    try {
-        val snapFling =
-            withContext(Dispatchers.Main) {
-                runner = CoroutineScope(zeroContext).launch { recomposer.runRecomposeAndApplyChanges() }
-                mountZeroMotionList(screen, recomposer, state)
-            }
-        val animateFrames = measureFramesDuring(zeroContext) { state.animateScrollToItem(24) }
-        withContext(Dispatchers.Main) { awaitFrames(2) }
-        assertEquals(24, state.firstVisibleItemIndex)
-        assertTrue("MotionDurationScale(0f) animateScrollToItem snapped, frames=$animateFrames", animateFrames <= 2)
-
-        val flingFrames =
-            measureFramesDuring(zeroContext) {
-                state.scroll {
-                    val residual = with(snapFling) { performFling(-3_000f) }
-                    assertTrue("Residual velocity finite", residual.isFinite())
-                }
-            }
-        withContext(Dispatchers.Main) { awaitFrames(2) }
-        assertTrue("Snap fling under MotionDurationScale(0f) moved backward", state.firstVisibleItemIndex < 24)
-        assertTrue("MotionDurationScale(0f) snap fling snapped cleanly, frames=$flingFrames", flingFrames <= 2)
-    } finally {
-        withContext(Dispatchers.Main) {
-            recomposer.cancel()
-            runner?.cancel()
-            recomposerJob.cancel()
-        }
-    }
-}
-
-private suspend fun mountZeroMotionList(
-    screen: ShelfConsumerActivity,
-    recomposer: Recomposer,
-    state: ParchmentState,
-): FlingBehavior {
     var snapFling: FlingBehavior? = null
-    val host = ComposeView(screen)
-    host.setParentCompositionContext(recomposer)
-    host.setContent {
+    mountComposeContent(
+        activity = screen,
+        size = IntSize(VIEWPORT_WIDTH_PX, VIEWPORT_HEIGHT_PX),
+        motionScale = ZeroMotionScale,
+    ) {
         val fling = rememberParchmentSnapFlingBehavior(state, SnapAlignment(0.0, 0.0), maxCellsPerFling = 3)
         snapFling = fling
         val rowHeight = with(LocalDensity.current) { ROW_EXTENT_PX.toDp() }
@@ -653,12 +611,27 @@ private suspend fun mountZeroMotionList(
                 Box(Modifier.fillMaxWidth().height(rowHeight))
             }
         }
+    }.use { session ->
+        withContext(Dispatchers.Main) {
+            awaitMainCondition(WAIT_TIMEOUT_MS) { state.layoutInfo.visibleItemsInfo.isNotEmpty() }
+        }
+        val activeFling = checkNotNull(snapFling)
+        val animateFrames = measureFramesDuring(session.coroutineContext) { state.animateScrollToItem(24) }
+        withContext(Dispatchers.Main) { awaitComposeFrames(2) }
+        assertEquals(24, state.firstVisibleItemIndex)
+        assertTrue("MotionDurationScale(0f) animateScrollToItem snapped, frames=$animateFrames", animateFrames <= 2)
+
+        val flingFrames =
+            measureFramesDuring(session.coroutineContext) {
+                state.scroll {
+                    val residual = with(activeFling) { performFling(-3_000f) }
+                    assertTrue("Residual velocity finite", residual.isFinite())
+                }
+            }
+        withContext(Dispatchers.Main) { awaitComposeFrames(2) }
+        assertTrue("Snap fling under MotionDurationScale(0f) moved backward", state.firstVisibleItemIndex < 24)
+        assertTrue("MotionDurationScale(0f) snap fling snapped cleanly, frames=$flingFrames", flingFrames <= 2)
     }
-    screen.setContentView(host, ViewGroup.LayoutParams(VIEWPORT_WIDTH_PX, VIEWPORT_HEIGHT_PX))
-    withTimeout(WAIT_TIMEOUT_MS) {
-        while (state.layoutInfo.visibleItemsInfo.isEmpty()) awaitFrame()
-    }
-    return checkNotNull(snapFling)
 }
 
 private suspend fun measureFramesDuring(
@@ -737,7 +710,7 @@ private suspend fun mountNativeVerticalList(
     withTimeout(WAIT_TIMEOUT_MS) {
         while (!host.hasWindowFocus() || state.layoutInfo.visibleItemsInfo.isEmpty()) awaitFrame()
     }
-    awaitFrames(2)
+    awaitComposeFrames(2)
 }
 
 private suspend fun focusVisibleNativeItem(
@@ -749,7 +722,7 @@ private suspend fun focusVisibleNativeItem(
     assertTrue("Expected visible native items before focusing", visible.isNotEmpty())
     val targetIndex = if (preferLast) visible.last().index else visible.first().index
     assertTrue("Requested focus on native row $targetIndex", requesters[targetIndex].requestFocus())
-    awaitFrames(2)
+    awaitComposeFrames(2)
 }
 
 private suspend fun awaitNativeCondition(
@@ -757,10 +730,7 @@ private suspend fun awaitNativeCondition(
     predicate: () -> Boolean,
 ): Boolean =
     withContext(Dispatchers.Main) {
-        withTimeout(WAIT_TIMEOUT_MS) {
-            while (!predicate()) awaitFrame()
-        }
-        assertTrue(description, predicate())
+        awaitMainCondition(WAIT_TIMEOUT_MS, { description }, predicate)
         true
     }
 
@@ -784,10 +754,6 @@ private suspend fun mountHorizontalShelf(
     }
     screen.setContentView(host, ViewGroup.LayoutParams(VIEWPORT_WIDTH_PX, SHELF_HEIGHT_PX))
     return awaitHostView(host)
-}
-
-private suspend fun awaitFrames(count: Int) {
-    repeat(count) { awaitFrame() }
 }
 
 private suspend inline fun <reified T : AbstractAdapterView<*, *>> awaitHostView(root: View): T =
@@ -824,32 +790,21 @@ private fun findDescendant(
 
 private suspend fun focusedPositionOnMain(v: AbstractAdapterView<*, *>): Int =
     withContext(Dispatchers.Main) {
-        awaitFrames(2)
+        awaitComposeFrames(2)
         v.focusedChild?.let(v::getPositionForView) ?: -1
     }
 
 private suspend fun firstVisibleOnMain(v: AbstractAdapterView<*, *>): Int =
     withContext(Dispatchers.Main) {
-        awaitFrames(3)
+        awaitComposeFrames(3)
         v.firstVisiblePosition
     }
 
 private suspend fun lastVisibleOnMain(v: AbstractAdapterView<*, *>): Int =
     withContext(Dispatchers.Main) {
-        awaitFrames(3)
+        awaitComposeFrames(3)
         v.lastVisiblePosition
     }
-
-private fun sendKey(
-    keyCode: Int,
-    metaState: Int = 0,
-) {
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
-    val now = SystemClock.uptimeMillis()
-    instrumentation.sendKeySync(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, metaState))
-    instrumentation.sendKeySync(KeyEvent(now, now + 16L, KeyEvent.ACTION_UP, keyCode, 0, metaState))
-    instrumentation.waitForIdleSync()
-}
 
 private fun isPositionVisible(
     view: AbstractAdapterView<*, *>,
@@ -970,10 +925,6 @@ private fun dispatchCenteredScroll(
     } finally {
         event.recycle()
     }
-}
-
-private object ZeroMotionDurationScale : MotionDurationScale {
-    override val scaleFactor: Float = 0f
 }
 
 private class MatrixRowsAdapter(

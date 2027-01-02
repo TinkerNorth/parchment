@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -60,7 +59,7 @@ class NativeNestedSnapTest {
                     assertTrue(initialVelocity > 0f)
                     release = state.scrollOffsetPixels
                     // Use the real nested scope with a fixed projection across device densities.
-                    impact = withContext(ActiveMotion) { with(snap) { performFling(2250f) } }
+                    impact = withContext(FullMotionScale) { with(snap) { performFling(2250f) } }
                     return impact
                 }
             }
@@ -111,9 +110,5 @@ class NativeNestedSnapTest {
             assertEquals(expected.toDouble(), parent + child, 1.0)
             assertEquals(-1.25f, state.dispatchRawDelta(-1.25f), 0f)
         }
-    }
-
-    private object ActiveMotion : MotionDurationScale {
-        override val scaleFactor = 1f
     }
 }

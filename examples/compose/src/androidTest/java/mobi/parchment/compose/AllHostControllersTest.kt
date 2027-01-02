@@ -18,6 +18,7 @@ import androidx.core.view.isNotEmpty
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitPreDrawCondition
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.MaskedCarouselView.Preset
 import mobi.parchment.widget.adapterview.ParallaxOptions
@@ -357,30 +358,7 @@ class AllHostControllersTest {
     private fun awaitPredicate(
         view: View,
         predicate: () -> Boolean,
-    ): Boolean {
-        val matched = CountDownLatch(1)
-        activity.scenario.onActivity {
-            if (predicate() && !view.isLayoutRequested) {
-                matched.countDown()
-                return@onActivity
-            }
-            val watcher =
-                object : ViewTreeObserver.OnPreDrawListener {
-                    override fun onPreDraw(): Boolean {
-                        if (predicate() && !view.isLayoutRequested) {
-                            view.viewTreeObserver.removeOnPreDrawListener(this)
-                            matched.countDown()
-                        } else {
-                            view.postInvalidateOnAnimation()
-                        }
-                        return true
-                    }
-                }
-            view.viewTreeObserver.addOnPreDrawListener(watcher)
-            view.invalidate()
-        }
-        return matched.await(8, TimeUnit.SECONDS)
-    }
+    ): Boolean = awaitPreDrawCondition(activity, view, predicate = predicate)
 
     private fun isReady(view: View): Boolean =
         when (view) {

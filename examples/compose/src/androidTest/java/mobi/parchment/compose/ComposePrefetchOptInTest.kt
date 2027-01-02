@@ -14,10 +14,9 @@ import androidx.core.view.allViews
 import androidx.core.view.isNotEmpty
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.android.awaitFrame
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitComposeFrames
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitMainCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.onMainScreen
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.WorkingRangeSpec
 import mobi.parchment.widget.adapterview.listview.ListView
@@ -28,8 +27,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 @RunWith(AndroidJUnit4::class)
 class ComposePrefetchOptInTest {
@@ -51,7 +48,7 @@ class ComposePrefetchOptInTest {
 
     @Test
     fun defaultDisabledOptInPreparesAheadAndDisablingOrDisposingCleansUp() =
-        onMainScreen { screen ->
+        onMainScreen(activity) { screen ->
             val mounted = mutableStateOf(true)
             val controller = ParchmentListController(ShelfStateStore())
             val adapter = PrefetchTrackingRows(60)
@@ -62,7 +59,7 @@ class ComposePrefetchOptInTest {
                 }
             }
             screen.setContentView(host, ViewGroup.LayoutParams(360, 240))
-            awaitCondition { controller.isAttached && host.listOrNull()?.isNotEmpty() == true }
+            awaitMainCondition { controller.isAttached && host.listOrNull()?.isNotEmpty() == true }
 
             val list = checkNotNull(host.listOrNull())
             assertNull(controller.prefetchConfig)
@@ -82,7 +79,7 @@ class ComposePrefetchOptInTest {
 
             val createdBeforeScroll = adapter.createdPositions.toSet()
             assertEquals(120, controller.scrollByPixels(120))
-            repeat(5) { awaitFrame() }
+            awaitComposeFrames(5)
             assertTrue(
                 "Opt-in prefetch + scroll must prepare positions beyond initial visible set",
                 adapter.createdPositions.size > createdBeforeScroll.size,
@@ -98,26 +95,12 @@ class ComposePrefetchOptInTest {
                 ParchmentHostPrefetchConfig(itemPrefetchCount = 2, workingRangeSpec = customSpec)
             assertEquals(customSpec, list.workingRangeSpec)
             mounted.value = false
-            awaitCondition { !controller.isAttached }
+            awaitMainCondition { !controller.isAttached }
             assertEquals(WorkingRangeSpec.DEFAULT, list.workingRangeSpec)
             assertNull(list.adapter)
         }
 
-    private fun onMainScreen(block: suspend (ShelfConsumerActivity) -> Unit) {
-        val screen =
-            runBlocking {
-                suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
-            }
-        runBlocking(Dispatchers.Main) { block(screen) }
-    }
-
     private fun ComposeView.listOrNull(): ListView<*>? = allViews.filterIsInstance<ListView<*>>().singleOrNull()
-
-    private suspend fun awaitCondition(predicate: () -> Boolean) {
-        withTimeout(8_000) {
-            while (!predicate()) awaitFrame()
-        }
-    }
 }
 
 private class PrefetchTrackingRows(

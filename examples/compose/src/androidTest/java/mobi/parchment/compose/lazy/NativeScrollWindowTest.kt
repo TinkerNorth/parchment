@@ -447,7 +447,7 @@ class NativeScrollWindowTest {
         compose.mainClock.autoAdvance = false
         val job =
             compose.runOnIdle {
-                scope.launch(SharedSwitchableMotionScale()) { state.animateScrollToItem(42, scrollOffset = 7) }
+                scope.launch(FullMotionScale) { state.animateScrollToItem(42, scrollOffset = 7) }
             }
         compose.mainClock.advanceTimeUntil(timeoutMillis = 10_000) { job.isCompleted }
         assertFalse(job.isCancelled)

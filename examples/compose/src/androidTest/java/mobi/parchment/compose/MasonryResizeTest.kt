@@ -10,13 +10,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
@@ -75,10 +74,7 @@ class MasonryResizeTest {
             }
         }
 
-    private suspend fun screen(): ShelfConsumerActivity =
-        suspendCoroutine { next ->
-            activity.scenario.onActivity(next::resume)
-        }
+    private suspend fun screen(): ShelfConsumerActivity = awaitActivity(activity)
 
     private suspend fun ShelfConsumerActivity.reference(
         width: Int,

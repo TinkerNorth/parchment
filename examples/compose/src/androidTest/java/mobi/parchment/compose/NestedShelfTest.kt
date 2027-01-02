@@ -4,7 +4,6 @@
 package mobi.parchment.compose
 
 import android.os.SystemClock
-import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -15,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTouchscreen
 import mobi.parchment.widget.adapterview.ScrollState
 import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.Assert.assertEquals
@@ -152,14 +153,8 @@ class NestedShelfTest {
             val fraction = step.coerceAtMost(3) / 3f
             val x = host.width / 2f + dx * fraction
             val y = host.height / 2f + dy * fraction
-            val event = MotionEvent.obtain(down, down + step * 16L, action, x, y, 0)
-            try {
-                event.source = InputDevice.SOURCE_TOUCHSCREEN
-                val sent = host.dispatchTouchEvent(event)
-                if (action != MotionEvent.ACTION_CANCEL) assertTrue(sent)
-            } finally {
-                event.recycle()
-            }
+            val sent = dispatchTouchscreen(host, down, down + step * 16L, action, Offset(x, y))
+            if (action != MotionEvent.ACTION_CANCEL) assertTrue(sent)
         }
         awaitFrame()
         assertFalse(shelf.hasNestedScrollingParent())

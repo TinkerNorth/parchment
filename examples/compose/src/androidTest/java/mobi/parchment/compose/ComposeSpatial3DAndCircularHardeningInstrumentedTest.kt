@@ -8,13 +8,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
-import android.view.Choreographer
-import android.view.InputDevice
-import android.view.MotionEvent
 import android.view.PixelCopy
-import android.view.View
-import android.view.ViewGroup
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,31 +23,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Recomposer
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
 import androidx.core.view.drawToBitmap
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitFrames
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.runOnMain
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.withRecomposerSession
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTouchscreenTap
 import mobi.parchment.compose.lazy.LazyParchmentCardDeck
 import mobi.parchment.compose.lazy.LazyParchmentCarousel
 import mobi.parchment.compose.lazy.LazyParchmentPager
@@ -110,7 +101,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
     fun circularShelfWithCenteredPaddingAndCylindricalWheelRendersWrappedCenterAndRight() {
         val shelfState = ParchmentState()
         val colors = listOf(PAGE_GREEN, PAGE_BLUE, PAGE_AMBER, PAGE_AMBER, PAGE_AMBER, PAGE_RED)
-        withFullMotionRecomposer(SHELF_W, SHELF_H, content = {
+        withRecomposerSession(activityRule, IntSize(SHELF_W, SHELF_H), content = {
             val density = LocalDensity.current
             val padHorizontal = with(density) { 120.toDp() }
             val spacing = with(density) { 12.toDp() }
@@ -136,7 +127,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
                     }
                 }
             }
-        }) { host, activity ->
+        }) { session ->
             awaitFrames(4)
             val visible = shelfState.layoutInfo.visibleItemsInfo
             val wrappedLeft = visible.firstOrNull { it.index == 5 }
@@ -150,7 +141,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
             val centerX = centered.offset.x + centered.size.width * 0.5f
             assertEquals("Item 0 is centered at viewport mid", SHELF_W * 0.5f, centerX, 2f)
 
-            withCapturedBitmap(activity, host) { bitmap ->
+            withCapturedBitmap(session.activity, session.host) { bitmap ->
                 val redLeft = countRedDominantPixels(bitmap, 4..116, 60..160)
                 val greenCenter = countGreenDominantPixels(bitmap, 140..260, 60..160)
                 val blueRight = countBlueDominantPixels(bitmap, 284..396, 60..160)
@@ -185,7 +176,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
     private fun verifyCardCubePagerMidpoint() {
         val pagerState = ParchmentState()
         val colors = listOf(PAGE_RED, PAGE_BLUE, PAGE_GREEN, PAGE_AMBER)
-        withFullMotionRecomposer(PAGER_W, PAGER_H, content = {
+        withRecomposerSession(activityRule, IntSize(PAGER_W, PAGER_H), content = {
             val cube = ParchmentMotionPresets.cardCube()
             Box(Modifier.fillMaxSize().background(DARK_BACKDROP)) {
                 LazyParchmentPager(modifier = Modifier.fillMaxSize(), state = pagerState, overscrollEffect = null) {
@@ -199,11 +190,11 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
                     }
                 }
             }
-        }) { host, activity ->
+        }) { session ->
             awaitFrames(3)
             runOnMain { runBlocking { pagerState.scrollToItem(0, scrollOffset = PAGER_W / 2) } }
             awaitFrames(4)
-            withCapturedBitmap(activity, host) { bitmap ->
+            withCapturedBitmap(session.activity, session.host) { bitmap ->
                 val redLeft = countRedDominantPixels(bitmap, 20..184, 60..240)
                 val blueRight = countBlueDominantPixels(bitmap, 216..380, 60..240)
                 assertTrue("CardCube left face must render at 50% midpoint, red pixels=$redLeft", redLeft >= 40)
@@ -215,7 +206,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
     private fun verifyBookFlipPagerMidpoints() {
         val pagerState = ParchmentState()
         val colors = listOf(PAGE_RED, PAGE_BLUE, PAGE_GREEN, PAGE_AMBER)
-        withFullMotionRecomposer(PAGER_W, PAGER_H, content = {
+        withRecomposerSession(activityRule, IntSize(PAGER_W, PAGER_H), content = {
             val flip = ParchmentMotionPresets.bookFlip()
             Box(Modifier.fillMaxSize().background(DARK_BACKDROP)) {
                 LazyParchmentPager(modifier = Modifier.fillMaxSize(), state = pagerState, overscrollEffect = null) {
@@ -229,18 +220,18 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
                     }
                 }
             }
-        }) { host, activity ->
+        }) { session ->
             awaitFrames(3)
             runOnMain { runBlocking { pagerState.scrollToItem(0, scrollOffset = PAGER_W / 4) } }
             awaitFrames(4)
-            withCapturedBitmap(activity, host) { bitmap ->
+            withCapturedBitmap(session.activity, session.host) { bitmap ->
                 val coloredQuarter = countNonBackdropColoredPixels(bitmap, 40..360, 60..240)
                 assertTrue("BookFlip at 25% must be non-blank, colored=$coloredQuarter", coloredQuarter >= 80)
             }
 
             runOnMain { runBlocking { pagerState.scrollToItem(0, scrollOffset = PAGER_W / 2) } }
             awaitFrames(4)
-            withCapturedBitmap(activity, host) { bitmap ->
+            withCapturedBitmap(session.activity, session.host) { bitmap ->
                 val blueHalf = countBlueDominantPixels(bitmap, 40..360, 60..240)
                 assertTrue("BookFlip at 50% midpoint must render underlying page 1, blue=$blueHalf", blueHalf >= 80)
             }
@@ -249,7 +240,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
 
     private fun verifySpatialShadingOnRoundedCard(policy: ParchmentSpatialMotionPolicy) {
         val state = ParchmentState()
-        withFullMotionRecomposer(SHADING_W, SHADING_H, content = {
+        withRecomposerSession(activityRule, IntSize(SHADING_W, SHADING_H), content = {
             val density = LocalDensity.current
             val padH = with(density) { 30.toDp() }
             val padV = with(density) { 20.toDp() }
@@ -274,9 +265,9 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
                     }
                 }
             }
-        }) { host, activity ->
+        }) { session ->
             awaitFrames(4)
-            withCapturedBitmap(activity, host) { bitmap ->
+            withCapturedBitmap(session.activity, session.host) { bitmap ->
                 assertPureGreenBackdrop(bitmap[33, 23], "Rounded card top-left corner")
                 assertPureGreenBackdrop(bitmap[266, 23], "Rounded card top-right corner")
                 assertPureGreenBackdrop(bitmap[33, 216], "Rounded card bottom-left corner")
@@ -288,7 +279,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
 
     private fun verifySpatialShadingOnTransparentMarginCard(policy: ParchmentSpatialMotionPolicy) {
         val state = ParchmentState()
-        withFullMotionRecomposer(SHADING_W, SHADING_H, content = {
+        withRecomposerSession(activityRule, IntSize(SHADING_W, SHADING_H), content = {
             val density = LocalDensity.current
             val padH = with(density) { 30.toDp() }
             val padV = with(density) { 20.toDp() }
@@ -314,9 +305,9 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
                     }
                 }
             }
-        }) { host, activity ->
+        }) { session ->
             awaitFrames(4)
-            withCapturedBitmap(activity, host) { bitmap ->
+            withCapturedBitmap(session.activity, session.host) { bitmap ->
                 assertPureGreenBackdrop(bitmap[40, 30], "Transparent-margin top-left")
                 assertPureGreenBackdrop(bitmap[90, 30], "Transparent-margin inside specular X band")
                 assertPureGreenBackdrop(bitmap[260, 210], "Transparent-margin bottom-right")
@@ -327,7 +318,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
 
     private fun verifyRoundedCardDeckBackgroundDim() {
         val roundedDeckState = ParchmentCardDeckState()
-        withFullMotionRecomposer(SHADING_W, DECK_SHADING_H, content = {
+        withRecomposerSession(activityRule, IntSize(SHADING_W, DECK_SHADING_H), content = {
             val density = LocalDensity.current
             val offsetStep = with(density) { 36.toDp() }
             Box(Modifier.fillMaxSize().background(GREEN_BACKDROP)) {
@@ -344,9 +335,9 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
                     }
                 }
             }
-        }) { host, activity ->
+        }) { session ->
             awaitFrames(4)
-            withCapturedBitmap(activity, host) { bitmap ->
+            withCapturedBitmap(session.activity, session.host) { bitmap ->
                 assertPureGreenBackdrop(bitmap[3, 256], "Rounded deck background card bottom-left corner")
                 assertPureGreenBackdrop(bitmap[296, 256], "Rounded deck background card bottom-right corner")
                 assertDimmedNeutralWhite(bitmap[150, 244], "Rounded deck background peeking interior", maxChannel = 244)
@@ -356,7 +347,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
 
     private fun verifyTransparentMarginCardDeckBackgroundDim() {
         val transparentDeckState = ParchmentCardDeckState()
-        withFullMotionRecomposer(SHADING_W, DECK_SHADING_H, content = {
+        withRecomposerSession(activityRule, IntSize(SHADING_W, DECK_SHADING_H), content = {
             val density = LocalDensity.current
             val offsetStep = with(density) { 36.toDp() }
             val sideMargin = with(density) { 40.toDp() }
@@ -374,9 +365,9 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
                     }
                 }
             }
-        }) { host, activity ->
+        }) { session ->
             awaitFrames(4)
-            withCapturedBitmap(activity, host) { bitmap ->
+            withCapturedBitmap(session.activity, session.host) { bitmap ->
                 assertPureGreenBackdrop(bitmap[16, 244], "Transparent-margin deck background left margin")
                 assertPureGreenBackdrop(bitmap[284, 244], "Transparent-margin deck background right margin")
                 assertDimmedNeutralWhite(bitmap[150, 244], "Transparent-margin deck peeking interior", maxChannel = 244)
@@ -388,7 +379,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
         val shelfState = ParchmentState()
         val clicks = IntArray(5)
         val coordsMap = HashMap<Int, LayoutCoordinates>()
-        withFullMotionRecomposer(SHELF_W, SHELF_H, content = {
+        withRecomposerSession(activityRule, IntSize(SHELF_W, SHELF_H), content = {
             val density = LocalDensity.current
             val cardW = with(density) { 140.toDp() }
             val cardH = with(density) { 180.toDp() }
@@ -418,7 +409,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
                     }
                 }
             }
-        }) { host, _ ->
+        }) { session ->
             awaitFrames(4)
             var tapPoint = Offset.Zero
             runOnMain {
@@ -427,7 +418,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
                 val h = card0ButtonCoords.size.height.toFloat()
                 tapPoint = card0ButtonCoords.localToRoot(Offset(w * 0.5f, h * 0.5f))
             }
-            dispatchDeviceTap(host, tapPoint)
+            dispatchTouchscreenTap(session.host, tapPoint)
             awaitFrames(3)
             assertEquals("Button inside 3D-rotated coverFlow3D card must receive tap", 1, clicks[0])
         }
@@ -436,7 +427,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
     private fun verifyCarouselNonFocalButtonAndEmptySurfaceTapToFocus() {
         val carouselState = ParchmentState()
         val buttonClicks = IntArray(6)
-        withFullMotionRecomposer(CAROUSEL_W, CAROUSEL_H, content = {
+        withRecomposerSession(activityRule, IntSize(CAROUSEL_W, CAROUSEL_H), content = {
             val density = LocalDensity.current
             val preferredWidth = with(density) { 220.toDp() }
             val topHalfHeight = with(density) { 100.toDp() }
@@ -461,14 +452,14 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
                     }
                 }
             }
-        }) { host, _ ->
+        }) { session ->
             awaitFrames(4)
             val visible = carouselState.layoutInfo.visibleItemsInfo
             val maxW = visible.maxOf { it.size.width }
             val preview = visible.first { it.index > 0 && it.size.width < maxW }
             val previewCenterX = preview.offset.x + preview.size.width * 0.5f
 
-            dispatchDeviceTap(host, Offset(previewCenterX, 50f))
+            dispatchTouchscreenTap(session.host, Offset(previewCenterX, 50f))
             awaitFrames(4)
             assertEquals("Button inside non-focal carousel card must fire", 1, buttonClicks[preview.index])
             assertEquals(
@@ -477,8 +468,8 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
                 carouselState.scrollOffsetPixels,
             )
 
-            dispatchDeviceTap(host, Offset(previewCenterX, 180f))
-            awaitCondition("Tap on empty surface of non-focal carousel card focuses it") {
+            dispatchTouchscreenTap(session.host, Offset(previewCenterX, 180f))
+            awaitCondition("Tap on empty surface of non-focal carousel card focuses it", HARDENING_TIMEOUT_MS) {
                 !carouselState.isScrollInProgress && carouselState.scrollOffsetPixels > 0L
             }
             assertEquals("Empty-surface tap must not re-click button", 1, buttonClicks[preview.index])
@@ -488,7 +479,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
     private fun verifyCardDeckTopButtonAndBackgroundPeekingTap() {
         val deckState = ParchmentCardDeckState()
         val buttonClicks = IntArray(5)
-        withFullMotionRecomposer(DECK_TOUCH_SIZE, DECK_TOUCH_SIZE, content = {
+        withRecomposerSession(activityRule, IntSize(DECK_TOUCH_SIZE, DECK_TOUCH_SIZE), content = {
             val density = LocalDensity.current
             val offsetStep = with(density) { 24.toDp() }
             val buttonSize = with(density) { 120.toDp() }
@@ -511,59 +502,25 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
                     }
                 }
             }
-        }) { host, _ ->
+        }) { session ->
             awaitFrames(4)
             // Card height is 360 - (24 * 2) = 312px; top button sits at center (180, 156).
-            dispatchDeviceTap(host, Offset(180f, 156f))
+            dispatchTouchscreenTap(session.host, Offset(180f, 156f))
             awaitFrames(3)
             assertEquals("Button inside top card deck receives tap cleanly", 1, buttonClicks[0])
             assertEquals(0, deckState.topIndex)
 
             // Peeking bottom strip of background card depth=1 spans (312..336].
-            dispatchDeviceTap(host, Offset(180f, 324f))
-            awaitCondition("Tapping peeking background deck card brings card 1 to front") {
+            dispatchTouchscreenTap(session.host, Offset(180f, 324f))
+            awaitCondition("Tapping peeking background deck card brings card 1 to front", HARDENING_TIMEOUT_MS) {
                 deckState.topIndex == 1
             }
             assertEquals(0, buttonClicks[1])
 
             // Newly focused card 1 button is now interactive on top.
-            dispatchDeviceTap(host, Offset(180f, 156f))
+            dispatchTouchscreenTap(session.host, Offset(180f, 156f))
             awaitFrames(3)
             assertEquals(1, buttonClicks[1])
-        }
-    }
-
-    private fun withFullMotionRecomposer(
-        widthPx: Int,
-        heightPx: Int,
-        content: @Composable () -> Unit,
-        block: (ComposeView, ShelfConsumerActivity) -> Unit,
-    ) {
-        val recomposerJob = Job()
-        val context = AndroidUiDispatcher.Main + FullMotionScale + recomposerJob
-        val recomposer = Recomposer(context)
-        var runner: Job? = null
-        lateinit var host: ComposeView
-        lateinit var activityRef: ShelfConsumerActivity
-        try {
-            runOnMain {
-                runner = CoroutineScope(context).launch { recomposer.runRecomposeAndApplyChanges() }
-                activityRule.scenario.onActivity { screen ->
-                    val view = ComposeView(screen)
-                    view.setParentCompositionContext(recomposer)
-                    view.setContent(content)
-                    screen.setContentView(view, ViewGroup.LayoutParams(widthPx, heightPx))
-                    host = view
-                    activityRef = screen
-                }
-            }
-            block(host, activityRef)
-        } finally {
-            runOnMain {
-                recomposer.cancel()
-                runner?.cancel()
-                recomposerJob.cancel()
-            }
         }
     }
 }
@@ -727,62 +684,4 @@ private fun countMatchingPixels(
         y += 8
     }
     return matches
-}
-
-private fun dispatchDeviceTap(
-    view: View,
-    point: Offset,
-) {
-    runOnMain {
-        val downTime = SystemClock.uptimeMillis()
-        sendDeviceTouch(view, downTime, downTime, MotionEvent.ACTION_DOWN, point)
-        sendDeviceTouch(view, downTime, downTime + 24L, MotionEvent.ACTION_UP, point)
-        Snapshot.sendApplyNotifications()
-    }
-}
-
-private fun sendDeviceTouch(
-    view: View,
-    downTime: Long,
-    eventTime: Long,
-    action: Int,
-    point: Offset,
-) {
-    val event = MotionEvent.obtain(downTime, eventTime, action, point.x, point.y, 0)
-    event.source = InputDevice.SOURCE_TOUCHSCREEN
-    try {
-        view.dispatchTouchEvent(event)
-    } finally {
-        event.recycle()
-    }
-}
-
-private fun awaitCondition(
-    description: String,
-    predicate: () -> Boolean,
-) {
-    val deadline = SystemClock.uptimeMillis() + HARDENING_TIMEOUT_MS
-    var satisfied = false
-    while (!satisfied && SystemClock.uptimeMillis() < deadline) {
-        awaitFrames(1)
-        runOnMain { satisfied = predicate() }
-    }
-    assertTrue(description, satisfied)
-}
-
-private fun awaitFrames(count: Int) {
-    repeat(count) {
-        val latch = CountDownLatch(1)
-        runOnMain { Choreographer.getInstance().postFrameCallback { latch.countDown() } }
-        assertTrue("Timed out waiting for frame", latch.await(5, TimeUnit.SECONDS))
-    }
-    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-}
-
-private fun runOnMain(block: () -> Unit) {
-    InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
-}
-
-private object FullMotionScale : MotionDurationScale {
-    override val scaleFactor: Float = 1f
 }

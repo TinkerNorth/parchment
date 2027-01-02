@@ -4,12 +4,10 @@
 package mobi.parchment.compose.lazy
 
 import android.os.SystemClock
-import android.view.Choreographer
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -19,44 +17,44 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.node.RootForTest
-import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitFrames
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.findNodeByTag
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.findRootForTest
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.runOnMain
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.withRecomposer
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTouchscreen
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTouchscreenDragMove
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTouchscreenSwipe
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTouchscreenTap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import androidx.compose.ui.platform.ViewConfiguration as ComposeViewConfiguration
 
@@ -69,7 +67,6 @@ private const val BOOK_HINGE_RIGHT = 256
 private const val TABLETOP_HINGE_TOP = 260
 private const val TABLETOP_HINGE_BOTTOM = 300
 private const val CHAOS_ROW_PX = 80
-private const val CHAOS_TIMEOUT_MS = 6_000L
 
 @RunWith(AndroidJUnit4::class)
 class NativeChaosAndPostureInstrumentedTest {
@@ -81,7 +78,7 @@ class NativeChaosAndPostureInstrumentedTest {
         val state = ParchmentState()
         val itemsState = mutableStateOf(List(80) { 1_000L + it.toLong() })
         val prependEvents = mutableListOf<ParchmentPrependEvent>()
-        withChaosRecomposer(CHAOS_W, CHAOS_H, content = {
+        withRecomposer(activity, IntSize(CHAOS_W, CHAOS_H), content = {
             val rowHeight = with(LocalDensity.current) { CHAOS_ROW_PX.toDp() }
             LazyParchmentList(
                 state = state,
@@ -107,7 +104,7 @@ class NativeChaosAndPostureInstrumentedTest {
         val state = ParchmentState()
         val zoomState = ParchmentPinchZoomState(columnTiers = ParchmentPinchColumnTiers(1, 2, 3), initialColumns = 2)
         val tierEvents = mutableListOf<Int>()
-        withChaosRecomposer(CHAOS_W, CHAOS_H, content = {
+        withRecomposer(activity, IntSize(CHAOS_W, CHAOS_H), content = {
             val tileHeight = with(LocalDensity.current) { 96.toDp() }
             LazyParchmentGrid(
                 columns = ParchmentGridCells.Fixed(zoomState.columnCount),
@@ -139,7 +136,7 @@ class NativeChaosAndPostureInstrumentedTest {
     fun cardDeckRealSwipeDismissSnapBackAndMultiStepUndo() {
         val deckState = ParchmentCardDeckState()
         val dismissed = mutableListOf<Triple<Int, Long, ParchmentCardSwipeDirection>>()
-        withChaosRecomposer(CHAOS_W, 440, content = {
+        withRecomposer(activity, IntSize(CHAOS_W, 440), content = {
             LazyParchmentCardDeck(
                 modifier = Modifier.fillMaxSize(),
                 state = deckState,
@@ -152,15 +149,15 @@ class NativeChaosAndPostureInstrumentedTest {
             }
         }) { host ->
             awaitFrames(3)
-            dispatchSwipe(host, Offset(70f, 220f), Offset(310f, 220f), steps = 8, stepMs = 14L)
+            dispatchTouchscreenSwipe(host, Offset(70f, 220f), Offset(310f, 220f), steps = 8, stepMs = 14L)
             awaitCondition("Card 0 dismissed right") { deckState.topIndex == 1 && deckState.dismissedCount == 1 }
             assertEquals(Triple(0, 1L, ParchmentCardSwipeDirection.RIGHT), dismissed.last())
 
-            dispatchSwipe(host, Offset(290f, 220f), Offset(40f, 220f), steps = 8, stepMs = 14L)
+            dispatchTouchscreenSwipe(host, Offset(290f, 220f), Offset(40f, 220f), steps = 8, stepMs = 14L)
             awaitCondition("Card 1 dismissed left") { deckState.topIndex == 2 && deckState.dismissedCount == 2 }
             assertEquals(Triple(1, 2L, ParchmentCardSwipeDirection.LEFT), dismissed.last())
 
-            dispatchSwipe(host, Offset(180f, 220f), Offset(225f, 220f), steps = 10, stepMs = 30L)
+            dispatchTouchscreenSwipe(host, Offset(180f, 220f), Offset(225f, 220f), steps = 10, stepMs = 30L)
             awaitCondition("Sub-threshold drag snaps back cleanly") {
                 deckState.topIndex == 2 && abs(deckState.swipeProgressX) < 0.01f
             }
@@ -183,7 +180,7 @@ class NativeChaosAndPostureInstrumentedTest {
     fun brakingPeelCommitsAtHighRefreshButARealReversalCancels() {
         val state = ParchmentCardDeckState()
         val dismissed = mutableListOf<ParchmentCardSwipeDirection>()
-        withChaosRecomposer(CHAOS_W, 440, content = {
+        withRecomposer(activity, IntSize(CHAOS_W, 440), content = {
             LazyParchmentCardDeck(
                 modifier = Modifier.fillMaxSize(),
                 state = state,
@@ -221,7 +218,7 @@ class NativeChaosAndPostureInstrumentedTest {
         val state = ParchmentCardDeckState()
         val right = ParchmentCardSwipeDirection.RIGHT
         val dismissed = mutableListOf<Triple<Int, Long, ParchmentCardSwipeDirection>>()
-        withChaosRecomposer(CHAOS_W, 440, content = {
+        withRecomposer(activity, IntSize(CHAOS_W, 440), content = {
             LazyParchmentCardDeck(
                 modifier = Modifier.fillMaxSize(),
                 state = state,
@@ -264,13 +261,13 @@ class NativeChaosAndPostureInstrumentedTest {
 
     private fun verifyDeckPointerReset(changeFontScale: Boolean) {
         val swipe = HeldCardSwipe(changeFontScale)
-        withChaosRecomposer(CHAOS_W, 440, content = { swipe.Content() }, block = swipe::verify)
+        withRecomposer(activity, IntSize(CHAOS_W, 440), content = { swipe.Content() }, block = swipe::verify)
     }
 
     @Test
     fun carouselCenteredHeroTapToFocusAndPageIndicatorSync() {
         val carouselState = ParchmentState()
-        withChaosRecomposer(420, 300, content = {
+        withRecomposer(activity, IntSize(420, 300), content = {
             val density = LocalDensity.current
             val preferredWidth = with(density) { 220.toDp() }
             val carouselHeight = with(density) { 240.toDp() }
@@ -297,7 +294,7 @@ class NativeChaosAndPostureInstrumentedTest {
             assertEquals("Page 1 of 8", readContentDescription(host, "carousel-indicator"))
 
             val tapTarget = findCroppedPreviewCenter(carouselState)
-            dispatchTap(host, tapTarget)
+            dispatchTouchscreenTap(host, tapTarget, upDelayMs = 20L)
             awaitCondition("Tap-to-focus scrolls carousel forward and settles") {
                 !carouselState.isScrollInProgress && carouselState.scrollOffsetPixels > 0L
             }
@@ -317,7 +314,7 @@ class NativeChaosAndPostureInstrumentedTest {
         val listState = ParchmentState()
         val accordion = ParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(100L, 200L), singleExpand = false)
         val chromeRef = arrayOfNulls<ParchmentChromeScrollState>(1)
-        withChaosRecomposer(CHAOS_W, 480, content = {
+        withRecomposer(activity, IntSize(CHAOS_W, 480), content = {
             AccordionChromeHarness(listState, accordion) { chromeRef[0] = it }
         }) { host ->
             awaitFrames(3)
@@ -341,12 +338,12 @@ class NativeChaosAndPostureInstrumentedTest {
             awaitCondition("Section 100 expands back to 14 items") { listState.layoutInfo.totalItemsCount == 14 }
             assertEquals("Expanded", readStateDescription(host, "sec-100"))
 
-            dispatchSwipe(host, Offset(180f, 430f), Offset(180f, 120f), steps = 8, stepMs = 14L)
+            dispatchTouchscreenSwipe(host, Offset(180f, 430f), Offset(180f, 120f), steps = 8, stepMs = 14L)
             awaitCondition("Downward scroll collapses hero and hides floating chrome") {
                 !listState.isScrollInProgress && chrome.collapseProgress > 0.4f && !chrome.isFloatingChromeVisible
             }
 
-            dispatchSwipe(host, Offset(180f, 160f), Offset(180f, 380f), steps = 8, stepMs = 14L)
+            dispatchTouchscreenSwipe(host, Offset(180f, 160f), Offset(180f, 380f), steps = 8, stepMs = 14L)
             awaitCondition("Upward scroll reveals floating chrome") {
                 !listState.isScrollInProgress && chrome.isFloatingChromeVisible
             }
@@ -359,7 +356,7 @@ class NativeChaosAndPostureInstrumentedTest {
         val selection = ParchmentSelectionState()
         val keys = List(18) { it.toLong() + 1L }
         val counts = mutableListOf<Int>()
-        withChaosRecomposer(CHAOS_W, 480, content = {
+        withRecomposer(activity, IntSize(CHAOS_W, 480), content = {
             val tileHeight = with(LocalDensity.current) { 90.toDp() }
             LazyParchmentGrid(
                 columns = ParchmentGridCells.Fixed(3),
@@ -387,21 +384,21 @@ class NativeChaosAndPostureInstrumentedTest {
             val p4 = itemCenter(gridState, 4)
 
             val downTime = SystemClock.uptimeMillis()
-            runOnMain { sendSingleTouch(host, downTime, downTime, MotionEvent.ACTION_DOWN, p0) }
+            runOnMain { dispatchTouchscreen(host, downTime, downTime, MotionEvent.ACTION_DOWN, p0) }
             SystemClock.sleep(ViewConfiguration.getLongPressTimeout().toLong() + 200L)
             awaitCondition("Long press activates lasso on item 0") { selection.isSelected(1L) && selection.count == 1 }
             assertEquals("1 selected", readStateDescription(host, "lasso-grid"))
 
-            dispatchDragMove(host, downTime, p0, p4, steps = 6)
+            dispatchTouchscreenDragMove(host, downTime, p0, p4, steps = 6)
             awaitCondition("Drag to item 4 selects span 0..4") { selection.count == 5 }
             assertEquals(listOf(1L, 2L, 3L, 4L, 5L), selection.selectedKeys)
 
-            dispatchDragMove(host, downTime, p4, p2, steps = 6)
+            dispatchTouchscreenDragMove(host, downTime, p4, p2, steps = 6)
             awaitCondition("Reverse drag to item 2 rolls back items 3..4") { selection.count == 3 }
             assertEquals(listOf(1L, 2L, 3L), selection.selectedKeys)
 
             runOnMain {
-                sendSingleTouch(host, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, p2)
+                dispatchTouchscreen(host, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, p2)
                 Snapshot.sendApplyNotifications()
             }
             awaitFrames(2)
@@ -416,16 +413,16 @@ class NativeChaosAndPostureInstrumentedTest {
         itemsState: androidx.compose.runtime.MutableState<List<Long>>,
         prependEvents: List<ParchmentPrependEvent>,
     ) {
-        dispatchSwipe(host, Offset(180f, 460f), Offset(180f, 60f), steps = 4, stepMs = 10L)
+        dispatchTouchscreenSwipe(host, Offset(180f, 460f), Offset(180f, 60f), steps = 4, stepMs = 10L)
         awaitFrames(2)
         assertTrue("Initial fling advances offset", state.scrollOffsetPixels > 0L)
 
         // Mid-fling tap stop, then immediate reverse fling, then forward fling.
-        dispatchTap(host, Offset(180f, 260f))
+        dispatchTouchscreenTap(host, Offset(180f, 260f), upDelayMs = 20L)
         awaitFrames(1)
-        dispatchSwipe(host, Offset(180f, 80f), Offset(180f, 460f), steps = 4, stepMs = 10L)
+        dispatchTouchscreenSwipe(host, Offset(180f, 80f), Offset(180f, 460f), steps = 4, stepMs = 10L)
         awaitFrames(1)
-        dispatchSwipe(host, Offset(180f, 460f), Offset(180f, 60f), steps = 4, stepMs = 10L)
+        dispatchTouchscreenSwipe(host, Offset(180f, 460f), Offset(180f, 60f), steps = 4, stepMs = 10L)
         awaitFrames(1)
 
         // Live prepend 30 items and delete head item during active scroll.
@@ -479,8 +476,8 @@ class NativeChaosAndPostureInstrumentedTest {
     ) {
         runOnMain {
             val downTime = SystemClock.uptimeMillis()
-            sendSingleTouch(host, downTime, downTime, MotionEvent.ACTION_DOWN, Offset(180f, 400f))
-            sendSingleTouch(host, downTime, downTime + 16L, MotionEvent.ACTION_MOVE, Offset(180f, 320f))
+            dispatchTouchscreen(host, downTime, downTime, MotionEvent.ACTION_DOWN, Offset(180f, 400f))
+            dispatchTouchscreen(host, downTime, downTime + 16L, MotionEvent.ACTION_MOVE, Offset(180f, 320f))
             sendTwoFingerTouch(
                 host,
                 TwoFingerEvent(
@@ -501,7 +498,7 @@ class NativeChaosAndPostureInstrumentedTest {
                     second = Offset(220f, 240f),
                 ),
             )
-            sendSingleTouch(host, downTime, downTime + 64L, MotionEvent.ACTION_CANCEL, Offset(160f, 300f))
+            dispatchTouchscreen(host, downTime, downTime + 64L, MotionEvent.ACTION_CANCEL, Offset(160f, 300f))
             Snapshot.sendApplyNotifications()
         }
         awaitCondition("Multi-pointer cancel clears pinch state") {
@@ -555,7 +552,7 @@ class NativeChaosAndPostureInstrumentedTest {
         val darkThemeState = mutableStateOf(false)
         val bookHinge = ParchmentHingeBounds(BOOK_HINGE_LEFT, 0, BOOK_HINGE_RIGHT, CHAOS_H, true, true)
         val tabletopHinge = ParchmentHingeBounds(0, TABLETOP_HINGE_TOP, POSTURE_W, TABLETOP_HINGE_BOTTOM, false, true)
-        withChaosRecomposer(POSTURE_W, CHAOS_H, content = {
+        withRecomposer(activity, IntSize(POSTURE_W, CHAOS_H), content = {
             val tileHeight = with(LocalDensity.current) { 90.toDp() }
             val surfaceColor = if (darkThemeState.value) Color.DarkGray else Color.White
             CompositionLocalProvider(LocalParchmentHingeBounds provides hingeState.value) {
@@ -601,7 +598,7 @@ class NativeChaosAndPostureInstrumentedTest {
         val bookHinge = ParchmentHingeBounds(BOOK_HINGE_LEFT, 0, BOOK_HINGE_RIGHT, POSTURE_STAGE_H, true, true)
         val tabletopHinge = ParchmentHingeBounds(0, TABLETOP_HINGE_TOP, POSTURE_W, TABLETOP_HINGE_BOTTOM, false, true)
 
-        withChaosRecomposer(POSTURE_W, POSTURE_STAGE_H, content = {
+        withRecomposer(activity, IntSize(POSTURE_W, POSTURE_STAGE_H), content = {
             ParallaxPostureHarness(stageState, hingeState.value, bgCoords)
         }) {
             awaitFrames(3)
@@ -665,38 +662,6 @@ class NativeChaosAndPostureInstrumentedTest {
             )
         }
     }
-
-    private fun withChaosRecomposer(
-        widthPx: Int,
-        heightPx: Int,
-        content: @Composable () -> Unit,
-        block: (ComposeView) -> Unit,
-    ) {
-        val recomposerJob = Job()
-        val context = AndroidUiDispatcher.Main + ChaosActiveMotionScale + recomposerJob
-        val recomposer = Recomposer(context)
-        var runner: Job? = null
-        lateinit var host: ComposeView
-        try {
-            runOnMain {
-                runner = CoroutineScope(context).launch { recomposer.runRecomposeAndApplyChanges() }
-                activity.scenario.onActivity { screen ->
-                    val view = ComposeView(screen)
-                    view.setParentCompositionContext(recomposer)
-                    view.setContent(content)
-                    screen.setContentView(view, ViewGroup.LayoutParams(widthPx, heightPx))
-                    host = view
-                }
-            }
-            block(host)
-        } finally {
-            runOnMain {
-                recomposer.cancel()
-                runner?.cancel()
-                recomposerJob.cancel()
-            }
-        }
-    }
 }
 
 private class HeldCardSwipe(
@@ -739,8 +704,8 @@ private class HeldCardSwipe(
         val end = Offset(270f, 220f)
         val down = SystemClock.uptimeMillis() - 8L
         runOnMain {
-            sendSingleTouch(host, down, down, MotionEvent.ACTION_DOWN, start)
-            sendSingleTouch(host, down, down + 8L, MotionEvent.ACTION_MOVE, end)
+            dispatchTouchscreen(host, down, down, MotionEvent.ACTION_DOWN, start)
+            dispatchTouchscreen(host, down, down + 8L, MotionEvent.ACTION_MOVE, end)
             assertTrue(state.isDragging)
             assertEquals(0.55f, state.swipeProgressX, 0.001f)
             changed.value = true
@@ -749,7 +714,7 @@ private class HeldCardSwipe(
         awaitCondition("Configuration applied with pointer still down") { applied }
         runOnMain {
             assertSwipeCancelled()
-            sendSingleTouch(host, down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, end)
+            dispatchTouchscreen(host, down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, end)
             Snapshot.sendApplyNotifications()
         }
         awaitFrames(2)
@@ -758,21 +723,21 @@ private class HeldCardSwipe(
         // Reverse direction so a stale right dismissal cannot pass as the new swipe.
         val next = SystemClock.uptimeMillis()
         runOnMain {
-            sendSingleTouch(host, next, next, MotionEvent.ACTION_DOWN, end)
+            dispatchTouchscreen(host, next, next, MotionEvent.ACTION_DOWN, end)
             assertSwipeCancelled()
         }
         awaitFrames(1)
         runOnMain {
             val first = end - Offset(36f, 0f)
-            sendSingleTouch(host, next, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, first)
+            dispatchTouchscreen(host, next, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, first)
             assertTrue(state.isDragging)
             assertEquals(-0.1f, state.swipeProgressX, 0.001f)
             assertEquals(0f, state.swipeProgressY, 0f)
         }
         awaitFrames(1)
         runOnMain {
-            sendSingleTouch(host, next, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, start)
-            sendSingleTouch(host, next, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, start)
+            dispatchTouchscreen(host, next, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, start)
+            dispatchTouchscreen(host, next, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, start)
             Snapshot.sendApplyNotifications()
         }
         awaitCondition("Fresh swipe settles") { !state.isDragging }
@@ -919,7 +884,7 @@ private fun dispatchPinch(
         val pointerUp = MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
         val p0Start = Offset(cx - startSpanHalf, cy)
         val p1Start = Offset(cx + startSpanHalf, cy)
-        sendSingleTouch(view, downTime, downTime, MotionEvent.ACTION_DOWN, p0Start)
+        dispatchTouchscreen(view, downTime, downTime, MotionEvent.ACTION_DOWN, p0Start)
         sendTwoFingerTouch(view, TwoFingerEvent(downTime, downTime + 12L, pointerDown, p0Start, p1Start))
         val steps = 8
         for (step in 1..steps) {
@@ -945,25 +910,7 @@ private fun dispatchPinch(
             sendTwoFingerTouch(view, TwoFingerEvent(downTime, endTime, MotionEvent.ACTION_CANCEL, p0End, p1End))
         } else {
             sendTwoFingerTouch(view, TwoFingerEvent(downTime, endTime, pointerUp, p0End, p1End))
-            sendSingleTouch(view, downTime, endTime + 16L, MotionEvent.ACTION_UP, p0End)
-        }
-        Snapshot.sendApplyNotifications()
-    }
-}
-
-private fun dispatchDragMove(
-    view: View,
-    downTime: Long,
-    start: Offset,
-    end: Offset,
-    steps: Int,
-) {
-    runOnMain {
-        val baseTime = SystemClock.uptimeMillis()
-        for (step in 1..steps) {
-            val frac = step.toFloat() / steps.toFloat()
-            val pt = Offset(start.x + (end.x - start.x) * frac, start.y + (end.y - start.y) * frac)
-            sendSingleTouch(view, downTime, baseTime + step * 16L, MotionEvent.ACTION_MOVE, pt)
+            dispatchTouchscreen(view, downTime, endTime + 16L, MotionEvent.ACTION_UP, p0End)
         }
         Snapshot.sendApplyNotifications()
     }
@@ -987,69 +934,21 @@ private fun dispatchDeckPeel(
         // Replay a 144 Hz touch stream independently of the display and main thread scheduling.
         val down = SystemClock.uptimeMillis() - (offsets.size + 1) * 1_000L / 144
         val start = Offset(view.width * 0.2f, view.height * 0.5f)
-        sendSingleTouch(view, down, down, MotionEvent.ACTION_DOWN, start)
+        dispatchTouchscreen(view, down, down, MotionEvent.ACTION_DOWN, start)
         var point = start
         offsets.forEachIndexed { index, offset ->
             point = Offset(start.x + view.width * offset, start.y)
             val time = down + (index + 1) * 1_000L / 144
-            sendSingleTouch(view, down, time, MotionEvent.ACTION_MOVE, point)
+            dispatchTouchscreen(view, down, time, MotionEvent.ACTION_MOVE, point)
         }
         assertTrue(state.isDragging)
         assertEquals(offsets.last(), state.swipeProgressX, 0.001f)
-        sendSingleTouch(view, down, down + (offsets.size + 1) * 1_000L / 144, MotionEvent.ACTION_UP, point)
+        dispatchTouchscreen(view, down, down + (offsets.size + 1) * 1_000L / 144, MotionEvent.ACTION_UP, point)
         Snapshot.sendApplyNotifications()
     }
     awaitCondition("Deck settles after peel") { !state.isDragging }
     assertEquals(0f, state.swipeProgressX, 0f)
     assertEquals(0f, state.swipeProgressY, 0f)
-}
-
-private fun dispatchSwipe(
-    view: View,
-    start: Offset,
-    end: Offset,
-    steps: Int,
-    stepMs: Long,
-) {
-    runOnMain {
-        val downTime = SystemClock.uptimeMillis()
-        sendSingleTouch(view, downTime, downTime, MotionEvent.ACTION_DOWN, start)
-        for (step in 1..steps) {
-            val frac = step.toFloat() / steps.toFloat()
-            val pt = Offset(start.x + (end.x - start.x) * frac, start.y + (end.y - start.y) * frac)
-            sendSingleTouch(view, downTime, downTime + step * stepMs, MotionEvent.ACTION_MOVE, pt)
-        }
-        sendSingleTouch(view, downTime, downTime + (steps + 1) * stepMs, MotionEvent.ACTION_UP, end)
-        Snapshot.sendApplyNotifications()
-    }
-}
-
-private fun dispatchTap(
-    view: View,
-    point: Offset,
-) {
-    runOnMain {
-        val downTime = SystemClock.uptimeMillis()
-        sendSingleTouch(view, downTime, downTime, MotionEvent.ACTION_DOWN, point)
-        sendSingleTouch(view, downTime, downTime + 20L, MotionEvent.ACTION_UP, point)
-        Snapshot.sendApplyNotifications()
-    }
-}
-
-private fun sendSingleTouch(
-    view: View,
-    downTime: Long,
-    eventTime: Long,
-    action: Int,
-    point: Offset,
-) {
-    val event = MotionEvent.obtain(downTime, eventTime, action, point.x, point.y, 0)
-    event.source = InputDevice.SOURCE_TOUCHSCREEN
-    try {
-        view.dispatchTouchEvent(event)
-    } finally {
-        event.recycle()
-    }
 }
 
 private fun sendTwoFingerTouch(
@@ -1138,55 +1037,6 @@ private fun readStateDescription(
     return result
 }
 
-private fun findRootForTest(view: View): RootForTest {
-    if (view is RootForTest) return view
-    if (view is ViewGroup) {
-        for (index in 0 until view.childCount) {
-            val found = runCatching { findRootForTest(view.getChildAt(index)) }.getOrNull()
-            if (found != null) return found
-        }
-    }
-    error("No RootForTest found under $view")
-}
-
-private fun findNodeByTag(
-    node: SemanticsNode,
-    tag: String,
-): SemanticsNode {
-    if (node.config.getOrNull(SemanticsProperties.TestTag) == tag) return node
-    for (child in node.children) {
-        val found = runCatching { findNodeByTag(child, tag) }.getOrNull()
-        if (found != null) return found
-    }
-    error("No semantics node with tag $tag")
-}
-
-private fun awaitCondition(
-    description: String,
-    predicate: () -> Boolean,
-) {
-    val deadline = SystemClock.uptimeMillis() + CHAOS_TIMEOUT_MS
-    var satisfied = false
-    while (!satisfied && SystemClock.uptimeMillis() < deadline) {
-        awaitFrames(1)
-        runOnMain { satisfied = predicate() }
-    }
-    assertTrue(description, satisfied)
-}
-
-private fun awaitFrames(count: Int) {
-    repeat(count) {
-        val latch = CountDownLatch(1)
-        runOnMain { Choreographer.getInstance().postFrameCallback { latch.countDown() } }
-        assertTrue("Timed out waiting for frame", latch.await(5, TimeUnit.SECONDS))
-    }
-    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-}
-
-private fun runOnMain(block: () -> Unit) {
-    InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
-}
-
 private class TwoFingerEvent(
     val downTime: Long,
     val eventTime: Long,
@@ -1194,7 +1044,3 @@ private class TwoFingerEvent(
     val first: Offset,
     val second: Offset,
 )
-
-private object ChaosActiveMotionScale : MotionDurationScale {
-    override val scaleFactor: Float = 1f
-}

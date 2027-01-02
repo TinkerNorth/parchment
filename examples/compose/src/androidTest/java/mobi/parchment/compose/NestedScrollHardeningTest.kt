@@ -5,7 +5,6 @@ package mobi.parchment.compose
 
 import android.content.Context
 import android.os.SystemClock
-import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -17,14 +16,15 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.isNotEmpty
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitMainCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.onMainScreen
+import mobi.parchment.compose.lazy.ComposeAndroidTestInput.dispatchTouchscreen
 import mobi.parchment.widget.adapterview.ScrollState
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.listview.ListView
@@ -36,8 +36,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 @RunWith(AndroidJUnit4::class)
 class NestedScrollHardeningTest {
@@ -46,7 +44,7 @@ class NestedScrollHardeningTest {
 
     @Test
     fun nestedContentControllerSwapPreservesSuccessorFlingConnection() =
-        onMainScreen { screen ->
+        onMainScreen(activity, 10_000L) { screen ->
             val column = LazyListState()
             val rows = CollectionRows(1L)
             val firstController = ParchmentListController(ShelfStateStore())
@@ -72,7 +70,7 @@ class NestedScrollHardeningTest {
             assertTrue(firstController.isAttached)
 
             activeController.value = secondController
-            awaitCondition { !firstController.isAttached && secondController.isAttached }
+            awaitMainCondition { !firstController.isAttached && secondController.isAttached }
             awaitFrame()
 
             val start = positionNearEnd(list, remainingTravel = 184)
@@ -90,7 +88,7 @@ class NestedScrollHardeningTest {
 
     @Test
     fun runtimeNestedScrollModeSwitchSucceedsWithoutDoubleAttachCrash() =
-        onMainScreen { screen ->
+        onMainScreen(activity, 10_000L) { screen ->
             val column = LazyListState()
             val rows = CollectionRows(10L)
             val controller = ParchmentListController(ShelfStateStore())
@@ -117,7 +115,7 @@ class NestedScrollHardeningTest {
             assertFalse(list.parent is FrameLayout)
 
             mode.value = ParchmentNestedScroll.DRAG_AND_FLING
-            awaitCondition {
+            awaitMainCondition {
                 val current = screen.findFirstHostView<ListView<*>>()
                 current != null && current.parent is FrameLayout && current.isNotEmpty() && !current.isLayoutRequested
             }
@@ -127,7 +125,7 @@ class NestedScrollHardeningTest {
             assertEquals(40, controller.scrollByPixels(40))
 
             mode.value = ParchmentNestedScroll.NONE
-            awaitCondition {
+            awaitMainCondition {
                 val current = screen.findFirstHostView<ListView<*>>()
                 current != null && current.parent !is FrameLayout && current.isNotEmpty() && !current.isLayoutRequested
             }
@@ -138,7 +136,7 @@ class NestedScrollHardeningTest {
 
     @Test
     fun nestedHostCompensatesSynchronousOriginShiftSkipsCopyAtZeroAndTracksAxes() =
-        onMainScreen { screen ->
+        onMainScreen(activity, 10_000L) { screen ->
             val rows = CollectionRows(20L)
             val controller = ParchmentListController(ShelfStateStore())
             val spyRoot = DisallowSpyParent(screen)
@@ -164,7 +162,7 @@ class NestedScrollHardeningTest {
 
     @Test
     fun parchmentShelfNestedScrollSharesHorizontalOverflowWithLazyRow() =
-        onMainScreen { screen ->
+        onMainScreen(activity, 10_000L) { screen ->
             val rowState = LazyListState()
             val cards = ShelfConsumerActivity.Cards(100L)
             val controller = ParchmentShelfController(ShelfStateStore())
@@ -190,7 +188,7 @@ class NestedScrollHardeningTest {
             assertFalse(shelf.parent is FrameLayout)
 
             mode.value = ParchmentNestedScroll.DRAG
-            awaitCondition {
+            awaitMainCondition {
                 val current = screen.findFirstHostView<ListView<*>>()
                 current != null && current.parent is FrameLayout && current.isNotEmpty() && !current.isLayoutRequested
             }
@@ -324,13 +322,8 @@ class NestedScrollHardeningTest {
             child.getLocationInWindow(location)
             val x = location[0] + child.width / 2f
             val y = location[1] + child.height * 0.75f + offsets[step]
-            val event = MotionEvent.obtain(down, down + step * if (fling) 8L else 32L, action, x, y, 0)
-            event.source = InputDevice.SOURCE_TOUCHSCREEN
-            try {
-                assertTrue(host.dispatchTouchEvent(event))
-            } finally {
-                event.recycle()
-            }
+            val eventTime = down + step * if (fling) 8L else 32L
+            assertTrue(dispatchTouchscreen(host, down, eventTime, action, Offset(x, y)))
         }
     }
 
@@ -346,13 +339,7 @@ class NestedScrollHardeningTest {
             child.getLocationInWindow(location)
             val x = location[0] + child.width * 0.75f + offsets[step]
             val y = location[1] + child.height / 2f
-            val event = MotionEvent.obtain(down, down + step * 32L, action, x, y, 0)
-            event.source = InputDevice.SOURCE_TOUCHSCREEN
-            try {
-                assertTrue(host.dispatchTouchEvent(event))
-            } finally {
-                event.recycle()
-            }
+            assertTrue(dispatchTouchscreen(host, down, down + step * 32L, action, Offset(x, y)))
         }
     }
 
@@ -364,29 +351,11 @@ class NestedScrollHardeningTest {
         }
 
     private suspend fun awaitReadyList(screen: ShelfConsumerActivity): ListView<*> {
-        awaitCondition {
+        awaitMainCondition {
             val candidate = screen.findFirstHostView<ListView<*>>()
             candidate != null && candidate.isNotEmpty() && !candidate.isLayoutRequested
         }
         return requireNotNull(screen.findFirstHostView<ListView<*>>())
-    }
-
-    private fun onMainScreen(block: suspend (ShelfConsumerActivity) -> Unit) {
-        val screen =
-            runBlocking {
-                suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
-            }
-        runBlocking(Dispatchers.Main) {
-            withTimeout(10_000L) {
-                block(screen)
-            }
-        }
-    }
-
-    private suspend fun awaitCondition(predicate: () -> Boolean) {
-        withTimeout(8_000L) {
-            while (!predicate()) awaitFrame()
-        }
     }
 
     private class TouchProbeView(

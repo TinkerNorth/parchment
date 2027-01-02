@@ -22,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitPreDrawCondition
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.SnapAlignment
@@ -313,30 +314,7 @@ class HostControllerTest {
     private fun awaitCondition(
         list: ListView<*>,
         predicate: (ListView<*>) -> Boolean,
-    ): Boolean {
-        val matched = CountDownLatch(1)
-        activity.scenario.onActivity {
-            if (predicate(list) && !list.isLayoutRequested) {
-                matched.countDown()
-                return@onActivity
-            }
-            val watcher =
-                object : ViewTreeObserver.OnPreDrawListener {
-                    override fun onPreDraw(): Boolean {
-                        if (predicate(list) && !list.isLayoutRequested) {
-                            list.viewTreeObserver.removeOnPreDrawListener(this)
-                            matched.countDown()
-                        } else {
-                            list.postInvalidateOnAnimation()
-                        }
-                        return true
-                    }
-                }
-            list.viewTreeObserver.addOnPreDrawListener(watcher)
-            list.invalidate()
-        }
-        return matched.await(8, TimeUnit.SECONDS)
-    }
+    ): Boolean = awaitPreDrawCondition(activity, list) { predicate(list) }
 
     private fun collectLists(root: ViewGroup): List<ListView<*>> {
         val found = mutableListOf<ListView<*>>()

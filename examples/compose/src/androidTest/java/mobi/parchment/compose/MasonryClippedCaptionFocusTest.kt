@@ -19,6 +19,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitActivity
 import mobi.parchment.testing.rules.AccessibilitySyncRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,8 +27,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 import kotlin.math.roundToInt
 
 /**
@@ -140,7 +139,7 @@ class MasonryClippedCaptionFocusTest {
     ) {
         val service = InstrumentationRegistry.getInstrumentation().uiAutomation
         runBlocking {
-            val screen = suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
+            val screen = awaitActivity(activity)
             val density = screen.resources.displayMetrics.density
             val lane = (160 * density).roundToInt()
             val height = (272 * density).roundToInt()

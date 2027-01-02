@@ -28,8 +28,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitMainCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.onMainScreen
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.AdapterViewInitializer
 import mobi.parchment.widget.adapterview.AdapterViewManager
@@ -45,8 +45,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 @RunWith(AndroidJUnit4::class)
 class LifecycleCollectionOwnerTest {
@@ -174,11 +172,7 @@ class LifecycleCollectionOwnerTest {
         }
 
     private fun runOnMain(block: suspend (TrackedViewportList) -> Unit) {
-        val screen =
-            runBlocking {
-                suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
-            }
-        runBlocking(Dispatchers.Main) {
+        onMainScreen(activity) { screen ->
             val host = TrackedViewportList(screen)
             host.adapter = LifecycleRows(60)
             screen.setContentView(host, ViewGroup.LayoutParams(480, 320))
@@ -210,12 +204,7 @@ class LifecycleCollectionOwnerTest {
         description: () -> String = { "condition" },
         predicate: () -> Boolean,
     ) {
-        val met =
-            withTimeoutOrNull(8_000) {
-                while (!predicate()) awaitFrame()
-                true
-            }
-        assertTrue("Timed out waiting for ${description()}", met == true)
+        awaitMainCondition(description = description, predicate = predicate)
     }
 }
 

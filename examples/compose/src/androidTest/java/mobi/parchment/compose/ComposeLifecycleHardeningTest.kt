@@ -27,10 +27,9 @@ import androidx.core.view.children
 import androidx.core.view.isNotEmpty
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.awaitMainCondition
+import mobi.parchment.compose.lazy.ComposeAndroidTestHost.onMainScreen
 import mobi.parchment.widget.adapterview.IncrementalAdapter
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ShelfStateStore
@@ -47,8 +46,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 @RunWith(AndroidJUnit4::class)
 class ComposeLifecycleHardeningTest {
@@ -57,7 +54,7 @@ class ComposeLifecycleHardeningTest {
 
     @Test
     fun composeRowUnboundTearsDownSubtreeRebindsAfterReleaseAndDisposesOnContextSwap() =
-        onMainScreen { screen ->
+        onMainScreen(activity, 10_000L) { screen ->
             val parent = screen.findViewById<ViewGroup>(android.R.id.content)
             val row = ParchmentComposeRow(screen)
             row.setComposeViewContext(ComposeViewContext(parent))
@@ -113,7 +110,7 @@ class ComposeLifecycleHardeningTest {
 
     @Test
     fun restoreCheckedItemIdsSyncsAppliedMultiSelectAndUnchangedRecompositionShortCircuits() =
-        onMainScreen { screen ->
+        onMainScreen(activity, 10_000L) { screen ->
             val rows = CollectionRows(500L)
             val controller = ParchmentListController(ShelfStateStore())
             val callbacks = mutableStateOf(ParchmentItemCallbacks.None)
@@ -160,7 +157,7 @@ class ComposeLifecycleHardeningTest {
 
     @Test
     fun equalReplacementOnNestedListTransfersSelectionEventsAndSurvivesPooling() =
-        onMainScreen { screen ->
+        onMainScreen(activity, 10_000L) { screen ->
             val controller = ParchmentListController(ShelfStateStore())
             val first = CollectionRows(100L)
             val second = CollectionRows(200L)
@@ -189,13 +186,13 @@ class ComposeLifecycleHardeningTest {
             val list = awaitReadyList(screen, controller)
             controller.setItemChecked(1, true)
             replace.value = true
-            awaitCondition { list.adapter === next && !list.isLayoutRequested }
+            awaitMainCondition { list.adapter === next && !list.isLayoutRequested }
             assertEquals(0, first.observers)
             assertEquals(1, second.observers)
             assertEquals(listOf(emptyList<Long>()), nextEvents)
 
             active.value = false
-            awaitCondition { !controller.isAttached && list.adapter == null }
+            awaitMainCondition { !controller.isAttached && list.adapter == null }
             assertEquals(0, second.observers)
             active.value = true
             assertSame(list, awaitReadyList(screen, controller))
@@ -222,7 +219,7 @@ class ComposeLifecycleHardeningTest {
 
     @Test
     fun detachedHostSmoothScrollReturnsNullImmediatelyWithoutHanging() =
-        onMainScreen { screen ->
+        onMainScreen(activity, 10_000L) { screen ->
             val rows = CollectionRows(700L)
             val controller = ParchmentListController(ShelfStateStore())
             val container = FrameLayout(screen)
@@ -244,7 +241,7 @@ class ComposeLifecycleHardeningTest {
 
     @Test
     fun gridMinLaneSizeSurvivesAdapterAndIdUpdatesAndResetsOnClearOrColumnChange() =
-        onMainScreen { screen ->
+        onMainScreen(activity, 10_000L) { screen ->
             val firstRows = CollectionRows(1_000L)
             val secondRows = CollectionRows(2_000L)
             val adapter = mutableStateOf(firstRows)
@@ -256,33 +253,33 @@ class ComposeLifecycleHardeningTest {
                 ParchmentGrid(gridId.longValue, adapter.value, columns.intValue, controller, Modifier.fillMaxSize())
             }
             screen.setContentView(host, ViewGroup.LayoutParams(240, 320))
-            awaitCondition { controller.isAttached && controller.resolvedLaneCount == 2 }
+            awaitMainCondition { controller.isAttached && controller.resolvedLaneCount == 2 }
 
             controller.minLaneSizePx = 60
-            awaitCondition { controller.resolvedLaneCount == 4 }
+            awaitMainCondition { controller.resolvedLaneCount == 4 }
 
             adapter.value = secondRows
             gridId.longValue = 2L
             awaitFrame()
-            awaitCondition {
+            awaitMainCondition {
                 val grid = screen.findFirstHostView<GridView<*>>()
                 grid != null && grid.adapter === secondRows && !grid.isLayoutRequested
             }
             assertEquals("minLaneSize must survive adapter and gridId updates", 4, controller.resolvedLaneCount)
 
             controller.minLaneSizePx = null
-            awaitCondition { controller.resolvedLaneCount == 2 }
+            awaitMainCondition { controller.resolvedLaneCount == 2 }
 
             controller.minLaneSizePx = 60
-            awaitCondition { controller.resolvedLaneCount == 4 }
+            awaitMainCondition { controller.resolvedLaneCount == 4 }
             columns.intValue = 3
-            awaitCondition { controller.resolvedLaneCount == 3 }
+            awaitMainCondition { controller.resolvedLaneCount == 3 }
             screen.setContentView(View(screen))
         }
 
     @Test
     fun onResetClearsGridConfigAndControllerPersistsSettingsAcrossReattach() =
-        onMainScreen { screen ->
+        onMainScreen(activity, 10_000L) { screen ->
             val rows = CollectionRows(3_000L)
             val customSpec = WorkingRangeSpec.Builder().preloadLeadingScreens(1.5f).build()
             val configured = configuredGridController(customSpec)
@@ -291,9 +288,9 @@ class ComposeLifecycleHardeningTest {
             val activeController = mutableStateOf(configured)
             mountReusableGrid(screen, rows, reuseKey, activeController)
 
-            awaitCondition { configured.isAttached && configured.resolvedLaneCount == 4 }
+            awaitMainCondition { configured.isAttached && configured.resolvedLaneCount == 4 }
             val pooledGrid = requireNotNull(screen.findFirstHostView<GridView<*>>())
-            awaitCondition { pooledGrid.isNotEmpty() && !pooledGrid.isLayoutRequested }
+            awaitMainCondition { pooledGrid.isNotEmpty() && !pooledGrid.isLayoutRequested }
             assertEquals(customSpec, pooledGrid.workingRangeSpec)
             assertEquals(120, pooledGrid.getChildAt(0).width)
             assertGridSnapFromStart(pooledGrid, configured, expectedTop = 120)
@@ -364,7 +361,7 @@ class ComposeLifecycleHardeningTest {
         grid: GridView<*>,
         expectedLanes: Int,
     ) {
-        awaitCondition {
+        awaitMainCondition {
             controller.isAttached &&
                 controller.resolvedLaneCount == expectedLanes &&
                 grid.isNotEmpty() &&
@@ -374,7 +371,7 @@ class ComposeLifecycleHardeningTest {
 
     @Test
     fun listControllerPersistsFollowTailAndSnapAcrossDetachAndOnResetClearsView() =
-        onMainScreen { screen ->
+        onMainScreen(activity, 10_000L) { screen ->
             val rows = AppendableRows(initialCount = 10)
             val customSpec = WorkingRangeSpec.Builder().preloadLeadingScreens(1.5f).build()
             val configured = ParchmentListController(ShelfStateStore())
@@ -402,9 +399,9 @@ class ComposeLifecycleHardeningTest {
             assertEquals(customSpec, pooledList.workingRangeSpec)
 
             assertTrue(configured.scrollByPixels(10_000) >= 0)
-            awaitCondition { configured.lastVisiblePosition == 9 }
+            awaitMainCondition { configured.lastVisiblePosition == 9 }
             rows.append(2)
-            awaitCondition { configured.lastVisiblePosition == 11 }
+            awaitMainCondition { configured.lastVisiblePosition == 11 }
             assertSnapFromTail(pooledList, configured, expectedTop = 120)
 
             activeController.value = fresh
@@ -412,10 +409,10 @@ class ComposeLifecycleHardeningTest {
             assertSame(pooledList, awaitReadyList(screen, fresh))
             assertEquals(WorkingRangeSpec.DEFAULT, pooledList.workingRangeSpec)
             assertTrue(fresh.scrollByPixels(10_000) >= 0)
-            awaitCondition { fresh.lastVisiblePosition == 11 }
+            awaitMainCondition { fresh.lastVisiblePosition == 11 }
             rows.append(2)
             awaitFrame()
-            awaitCondition { !pooledList.isLayoutRequested }
+            awaitMainCondition { !pooledList.isLayoutRequested }
             assertEquals("onReset must clear followTailThreshold on pooled list", 11, fresh.lastVisiblePosition)
             assertSnapFromTail(pooledList, fresh, expectedTop = 0)
 
@@ -424,9 +421,9 @@ class ComposeLifecycleHardeningTest {
             assertSame(pooledList, awaitReadyList(screen, configured))
             assertEquals(customSpec, pooledList.workingRangeSpec)
             assertTrue(configured.scrollByPixels(10_000) >= 0)
-            awaitCondition { configured.lastVisiblePosition == 13 }
+            awaitMainCondition { configured.lastVisiblePosition == 13 }
             rows.append(2)
-            awaitCondition { configured.lastVisiblePosition == 15 }
+            awaitMainCondition { configured.lastVisiblePosition == 15 }
             assertSnapFromTail(pooledList, configured, expectedTop = 120)
             screen.setContentView(View(screen))
         }
@@ -454,29 +451,11 @@ class ComposeLifecycleHardeningTest {
         screen: ShelfConsumerActivity,
         controller: ParchmentListController,
     ): ListView<*> {
-        awaitCondition {
+        awaitMainCondition {
             val list = screen.findFirstHostView<ListView<*>>()
             controller.isAttached && list != null && list.isNotEmpty() && !list.isLayoutRequested
         }
         return requireNotNull(screen.findFirstHostView<ListView<*>>())
-    }
-
-    private fun onMainScreen(block: suspend (ShelfConsumerActivity) -> Unit) {
-        val screen =
-            runBlocking {
-                suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
-            }
-        runBlocking(Dispatchers.Main) {
-            withTimeout(10_000L) {
-                block(screen)
-            }
-        }
-    }
-
-    private suspend fun awaitCondition(predicate: () -> Boolean) {
-        withTimeout(8_000L) {
-            while (!predicate()) awaitFrame()
-        }
     }
 
     private class TwoSpanLookup : GridSpanSizeLookup {
