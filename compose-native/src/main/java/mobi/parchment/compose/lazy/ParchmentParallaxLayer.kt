@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
+import mobi.parchment.compose.lazy.internal.core.numericHash
 import mobi.parchment.compose.lazy.internal.focus.LocalParchmentSurface
 import mobi.parchment.compose.lazy.internal.motion.MultiLayerParallaxCache
 import mobi.parchment.compose.lazy.internal.motion.MultiLayerStageParams

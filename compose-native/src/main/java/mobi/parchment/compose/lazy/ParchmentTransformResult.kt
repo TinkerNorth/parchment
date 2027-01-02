@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.util.packFloats
 import androidx.compose.ui.util.unpackFloat1
 import androidx.compose.ui.util.unpackFloat2
+import mobi.parchment.compose.lazy.internal.core.numericHash
 
 private const val HASH_MULTIPLIER = 31
 private const val DEFAULT_CAMERA_DISTANCE = 8f

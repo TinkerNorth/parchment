@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.compose.lazy
+package mobi.parchment.compose.lazy.internal.core
 
-import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
-import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
-import mobi.parchment.compose.lazy.internal.core.PendingScrollTarget
-import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
+import mobi.parchment.compose.lazy.ParchmentAnchor
+import mobi.parchment.compose.lazy.ParchmentItemInfo
+import mobi.parchment.compose.lazy.ParchmentPrependEvent
+import mobi.parchment.compose.lazy.ParchmentState
+import mobi.parchment.compose.lazy.items
 
 internal class PendingRestoreState(
     @JvmField var firstIndex: Int,

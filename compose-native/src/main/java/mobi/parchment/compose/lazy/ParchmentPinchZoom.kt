@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import mobi.parchment.compose.lazy.internal.interactions.PinchZoomElement
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow

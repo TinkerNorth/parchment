@@ -26,6 +26,7 @@ import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidatePlacement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
+import mobi.parchment.compose.lazy.internal.core.numericHash
 import kotlin.math.roundToInt
 
 private const val HASH_MULTIPLIER = 31

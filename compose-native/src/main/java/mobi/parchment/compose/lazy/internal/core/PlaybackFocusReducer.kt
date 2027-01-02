@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.compose.lazy
+package mobi.parchment.compose.lazy.internal.core
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.ui.unit.LayoutDirection
-import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.ParchmentItemInfo
+import mobi.parchment.compose.lazy.ParchmentLayoutInfo
+import mobi.parchment.compose.lazy.ParchmentPlaybackEligibility
+import mobi.parchment.compose.lazy.ParchmentPlaybackFocusConfig
+import mobi.parchment.compose.lazy.computeItemVisibleFraction
 import kotlin.math.abs
 
 private const val HALF = 0.5f

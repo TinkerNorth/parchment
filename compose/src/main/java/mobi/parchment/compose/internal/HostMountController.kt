@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.compose
+package mobi.parchment.compose.internal
 
+import mobi.parchment.compose.ParchmentHostController
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 

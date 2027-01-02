@@ -62,6 +62,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import mobi.parchment.compose.lazy.internal.core.DwellEffect
+import mobi.parchment.compose.lazy.internal.core.DwellSample
+import mobi.parchment.compose.lazy.internal.core.NO_DEADLINE
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
 import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutConfig
 import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutController

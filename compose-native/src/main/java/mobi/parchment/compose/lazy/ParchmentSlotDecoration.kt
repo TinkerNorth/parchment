@@ -14,6 +14,7 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireLayoutDirection
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.LayoutDirection
+import mobi.parchment.compose.lazy.internal.motion.populateSpatialPose
 
 private const val HASH_MULTIPLIER = 31
 

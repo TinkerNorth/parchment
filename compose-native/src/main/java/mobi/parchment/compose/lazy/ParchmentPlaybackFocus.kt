@@ -24,6 +24,12 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CancellationException
+import mobi.parchment.compose.lazy.internal.core.DwellEffect
+import mobi.parchment.compose.lazy.internal.core.DwellLayouts
+import mobi.parchment.compose.lazy.internal.core.DwellSample
+import mobi.parchment.compose.lazy.internal.core.NO_DEADLINE
+import mobi.parchment.compose.lazy.internal.core.PlaybackFocusReducer
+import mobi.parchment.compose.lazy.internal.core.numericHash
 import kotlin.math.abs
 
 private const val HASH_MULTIPLIER = 31

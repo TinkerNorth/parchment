@@ -10,6 +10,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
+import mobi.parchment.compose.internal.HostControllerBridge
+import mobi.parchment.compose.internal.HostLifecycleCallbacks
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.FoldHingeBounds
 import mobi.parchment.widget.adapterview.HapticDetentConfig

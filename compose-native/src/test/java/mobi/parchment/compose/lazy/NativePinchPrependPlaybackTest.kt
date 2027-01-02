@@ -32,7 +32,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import mobi.parchment.compose.lazy.internal.core.ListExtentSurface
+import mobi.parchment.compose.lazy.internal.core.NO_DEADLINE
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
+import mobi.parchment.compose.lazy.internal.interactions.PinchZoomNode
+import mobi.parchment.compose.lazy.internal.interactions.buildPinchZoomAccessibilityActions
+import mobi.parchment.compose.lazy.internal.interactions.findPinchFocalAnchor
+import mobi.parchment.compose.lazy.internal.interactions.lockFocalAnchor
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutFlags

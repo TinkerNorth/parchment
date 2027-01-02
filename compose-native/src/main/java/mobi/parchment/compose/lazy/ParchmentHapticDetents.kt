@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import mobi.parchment.compose.lazy.internal.core.ViewportItemMetrics
+import mobi.parchment.compose.lazy.internal.core.numericHash
 import kotlin.math.abs
 
 private const val HASH_MULTIPLIER = 31

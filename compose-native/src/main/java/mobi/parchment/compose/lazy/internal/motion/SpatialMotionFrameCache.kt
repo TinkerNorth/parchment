@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.compose.lazy
+package mobi.parchment.compose.lazy.internal.motion
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.ui.geometry.Size
+import mobi.parchment.compose.lazy.DirectMotionPolicy
+import mobi.parchment.compose.lazy.MutableSpatialPose
+import mobi.parchment.compose.lazy.ParchmentCardTransformPolicy
+import mobi.parchment.compose.lazy.ParchmentItemInfo
+import mobi.parchment.compose.lazy.ParchmentLayoutInfo
+import mobi.parchment.compose.lazy.ParchmentMotionPose
+import mobi.parchment.compose.lazy.ParchmentMotionTransformScope
+import mobi.parchment.compose.lazy.ParchmentSpatialMotionPolicy
+import mobi.parchment.compose.lazy.ParchmentState
+import mobi.parchment.compose.lazy.ParchmentTransformResult
 import mobi.parchment.compose.lazy.internal.core.StateFrameCache
 import kotlin.math.abs
 

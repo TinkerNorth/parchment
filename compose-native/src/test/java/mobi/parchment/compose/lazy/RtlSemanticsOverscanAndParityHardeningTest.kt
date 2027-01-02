@@ -74,6 +74,7 @@ import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
 import mobi.parchment.compose.lazy.internal.focus.BeyondBoundsNavigator
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
 import mobi.parchment.compose.lazy.internal.focus.ParchmentBeyondBoundsNode
+import mobi.parchment.compose.lazy.internal.interactions.PinchZoomNode
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
 import mobi.parchment.compose.lazy.internal.layout.GridLayoutFlags

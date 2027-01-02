@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.compose.lazy
+package mobi.parchment.compose.lazy.internal.motion
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.snapshots.Snapshot
@@ -37,6 +37,11 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import mobi.parchment.compose.lazy.ParchmentMotionTransformScope
+import mobi.parchment.compose.lazy.ParchmentProjectedBounds
+import mobi.parchment.compose.lazy.ParchmentState
+import mobi.parchment.compose.lazy.ParchmentZIndexProvider
+import mobi.parchment.compose.lazy.chainZIndexParentData
 
 private const val HASH_MULTIPLIER = 31
 internal const val FOCUS_Z_INDEX_BOOST: Float = 50f

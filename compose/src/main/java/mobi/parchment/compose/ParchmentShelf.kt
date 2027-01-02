@@ -16,6 +16,8 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import mobi.parchment.compose.internal.CollectionHost
+import mobi.parchment.compose.internal.releaseCollection
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.Orientation
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome

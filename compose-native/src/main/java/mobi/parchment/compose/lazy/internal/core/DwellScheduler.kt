@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.compose.lazy
+package mobi.parchment.compose.lazy.internal.core
 
 import android.os.Handler
 import android.os.Looper
@@ -25,7 +25,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import mobi.parchment.compose.lazy.internal.core.Disposal
+import mobi.parchment.compose.lazy.ParchmentLayoutInfo
+import mobi.parchment.compose.lazy.ParchmentState
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.Continuation

@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
 import mobi.parchment.compose.lazy.internal.core.MeasuredTilePlacement
+import mobi.parchment.compose.lazy.internal.core.ParchmentItemAnimator
 import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutConfig
 import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutController
 import mobi.parchment.compose.lazy.internal.layout.MaskedCarouselItemProvider

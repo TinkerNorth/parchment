@@ -17,6 +17,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidatePlacement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
+import mobi.parchment.compose.lazy.internal.core.numericHash
 
 private const val DEFAULT_IMAGE_PARALLAX_SPEED = 0.8f
 private const val DEFAULT_IMAGE_PARALLAX_MAX_TRAVEL_PX = 48f

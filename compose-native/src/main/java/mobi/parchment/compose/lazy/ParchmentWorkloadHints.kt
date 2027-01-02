@@ -11,6 +11,8 @@ import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.platform.InspectorInfo
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import mobi.parchment.compose.lazy.internal.core.DEFAULT_FLING_VELOCITY_THRESHOLD_PX_PER_SEC
+import mobi.parchment.compose.lazy.internal.core.WorkloadHintTracker
 import mobi.parchment.widget.adapterview.WorkloadHintSink
 
 /**

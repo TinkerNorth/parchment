@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import androidx.core.view.NestedScrollingChildHelper
 import androidx.core.view.NestedScrollingParentHelper
 import androidx.core.view.ViewCompat
+import mobi.parchment.compose.internal.ComposeNestedFling
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.NestedTouchConnection
 

@@ -4,6 +4,16 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.runtime.Immutable
+import mobi.parchment.compose.lazy.internal.motion.AccordionFoldPolicy
+import mobi.parchment.compose.lazy.internal.motion.ArcPathPolicy
+import mobi.parchment.compose.lazy.internal.motion.BookFlipPolicy
+import mobi.parchment.compose.lazy.internal.motion.CardCubePolicy
+import mobi.parchment.compose.lazy.internal.motion.CardDeckStackPolicy
+import mobi.parchment.compose.lazy.internal.motion.CoverFlow3DPolicy
+import mobi.parchment.compose.lazy.internal.motion.CoverFlowPolicy
+import mobi.parchment.compose.lazy.internal.motion.CylindricalWheelPolicy
+import mobi.parchment.compose.lazy.internal.motion.HelixDepthWheelPolicy
+import mobi.parchment.compose.lazy.internal.motion.StackedCardsPolicy
 
 private const val RIGHT_ANGLE_DEG = 90f
 private const val HALF_CIRCLE_DEG = 180f

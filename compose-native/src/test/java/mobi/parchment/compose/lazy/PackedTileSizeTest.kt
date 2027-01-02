@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import mobi.parchment.compose.lazy.internal.core.AnimationFrameContext
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
 import mobi.parchment.compose.lazy.internal.focus.ItemElement
 import mobi.parchment.compose.lazy.internal.layout.BaseParchmentLayoutController

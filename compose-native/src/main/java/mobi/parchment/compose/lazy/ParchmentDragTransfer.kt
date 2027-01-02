@@ -17,6 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import mobi.parchment.compose.lazy.internal.interactions.DragHostOriginElement
+import mobi.parchment.compose.lazy.internal.interactions.ParchmentDragSourceElement
+import mobi.parchment.compose.lazy.internal.interactions.ParchmentDropTargetElement
+import mobi.parchment.compose.lazy.internal.interactions.RegisteredDropZone
 
 private const val HASH_MULTIPLIER = 31
 private const val HALF = 0.5f

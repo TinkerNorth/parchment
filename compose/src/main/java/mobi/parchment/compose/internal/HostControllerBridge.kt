@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.compose
+package mobi.parchment.compose.internal
 
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +17,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import mobi.parchment.compose.ParchmentHostPrefetchConfig
+import mobi.parchment.compose.ParchmentItemCallbacks
+import mobi.parchment.compose.ParchmentPlaybackFocusHandle
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.OnActivePlaybackItemListener
 import mobi.parchment.widget.adapterview.OnViewportChangedListener

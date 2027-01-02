@@ -4,6 +4,9 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.ui.Modifier
+import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawElement
+import mobi.parchment.compose.lazy.internal.motion.CardTransformElement
+import mobi.parchment.compose.lazy.internal.motion.DirectLayerTransformPolicy
 
 /**
  * Applies a [ParchmentCardTransformPolicy] to an item inside its graphics layer and z-order during

@@ -10,6 +10,11 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import mobi.parchment.compose.lazy.internal.motion.CardTransformNode
+import mobi.parchment.compose.lazy.internal.motion.SpatialMotionFrameCache
+import mobi.parchment.compose.lazy.internal.motion.evaluatePolicyIntoScope
+import mobi.parchment.compose.lazy.internal.motion.populateSpatialPose
+import mobi.parchment.compose.lazy.internal.motion.resolveMotionFrameCache
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame

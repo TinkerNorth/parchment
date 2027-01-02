@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.compose
+package mobi.parchment.compose.internal
 
 import android.content.Context
 import android.view.View
@@ -13,6 +13,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.viewinterop.AndroidView
+import mobi.parchment.compose.ParchmentHostController
+import mobi.parchment.compose.ParchmentItemCallbacks
+import mobi.parchment.compose.ParchmentNestedScroll
+import mobi.parchment.compose.ParchmentNestedScrollHost
+import mobi.parchment.compose.cancelActiveNestedTouch
+import mobi.parchment.compose.releaseConnections
+import mobi.parchment.compose.syncConfiguration
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.WorkingRangeSpec

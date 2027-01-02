@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.compose.lazy
+package mobi.parchment.compose.lazy.internal.core
 
 import androidx.collection.MutableLongObjectMap
 import androidx.collection.MutableLongSet
@@ -25,6 +25,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import mobi.parchment.compose.lazy.ParchmentItemAnimationSpec
+import mobi.parchment.compose.lazy.ParchmentItemInfo
+import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.widget.adapterview.StableIdLookup
 import kotlin.math.abs
 import kotlin.math.nextDown
