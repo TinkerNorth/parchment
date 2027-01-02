@@ -4,7 +4,6 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Remeasurement
@@ -354,7 +353,7 @@ public class NativeM3CarouselAutoPlayIndicatorTest {
             assertTrue(controller.isPaused)
             controller.setFlag(FLAG_LIFECYCLE_ACTIVE, active = true, cancelJob = false)
 
-            val clock = SteppingFrameClock(stepNanos = 250_000_000L)
+            val clock = FakeMonotonicFrameClock(stepNanos = 250_000_000L)
             withContext(clock) { controller.runAutoPlayLoop() }
             assertEquals(2, resolveActiveAutoPlayIndex(state))
             assertTrue(controller.isPaused)
@@ -461,18 +460,6 @@ public class NativeM3CarouselAutoPlayIndicatorTest {
             )
         val rtlProg = IndicatorMath.resolveProgressFromLayoutInfo(peekingRtl, circular = false, LayoutDirection.Rtl)
         assertEquals(0.25f, rtlProg.exactPage, 1e-4f)
-    }
-}
-
-private class SteppingFrameClock(
-    private val stepNanos: Long,
-) : MonotonicFrameClock {
-    private var nowNanos: Long = 0L
-
-    override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
-        val current = nowNanos
-        nowNanos += stepNanos
-        return onFrame(current)
     }
 }
 

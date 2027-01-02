@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -361,11 +360,7 @@ internal class MasonryResizePerfContractTest {
             }
 
         init {
-            state.scrollEngine.onRemeasurementAvailable(
-                object : Remeasurement {
-                    override fun forceRemeasure() = Unit
-                },
-            )
+            state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
             state.attach(controller, controller)
         }
 

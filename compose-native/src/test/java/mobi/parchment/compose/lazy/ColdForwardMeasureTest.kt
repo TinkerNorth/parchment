@@ -5,9 +5,7 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CoroutineScope
@@ -374,7 +372,11 @@ public class ColdForwardMeasureTest {
             for (edge in listOf(-7, 7)) {
                 ForwardHost(kind, TestRowHeights(480, count = 50)).use { host ->
                     host.resize(384)
-                    runBlocking(GlideClock()) { host.state.animateScrollToItem(42 * kind.lanes, edge) }
+                    val glideClock =
+                        FakeMonotonicFrameClock(stepNanos = 16_666_667L, advanceBeforeFrame = true) { frame ->
+                            check(frame < 500)
+                        }
+                    runBlocking(glideClock) { host.state.animateScrollToItem(42 * kind.lanes, edge) }
                     host.assertRowAt(42, -edge)
                     host.assertStable()
                 }
@@ -530,15 +532,6 @@ public class ColdForwardMeasureTest {
     }
 }
 
-private class GlideClock : MonotonicFrameClock {
-    private var frame = 0
-
-    override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
-        check(++frame < 500)
-        return onFrame(frame * 16_666_667L)
-    }
-}
-
 private enum class ForwardKind(
     val lanes: Int,
 ) {
@@ -614,11 +607,7 @@ private class ForwardHost(
         state.prefetchConfig = ParchmentPrefetchConfig.Disabled
         state.attach(controller, controller)
         state.scrollEngine.layoutDirection = direction
-        state.scrollEngine.onRemeasurementAvailable(
-            object : Remeasurement {
-                override fun forceRemeasure() = measure()
-            },
-        )
+        state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement { measure() })
         measure()
     }
 

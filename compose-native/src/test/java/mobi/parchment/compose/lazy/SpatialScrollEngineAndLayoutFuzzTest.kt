@@ -3,7 +3,6 @@
 
 package mobi.parchment.compose.lazy
 
-import androidx.compose.ui.layout.Remeasurement
 import mobi.parchment.compose.lazy.internal.core.ListExtentSurface
 import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
 import mobi.parchment.compose.lazy.internal.layout.nearestCarouselFocalDelta
@@ -18,17 +17,9 @@ import org.junit.Test
  * and carousel focal geometry invariants (10,000+ steps, zero Robolectric).
  */
 internal class SpatialScrollEngineAndLayoutFuzzTest {
-    private class CountingRemeasurement : Remeasurement {
-        var count: Int = 0
-
-        override fun forceRemeasure() {
-            count++
-        }
-    }
-
     private class ScrollFuzzState(
         val engine: SpatialScrollEngine,
-        val host: CountingRemeasurement,
+        val host: FakeRemeasurement,
     ) {
         var fakeNanos: Long = 1_000_000_000L
         var attached: Boolean = true
@@ -49,7 +40,7 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
             totalSteps = 12_000,
         ) { session, steps ->
             val engine = SpatialScrollEngine()
-            val host = CountingRemeasurement()
+            val host = FakeRemeasurement()
             val fuzz = ScrollFuzzState(engine, host)
             engine.velocityClockNanos = { fuzz.fakeNanos }
             engine.onRemeasurementAvailable(host)

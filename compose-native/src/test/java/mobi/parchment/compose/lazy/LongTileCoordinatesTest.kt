@@ -7,8 +7,6 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -30,7 +28,6 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefiniti
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.lang.reflect.Proxy
 
 private const val BREADTH = 1024
 private const val VIEWPORT = 1080
@@ -204,27 +201,16 @@ private class TileHost(
         scope.cancel()
     }
 
-    private fun recordingScope(direction: LayoutDirection): LazyLayoutMeasureScope {
-        val delegate = CircularHardeningMeasureScope(direction, density = 1f)
-        val type = LazyLayoutMeasureScope::class.java
-        return Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
-            val parameters = args ?: emptyArray()
-            if (method.name == "compose") {
-                listOf(TileMeasurable(parameters.single() as Int))
-            } else {
-                val target = delegate.javaClass.getMethod(method.name, *method.parameterTypes)
-                target.invoke(delegate, *parameters)
-            }
-        } as LazyLayoutMeasureScope
-    }
-
-    private inner class TileMeasurable(
-        private val index: Int,
-    ) : Measurable by CircularHardeningMeasurable(1, vertical) {
-        override fun measure(constraints: Constraints): Placeable {
-            val child = TestFixedPlaceable(constraints.maxWidth, constraints.maxHeight)
-            check(measured.put(index, child) == null)
-            return child
+    private fun recordingScope(direction: LayoutDirection): LazyLayoutMeasureScope =
+        fakeLazyLayoutMeasureScope(
+            FakeMeasureScope(layoutDirection = direction, density = 1f, parentWidth = 1038),
+        ) { index ->
+            listOf(
+                FakeMeasurable(width = if (vertical) 0 else 1, height = if (vertical) 1 else 0) { constraints ->
+                    val child = TestFixedPlaceable(constraints.maxWidth, constraints.maxHeight)
+                    check(measured.put(index, child) == null)
+                    child
+                },
+            )
         }
-    }
 }

@@ -6,7 +6,6 @@ package mobi.parchment.compose.lazy
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
@@ -169,11 +168,9 @@ internal class SelectionAndGesturesFuzzTest {
         state.scrollEngine.updateBounds(500L)
         var removed = false
         state.scrollEngine.onRemeasurementAvailable(
-            object : Remeasurement {
-                override fun forceRemeasure() {
-                    val info = if (removed) ParchmentLayoutInfo.Empty else layout(state.scrollOffsetPixels.toInt())
-                    state.applyMeasureResult(info, 0, 0, null)
-                }
+            FakeRemeasurement {
+                val info = if (removed) ParchmentLayoutInfo.Empty else layout(state.scrollOffsetPixels.toInt())
+                state.applyMeasureResult(info, 0, 0, null)
             },
         )
         val moves = mutableListOf<Pair<Int, Int>>()

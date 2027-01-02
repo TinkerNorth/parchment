@@ -208,7 +208,7 @@ public class ItemPlacementRebaseTest {
         init {
             state.prefetchConfig = ParchmentPrefetchConfig.Disabled
             state.scrollEngine.layoutDirection = direction
-            state.scrollEngine.onRemeasurementAvailable(noopCircularHardeningRemeasurement())
+            state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
             state.attach(controller, controller)
         }
 

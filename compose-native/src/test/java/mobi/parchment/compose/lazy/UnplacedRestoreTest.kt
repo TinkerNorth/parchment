@@ -7,7 +7,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -342,7 +341,7 @@ internal class UnplacedRestoreTest {
         }
 
     private fun roundTrip(state: ParchmentState): ParchmentState {
-        val bundle = with(ParchmentState.Saver) { SaverScope { true }.save(state) }
+        val bundle = with(ParchmentState.Saver) { AlwaysAllowSaverScope.save(state) }
         return requireNotNull(ParchmentState.Saver.restore(requireNotNull(bundle)))
     }
 }

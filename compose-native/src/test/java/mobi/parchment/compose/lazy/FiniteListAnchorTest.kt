@@ -6,7 +6,6 @@ package mobi.parchment.compose.lazy
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -145,7 +144,7 @@ internal class FiniteListAnchorTest {
                 host.measure(scope, bounds)
                 runBlocking { host.state.scrollToItem(target, offset) }
                 host.measure(scope, bounds)
-                val bundle = with(ParchmentState.Saver) { SaverScope { true }.save(host.state) }
+                val bundle = with(ParchmentState.Saver) { AlwaysAllowSaverScope.save(host.state) }
                 requireNotNull(ParchmentState.Saver.restore(requireNotNull(bundle)))
             } finally {
                 host.close()

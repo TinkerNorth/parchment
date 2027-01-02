@@ -5,13 +5,11 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -232,28 +230,22 @@ public class NativeSnapshotSelectionAnimatorHardeningTest {
     @Test
     public fun spatialScrollEngineGuardsNonFiniteDeltasWithoutThrowing() {
         val engine = SpatialScrollEngine()
-        var remeasures = 0
-        engine.onRemeasurementAvailable(
-            object : Remeasurement {
-                override fun forceRemeasure() {
-                    remeasures++
-                }
-            },
-        )
+        val remeasurement = FakeRemeasurement()
+        engine.onRemeasurementAvailable(remeasurement)
         engine.updateBounds(5_000L)
         engine.jumpTo(1_000L)
-        val remeasuresBefore = remeasures
+        val remeasuresBefore = remeasurement.remeasureCount
 
         assertEquals(0f, engine.consume(Float.NaN), 0f)
         assertEquals(0f, engine.consume(Float.POSITIVE_INFINITY), 0f)
         assertEquals(0f, engine.consume(Float.NEGATIVE_INFINITY), 0f)
         assertEquals(1_000L, engine.offset)
         assertEquals(0.0, engine.fraction, 0.0)
-        assertEquals(remeasuresBefore, remeasures)
+        assertEquals(remeasuresBefore, remeasurement.remeasureCount)
 
         assertEquals(25f, engine.consume(25f), 1e-5f)
         assertEquals(1_025L, engine.offset)
-        assertEquals(remeasuresBefore + 1, remeasures)
+        assertEquals(remeasuresBefore + 1, remeasurement.remeasureCount)
     }
 
     @Test
@@ -273,7 +265,7 @@ public class NativeSnapshotSelectionAnimatorHardeningTest {
             state.scrollEngine.updateBounds(100_000L)
             state.attach(resolver, resolver)
 
-            withContext(StateTestFrameClock()) {
+            withContext(FakeMonotonicFrameClock(advanceBeforeFrame = true)) {
                 state.animateScrollToItem(index = 500, scrollOffset = 0)
             }
             assertEquals(50_640L, state.scrollOffsetPixels)
@@ -308,11 +300,9 @@ public class NativeSnapshotSelectionAnimatorHardeningTest {
                     totalItemsCount = 20,
                 )
             state.scrollEngine.onRemeasurementAvailable(
-                object : Remeasurement {
-                    override fun forceRemeasure() {
-                        if (state.scrollOffsetPixels == 500L) {
-                            state.applyMeasureResult(visibleAt500, 5, 0, null)
-                        }
+                FakeRemeasurement {
+                    if (state.scrollOffsetPixels == 500L) {
+                        state.applyMeasureResult(visibleAt500, 5, 0, null)
                     }
                 },
             )
@@ -377,7 +367,8 @@ public class NativeSnapshotSelectionAnimatorHardeningTest {
 
     @Test
     public fun itemAnimatorSkipsMeasureReadsPreservesRemovalOffsetAndFastPaths() {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + PausingTestClock())
+        val scope =
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + FakeMonotonicFrameClock(manualStepping = true))
         try {
             val animator = ParchmentItemAnimator(scope, graphicsContext = null)
             val spec = testAnimationSpec()
@@ -507,25 +498,5 @@ private class MillionStridedSnapshot(
         if (shifted < 0L || shifted % stride != 0L) return -1
         val candidate = shifted / stride
         return if (candidate in 0L until itemCount.toLong()) candidate.toInt() else -1
-    }
-}
-
-private class StateTestFrameClock(
-    private val stepNanos: Long = 16_000_000L,
-) : MonotonicFrameClock {
-    private var nowNanos: Long = 0L
-
-    override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
-        nowNanos += stepNanos
-        return onFrame(nowNanos)
-    }
-}
-
-private class PausingTestClock : MonotonicFrameClock {
-    private val gate = CompletableDeferred<Unit>()
-
-    override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
-        gate.await()
-        return onFrame(0L)
     }
 }

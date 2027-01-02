@@ -5,9 +5,7 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.FrameRateCategory
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CompletableDeferred
@@ -112,11 +110,7 @@ public class NativeCompleteFeaturesTest {
         runBlocking {
             val state = ParchmentState()
             val resolver = FakeTargetResolver(itemCount = 20, itemExtent = 100, viewportExtent = 300)
-            state.scrollEngine.onRemeasurementAvailable(
-                object : Remeasurement {
-                    override fun forceRemeasure() = Unit
-                },
-            )
+            state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
             state.scrollEngine.updateBounds(1700L)
             state.attach(resolver, resolver)
 
@@ -147,23 +141,19 @@ public class NativeCompleteFeaturesTest {
         runBlocking {
             val state = ParchmentState()
             val resolver = FakeTargetResolver(itemCount = 20, itemExtent = 100, viewportExtent = 300)
-            state.scrollEngine.onRemeasurementAvailable(
-                object : Remeasurement {
-                    override fun forceRemeasure() = Unit
-                },
-            )
+            state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
             state.scrollEngine.updateBounds(1700L)
             state.attach(resolver, resolver)
 
             // 1. Animated reveal suspended on frame clock, then superseded by scrollToItem -> REPLACED.
-            val replaceClock = PausingFrameClock()
+            val replaceClock = FakeMonotonicFrameClock(manualStepping = true)
             val replacedJob = async(replaceClock) { state.revealItem(key = 5L, animate = true) }
             replaceClock.awaitFirstFrameRequest()
             state.scrollToItem(index = 2, scrollOffset = 0)
             assertEquals(ParchmentScrollOutcome.REPLACED, replacedJob.await())
 
             // 2. Animated reveal suspended on frame clock, then interrupted by UserInput scroll -> INTERRUPTED.
-            val interruptClock = PausingFrameClock()
+            val interruptClock = FakeMonotonicFrameClock(manualStepping = true)
             val interruptedJob = async(interruptClock) { state.revealItem(key = 15L, animate = true) }
             interruptClock.awaitFirstFrameRequest()
             state.scroll(MutatePriority.UserInput) {
@@ -276,19 +266,4 @@ private class FakeTargetResolver(
         index: Int,
         edgeFromPadding: Int,
     ): Long = (index.toLong() * itemExtent.toLong() + edgeFromPadding.toLong()).coerceAtLeast(0L)
-}
-
-private class PausingFrameClock : MonotonicFrameClock {
-    private val firstRequest = CompletableDeferred<Unit>()
-    private val release = CompletableDeferred<Unit>()
-
-    suspend fun awaitFirstFrameRequest() {
-        firstRequest.await()
-    }
-
-    override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
-        firstRequest.complete(Unit)
-        release.await()
-        return onFrame(0L)
-    }
 }

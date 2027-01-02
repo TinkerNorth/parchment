@@ -7,21 +7,10 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.layout.AlignmentLine
-import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.layout.MeasureResult
-import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.layout.Remeasurement
-import androidx.compose.ui.layout.RulerScope
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +38,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.lang.reflect.Proxy
 import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
@@ -390,7 +378,7 @@ internal fun createCircularListHarness(
     val providerState = mutableStateOf(buildCircularHardeningListProvider(tracker, spec.count))
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     val controller = ListLayoutController(state, providerState, tracker, scope, graphicsContext = null)
-    state.scrollEngine.onRemeasurementAvailable(noopCircularHardeningRemeasurement())
+    state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
     state.attach(controller, controller)
     val flags = ListLayoutFlags(reverseLayout = reverseLayout, circular = spec.circular)
     val config =
@@ -415,7 +403,7 @@ internal fun createCircularPagerHarness(
     val providerState = mutableStateOf(PatternItemProvider.collect { items(count, key = { 100L + it }) {} })
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     val controller = PagerLayoutController(state, providerState, scope, graphicsContext = null)
-    state.scrollEngine.onRemeasurementAvailable(noopCircularHardeningRemeasurement())
+    state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
     state.attach(controller, controller)
     val config =
         PagerLayoutConfig(
@@ -481,140 +469,5 @@ private fun runCircularReducedMotionFling(
             val residual = with(snap) { scrollScope.performFling(initialVelocity) }
             assertEquals(0f, residual, 1e-3f)
         }
-    }
-}
-
-internal fun noopCircularHardeningRemeasurement(): Remeasurement =
-    object : Remeasurement {
-        override fun forceRemeasure() = Unit
-    }
-
-internal class CircularDeterministicTestClock(
-    private val stepNanos: Long,
-) : MonotonicFrameClock {
-    private var nowNanos: Long = 0L
-
-    override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
-        val current = nowNanos
-        nowNanos += stepNanos
-        return onFrame(current)
-    }
-}
-
-internal class CircularHardeningPlacementScope(
-    override val parentLayoutDirection: LayoutDirection,
-) : Placeable.PlacementScope() {
-    override val parentWidth: Int = 1038
-}
-
-internal class CircularHardeningMeasureScope(
-    override val layoutDirection: LayoutDirection,
-    override val density: Float,
-    override val isLookingAhead: Boolean = false,
-) : MeasureScope {
-    override val fontScale: Float = 1f
-
-    override fun layout(
-        width: Int,
-        height: Int,
-        alignmentLines: Map<AlignmentLine, Int>,
-        rulers: (RulerScope.() -> Unit)?,
-        placementBlock: Placeable.PlacementScope.() -> Unit,
-    ): MeasureResult =
-        object : MeasureResult {
-            override val width: Int = width
-            override val height: Int = height
-            override val alignmentLines: Map<AlignmentLine, Int> = alignmentLines
-
-            override fun placeChildren() {
-                CircularHardeningPlacementScope(layoutDirection).placementBlock()
-            }
-        }
-}
-
-internal fun createCircularAxisMeasureScope(
-    layoutDirection: LayoutDirection,
-    vertical: Boolean,
-    density: Float = 1f,
-    parentData: Any? = null,
-    mainExtentForIndex: (Int) -> Int,
-): LazyLayoutMeasureScope {
-    val scope = CircularHardeningMeasureScope(layoutDirection, density)
-    return scope.axisScope(vertical, parentData, mainExtentForIndex)
-}
-
-internal fun CircularHardeningMeasureScope.axisScope(
-    vertical: Boolean,
-    parentData: Any? = null,
-    mainExtentForIndex: (Int) -> Int,
-): LazyLayoutMeasureScope {
-    val delegate = this
-    return Proxy.newProxyInstance(
-        LazyLayoutMeasureScope::class.java.classLoader,
-        arrayOf(LazyLayoutMeasureScope::class.java),
-    ) { _, method, args ->
-        val safeArgs = args ?: emptyArray()
-        if (method.name == "compose" && safeArgs.size == 1 && safeArgs[0] is Int) {
-            listOf(CircularHardeningMeasurable(mainExtentForIndex(safeArgs[0] as Int), vertical, parentData))
-        } else {
-            val target = delegate.javaClass.getMethod(method.name, *method.parameterTypes)
-            target.invoke(delegate, *safeArgs)
-        }
-    } as LazyLayoutMeasureScope
-}
-
-internal class CircularHardeningMeasurable(
-    private val mainExtent: Int,
-    private val vertical: Boolean,
-    override val parentData: Any? = null,
-) : Measurable {
-    override fun measure(constraints: Constraints): Placeable {
-        val width =
-            when {
-                constraints.hasFixedWidth -> constraints.maxWidth
-                !vertical -> mainExtent.coerceIn(constraints.minWidth, constraints.maxWidth)
-                constraints.hasBoundedWidth -> constraints.maxWidth
-                else -> constraints.minWidth
-            }
-        val height =
-            when {
-                constraints.hasFixedHeight -> constraints.maxHeight
-                vertical -> mainExtent.coerceIn(constraints.minHeight, constraints.maxHeight)
-                constraints.hasBoundedHeight -> constraints.maxHeight
-                else -> constraints.minHeight
-            }
-        return CircularHardeningPlaceable(width, height, parentData)
-    }
-
-    override fun minIntrinsicWidth(height: Int): Int = if (vertical) 0 else mainExtent
-
-    override fun maxIntrinsicWidth(height: Int): Int = if (vertical) 0 else mainExtent
-
-    override fun minIntrinsicHeight(width: Int): Int = if (vertical) mainExtent else 0
-
-    override fun maxIntrinsicHeight(width: Int): Int = if (vertical) mainExtent else 0
-}
-
-internal class CircularHardeningPlaceable(
-    width: Int,
-    height: Int,
-    override val parentData: Any? = null,
-) : Placeable() {
-    var lastPlacedZIndex: Float = Float.NaN
-        private set
-
-    init {
-        measurementConstraints = Constraints.fixed(width, height)
-        measuredSize = IntSize(width, height)
-    }
-
-    override fun get(alignmentLine: AlignmentLine): Int = AlignmentLine.Unspecified
-
-    override fun placeAt(
-        position: IntOffset,
-        zIndex: Float,
-        layerBlock: (GraphicsLayerScope.() -> Unit)?,
-    ) {
-        lastPlacedZIndex = zIndex
     }
 }

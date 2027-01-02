@@ -5,8 +5,6 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.runtime.saveable.SaverScope
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -31,8 +29,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 public class ParchmentCoreStateTest {
-    private val alwaysAllowSaverScope = SaverScope { true }
-
     @Test
     public fun intervalSnapshotProvidesO1LookupAndRejectsDuplicateKeys() {
         val snapshot = buildIntervalSnapshot(5) { index -> 100L + index * 10L }
@@ -86,7 +82,7 @@ public class ParchmentCoreStateTest {
         assertEquals(3, deleted.positionIn(snapshot))
         assertEquals(-1, deleted.positionIn(EMPTY_INTERVAL_SNAPSHOT))
 
-        val saved = with(ParchmentAnchor) { alwaysAllowSaverScope.save(moved) }
+        val saved = with(ParchmentAnchor) { AlwaysAllowSaverScope.save(moved) }
         val restored = ParchmentAnchor.restore(saved)
         assertEquals(moved, restored)
     }
@@ -105,7 +101,7 @@ public class ParchmentCoreStateTest {
             nextAnchor = anchor,
         )
 
-        val saved = with(ParchmentState.Saver) { alwaysAllowSaverScope.save(state) }
+        val saved = with(ParchmentState.Saver) { AlwaysAllowSaverScope.save(state) }
         assertNotNull(saved)
         val restored = ParchmentState.Saver.restore(saved!!)
         assertNotNull(restored)
@@ -119,13 +115,7 @@ public class ParchmentCoreStateTest {
     @Test
     public fun sixtyFourBitScrollEngineAccumulatesSubpixelsBeyondIntMaxValue() {
         val engine = SpatialScrollEngine()
-        var remeasures = 0
-        val host =
-            object : Remeasurement {
-                override fun forceRemeasure() {
-                    remeasures++
-                }
-            }
+        val host = FakeRemeasurement()
         engine.onRemeasurementAvailable(host)
         val base = Int.MAX_VALUE.toLong() + 1_000_000L
         engine.updateBounds(base + 1_000L)
@@ -134,14 +124,14 @@ public class ParchmentCoreStateTest {
         assertTrue(engine.canScrollForward)
         assertTrue(engine.canScrollBackward)
 
-        val before = remeasures
+        val before = host.remeasureCount
         // Four 0.25px increments accumulate to exactly +1px without losing precision past Int.MAX_VALUE.
         repeat(4) {
             val consumed = engine.consume(0.25f)
             assertEquals(0.25f, consumed, 1e-5f)
         }
         assertEquals(base + 1L, engine.offset)
-        assertEquals(before + 1, remeasures)
+        assertEquals(before + 1, host.remeasureCount)
         assertTrue(engine.lastScrolledForward)
         assertFalse(engine.lastScrolledBackward)
 
@@ -191,11 +181,7 @@ public class ParchmentCoreStateTest {
         // Detaching active owner allows successor to attach cleanly.
         state.detach(firstOwner)
         state.attach(secondOwner, resolver)
-        state.scrollEngine.onRemeasurementAvailable(
-            object : Remeasurement {
-                override fun forceRemeasure() = Unit
-            },
-        )
+        state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
         state.scrollEngine.updateBounds(5_000_000_000L)
 
         runBlocking {

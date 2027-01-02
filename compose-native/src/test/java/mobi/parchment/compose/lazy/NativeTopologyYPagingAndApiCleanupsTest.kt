@@ -383,11 +383,7 @@ public class NativeTopologyYPagingAndApiCleanupsTest {
         val ratios = ItemAspectRatios { pos -> if (pos % 2 == 0) 1.0f else 1.5f }
         try {
             val measureScope = createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = true) { 150 }
-            val remeasurement =
-                object : androidx.compose.ui.layout.Remeasurement {
-                    override fun forceRemeasure() = Unit
-                }
-            state.scrollEngine.onRemeasurementAvailable(remeasurement)
+            state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
             state.attach(spatialController, spatialController)
             val justifiedCfg = SpatialGridConfig(false, ratios, fixedLanes = 0, 120, 8, 8)
             val prependEvents = ArrayList<ParchmentPrependEvent>()

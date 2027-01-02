@@ -17,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -65,7 +64,7 @@ public class NativeSectionControlsTest {
     public fun accordionBoundsRestoredKeysWithoutTruncatingLiveExpansion() {
         val state = ParchmentAccordionState()
         state.expandAll((1L..10_000L).toList())
-        val saved = with(ParchmentAccordionState.Saver) { SaverScope { true }.save(state) }
+        val saved = with(ParchmentAccordionState.Saver) { AlwaysAllowSaverScope.save(state) }
         val restored = requireNotNull(ParchmentAccordionState.Saver.restore(requireNotNull(saved)))
         assertEquals(10_000, state.expandedKeys.size)
         assertEquals((1L..64L).toList(), restored.expandedKeys.toList())

@@ -7,7 +7,6 @@ import android.os.Looper
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CompletableDeferred
@@ -190,22 +189,20 @@ internal class TrackerTimingTest : DwellLifecycleHarness() {
     private fun bindGrid(events: MutableList<ParchmentViewabilityEvent>): ParchmentViewabilityTracker {
         val columnStarts = intArrayOf(0, 315, 630)
         val host =
-            object : Remeasurement {
-                override fun forceRemeasure() {
-                    val offset = state.scrollOffsetPixels
-                    val first = (offset / 315L).toInt() * columnStarts.size
-                    val items =
-                        List(24) { slot ->
-                            val index = first + slot
-                            val x = columnStarts[slot % columnStarts.size]
-                            val position = IntOffset(x, slot / columnStarts.size * 315)
-                            ParchmentItemInfo(index, index.toLong(), position, IntSize(315, 315))
-                        }
-                    val viewport = IntSize(945, 2_520)
-                    val end = offset + viewport.height
-                    val frame = ParchmentLayoutInfo(items, offset, end, 30, viewport, Orientation.Vertical)
-                    state.applyMeasureResult(frame, first, 0, null)
-                }
+            FakeRemeasurement {
+                val offset = state.scrollOffsetPixels
+                val first = (offset / 315L).toInt() * columnStarts.size
+                val items =
+                    List(24) { slot ->
+                        val index = first + slot
+                        val x = columnStarts[slot % columnStarts.size]
+                        val position = IntOffset(x, slot / columnStarts.size * 315)
+                        ParchmentItemInfo(index, index.toLong(), position, IntSize(315, 315))
+                    }
+                val viewport = IntSize(945, 2_520)
+                val end = offset + viewport.height
+                val frame = ParchmentLayoutInfo(items, offset, end, 30, viewport, Orientation.Vertical)
+                state.applyMeasureResult(frame, first, 0, null)
             }
         state.scrollEngine.updateBounds(630L)
         state.scrollEngine.onRemeasurementAvailable(host)

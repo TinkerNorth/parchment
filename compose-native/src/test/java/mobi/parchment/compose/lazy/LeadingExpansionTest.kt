@@ -4,7 +4,6 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.lazy.NavigationRestoreTest.Host
 import mobi.parchment.compose.lazy.NavigationRestoreTest.Kind
@@ -158,11 +157,9 @@ internal class LeadingExpansionTest {
             val engine = host.state.scrollEngine
             val subscription = engine.observeScroll(events::add)
             engine.onRemeasurementAvailable(
-                object : Remeasurement {
-                    override fun forceRemeasure() {
-                        host.size = 168
-                        host.measure()
-                    }
+                FakeRemeasurement {
+                    host.size = 168
+                    host.measure()
                 },
             )
             assertEquals(pixels.toFloat(), host.state.dispatchRawDelta(pixels.toFloat()), 0f)

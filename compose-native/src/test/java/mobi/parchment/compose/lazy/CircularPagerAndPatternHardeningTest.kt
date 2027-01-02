@@ -6,10 +6,8 @@ package mobi.parchment.compose.lazy
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -43,8 +41,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 public class CircularPagerAndPatternHardeningTest {
-    private val allowAllSaverScope = SaverScope { true }
-
     @Test
     public fun rtlCircularShelfRecordsLogicalEdgeAndRoundTripsSaveRestoreWithoutJump() {
         val spec =
@@ -67,7 +63,7 @@ public class CircularPagerAndPatternHardeningTest {
             assertEquals(0, rtlHarness.state.firstVisibleItemScrollOffset)
             assertEquals(0, rtlHarness.state.anchor?.edgeFromPadding)
 
-            val savedBundle = with(ParchmentState.Saver) { allowAllSaverScope.save(rtlHarness.state) }
+            val savedBundle = with(ParchmentState.Saver) { AlwaysAllowSaverScope.save(rtlHarness.state) }
             val restoredState = requireNotNull(ParchmentState.Saver.restore(requireNotNull(savedBundle)))
             val restored = createCircularListHarness(spec, existingState = restoredState)
             try {
@@ -108,7 +104,7 @@ public class CircularPagerAndPatternHardeningTest {
             assertEquals(0, revHarness.state.firstVisibleItemScrollOffset)
             assertEquals(0, revHarness.state.anchor?.edgeFromPadding)
 
-            val savedBundle = with(ParchmentState.Saver) { allowAllSaverScope.save(revHarness.state) }
+            val savedBundle = with(ParchmentState.Saver) { AlwaysAllowSaverScope.save(revHarness.state) }
             val restoredState = requireNotNull(ParchmentState.Saver.restore(requireNotNull(savedBundle)))
             val restored = createCircularListHarness(spec, reverseLayout = true, existingState = restoredState)
             try {
@@ -280,15 +276,11 @@ public class CircularPagerAndPatternHardeningTest {
         try {
             val scope = createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = false) { 525 }
             harness.state.scrollEngine.onRemeasurementAvailable(
-                object : Remeasurement {
-                    override fun forceRemeasure() {
-                        harness.measure(scope, Constraints.fixed(1038, 400))
-                    }
-                },
+                FakeRemeasurement { harness.measure(scope, Constraints.fixed(1038, 400)) },
             )
             harness.measure(scope, Constraints.fixed(1038, 400))
             runBlocking {
-                withContext(CircularDeterministicTestClock(stepNanos = 16_000_000L)) {
+                withContext(FakeMonotonicFrameClock(stepNanos = 16_000_000L)) {
                     harness.state.animateScrollToItem(index = 4, scrollOffset = 0)
                 }
             }
@@ -354,12 +346,7 @@ public class CircularPagerAndPatternHardeningTest {
                     composedDuringSearch.add(idx)
                     1038
                 }
-            val remeasureHost =
-                object : Remeasurement {
-                    override fun forceRemeasure() {
-                        pager.measure(trackingScope, Constraints.fixed(1038, 400))
-                    }
-                }
+            val remeasureHost = FakeRemeasurement { pager.measure(trackingScope, Constraints.fixed(1038, 400)) }
             pager.state.scrollEngine.onRemeasurementAvailable(remeasureHost)
             val wrapped =
                 pager.controller.searchBeyondBounds(
@@ -398,14 +385,14 @@ public class CircularPagerAndPatternHardeningTest {
         try {
             val animator = ParchmentItemAnimator(scope, graphicsContext = null)
             val zProvider = ParchmentZIndexProvider { 7.5f }
-            val placeable = CircularHardeningPlaceable(width = 120, height = 120, parentData = zProvider)
+            val placeable = FakePlaceable(width = 120, height = 120, parentData = zProvider)
             val placements = listOf(MeasuredTilePlacement(1L, placeable, IntOffset(10, 20)))
             LayoutPlacementCore.placeAnimatedItems(
-                CircularHardeningPlacementScope(LayoutDirection.Ltr),
+                FakePlacementScope(parentWidth = 1038, parentLayoutDirection = LayoutDirection.Ltr),
                 placements,
                 animator,
             )
-            assertEquals(7.5f, placeable.lastPlacedZIndex, 1e-4f)
+            assertEquals(7.5f, placeable.zIndex, 1e-4f)
             animator.releaseAll()
         } finally {
             scope.cancel()
@@ -425,7 +412,7 @@ public class CircularPagerAndPatternHardeningTest {
             )
         val controller = CarouselLayoutController(state, provider, carouselScope, graphicsContext = null)
         try {
-            state.scrollEngine.onRemeasurementAvailable(noopCircularHardeningRemeasurement())
+            state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
             state.attach(controller, controller)
             val config =
                 CarouselLayoutConfig(

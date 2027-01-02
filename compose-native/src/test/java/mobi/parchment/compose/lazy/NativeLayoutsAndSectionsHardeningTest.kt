@@ -9,12 +9,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
-import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -61,7 +57,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.lang.reflect.Proxy
 
 public class NativeLayoutsAndSectionsHardeningTest {
     @Test
@@ -425,13 +420,7 @@ public class NativeLayoutsAndSectionsHardeningTest {
         assertEquals(spec, multi.animationSpec)
     }
 
-    private fun stubScope(measurables: List<Measurable>): LazyLayoutMeasureScope =
-        Proxy.newProxyInstance(
-            LazyLayoutMeasureScope::class.java.classLoader,
-            arrayOf(LazyLayoutMeasureScope::class.java),
-        ) { _, method, _ ->
-            if (method.name == "compose") measurables else error("Unexpected call: ${method.name}")
-        } as LazyLayoutMeasureScope
+    private fun stubScope(items: List<Measurable>): LazyLayoutMeasureScope = fakeLazyLayoutMeasureScope { items }
 
     @Test
     public fun finiteHealCompensatesUpwardScrollAndRepinsFollowTail() {
@@ -500,11 +489,7 @@ public class NativeLayoutsAndSectionsHardeningTest {
         val initialCount = engine.queryVisible(0L, viewportHeight.toLong(), itemCount)
         assertTrue(initialCount > 0)
         val state = ParchmentState()
-        state.scrollEngine.onRemeasurementAvailable(
-            object : Remeasurement {
-                override fun forceRemeasure() = Unit
-            },
-        )
+        state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
         val initialMax = (engine.totalExtent() - viewportHeight).coerceAtLeast(0L)
         state.scrollEngine.updateBounds(initialMax)
         val resolver =
@@ -548,39 +533,4 @@ public class NativeLayoutsAndSectionsHardeningTest {
         assertEquals(finalMax, state.scrollEngine.maximum)
         assertEquals(finalMax, state.scrollOffsetPixels)
     }
-}
-
-private class FakeMeasurable(
-    private val width: Int,
-    private val height: Int,
-    override val parentData: Any?,
-) : Measurable {
-    override fun measure(constraints: Constraints): Placeable = FakePlaceable(width, height, parentData)
-
-    override fun minIntrinsicWidth(height: Int): Int = width
-
-    override fun maxIntrinsicWidth(height: Int): Int = width
-
-    override fun minIntrinsicHeight(width: Int): Int = height
-
-    override fun maxIntrinsicHeight(width: Int): Int = height
-}
-
-private class FakePlaceable(
-    width: Int,
-    height: Int,
-    override val parentData: Any?,
-) : Placeable() {
-    init {
-        measurementConstraints = Constraints.fixed(width, height)
-        measuredSize = IntSize(width, height)
-    }
-
-    override fun get(alignmentLine: AlignmentLine): Int = AlignmentLine.Unspecified
-
-    override fun placeAt(
-        position: IntOffset,
-        zIndex: Float,
-        layerBlock: (GraphicsLayerScope.() -> Unit)?,
-    ) = Unit
 }

@@ -7,7 +7,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.lazy.ParchmentViewabilityEventType.ENTERED
@@ -186,7 +185,7 @@ internal class DwellAttachmentTest : DwellLifecycleHarness() {
     }
 
     private fun roundTrip(): ParchmentState {
-        val bundle = with(ParchmentState.Saver) { SaverScope { true }.save(state) }
+        val bundle = with(ParchmentState.Saver) { AlwaysAllowSaverScope.save(state) }
         return checkNotNull(ParchmentState.Saver.restore(checkNotNull(bundle)))
     }
 

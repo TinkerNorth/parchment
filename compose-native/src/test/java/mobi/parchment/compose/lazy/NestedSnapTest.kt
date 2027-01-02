@@ -4,7 +4,6 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.ScrollScope
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.cancel
@@ -185,7 +184,7 @@ internal class NestedSnapTest {
             val state = host.state
             val snap = ParchmentSnapFlingBehavior(state, maxCellsPerFling = 6, densityDpi = 420f)
             var calls = 0
-            runBlocking(Clock()) {
+            runBlocking(nestedFlingClock()) {
                 launch {
                     val gesture = this
                     state.scroll {
@@ -222,7 +221,7 @@ internal class NestedSnapTest {
 
     private fun Host.fling(
         velocity: Float = 2250f,
-        clock: CoroutineContext = Clock(),
+        clock: CoroutineContext = nestedFlingClock(),
         take: (Int, Float) -> Float,
     ): Travel {
         val snap = ParchmentSnapFlingBehavior(state, SnapAlignment.CENTER, 6, 420f, layoutDirection = direction)
@@ -264,12 +263,8 @@ internal class NestedSnapTest {
         override val scaleFactor = 0f
     }
 
-    private class Clock : MonotonicFrameClock {
-        private var frames = 0
-
-        override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
-            assertTrue("Nested fling still active after two seconds", ++frames <= 120)
-            return onFrame(frames * 16_666_667L)
+    private fun nestedFlingClock(): FakeMonotonicFrameClock =
+        FakeMonotonicFrameClock(stepNanos = 16_666_667L, advanceBeforeFrame = true) { frames ->
+            assertTrue("Nested fling still active after two seconds", frames <= 120)
         }
-    }
 }

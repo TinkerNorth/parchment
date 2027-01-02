@@ -5,7 +5,6 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Constraints
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.lazy.internal.focus.KeyboardNav
@@ -56,13 +55,7 @@ public class ParallaxEndpointTest {
             measured.add(state.anchor)
         }
         state.attach(resolver, resolver)
-        state.scrollEngine.onRemeasurementAvailable(
-            object : Remeasurement {
-                override fun forceRemeasure() {
-                    if (!delayed) measure()
-                }
-            },
-        )
+        state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement { if (!delayed) measure() })
         try {
             measure()
             assertEquals(ParchmentAnchor(137L, 37, 0), state.anchor)

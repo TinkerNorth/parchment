@@ -6,15 +6,10 @@ package mobi.parchment.compose.lazy
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.layout.AlignmentLine
-import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -181,7 +176,7 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
             var frameCalls = 0
             val snap = ParchmentSnapFlingBehavior(state, alignment = SnapAlignment(0.0, 0.0), maxCellsPerFling = 0)
             val remaining =
-                withContext(SnapTestFrameClock(stepNanos = 16_000_000L)) {
+                withContext(FakeMonotonicFrameClock(stepNanos = 16_000_000L)) {
                     val scope =
                         object : ScrollScope {
                             override fun scrollBy(pixels: Float): Float {
@@ -214,7 +209,7 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
             val unboundedSnap =
                 ParchmentSnapFlingBehavior(state, alignment = SnapAlignment(0.0, 0.0), maxCellsPerFling = 0)
             val stalledVelocity =
-                withContext(SnapTestFrameClock(stepNanos = 16_000_000L)) {
+                withContext(FakeMonotonicFrameClock(stepNanos = 16_000_000L)) {
                     with(unboundedSnap) { wallScope.performFling(initialVelocity = 4_000f) }
                 }
             assertTrue("Boundary stall must return positive residual velocity", stalledVelocity > 100f)
@@ -258,11 +253,11 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
         val padding = ResolvedContentPadding(beforePx = 50, afterPx = 50, crossStartPx = 0, crossEndPx = 0)
         val frame = PagerMeasureFrame(provider, viewport, padding, currentOffset = 0L, effectiveCircular = false)
         val focusExtra =
-            MeasuredPage(2, 12L, 400, 0, StubPlaceable(300, 200)).also { it.isFocusExtra = true }
+            MeasuredPage(2, 12L, 400, 0, FakePlaceable(300, 200)).also { it.isFocusExtra = true }
         val pages =
             listOf(
-                MeasuredPage(0, 10L, mainStart = 60, crossStart = 0, placeable = StubPlaceable(300, 200)),
-                MeasuredPage(1, 11L, mainStart = 360, crossStart = 0, placeable = StubPlaceable(300, 200)),
+                MeasuredPage(0, 10L, mainStart = 60, crossStart = 0, placeable = FakePlaceable(300, 200)),
+                MeasuredPage(1, 11L, mainStart = 360, crossStart = 0, placeable = FakePlaceable(300, 200)),
                 focusExtra,
             )
         PagerWindowCore.publishInfo(state, config, frame, pages, isRtl = true)
@@ -353,7 +348,7 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
                         ),
                     )
                 val controller = CarouselLayoutController(carouselState, provider, scope, graphicsContext = null)
-                carouselState.scrollEngine.onRemeasurementAvailable(noopRemeasurement())
+                carouselState.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
                 carouselState.scrollEngine.updateBounds(1_000L)
                 val info =
                     ParchmentLayoutInfo(
@@ -470,7 +465,7 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
         assertFalse(CircularVirtualSpace.isEffectiveReverseScrolling(h, reverseLayout = true, LayoutDirection.Rtl))
 
         val state = ParchmentState()
-        state.scrollEngine.onRemeasurementAvailable(noopRemeasurement())
+        state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
         state.scrollEngine.updateBounds(1_000L)
         val surface = FakeSemanticsSurface(state, Orientation.Horizontal, false, isCircular = false, 0L)
 
@@ -504,7 +499,7 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
     public fun semanticsClampsCircularScrollAxisRangeToSingleCycle() {
         val period = 1_500L
         val circularState = ParchmentState()
-        circularState.scrollEngine.onRemeasurementAvailable(noopRemeasurement())
+        circularState.scrollEngine.onRemeasurementAvailable(FakeRemeasurement())
         circularState.scrollEngine.updateBounds(CircularVirtualSpace.circularVirtualMaxScroll(period))
         circularState.scrollEngine.jumpTo(CircularVirtualSpace.circularCenterOffset(period) + 375L)
 
@@ -520,11 +515,6 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
         assertEquals(1_500f, inferredRange.maxValue(), 1e-4f)
     }
 }
-
-private fun noopRemeasurement(): Remeasurement =
-    object : Remeasurement {
-        override fun forceRemeasure() = Unit
-    }
 
 private fun publishSyntheticVerticalList(
     state: ParchmentState,
@@ -575,35 +565,6 @@ private fun linearVisibleParallaxRange(
         }
     }
     return if (first < 0) IntRange.EMPTY else first..last
-}
-
-private class SnapTestFrameClock(
-    private val stepNanos: Long,
-) : MonotonicFrameClock {
-    private var nowNanos: Long = 0L
-
-    override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
-        val current = nowNanos
-        nowNanos += stepNanos
-        return onFrame(current)
-    }
-}
-
-private class StubPlaceable(
-    width: Int,
-    height: Int,
-) : Placeable() {
-    init {
-        measuredSize = IntSize(width, height)
-    }
-
-    override fun get(alignmentLine: AlignmentLine): Int = AlignmentLine.Unspecified
-
-    override fun placeAt(
-        position: IntOffset,
-        zIndex: Float,
-        layerBlock: (GraphicsLayerScope.() -> Unit)?,
-    ) = Unit
 }
 
 private class FakeSemanticsSurface(

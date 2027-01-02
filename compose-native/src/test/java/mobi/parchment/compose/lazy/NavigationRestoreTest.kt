@@ -10,7 +10,6 @@ import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.Remeasurement
@@ -670,7 +669,7 @@ internal class NavigationRestoreTest {
     }
 
     private fun roundTrip(state: ParchmentState): ParchmentState {
-        val bundle = with(ParchmentState.Saver) { SaverScope { true }.save(state) }
+        val bundle = with(ParchmentState.Saver) { AlwaysAllowSaverScope.save(state) }
         return requireNotNull(ParchmentState.Saver.restore(requireNotNull(bundle)))
     }
 
@@ -799,7 +798,8 @@ internal class NavigationRestoreTest {
             val bounds = if (vertical) Constraints.fixed(breadth, size) else Constraints.fixed(size, breadth)
             val current =
                 if (lookahead) {
-                    CircularHardeningMeasureScope(direction, 1f, isLookingAhead = true).axisScope(vertical) { extent }
+                    FakeMeasureScope(direction, density = 1f, isLookingAhead = true, parentWidth = 1038)
+                        .axisScope(vertical) { extent }
                 } else {
                     measureScope
                 }

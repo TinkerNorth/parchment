@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -324,7 +323,7 @@ public class NativeCardDeckLifecycleTest {
 
     private fun roundTrip(state: ParchmentCardDeckState): ParchmentCardDeckState {
         val saver = ParchmentCardDeckState.Saver
-        val saved = with(saver) { requireNotNull(SaverScope { true }.save(state)) }
+        val saved = with(saver) { requireNotNull(AlwaysAllowSaverScope.save(state)) }
         val parcel = Parcel.obtain()
         try {
             parcel.writeBundle(saved)

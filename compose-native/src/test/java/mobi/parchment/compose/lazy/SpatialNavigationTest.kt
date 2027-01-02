@@ -4,7 +4,6 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.runtime.BroadcastFrameClock
-import androidx.compose.ui.layout.Remeasurement
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -223,10 +222,7 @@ internal class SpatialNavigationTest {
 
     @Test
     fun replacingTheHostSkipsEvenTheDeferredLookup() {
-        val replacement =
-            object : Remeasurement {
-                override fun forceRemeasure() = error("Retired request reached the new host")
-            }
+        val replacement = FakeRemeasurement { error("Retired request reached the new host") }
         for (kind in listOf(Kind.MASONRY, Kind.JUSTIFIED)) {
             Host(kind).use { host ->
                 var armed = false

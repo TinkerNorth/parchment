@@ -3,7 +3,6 @@
 
 package mobi.parchment.compose.lazy
 
-import androidx.compose.runtime.saveable.SaverScope
 import mobi.parchment.compose.lazy.DeterministicComposeFuzzHarness.FuzzSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -158,6 +157,6 @@ public class AutoPlayAndPlaybackFocusFuzzTest {
 
 private fun restore(old: ParchmentAutoPlayController): ParchmentAutoPlayController {
     val saver = ParchmentAutoPlayController.saver(ParchmentState())
-    val saved = with(saver) { requireNotNull(SaverScope { true }.save(old)) }
+    val saved = with(saver) { requireNotNull(AlwaysAllowSaverScope.save(old)) }
     return requireNotNull(saver.restore(saved))
 }

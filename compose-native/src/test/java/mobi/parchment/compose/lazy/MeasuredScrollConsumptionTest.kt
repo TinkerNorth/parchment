@@ -3,7 +3,6 @@
 
 package mobi.parchment.compose.lazy
 
-import androidx.compose.ui.layout.Remeasurement
 import mobi.parchment.compose.lazy.internal.core.Disposal
 import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
 import mobi.parchment.compose.lazy.internal.core.observeScroll
@@ -22,11 +21,7 @@ internal class MeasuredScrollConsumptionTest {
         engine.updateBounds(1_000)
         engine.setOffsetSilently(100)
         engine.velocityClockNanos = { clock }
-        engine.onRemeasurementAvailable(
-            object : Remeasurement {
-                override fun forceRemeasure() = onMeasure()
-            },
-        )
+        engine.onRemeasurementAvailable(FakeRemeasurement { onMeasure() })
         engine.consume(-10f)
         clock += 20_000_000L
         engine.forwardThreshold = 12L

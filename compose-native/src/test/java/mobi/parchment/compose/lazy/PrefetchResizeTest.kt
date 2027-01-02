@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CoroutineScope
@@ -343,11 +342,7 @@ public class PrefetchResizeTest {
             offset: Int = 0,
             main: Int = 100,
         ) {
-            state.scrollEngine.onRemeasurementAvailable(
-                object : Remeasurement {
-                    override fun forceRemeasure() = measure(main)
-                },
-            )
+            state.scrollEngine.onRemeasurementAvailable(FakeRemeasurement { measure(main) })
             runBlocking { state.scrollToItem(index, offset) }
             assertEquals(index, state.firstVisibleItemIndex)
         }
