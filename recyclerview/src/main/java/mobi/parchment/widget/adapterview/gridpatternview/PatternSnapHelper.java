@@ -11,7 +11,7 @@ import mobi.parchment.widget.adapterview.ScrollItemState;
 import mobi.parchment.widget.adapterview.ScrollState;
 
 /** Aligns pattern group starts with the padded viewport start and stops at finite content edges. */
-public final class PatternSnapHelper extends SnapHelper {
+public final class PatternSnapHelper extends SnapHelper implements PatternSnapMarker {
     private RecyclerView mHost;
     private WeakReference<RecyclerView.Adapter<?>> mSettledAdapter = new WeakReference<>(null);
     private long mSettledVersion;
