@@ -73,6 +73,11 @@ public final class ValueParserTest {
         assertThat(ValueParser.parseResourceRef("@dimen/", "dimen", null, null)).isNull();
         assertThat(ValueParser.parseResourceRef("@/foo", "dimen", null, null)).isNull();
         assertThat(ValueParser.parseResourceRef("@color/a", "dimen", null, null)).isNull();
+        assertThat(ValueParser.parseResourceRef("@mipmap/ic_app", "drawable", "color", "mipmap"))
+                .isEqualTo(new ValueParser.ResourceRef("R.mipmap.ic_app", true));
+        assertThat(ValueParser.parseResourceRef("@string/a", "drawable", "color", "mipmap"))
+                .isNull();
+        assertThat(ValueParser.parseResourceRef("@dimen/123bad", "dimen", null, null)).isNull();
     }
 
     @Test
@@ -89,11 +94,23 @@ public final class ValueParserTest {
         assertThat(ValueParser.parseFloatLiteral("-0.0", "alpha", SRC, 5)).isEqualTo("0f");
         assertThatThrownBy(() -> ValueParser.parseFloatLiteral("1.0f", "alpha", SRC, 5))
                 .isInstanceOf(LayoutCompilationException.class);
+        assertThatThrownBy(() -> ValueParser.parseFloatLiteral("1.0F", "alpha", SRC, 5))
+                .isInstanceOf(LayoutCompilationException.class);
+        assertThatThrownBy(() -> ValueParser.parseFloatLiteral("1.0d", "alpha", SRC, 5))
+                .isInstanceOf(LayoutCompilationException.class);
         assertThatThrownBy(() -> ValueParser.parseFloatLiteral("1.0D", "alpha", SRC, 5))
                 .isInstanceOf(LayoutCompilationException.class);
         assertThatThrownBy(() -> ValueParser.parseFloatLiteral("NaN", "alpha", SRC, 5))
                 .isInstanceOf(LayoutCompilationException.class);
+        assertThatThrownBy(() -> ValueParser.parseFloatLiteral("Infinity", "alpha", SRC, 5))
+                .isInstanceOf(LayoutCompilationException.class);
+        assertThatThrownBy(() -> ValueParser.parseFloatLiteral("not_a_float", "alpha", SRC, 5))
+                .isInstanceOf(LayoutCompilationException.class);
         assertThatThrownBy(() -> ValueParser.parseFloatLiteral("", "alpha", SRC, 5))
+                .isInstanceOf(LayoutCompilationException.class);
+        assertThatThrownBy(() ->
+                        ValueParser.parseDimPx(
+                                "1" + "0".repeat(400) + "dp", "padding", false, SRC, 5))
                 .isInstanceOf(LayoutCompilationException.class);
 
         // Non-negative integer validation including @integer and overflow
@@ -124,6 +141,8 @@ public final class ValueParserTest {
                 .isInstanceOf(LayoutCompilationException.class);
         assertThatThrownBy(() -> ValueParser.parseInputType("", SRC, 10))
                 .isInstanceOf(LayoutCompilationException.class);
+        assertThatThrownBy(() -> ValueParser.parseInputType("unknownInputType", SRC, 10))
+                .isInstanceOf(LayoutCompilationException.class);
         assertThatThrownBy(() -> ValueParser.parseImeOptions("", SRC, 11))
                 .isInstanceOf(LayoutCompilationException.class);
         assertThatThrownBy(() -> ValueParser.parseImeOptions("unknownOption", SRC, 11))
@@ -134,13 +153,22 @@ public final class ValueParserTest {
 
     @Test
     public void escapesControlSurrogateAndBidiCharactersInJavaStringLiterals() {
-        assertThat(ValueParser.unescapeAndroidString("a\\tb\\?c\\'d\\\\e"))
-                .isEqualTo("a\tb?c'd\\e");
+        assertThat(ValueParser.unescapeAndroidString("a\\tb\\?c\\'d\\\\e\\@f\\\"g\\n"))
+                .isEqualTo("a\tb?c'd\\e@f\"g\n");
+        // Trailing backslash, short unicode escape, malformed hex digits, and unknown escape
+        assertThat(ValueParser.unescapeAndroidString("trail\\")).isEqualTo("trail\\");
+        assertThat(ValueParser.unescapeAndroidString("\\u123")).isEqualTo("\\u123");
+        assertThat(ValueParser.unescapeAndroidString("\\uZ000\\u0Z00\\u00Z0\\u000Z\\x"))
+                .isEqualTo("\\uZ000\\u0Z00\\u00Z0\\u000Z\\x");
+
         final String literal =
                 ValueParser.toJavaStringLiteral(
-                        "a\r\b\f\t\u0007\u007F\u2028\u2029\u202E\u2066\uD83D\uDE00");
+                        "a\r"
+                            + "\b\f\t\u0007\u007F\u0085\u2028\u2029\u202A\u202E\u202F\u2066\u2069\u206A"
+                            + "\uD83D\uDE00");
         assertThat(literal)
                 .isEqualTo(
-                        "\"a\\r\\b\\f\\t\\u0007\\u007f\\u2028\\u2029\\u202e\\u2066\\ud83d\\ude00\"");
+                        "\"a\\r\\b\\f\\t\\u0007\\u007f\\u0085\\u2028\\u2029\\u202a\\u202e\u202F"
+                                + "\\u2066\\u2069\u206A\\ud83d\\ude00\"");
     }
 }
