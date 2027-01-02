@@ -26,12 +26,12 @@ import mobi.parchment.widget.adapterview.WorkloadHintSink;
  * <p>If the Power HAL reports {@link #RESULT_NOT_SUPPORTED} for a GPU hint ({@code gpu = true}),
  * the sink downgrades to CPU-only mode so CPU hints remain active on TV and mobile Power HALs that
  * support CPU boosts only. If the Power HAL reports {@link #RESULT_NOT_SUPPORTED} for a CPU-only
- * hint or reports {@link #RESULT_PIPE}, the sink closes its native session handle immediately to
- * avoid holding an idle {@code APerformanceHintSession} slot and short-circuits subsequent hints
- * without paying cross-process Binder IPC. If the HAL reports {@link #RESULT_PERMISSION_DENIED},
- * the denial is treated as non-terminal so the session stays active for subsequent foreground
- * hints. If the HAL reports {@link #RESULT_RATE_LIMITED}, the sink suppresses further dispatches
- * during a lightweight 50&nbsp;ms monotonic cooldown window.
+ * hint, reports {@link #RESULT_PIPE}, or reports {@link #RESULT_INVALID_HANDLE}, the sink closes
+ * its native session handle immediately to avoid holding an idle {@code APerformanceHintSession}
+ * slot and short-circuits subsequent hints without paying cross-process Binder IPC. If the HAL
+ * reports {@link #RESULT_PERMISSION_DENIED}, the denial is treated as non-terminal so the session
+ * stays active for subsequent foreground hints. If the HAL reports {@link #RESULT_RATE_LIMITED},
+ * the sink suppresses further dispatches during a lightweight 50&nbsp;ms monotonic cooldown window.
  *
  * <p>Install the sink on a collection via {@link
  * AbstractAdapterView#setWorkloadHintSink(WorkloadHintSink)}, clear it on teardown with {@code
@@ -172,7 +172,7 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
      *
      * @return {@code true} if a native session is open, {@link #close()} has not been called, and
      *     the sink has not closed its session due to terminal HAL failures (CPU {@link
-     *     #RESULT_NOT_SUPPORTED} or {@link #RESULT_PIPE})
+     *     #RESULT_NOT_SUPPORTED}, {@link #RESULT_PIPE}, or {@link #RESULT_INVALID_HANDLE})
      */
     public boolean isActive() {
         return !mClosed;
@@ -218,7 +218,7 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
         final boolean effectiveCpu;
         final boolean effectiveGpu;
         synchronized (mLock) {
-            if (mState == State.CLOSED || mOps == null || mNativeSessionHandle == 0L) {
+            if (mState == State.CLOSED) {
                 return;
             }
             effectiveCpu = cpu;
@@ -260,7 +260,7 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
                 mLastRateLimitedNanos = mClock.elapsedRealtimeNanos();
             } else if (result == RESULT_PERMISSION_DENIED) {
                 // Non-terminal permission denial (EPERM); keep session active.
-            } else if (result == RESULT_PIPE) {
+            } else if (result == RESULT_PIPE || result == RESULT_INVALID_HANDLE) {
                 handleToClose = transitionToClosedLocked();
             } else if (result == RESULT_NOT_SUPPORTED) {
                 if (effectiveGpu) {
@@ -371,9 +371,7 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
             }
             handleToClose = transitionToClosedLocked();
         }
-        if (mOps != null && handleToClose != 0L) {
-            mOps.closeSession(handleToClose);
-        }
+        mOps.closeSession(handleToClose);
     }
 
     private static final class SystemClockSource implements Clock {
