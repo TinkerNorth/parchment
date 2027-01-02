@@ -64,20 +64,16 @@ final class ThermalGovernor {
         Map<Integer, Float> getThermalHeadroomThresholds();
 
         /** Registers an asynchronous headroom observer when supported by the platform. */
-        default boolean registerHeadroomListener(final HeadroomObserver observer) {
-            return false;
-        }
+        boolean registerHeadroomListener(HeadroomObserver observer);
 
         /** Unregisters a previously registered headroom observer. */
-        default void unregisterHeadroomListener() {}
+        void unregisterHeadroomListener();
 
         /** Registers an asynchronous thermal status observer on API 29+. */
-        default boolean registerStatusListener(final StatusObserver observer) {
-            return false;
-        }
+        boolean registerStatusListener(StatusObserver observer);
 
         /** Unregisters a previously registered thermal status observer. */
-        default void unregisterStatusListener() {}
+        void unregisterStatusListener();
     }
 
     static final long HEADROOM_POLL_INTERVAL_NANOS =

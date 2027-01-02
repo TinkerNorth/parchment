@@ -40,7 +40,6 @@ import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -703,24 +702,10 @@ public final class HardwareParallaxPlaneTest {
                 () -> mounted.mBackground.setPadding(0, 0, 0, 0));
 
         // ThermalGovernor.Tier.SEVERE.
-        final ThermalGovernor severe =
-                new ThermalGovernor(
-                        new ThermalGovernor.ThermalSignalSource() {
-                            @Override
-                            public float getThermalHeadroom(final int forecastSeconds) {
-                                return Float.NaN;
-                            }
-
-                            @Override
-                            public int getCurrentThermalStatus() {
-                                return ThermalGovernor.STATUS_SEVERE;
-                            }
-
-                            @Override
-                            public Map<Integer, Float> getThermalHeadroomThresholds() {
-                                return null;
-                            }
-                        });
+        final SharedTestViews.FakeThermalSource severeSource =
+                new SharedTestViews.FakeThermalSource();
+        severeSource.mStatus = ThermalGovernor.STATUS_SEVERE;
+        final ThermalGovernor severe = new ThermalGovernor(severeSource);
         severe.update(1L);
         final ThermalGovernor nominal = ThermalGovernor.create(mActivity);
         final AbstractAdapterView<?, ?> bgHost = mounted.mBackground;

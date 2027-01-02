@@ -3,7 +3,6 @@
 
 package mobi.parchment.widget.adapterview;
 
-import android.content.Context;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -52,9 +51,7 @@ final class CollectionTouchCoordinator {
     private float mPreSlopOriginY;
 
     CollectionTouchCoordinator(
-            final AbstractAdapterView<?, ?> host,
-            final Context context,
-            final ViewConfiguration viewConfiguration) {
+            final AbstractAdapterView<?, ?> host, final ViewConfiguration viewConfiguration) {
         mHost = host;
         mTouchSlop = viewConfiguration.getScaledTouchSlop();
         mHalfTouchSlop = mTouchSlop * 0.5f;

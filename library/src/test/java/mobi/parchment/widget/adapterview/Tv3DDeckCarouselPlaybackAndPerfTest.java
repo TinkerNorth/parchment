@@ -1535,6 +1535,14 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         }
 
         @Override
+        public boolean registerHeadroomListener(final ThermalGovernor.HeadroomObserver observer) {
+            return false;
+        }
+
+        @Override
+        public void unregisterHeadroomListener() {}
+
+        @Override
         public boolean registerStatusListener(final ThermalGovernor.StatusObserver observer) {
             mObserver = observer;
             mRegistered = true;

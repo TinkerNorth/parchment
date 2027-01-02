@@ -183,7 +183,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         mHostCallbacks,
                         new ScheduledAction(this, ACTION_CLEAR_JUMP_VOTE),
                         new ScheduledAction(this, ACTION_SCROLL_ACCESSIBILITY));
-        mTouchCoordinator = new CollectionTouchCoordinator(this, context, viewConfiguration);
+        mTouchCoordinator = new CollectionTouchCoordinator(this, viewConfiguration);
         mConfigAndState = new CollectionConfigAndStateCoordinator(this, context);
         mAdapterViewInitializer = getAdapterViewInitializer(context, attributeSet);
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
