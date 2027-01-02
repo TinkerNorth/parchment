@@ -112,11 +112,6 @@ final class CollectionHostPort extends DefaultParentBoundCacheHook
     }
 
     @Override
-    public int prepareForParentReattach() {
-        return mHost.mBoundCachePreserver.prepareForParentReattach();
-    }
-
-    @Override
     public Adapter getHostAdapter() {
         return mHost.getAdapter();
     }

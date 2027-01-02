@@ -24,10 +24,6 @@ final class CollectionNavigation
         mLayout = layout;
     }
 
-    boolean move(final int key) {
-        return move(key, false);
-    }
-
     boolean move(final int key, final boolean repeating) {
         if (!mView.isEnabled() || mView.getCount() <= 0 || mView.getChildCount() <= 0) {
             return false;

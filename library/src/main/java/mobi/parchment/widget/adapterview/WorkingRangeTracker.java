@@ -171,10 +171,6 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
         return mBounds.mLandingWrapLast;
     }
 
-    int scrollDirection() {
-        return mBounds.mScrollDirection;
-    }
-
     boolean containsVisible(final int position) {
         return mBounds.containsVisible(position);
     }
@@ -299,33 +295,6 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
                 landingFirst,
                 landingLast,
                 circular);
-    }
-
-    boolean update(
-            final View host,
-            final WorkingRangeSpec spec,
-            final ThermalGovernor.Tier thermalTier,
-            final int visibleFirst,
-            final int visibleLast,
-            final int itemCount,
-            final int viewportExtentPx,
-            final int averageItemExtentPx,
-            final int scrollDirection,
-            final int landingFirst,
-            final int landingLast) {
-        return update(
-                host,
-                spec,
-                thermalTier,
-                visibleFirst,
-                visibleLast,
-                itemCount,
-                viewportExtentPx,
-                averageItemExtentPx,
-                scrollDirection,
-                landingFirst,
-                landingLast,
-                false);
     }
 
     boolean update(
