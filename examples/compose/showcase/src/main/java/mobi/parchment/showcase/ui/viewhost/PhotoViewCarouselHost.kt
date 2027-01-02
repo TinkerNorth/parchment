@@ -60,7 +60,7 @@ private const val VIEW_AUTOPLAY_INTERVAL_MS: Int = 4_000
 private const val MAX_PAGE_OFFSET_FRACTION: Float = 0.999f
 
 @Immutable
-private data class ViewCarouselPageState(
+internal data class ViewCarouselPageState(
     val activePage: Int,
     val offsetFraction: Float,
 )
@@ -176,7 +176,7 @@ internal fun PhotoViewCarouselIndicator(
     ViewIndicatorBox(holder = holder, state = renderState)
 }
 
-private fun toViewIndicatorStyle(style: ParchmentIndicatorStyle): CarouselIndicatorView.Style =
+internal fun toViewIndicatorStyle(style: ParchmentIndicatorStyle): CarouselIndicatorView.Style =
     when (style) {
         ParchmentIndicatorStyle.WORM -> CarouselIndicatorView.Style.WORM
         ParchmentIndicatorStyle.EXPANDING_PILL -> CarouselIndicatorView.Style.EXPANDING_PILL
@@ -232,7 +232,7 @@ private fun ViewIndicatorBox(
     }
 }
 
-private fun resolveViewCarouselPageState(
+internal fun resolveViewCarouselPageState(
     controller: ParchmentCarouselController,
     pageCount: Int,
     circular: Boolean,

@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ListAdapter
 import android.widget.TextView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -276,13 +277,24 @@ internal fun rememberTravelLayers(
     val backgroundPx = with(density) { backgroundHeight.roundToPx().coerceAtLeast(1) }
     return remember(notes, options, motionEnabled, foregroundPx, backgroundPx, cache) {
         ParallaxLayers(
-            background = TravelBackdropViewAdapter(CoastalPlates.allAtlasPrints(), cache, backgroundPx),
-            foreground = TravelNoteViewAdapter(notes, foregroundPx),
+            background = createTravelBackdropAdapter(CoastalPlates.allAtlasPrints(), cache, backgroundPx),
+            foreground = createTravelNoteAdapter(notes, foregroundPx),
             options = options,
             motionEnabled = motionEnabled,
         )
     }
 }
+
+internal fun createTravelBackdropAdapter(
+    plates: CoastalPlateList,
+    artworkCache: CoastalArtworkCache?,
+    fixedHeightPx: Int,
+): ListAdapter = TravelBackdropViewAdapter(plates, artworkCache, fixedHeightPx)
+
+internal fun createTravelNoteAdapter(
+    notes: TravelNoteList,
+    fixedHeightPx: Int,
+): ListAdapter = TravelNoteViewAdapter(notes, fixedHeightPx)
 
 private class TravelBackdropViewAdapter(
     private val plates: CoastalPlateList,

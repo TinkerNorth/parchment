@@ -69,7 +69,7 @@ private const val KEY_TRAVEL_SYNC_OWNER: String = "travel_sync_owner"
 private const val KEY_TRAVEL_MOTION: String = "travel_motion"
 
 @Stable
-private class TravelStoryUiState {
+internal class TravelStoryUiState {
     var story by mutableStateOf(TravelStory())
     val activeNoteIndex: Int get() = story.activeNoteIndex
     val syncOwner: String get() = story.syncOwner

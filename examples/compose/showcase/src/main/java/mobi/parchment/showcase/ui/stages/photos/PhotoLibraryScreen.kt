@@ -238,7 +238,7 @@ private fun PhotoLibraryScaffold(
     }
 }
 
-private fun applyPhotoAction(
+internal fun applyPhotoAction(
     uiState: PhotoLibraryUiState,
     backState: ParchmentBackReturnState,
     interactions: PhotoInteractionState,
@@ -254,7 +254,7 @@ private fun applyPhotoAction(
     }
 }
 
-private fun applyLassoDemo(
+internal fun applyLassoDemo(
     photos: PhotoAlbumList,
     selectionState: ParchmentSelectionState,
 ) {
@@ -360,7 +360,7 @@ private fun PhotoStageHost(
 }
 
 @Immutable
-private object PhotoStageKeyOps {
+internal object PhotoStageKeyOps {
     @Composable
     fun StageContentFocusEffect(
         chrome: ShowcaseStageChromeState,
