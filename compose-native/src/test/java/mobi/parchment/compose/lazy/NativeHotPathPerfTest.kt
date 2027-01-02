@@ -38,17 +38,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 public class NativeHotPathPerfTest {
     @Test
     public fun transformResultFlattenedFieldsAndPresetDirectParity() {

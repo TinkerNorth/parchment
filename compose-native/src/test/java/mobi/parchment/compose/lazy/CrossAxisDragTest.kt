@@ -11,13 +11,8 @@ import mobi.parchment.compose.lazy.NavigationRestoreTest.Kind
 import mobi.parchment.compose.lazy.internal.core.observeScroll
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import kotlin.math.roundToInt
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 internal class CrossAxisDragTest {
     private val layouts = listOf(Kind.LIST, Kind.SHELF, Kind.GRID)
     private val ids = List(240) { it.toLong() }

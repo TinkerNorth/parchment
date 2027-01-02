@@ -19,7 +19,7 @@ from android_reports import (
 PROJECTS = ("compose", "coroutines", "compose-native", "checks/paging", "checks/mosaic-trial")
 HOST_PROJECTS = (
     "library", "recyclerview", "adpf", "sample", "benchmark", "layout-compiler", "lint",
-    "examples/compose/showcase", "examples/compose/benchmark-compose",
+    "examples/compose", "examples/compose/showcase", "examples/compose/benchmark-compose",
 )
 JAVA_LEVELS = {"N": 24, "N_MR1": 25, "S": 31, "VANILLA_ICE_CREAM": 35, "BAKLAVA": 36}
 

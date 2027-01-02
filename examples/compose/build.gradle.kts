@@ -34,6 +34,7 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(project(":parchment-compose"))
+    testImplementation(libs.junit)
     androidTestImplementation(project(":parchment-compose-native"))
     androidTestImplementation(libs.activity)
     androidTestImplementation(libs.androidx.activity.compose)

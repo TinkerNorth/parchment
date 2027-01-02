@@ -330,7 +330,7 @@ Returning to a packed row reuses that work.
 
 Use `append` only when the previous photos keep their order and ratios.
 Adding a photo can change where an earlier row ends. The
-[viewport tests](src/androidTest/java/mobi/parchment/widget/adapterview/JustifiedViewportTest.kt)
+[viewport tests](src/test/java/mobi/parchment/widget/adapterview/JustifiedViewportTest.kt)
 check this reflow, gaps, one-pixel intersections and a jump into an album
 of 100,003 photos.
 

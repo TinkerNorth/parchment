@@ -23,12 +23,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 public class GridSnapshotMutationTest {
     private val initial = (100L until 140L).toList()
     private val replaced = initial.map { if (it == 106L) 906L else it }
