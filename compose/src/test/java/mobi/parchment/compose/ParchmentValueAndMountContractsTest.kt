@@ -99,7 +99,7 @@ internal class ParchmentValueAndMountContractsTest {
                 tapToFocus = false,
                 focalSnap = false,
             )
-        assertTrue(base == base)
+        assertReflexiveEquals(base)
         assertFalse(base.equals("style"))
 
         val variants =
@@ -132,7 +132,7 @@ internal class ParchmentValueAndMountContractsTest {
 
         val full = ParchmentItemCallbacks(clickA, longA, multiSelectEnabled = true, checkedA, focusA)
         val same = ParchmentItemCallbacks(clickA, longA, multiSelectEnabled = true, checkedA, focusA)
-        assertTrue(full == full)
+        assertReflexiveEquals(full)
         assertEquals(full, same)
         assertEquals(full.hashCode(), same.hashCode())
         assertFalse(full.equals("callbacks"))
@@ -159,7 +159,7 @@ internal class ParchmentValueAndMountContractsTest {
     fun prefetchConfigAndParallaxLayersCoverIdentityAndWrongTypeEquality() {
         val spec = WorkingRangeSpec.Builder().preloadLeadingScreens(1.5f).build()
         val configA = ParchmentHostPrefetchConfig(itemPrefetchCount = 1, workingRangeSpec = spec)
-        assertTrue(configA == configA)
+        assertReflexiveEquals(configA)
         assertFalse(configA.equals("prefetch"))
         assertNotEquals(configA, ParchmentHostPrefetchConfig(itemPrefetchCount = 2, workingRangeSpec = spec))
         assertNotEquals(configA, ParchmentHostPrefetchConfig(itemPrefetchCount = 1))
@@ -167,7 +167,7 @@ internal class ParchmentValueAndMountContractsTest {
         val bg = BridgeTestAdapter(2)
         val fg = BridgeTestAdapter(4)
         val layers = ParallaxLayers(bg, fg)
-        assertTrue(layers == layers)
+        assertReflexiveEquals(layers)
         assertFalse(layers.equals("layers"))
     }
 
@@ -248,5 +248,10 @@ internal class ParchmentValueAndMountContractsTest {
         mount.onHostReleased("host3", controllerA)
         assertTrue(mount.needsBind("host3", controllerA, 1L, adapterA, 2))
         assertEquals(listOf("host2", "staleHost", "host3"), released)
+    }
+
+    private fun assertReflexiveEquals(value: Any) {
+        val alias: Any = value
+        assertTrue(value == alias)
     }
 }
