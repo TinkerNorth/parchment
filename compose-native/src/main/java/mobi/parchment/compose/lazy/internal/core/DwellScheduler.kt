@@ -309,12 +309,12 @@ internal class DwellRegistration internal constructor(
         }
         val initial = needsInitialSample
         needsInitialSample = false
-        val detachedEvent = eventFlags and FLAG_DETACHED != 0
-        val needsScroll = eventFlags and FLAG_SCROLL != 0 && sample.observesScroll
+        val detachedEvent = (eventFlags and FLAG_DETACHED) != 0
+        val needsScroll = (eventFlags and FLAG_SCROLL) != 0 && sample.observesScroll
         val directTrigger = initial || extra || needsScroll
         val invalidationTrigger = detachedEvent || invalidated
         val layoutDiffered = current != lastLayout
-        val layoutTrigger = eventFlags and FLAG_LAYOUT != 0 && layoutDiffered
+        val layoutTrigger = (eventFlags and FLAG_LAYOUT) != 0 && layoutDiffered
         var now = nowMillis
         if (directTrigger || invalidationTrigger || layoutTrigger) {
             if (now == NO_DEADLINE) now = coordinator.currentTimeMillis()

@@ -169,7 +169,7 @@ private class PackedKeys(
 
     override fun hasKey(element: Long): Boolean {
         val offset = element - origin
-        return offset in 0L..KEY_MASK && membership and (1 shl offset.toInt()) != 0
+        return offset in 0L..KEY_MASK && (membership and (1 shl offset.toInt())) != 0
     }
 }
 
@@ -430,7 +430,7 @@ public class ParchmentViewabilityTracker(
         }
         var slot = 0
         while (slot < activeCount && stoppedAt == NO_DEADLINE) {
-            if (activeFlags[slot].toInt() and FLAG_SEEN == 0) {
+            if ((activeFlags[slot].toInt() and FLAG_SEEN) == 0) {
                 val key = activeKeys[slot]
                 val index = activeIndices[slot]
                 val entered = activeEnteredAt[slot]
@@ -473,7 +473,7 @@ public class ParchmentViewabilityTracker(
         var soonest = NO_DEADLINE
         for (i in 0 until activeCount) {
             val flagBits = activeFlags[i].toInt()
-            if (flagBits and FLAG_COMMITTED != 0) continue
+            if ((flagBits and FLAG_COMMITTED) != 0) continue
             val dwell = (nowMillis - activeEnteredAt[i]).coerceAtLeast(0L)
             val remaining = config.impressionDwellMillis - dwell
             if (remaining <= 0L) {

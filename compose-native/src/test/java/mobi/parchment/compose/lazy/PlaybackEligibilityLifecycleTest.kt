@@ -23,6 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -307,10 +308,10 @@ internal class PlaybackEligibilityLifecycleTest : DwellLifecycleHarness() {
     fun defaultEligibilitySkipsProviderReadsOnScreenAndObservesOffscreenWhenNeeded() {
         val offscreen = mutableLongStateOf(10_005L)
         val pins = StickyPinTracker()
-        var providerReads = 0
+        val providerReads = AtomicInteger(0)
         val provider =
             derivedStateOf {
-                providerReads++
+                providerReads.incrementAndGet()
                 val next = offscreen.longValue
                 ListItemProvider.collect(pins) {
                     items(count = 1_000, key = { if (it == 505) next else 9_500L + it }) { _ -> }
@@ -332,14 +333,14 @@ internal class PlaybackEligibilityLifecycleTest : DwellLifecycleHarness() {
             assertEquals(10_002L, focus.activePlaybackKey)
             assertEquals(10_003L, focus.upcomingPlaybackKey)
             // On-screen frames with default ALWAYS_PLAYABLE must never read activeSnapshot.
-            assertEquals(0, providerReads)
+            assertEquals(0, providerReads.get())
 
             // Focus the last visible item (504) so upcoming must look offscreen at index 505.
             focus.reportFocusedItem(504, 10_004L)
             advance()
             assertEquals(505, focus.upcomingPlaybackIndex)
             assertEquals(10_005L, focus.upcomingPlaybackKey)
-            assertTrue(providerReads > 0)
+            assertTrue(providerReads.get() > 0)
 
             // Updating the offscreen key while stationary must still invalidate and refresh.
             offscreen.longValue = 20_005L
@@ -350,10 +351,10 @@ internal class PlaybackEligibilityLifecycleTest : DwellLifecycleHarness() {
             focus.clearFocusedItem(10_004L)
             advance()
             assertEquals(10_003L, focus.upcomingPlaybackKey)
-            val readsAfterOnScreen = providerReads
+            val readsAfterOnScreen = providerReads.get()
             offscreen.longValue = 30_005L
             advance()
-            assertEquals(readsAfterOnScreen, providerReads)
+            assertEquals(readsAfterOnScreen, providerReads.get())
 
             // Switching from default ALWAYS_PLAYABLE to custom eligibility still updates while idle.
             useCustom.value = true
