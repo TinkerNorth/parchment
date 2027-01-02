@@ -584,7 +584,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                     mAdapterViewInitializer.getChildTouchListener();
             motion.cancelItemSeek();
             motion.clearPendingScrollDisplacement();
-            cancelItemInteractions();
+            cancelItemInteractions(null);
             mPrefetchCoordinator.cancelPrefetch();
             mTrajectoryPredictor.reset();
             final LayoutManager<Cell> layout = sceneLayout();
@@ -1369,7 +1369,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
         mNestedDrag.stopFling();
         mExtensions.dispatchHostEvent(HostLifecycleHub.EVENT_DETACHED);
-        cancelItemInteractions();
+        cancelItemInteractions(null);
         mTransformArbiter.clearAllLeases();
         if (mSystemEnvironmentHub != null) {
             mSystemEnvironmentHub.detach();
@@ -1811,7 +1811,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         layoutForReset.mPrefetch.clearPassivePrefetchScenes();
         manager.cancelAllPreparedJobs();
         mPrefetchCoordinator.clearTracker();
-        cancelItemInteractions();
+        cancelItemInteractions(null);
         mExtensions.dispatchHostEvent(HostLifecycleHub.EVENT_ADAPTER_REPLACED);
         mFramePipeline.onAdapterSwapped();
         mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
@@ -1833,6 +1833,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mBoundCachePreserver.clearPreAttachFlags();
         mAdapterViewInitializer.getChildTouchListener().updateTrackedPosition(null);
         if (mCheckedItems != null) mCheckedItems.updated(null);
+        mGenericScroll.reset();
         mNestedDrag.stopFling();
         mPrefetchCoordinator.cancelPrefetch();
         mTrajectoryPredictor.reset();
@@ -2025,7 +2026,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (!enabled) {
             if (mGenericScroll != null) mGenericScroll.reset();
             if (mEdges != null) mEdges.finish();
-            cancelItemInteractions();
+            cancelItemInteractions(null);
             if (mTouchCoordinator != null) mTouchCoordinator.cancelActiveTouchOnDisable();
             if (mFramePipeline != null) mFramePipeline.mTelemetry.discardFlingLayers(false);
         }
@@ -2033,6 +2034,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final void cancelForGridReflow() {
+        mGenericScroll.reset();
         if (mItemTransitions != null) mItemTransitions.cancel();
         mTouchCoordinator.cancelTouchMotion(HostLifecycleHub.EVENT_GRID_REFLOW);
     }
@@ -2040,10 +2042,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     final void setCardDeckTouchController(@Nullable final CardDeckTouchController controller) {
         mCardDeckController = controller;
         sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
-    }
-
-    private void cancelItemInteractions() {
-        cancelItemInteractions(null);
     }
 
     private void cancelItemInteractions(@Nullable final ItemGestures except) {

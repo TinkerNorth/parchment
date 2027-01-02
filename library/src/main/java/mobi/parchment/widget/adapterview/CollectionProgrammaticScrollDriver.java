@@ -145,6 +145,7 @@ final class CollectionProgrammaticScrollDriver {
         layout.mPrefetch.clearSettlingLandingZone();
         layout.mPrefetch.clearPlannedCandidates();
         mHost.mTrajectoryPredictor.reset();
+        mHost.mGenericScroll.clearScrollFraction();
         mHost.mTouchCoordinator.resetOnAdapterOrDataChange();
         mPipeline.clearStagedDragPrediction();
         layout.mWindow.setDragAdmissionMargins(0, 0);

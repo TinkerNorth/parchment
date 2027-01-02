@@ -86,9 +86,7 @@ public final class LayoutCompiler {
                                             ? includedFileName.toString()
                                             : includedName + ".xml";
                             return new ResolvedInclude(
-                                    includedName,
-                                    includedSource,
-                                    LayoutXmlParser.parse(includedPath));
+                                    includedSource, LayoutXmlParser.parse(includedPath));
                         };
         return compile(
                 xmlFile,
@@ -201,7 +199,6 @@ public final class LayoutCompiler {
                             }
                             final String includedSource = includedName + ".xml";
                             return new ResolvedInclude(
-                                    includedName,
                                     includedSource,
                                     LayoutXmlParser.parse(includedSource, includedXml));
                         };
