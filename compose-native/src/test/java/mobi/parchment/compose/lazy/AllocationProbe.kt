@@ -3,6 +3,7 @@
 
 package mobi.parchment.compose.lazy
 
+import mobi.parchment.engine.ExtentSumEngine
 import java.lang.reflect.Method
 
 /** JVM allocation counter resolved without a compile-time dependency on JDK management classes. */
@@ -12,6 +13,7 @@ internal object AllocationProbe {
     val readCost: Long
 
     init {
+        assertNoJacocoInstrumentation()
         val factory = Class.forName("java.lang.management.ManagementFactory")
         bean = checkNotNull(factory.getMethod("getThreadMXBean").invoke(null))
         val type = Class.forName("com.sun.management.ThreadMXBean")
@@ -27,6 +29,26 @@ internal object AllocationProbe {
             least = minOf(least, bytes() - before)
         }
         readCost = least
+    }
+
+    private fun assertNoJacocoInstrumentation() {
+        for (target in listOf(ExtentSumEngine::class.java, ParchmentState::class.java)) {
+            check(target.declaredFields.none { it.name == "\$jacocoData" }) {
+                "${target.name} carries \$jacocoData; allocation laws must run via " +
+                    "testDebugAllocationLaws without JaCoCo instrumentation"
+            }
+        }
+        val agentActive =
+            try {
+                Class.forName("org.jacoco.agent.rt.RT")
+                true
+            } catch (_: ClassNotFoundException) {
+                false
+            }
+        check(!agentActive) {
+            "JaCoCo runtime agent (org.jacoco.agent.rt.RT) is active; allocation laws must run " +
+                "via testDebugAllocationLaws without JaCoCo instrumentation"
+        }
     }
 
     fun bytes(): Long = read.invoke(bean) as Long

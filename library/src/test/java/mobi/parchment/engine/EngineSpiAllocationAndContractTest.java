@@ -9,9 +9,11 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Collections;
@@ -48,6 +50,21 @@ public final class EngineSpiAllocationAndContractTest {
 
     @BeforeClass
     public static void setUpAllocationMeasurement() throws Throwable {
+        for (final Field field : ExtentSumEngine.class.getDeclaredFields()) {
+            assertFalse(
+                    "ExtentSumEngine carries $jacocoData; allocation laws must run via"
+                            + " testDebugAllocationLaws without JaCoCo instrumentation",
+                    "$jacocoData".equals(field.getName()));
+        }
+        try {
+            Class.forName("org.jacoco.agent.rt.RT");
+            fail(
+                    "JaCoCo runtime agent (org.jacoco.agent.rt.RT) is active; allocation laws"
+                            + " must run via testDebugAllocationLaws without JaCoCo"
+                            + " instrumentation");
+        } catch (final ClassNotFoundException expected) {
+            // Expected: JVM is uninstrumented.
+        }
         final Class<?> factoryClass = Class.forName("java.lang.management.ManagementFactory");
         final Object rawBean = factoryClass.getMethod("getThreadMXBean").invoke(null);
         final Class<?> sunBeanClass = Class.forName("com.sun.management.ThreadMXBean");

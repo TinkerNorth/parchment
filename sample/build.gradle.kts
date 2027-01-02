@@ -5,6 +5,7 @@ import mobi.parchment.layoutcompiler.GenerateLayoutFactoriesTask
 plugins {
     id("com.android.application")
     id("mobi.parchment.layout-compiler")
+    id("parchment.coverage")
 }
 
 val usbArtwork = providers.gradleProperty("parchmentUsbArtwork").map(String::toBooleanStrict).orElse(false)

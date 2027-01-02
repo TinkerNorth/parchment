@@ -90,5 +90,6 @@ class ParchmentAndroidLibraryPlugin : Plugin<Project> {
 
         target.configureJavaCompilerWarnings()
         target.configureAndroidJvmUnitTests()
+        target.pluginManager.apply(ParchmentCoveragePlugin::class.java)
     }
 }

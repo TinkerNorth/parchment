@@ -170,7 +170,7 @@ def normalize_coverage_json(
         total_branches_covered += branches_covered
         total_branches += branches_total
 
-        files[normalized_path] = {
+        file_record: dict[str, object] = {
             "lines": {
                 "covered": lines_covered,
                 "total": lines_total,
@@ -183,6 +183,10 @@ def normalize_coverage_json(
             },
             "combined_percent": round(float(summary.get("percent_covered", 0.0)), 2),
         }
+        for detail_key in ("executed_lines", "missing_lines", "executed_branches", "missing_branches"):
+            if detail_key in entry:
+                file_record[detail_key] = entry[detail_key]
+        files[normalized_path] = file_record
 
     totals = {
         "lines": {

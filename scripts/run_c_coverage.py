@@ -231,7 +231,51 @@ def parse_llvm_cov_summary(export_payload: dict, target_relpath: str) -> dict[st
             "total": total,
             "percent": percent,
         }
+    line_coverage = extract_llvm_cov_line_coverage(matched)
+    if line_coverage:
+        metrics["line_coverage"] = line_coverage
     return metrics
+
+
+def extract_llvm_cov_line_coverage(file_entry: dict) -> dict[str, dict[str, int]]:
+    """Extract per-line hit counts and branch totals from an llvm-cov export file entry."""
+    line_hits: dict[int, int] = {}
+    raw_segments = file_entry.get("segments")
+    if isinstance(raw_segments, list):
+        for seg in raw_segments:
+            if not isinstance(seg, list) or len(seg) < 5:
+                continue
+            line_no = int(seg[0])
+            count = int(seg[2])
+            has_count = bool(seg[3])
+            is_gap = bool(seg[5]) if len(seg) > 5 else False
+            if not has_count or is_gap:
+                continue
+            prev = line_hits.get(line_no)
+            line_hits[line_no] = count if prev is None else max(prev, count)
+
+    branch_stats: dict[int, list[int]] = {}
+    raw_branches = file_entry.get("branches")
+    if isinstance(raw_branches, list):
+        for branch in raw_branches:
+            if not isinstance(branch, list) or len(branch) < 6:
+                continue
+            line_no = int(branch[0])
+            true_count = int(branch[4])
+            false_count = int(branch[5])
+            bucket = branch_stats.setdefault(line_no, [0, 0])
+            bucket[0] += int(true_count > 0) + int(false_count > 0)
+            bucket[1] += 2
+
+    all_lines = sorted(set(line_hits) | set(branch_stats))
+    return {
+        str(line_no): {
+            "hits": line_hits.get(line_no, 0),
+            "branches_covered": branch_stats.get(line_no, [0, 0])[0],
+            "branches_total": branch_stats.get(line_no, [0, 0])[1],
+        }
+        for line_no in all_lines
+    }
 
 
 def aggregate_metrics(
@@ -295,7 +339,6 @@ def _export_cov_json(
             *toolchain.llvm_cov,
             "export",
             "--format=text",
-            "--summary-only",
             str(binary),
             f"-instr-profile={profdata}",
             str(target_source),

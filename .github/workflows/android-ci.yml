@@ -56,13 +56,12 @@ jobs:
             echo 'Full Android validation including host build, strict Javadoc/archive checks, release rehearsal (PRs), and all six API 35 emulator shards.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
-  host:
-    name: Android host build
+  host-core:
+    name: Android host build (core + C + Python)
     needs: changes
-    if: ${{ always() && !cancelled() }}
+    if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
     runs-on: ubuntu-24.04
-    # Allow the complete host and isolated Compose checks the same time as the release build.
-    timeout-minutes: 45
+    timeout-minutes: 30
 
     steps:
       - name: Checkout code
@@ -70,21 +69,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify docs-only fast path and root Markdown hygiene
-        if: github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.scope == 'docs-only'
-        env:
-          CLASSIFICATION: ${{ needs.changes.result }}
-          SCOPE: ${{ needs.changes.outputs.scope }}
-          RUN_ANDROID: ${{ needs.changes.outputs.run_android }}
-        run: |
-          python3 -I scripts/ci_scope.py check-build
-          python3 -I scripts/check_version_consistency.py
-          python3 -I -B scripts/check_compatibility_matrix.py
-          python3 -I -B -m unittest discover -s scripts -p 'test_inventory_test.py'
-          echo 'Docs-only PR verified; skipped heavy Android build and release rehearsal.' >> "$GITHUB_STEP_SUMMARY"
-
       - name: Provide Clang and LLVM coverage tools
-        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         run: |
           if ! command -v clang >/dev/null || ! command -v llvm-cov >/dev/null || ! command -v llvm-profdata >/dev/null; then
             sudo apt-get update
@@ -94,36 +79,30 @@ jobs:
           llvm-cov --version
 
       - name: Run native C ASan/UBSan and llvm-cov coverage
-        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         run: python3 -I -B scripts/run_c_coverage.py --json-out build/reports/coverage/c-coverage.json
 
       - name: Set up Python 3.12
-        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Install hash-pinned Python lint and coverage tools
-        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         run: |
           python3 -m venv "$RUNNER_TEMP/py-tools"
           "$RUNNER_TEMP/py-tools/bin/python" -m pip install --quiet --disable-pip-version-check \
             --only-binary :all: --require-hashes -r checks/ci/python-tools.txt
 
       - name: Lint Python scripts with ruff
-        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         run: |
           "$RUNNER_TEMP/py-tools/bin/ruff" check .
 
       - name: Measure Python branch coverage
-        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         run: |
           "$RUNNER_TEMP/py-tools/bin/python" -I -B scripts/run_python_coverage.py \
             --suites scripts,benchmark-scripts,benchmark-allocation,checks-mosaic-trial,checks-upgrade \
             --json-out build/reports/coverage/python-coverage.json
 
       - name: Set up JDK 17
-        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: "17"
@@ -131,11 +110,9 @@ jobs:
 
       # Also validates gradle-wrapper.jar against the published checksums.
       - name: Setup Gradle
-        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Cache Robolectric runtime jars
-        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -145,20 +122,18 @@ jobs:
           restore-keys: |
             robolectric-${{ runner.os }}-
 
-      # Upgrade clients can inherit a device-only Gradle cache without the native test runtime.
-      - name: Cache Robolectric's native runtime for upgrade clients
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      # Restore and maintain Robolectric's native runtime across push, pull_request, and merge_group
+      # runs so Maven Central HTTP 429 rate limits cannot interrupt host builds or upgrade clients.
+      - name: Cache Robolectric's native runtime
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/caches/modules-2/files-2.1/org.robolectric/nativeruntime-dist-compat/1.0.20/*/nativeruntime-dist-compat-1.0.20.jar
           key: robolectric-native-${{ runner.os }}-1.0.20
 
-      - name: Build, test, lint, format
-        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
-        run: scripts/android-gates.sh build
+      - name: Build, test, lint, format (core)
+        run: scripts/android-gates.sh host-core
 
       - name: Upload library AAR
-        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: parchment-aar
@@ -167,7 +142,6 @@ jobs:
           retention-days: 14
 
       - name: Upload sample APK
-        if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sample-debug-apk
@@ -175,16 +149,99 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload lint results
-        if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
+      - name: Upload core lint results
+        if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lint-results
+          name: lint-results-core
           path: |
             library/build/reports/lint-results-*.html
             sample/build/reports/lint-results-*.html
             recyclerview/build/reports/lint-results-*.html
             adpf/build/reports/lint-results-*.html
+          retention-days: 7
+
+      - name: Upload core test results
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-core
+          path: |
+            library/build/reports/tests/
+            sample/build/reports/tests/
+            recyclerview/build/reports/tests/
+            adpf/build/reports/tests/
+            layout-compiler/build/reports/tests/
+            lint/build/reports/tests/
+          retention-days: 7
+
+      - name: Upload core coverage reports
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-core
+          path: |
+            build/reports/coverage/c-coverage.json
+            build/reports/coverage/python-coverage.json
+            library/build/reports/coverage/test/debug/report.xml
+            recyclerview/build/reports/coverage/test/debug/report.xml
+            adpf/build/reports/coverage/test/debug/report.xml
+            sample/build/reports/coverage/test/debug/report.xml
+            layout-compiler/build/reports/jacoco/test/report.xml
+            lint/build/reports/jacoco/test/report.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  host-compose:
+    name: Android host build (Compose + Showcase)
+    needs: changes
+    if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: "17"
+          distribution: temurin
+
+      # Also validates gradle-wrapper.jar against the published checksums.
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Cache Robolectric runtime jars
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.robolectric
+            ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'examples/compose/gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
+      # Restore and maintain Robolectric's native runtime across push, pull_request, and merge_group
+      # runs so Maven Central HTTP 429 rate limits cannot interrupt Compose host builds.
+      - name: Cache Robolectric's native runtime
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2/files-2.1/org.robolectric/nativeruntime-dist-compat/1.0.20/*/nativeruntime-dist-compat-1.0.20.jar
+          key: robolectric-native-${{ runner.os }}-1.0.20
+
+      - name: Build, test, lint, format (Compose + Showcase)
+        run: scripts/android-gates.sh host-compose
+
+      - name: Upload Compose lint results
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lint-results-compose
+          path: |
             compose/build/reports/lint-results-*.html
             compose/build/reports/ktlint/
             compose-native/build/reports/lint-results-*.html
@@ -202,36 +259,109 @@ jobs:
             examples/compose/build/consumer-fixtures/reports/detekt/
           retention-days: 7
 
-      - name: Upload test results
-        if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
+      - name: Upload Compose test results
+        if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-results
+          name: test-results-compose
           path: |
-            library/build/reports/tests/
-            sample/build/reports/tests/
-            recyclerview/build/reports/tests/
-            adpf/build/reports/tests/
             coroutines/build/reports/tests/
             compose-native/build/reports/tests/
             checks/paging/build/reports/tests/
             checks/mosaic-trial/build/reports/tests/
-            layout-compiler/build/reports/tests/
-            lint/build/reports/tests/
             coroutines/build/test-results/testDebugUnitTest/TEST-*.xml
             compose-native/build/test-results/testDebugUnitTest/TEST-*.xml
+            compose-native/build/test-results/testDebugAllocationLaws/TEST-*.xml
             checks/paging/build/test-results/testDebugUnitTest/TEST-*.xml
             checks/mosaic-trial/build/test-results/testDebugUnitTest/TEST-*.xml
           retention-days: 7
 
-      - name: Upload C and Python coverage reports
-        if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
+      - name: Upload Compose coverage reports
+        if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: host-coverage-reports
-          path: build/reports/coverage/
+          name: coverage-compose
+          path: |
+            compose/build/reports/coverage/test/debug/report.xml
+            compose-native/build/reports/coverage/test/debug/report.xml
+            coroutines/build/reports/coverage/test/debug/report.xml
+            examples/compose/showcase/build/reports/coverage/test/debug/report.xml
           if-no-files-found: ignore
           retention-days: 7
+
+  coverage-gate:
+    name: Multi-dimensional coverage gate
+    needs: [changes, host-core, host-compose]
+    if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') && needs.host-core.result == 'success' && needs.host-compose.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download core coverage reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-core
+          path: .
+
+      - name: Download Compose coverage reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-compose
+          path: .
+
+      - name: Enforce coverage floors, class ledger, ratchet, and PR diff gate
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          args=(--check --scope android-ci --summary-md "$GITHUB_STEP_SUMMARY")
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            args+=(--diff-base "$BASE_SHA")
+          fi
+          python3 -I -B scripts/check_coverage.py "${args[@]}"
+
+  host:
+    name: Android host build
+    needs: [changes, host-core, host-compose, coverage-gate]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify docs-only fast path and root Markdown hygiene
+        if: github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.scope == 'docs-only'
+        env:
+          CLASSIFICATION: ${{ needs.changes.result }}
+          SCOPE: ${{ needs.changes.outputs.scope }}
+          RUN_ANDROID: ${{ needs.changes.outputs.run_android }}
+          RUN_EMULATORS: ${{ needs.changes.outputs.run_emulators }}
+        run: |
+          python3 -I scripts/ci_scope.py check-build
+          python3 -I scripts/check_version_consistency.py
+          python3 -I -B scripts/check_compatibility_matrix.py
+          python3 -I -B -m unittest discover -s scripts -p 'test_inventory_test.py'
+          echo 'Docs-only PR verified; skipped heavy Android build and release rehearsal.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Require all parallel host and coverage gates
+        env:
+          CLASSIFICATION: ${{ needs.changes.result }}
+          SCOPE: ${{ needs.changes.outputs.scope }}
+          RUN_ANDROID: ${{ needs.changes.outputs.run_android }}
+          RUN_EMULATORS: ${{ needs.changes.outputs.run_emulators }}
+          HOST_CORE: ${{ needs.host-core.result }}
+          HOST_COMPOSE: ${{ needs.host-compose.result }}
+          COVERAGE_GATE: ${{ needs.coverage-gate.result }}
+        run: python3 -I scripts/ci_scope.py check-host
 
   consumers:
     name: Isolated consumer contracts

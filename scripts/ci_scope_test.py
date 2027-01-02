@@ -459,6 +459,40 @@ class ChangeScopeTest(unittest.TestCase):
         self.assertIn("run: python3 -I scripts/ci_scope.py check-results", gate)
         self.assertNotIn("continue-on-error", gate)
 
+    def test_host_aggregator_requires_parallel_core_compose_and_coverage_gate(self):
+        jobs = ("HOST_CORE", "HOST_COMPOSE", "COVERAGE_GATE")
+        for event, scope, run, emulators, required in (
+            ("pull_request", "android", "true", "true", jobs),
+            ("pull_request", "host-only", "true", "false", jobs),
+            ("push", "android", "true", "true", jobs),
+            ("merge_group", "android", "true", "true", jobs),
+            ("pull_request", "docs-only", "false", "false", ()),
+        ):
+            context = dict(
+                GITHUB_EVENT_NAME=event,
+                CLASSIFICATION="success",
+                SCOPE=scope,
+                RUN_ANDROID=run,
+                RUN_EMULATORS=emulators,
+            )
+            context.update({job: "success" if job in required else "skipped" for job in jobs})
+            with patch.dict("os.environ", context, clear=True):
+                main(["check-host"])
+            for job in jobs:
+                for result in ("failure", "cancelled", "", "success", "skipped"):
+                    if result == context[job]:
+                        continue
+                    with self.subTest(event=event, scope=scope, job=job, result=result):
+                        with patch.dict("os.environ", {**context, job: result}, clear=True):
+                            with self.assertRaisesRegex(ValueError, job):
+                                main(["check-host"])
+
+        workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        host_gate = workflow.split("  host:\n", 1)[1].split("  consumers:\n", 1)[0]
+        self.assertIn("needs: [changes, host-core, host-compose, coverage-gate]", host_gate)
+        self.assertIn("RUN_EMULATORS: ${{ needs.changes.outputs.run_emulators }}", host_gate)
+        self.assertIn("run: python3 -I scripts/ci_scope.py check-host", host_gate)
+
     def test_instrumented_check_requires_distinct_immutable_shard_ids(self):
         context = dict(
             GITHUB_EVENT_NAME="pull_request",
@@ -596,7 +630,7 @@ class ChangeScopeTest(unittest.TestCase):
 
     def test_host_retains_showcase_lint_reports_without_uploading_the_apk(self):
         workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
-        artifact = workflow.split("\n          name: lint-results\n", 1)[1].split("\n\n", 1)[0]
+        artifact = workflow.split("\n          name: lint-results-compose\n", 1)[1].split("\n\n", 1)[0]
         paths = {line.strip() for line in artifact.splitlines()}
         self.assertIn("examples/compose/showcase/build/reports/lint-results-*.html", paths)
         self.assertIn("examples/compose/showcase/build/reports/ktlint/", paths)
@@ -681,15 +715,23 @@ class ChangeScopeTest(unittest.TestCase):
 
     def test_host_artifact_keeps_all_html_and_only_kotlin_jvm_xml(self):
         workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
-        artifact = workflow.split("\n          name: test-results\n", 1)[1].split("\n\n", 1)[0]
-        paths, retention = artifact.split("\n          retention-days: ")
-        self.assertEqual("7", retention)
+        core_art = workflow.split("\n          name: test-results-core\n", 1)[1].split("\n\n", 1)[0]
+        core_paths, core_retention = core_art.split("\n          retention-days: ")
+        self.assertEqual("7", core_retention)
+        compose_art = workflow.split("\n          name: test-results-compose\n", 1)[1].split("\n\n", 1)[0]
+        compose_paths, compose_retention = compose_art.split("\n          retention-days: ")
+        self.assertEqual("7", compose_retention)
         kotlin = ("coroutines", "compose-native", "checks/paging", "checks/mosaic-trial")
-        html = ("library", "sample", "recyclerview", "adpf", *kotlin, "layout-compiler", "lint")
+        html_core = ("library", "sample", "recyclerview", "adpf", "layout-compiler", "lint")
         self.assertCountEqual(
-            [f"{project}/build/reports/tests/" for project in html]
-            + [f"{project}/build/test-results/testDebugUnitTest/TEST-*.xml" for project in kotlin],
-            [line.strip() for line in paths.split("path: |\n", 1)[1].splitlines()],
+            [f"{project}/build/reports/tests/" for project in html_core],
+            [line.strip() for line in core_paths.split("path: |\n", 1)[1].splitlines()],
+        )
+        self.assertCountEqual(
+            [f"{project}/build/reports/tests/" for project in kotlin]
+            + [f"{project}/build/test-results/testDebugUnitTest/TEST-*.xml" for project in kotlin]
+            + ["compose-native/build/test-results/testDebugAllocationLaws/TEST-*.xml"],
+            [line.strip() for line in compose_paths.split("path: |\n", 1)[1].splitlines()],
         )
 
     def test_website_workflow_covers_docs_only_path_families(self):
@@ -746,7 +788,8 @@ class ChangeScopeTest(unittest.TestCase):
         android = (workflows / "android-ci.yml").read_text(encoding="utf-8")
         upgrade = (workflows / "upgrade.yml").read_text(encoding="utf-8")
         website = (workflows / "website.yml").read_text(encoding="utf-8")
-        host = android.split("  host:\n", 1)[1].split("  consumers:\n", 1)[0]
+        host_core = android.split("  host-core:\n", 1)[1].split("  host-compose:\n", 1)[0]
+        host_compose = android.split("  host-compose:\n", 1)[1].split("  coverage-gate:\n", 1)[0]
         clients = upgrade.split("  clients:\n", 1)[1].split("  coexist:\n", 1)[0]
         coexist = upgrade.split("  coexist:\n", 1)[1].split("  installed:\n", 1)[0]
         examples = website.split("  examples:\n", 1)[1].split("  deploy:\n", 1)[0]
@@ -762,12 +805,8 @@ class ChangeScopeTest(unittest.TestCase):
         )
         key = "key: robolectric-native-${{ runner.os }}-" + version
         for job, action, condition, build in (
-            (
-                host,
-                "actions/cache@",
-                "github.event_name == 'push' && github.ref == 'refs/heads/main'",
-                "scripts/android-gates.sh build",
-            ),
+            (host_core, "actions/cache@", None, "scripts/android-gates.sh host-core"),
+            (host_compose, "actions/cache@", None, "scripts/android-gates.sh host-compose"),
             (clients, "actions/cache/restore@", "github.event_name == 'pull_request'", "checks/upgrade/check.py"),
             (coexist, "actions/cache/restore@", "github.event_name == 'pull_request'", "checks/upgrade/coexist.py"),
             (examples, "actions/cache/restore@", "github.event_name == 'pull_request'", "website/tests/consumer/check.py"),
@@ -775,7 +814,10 @@ class ChangeScopeTest(unittest.TestCase):
             steps = [step for step in job.split("\n      - ") if "nativeruntime-dist-compat/" in step]
             self.assertEqual(1, len(steps))
             lines = [line.strip() for line in steps[0].strip().splitlines()]
-            self.assertIn(f"if: {condition}", lines)
+            if condition is None:
+                self.assertFalse(any(line.startswith("if:") for line in lines))
+            else:
+                self.assertIn(f"if: {condition}", lines)
             self.assertIn(f"uses: {action}", steps[0])
             self.assertEqual(["with:", path, key], lines[-3:])
             self.assertLess(job.index("uses: gradle/actions/setup-gradle@"), job.index(path))
@@ -801,7 +843,14 @@ class ChangeScopeTest(unittest.TestCase):
             "        run: scripts/gradle-with-maven-retry.sh --console=plain "
             ":sample:assembleDebug :sample:assembleDebugAndroidTest",
             "gather_xml sample sample",
-            "scripts/android-gates.sh build",
+            "  host-core:\n",
+            "scripts/android-gates.sh host-core",
+            "  host-compose:\n",
+            "scripts/android-gates.sh host-compose",
+            "  coverage-gate:\n",
+            "python3 -I -B scripts/check_coverage.py",
+            "  host:\n",
+            "python3 -I scripts/ci_scope.py check-host",
             "~/.robolectric",
             "  consumers:\n",
             "scripts/android-gates.sh consumers",

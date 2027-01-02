@@ -10,6 +10,20 @@ parchmentKotlin {
     explicitApi.set(true)
 }
 
+parchmentCoverage {
+    allocationLawClasses.set(
+        listOf(
+            "mobi.parchment.compose.lazy.DwellAlarmTest",
+            "mobi.parchment.compose.lazy.DwellSchedulerTest",
+            "mobi.parchment.compose.lazy.IndicatorAllocationTest",
+            "mobi.parchment.compose.lazy.LayoutObservationAllocationTest",
+            "mobi.parchment.compose.lazy.PlaybackAllocationAndOwnershipTest",
+            "mobi.parchment.compose.lazy.SpatialMotionAllocationTest",
+            "mobi.parchment.compose.lazy.ViewabilityKeySnapshotTest",
+        ),
+    )
+}
+
 android {
     // As in :parchment-compose, keep generated resources out of the Kotlin API package.
     namespace = "mobi.parchment.compose.lazy.library"
