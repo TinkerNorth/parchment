@@ -189,6 +189,23 @@ public final class GridSpanLookupAdapterTest {
         assertEquals(2, index.span(1));
     }
 
+    @Test
+    public void defaultHingeSpanPolicyValidatesArgumentsAndReturnsSpanAcross() {
+        final GridSpanSizeLookup lookup = (position, laneCount) -> 1;
+        assertEquals(HingeSpanPolicy.SPAN_ACROSS, lookup.getHingeSpanPolicy(0, 1));
+        assertEquals(HingeSpanPolicy.SPAN_ACROSS, lookup.getHingeSpanPolicy(5, 4));
+
+        for (final int[] bad : new int[][] {{-1, 2}, {0, 0}, {0, -3}}) {
+            try {
+                lookup.getHingeSpanPolicy(bad[0], bad[1]);
+                throw new AssertionError("Accepted invalid query " + bad[0] + ", " + bad[1]);
+            } catch (final IllegalArgumentException expected) {
+                assertTrue(expected.getMessage().contains("position=" + bad[0]));
+                assertTrue(expected.getMessage().contains("laneCount=" + bad[1]));
+            }
+        }
+    }
+
     private static final class PolicyLookup implements GridSpanSizeLookup {
         private final int[] mSizes;
         private final HingeSpanPolicy[] mPolicies;

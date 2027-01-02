@@ -54,10 +54,6 @@ final class ScrollTrajectoryPredictor {
                 touchSlopPx, density);
     }
 
-    int hysteresisThresholdPx() {
-        return mTracker.hysteresisThresholdPx();
-    }
-
     void reset() {
         mTracker.reset();
     }

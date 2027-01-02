@@ -28,8 +28,6 @@ interface LayoutHostPort {
 
     boolean supportsCustomDrawingOrder();
 
-    int prepareForParentReattach();
-
     Adapter getHostAdapter();
 
     boolean canRestoreShelfFocus();

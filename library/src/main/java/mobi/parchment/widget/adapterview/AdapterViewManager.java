@@ -593,10 +593,6 @@ public class AdapterViewManager {
         mJobs.clearDisplayListWarmupJobs();
     }
 
-    boolean hasIncompleteUiJob(final int position) {
-        return mJobs.hasIncompleteUiJob(mStrategy, position, true);
-    }
-
     boolean hasIncompleteUiJob(final int position, final boolean allowDisplayListWarmup) {
         return mJobs.hasIncompleteUiJob(mStrategy, position, allowDisplayListWarmup);
     }

@@ -112,10 +112,6 @@ final class HardwareParallaxPlane
         return HardwareBufferSession.activePlaneCount();
     }
 
-    static boolean resolveOpaqueBackdropColor(final View background, final int[] outColor) {
-        return HardwarePlaneEligibility.resolveOpaqueBackdropColor(background, outColor);
-    }
-
     static int computeBucketedExtent(final int contentAxis, final int crossAxis) {
         return HardwareBufferSession.computeBucketedExtent(contentAxis, crossAxis);
     }
